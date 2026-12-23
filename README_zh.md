@@ -1,16 +1,110 @@
- [![license](https://img.shields.io/github/license/crowdosNWPU/CrowdOS)](https://www.apache.org/licenses/LICENSE-2.0) [![build](https://img.shields.io/github/actions/workflow/status/crowdosNWPU/CrowdOS/maven.yml)]()  [![issues](https://img.shields.io/github/issues/crowdosNWPU/CrowdOS)]()
- [![fork](https://img.shields.io/github/forks/crowdosNWPU/CrowdOS?style=social)]() [![stars](https://img.shields.io/github/stars/crowdosNWPU/CrowdOS?style=social)]()
- 
+[![License](https://img.shields.io/github/license/crowdosNWPU/CrowdOS)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Build](https://img.shields.io/github/actions/workflow/status/crowdosNWPU/CrowdOS/maven.yml?branch=main)](https://github.com/crowdosNWPU/CrowdOS/actions)
+[![Issues](https://img.shields.io/github/issues/crowdosNWPU/CrowdOS)](https://github.com/crowdosNWPU/CrowdOS/issues)
+[![Forks](https://img.shields.io/github/forks/crowdosNWPU/CrowdOS?style=social)](https://github.com/crowdosNWPU/CrowdOS/network/members)
+[![Stars](https://img.shields.io/github/stars/crowdosNWPU/CrowdOS?style=social)](https://github.com/crowdosNWPU/CrowdOS/stargazers)
 
+[English](README.md) | **简体中文**
 
-![Logo](https://raw.githubusercontent.com/li-haoyang1/CrowdOS/master/src/site/resources/images/logo.jpg)
-CrowdOS是一个无处不在的操作系统，用于[Crowdsoucring](https://en.wikipedia.org/wiki/Crowdsourcing)和[移动众包](https://en.wikipedia.org/wiki/Crowdsensing)，它可以同时处理多种类型的它可以同时处理多种类型的众包问题。
+<p align="center">
+  <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
+</p>
 
-## 安装和入门
+# CrowdOS 2.0
 
-CrowdOS可在Maven中心获得。
+**CrowdOS** 是由**西北工业大学（NWPU）CrowdOS 课题组**研发、已加入**开放原子开源基金会（OpenAtom Foundation）**的泛在[众包（Crowdsourcing）](https://en.wikipedia.org/wiki/Crowdsourcing)与[移动群智感知（Mobile Crowdsensing, MCS）](https://en.wikipedia.org/wiki/Crowdsensing)操作系统，可同时处理多种异构群智感知与计算任务。
 
-如果你使用Maven或Gradle，请在你的构建脚本中添加一个具有以下坐标的依赖关系。
+**CrowdOS 2.0（Milestones 1–7）**采用统一纯 **Java 8（JDK 1.8）+ Maven + Spring Boot 2.3.3.RELEASE + 零构建原生 Web UI** 技术栈，完整贯通可插拔内核、**13 项内置与 Java SPI 算法**（含 **6 项西工大团队已核验顶刊/顶会论文算法**）、TRO 真值发现与多后端持久化（内存 / 原子 JSON / 嵌入式 H2）、真实数据集科研评测与论文级导出套件、人-机-物（Human-UAV-Vehicle）异构协同与地理差分隐私（Geo-DP）/ 博弈激励审计、校园真机外场多模态 HTTPS/QR 实采，以及**全栈 11 工具实时 AI Agent + MCP 桥接与本地发版打包**。
+
+---
+
+## 目录导航
+
+- [快速上手](#快速上手)
+- [8 模块体系架构](#8-模块体系架构)
+- [13 项内置与 SPI 算法总览](#13-项内置与-spi-算法总览)
+- [科研实验与出版级导出套件（M4）](#科研实验与出版级导出套件m4)
+- [人-机-物异构协同、Geo-DP 与博弈激励（M5）](#人-机-物异构协同geo-dp-与博弈激励m5)
+- [校园外场真机多模态实采部署（M6）](#校园外场真机多模态实采部署m6)
+- [全栈实时 AI Agent、11 工具 MCP 桥接与本地发版（M7）](#全栈实时-ai-agent11-工具-mcp-桥接与本地发版m7)
+- [内核架构与 Spring Boot 集成](#内核架构与-spring-boot-集成)
+- [学术引用](#学术引用)
+- [文档索引、社区与开源协议](#文档索引社区与开源协议)
+
+---
+
+## 快速上手
+
+### 环境要求
+
+- **JDK 8+**（推荐完整 JDK，包含用于一键本地 HTTPS 证书生成的 `keytool`）
+- **Maven 3.6+**（已基于 Maven 3.9.9 验证）
+- 无需预先安装 MySQL、Redis 或 Node.js
+
+### 1. 源码构建并一键启动实时平台
+
+```bash
+# 编译并测试全部模块
+mvn -B clean package
+
+# 方式 A：直接运行可执行 Fat JAR 启动 HTTP 实时服务
+java -jar crowdos-server/target/crowdos-server-1.0.4.jar
+
+# 方式 B：使用跨平台启动脚本或 Docker
+#   Windows:     crowdos-server\bin\start-server.cmd
+#   Linux/macOS: ./crowdos-server/bin/start-server.sh
+#   Docker:      docker compose up -d
+```
+
+启动后（约 2 秒）打开浏览器访问：
+
+- **调度中心管理控制台**：`http://localhost:8080/` — 4 步新手引导、13 算法热切换、离线 2D 空间画布 / 可选西工大 Leaflet OSM 地图、异构电量 / Geo-DP / 轨迹 / 热力图图层、TRO 真值质检、3 模式科研实验工作台与 11 工具 Web AI 助手。
+- **移动端 / 浏览器 Worker H5 采集端**：`http://localhost:8080/worker` — SSE 实时接单、人/无人机/车载节点注册与充电、后置摄像头自适应压缩拍照上传、连续 GPS 轨迹上报、麦克风环境音量 dB 采样与 Geo-DP 隐私预览。
+- **OpenAPI 3.0.3 接口描述**：`http://localhost:8080/api/v1/openapi.json`
+- **SSE 实时事件流**：`http://localhost:8080/api/v1/events/stream`
+
+### 2. 一键启动校园外场实采模式（本地 HTTPS + 嵌入式 H2 + 外场口令）
+
+现代移动浏览器在非 `localhost` 环境下必须使用 **HTTPS（Secure Context）** 才能调用真实 GPS 与相机 API。CrowdOS 内置一键 `keytool` HTTPS 启动脚本，自动探测局域网 IP 并签发含 SAN 扩展的自签名 PKCS12 证书：
+
+```bash
+# Windows
+crowdos-server\bin\start-server-https.cmd --port 8443 --storage H2 --passcode NWPU2026
+
+# Linux / macOS
+./crowdos-server/bin/start-server-https.sh --port 8443 --storage H2 --passcode NWPU2026
+```
+
+随后在主机浏览器打开 `https://<LAN_IP>:8443/`，点击顶部 **「扫码加入」** 展示离线 ISO/IEC 18004 SVG 二维码，采集手机接入同一 Wi-Fi 或个人热点扫码即可入网。完整指南见 [docs/FIELD_DEPLOY_GUIDE.md](docs/FIELD_DEPLOY_GUIDE.md)。
+
+### 3. CLI 命令行、实时服务控制与 Stdio MCP Server
+
+```bash
+# 查看全部 13 项算法与已核验 @PaperReference 论文出处
+./crowdos-cli/bin/crowdos algo list --papers --format md
+
+# 导入内置脱敏真实轨迹样本（GeoLife / Foursquare）
+./crowdos-cli/bin/crowdos sim import --sample --format geolife --out geolife.json
+
+# 执行多种子基准横评并一键导出 LaTeX booktabs 三线表
+./crowdos-cli/bin/crowdos sim benchmark --algos all --dataset geolife_sample --seeds 5 --format latex --out table.tex
+
+# 执行 Geo-DP 隐私预算 ε 敏感性扫描并导出 Okabe-Ito 误差棒 SVG 图
+./crowdos-cli/bin/crowdos sim sweep --param PRIVACY_EPSILON --values 0.2,0.5,1.0,2.0 --algos T_Most,PrivacyTruthfulAuction,HeteroCollab --seeds 3 --format svg --out sweep.svg
+
+# 通过 CLI 实时巡检与操控运行中的 crowdos-server
+./crowdos-cli/bin/crowdos live status
+./crowdos-cli/bin/crowdos live snapshot
+./crowdos-cli/bin/crowdos live action --action load_preset --params '{"preset":"HETERO_COLLAB"}'
+
+# 启动 11 工具 Stdio JSON-RPC 2.0 MCP Server（供 Antigravity / Claude Code / Cursor 调用）
+java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp
+```
+
+### 4. Maven 依赖集成（嵌入式使用 `crowdos-kernel` / `crowdos-spring-boot-starter`）
+
+`crowdos-kernel` 已发布至 Maven Central：
+
 ```xml
 <dependencies>
     <dependency>
@@ -21,204 +115,267 @@ CrowdOS可在Maven中心获得。
 </dependencies>
 ```
 
-### 从源码构建、测试与一键启动实时平台
+在多模块源码工程中引入 `crowdos-spring-boot-starter` 即可通过 `crowdos.*` 属性零配置自动装配 `CrowdKernel`、`KernelEventBus`、可选 `ALGO` REST 服务、`DataService` 仓储（`MEMORY` / `JSON` / `H2`）及 `CrowdOSPluginSupport` 插件 SDK。
 
-需要 **JDK 8+** 与 **Maven 3.6+**：
+---
+
+## 8 模块体系架构
+
+项目由根聚合 POM（`pom.xml`）与 7 个 Java 8 子模块构成 **8 模块 Maven Reactor**，并配套 `crowdos-plugin/`（AI 插件包）与 `scripts/`（跨平台本地发版打包脚本）：
+
+![CrowdOS 系统框架](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/FrameWork.png)
+
+| 模块 / 目录 | Artifact ID | 核心定位与能力 |
+|---|---|---|
+| `pom.xml` | `cn.crowdos:CrowdOS` | 根多模块聚合 POM（Java 8、Spring Boot `2.3.3.RELEASE`、JUnit 5） |
+| `kernel/` | `crowdos-kernel` | `CrowdKernel` 内核、Constraint/Condition 双分派、`@ability` 注解反射、`AlgoFactoryProvider` Java SPI、`@PaperReference`、`NodeType`/`NodeCapabilityCondition`/`HeterogeneousNodeConstraint`、`PrivacyLocationConstraint`（Geo-DP）、`KernelEventBus`、5 项内置内核算法 |
+| `DataService/` | `crowdos-dataservice` | `Task`/`Participant`/`Submission` 仓储（内存 & 原子 JSON）、TRO 质量评估器（`majority` / `truth-discovery` / `outlier-mean`）、`QualityFeedbackService` 质量→信誉闭环、`SensorPipelineService` 传感器流水线 |
+| `ALGO/` | `crowdos-aaas` | 6 项西工大已核验 `@PaperReference` SPI 算法 + 2 项 M5 SPI 扩展算法（`HeteroCollab`、`StackelbergIncentive`）、`AlgorithmCatalog`、`StackelbergIncentiveMechanism`、`IncentiveEvaluator`（IR/IC 真实性审计）与 AaaS REST 服务 |
+| `SimulationSystem/` | `crowdos-simsys` | 6 套确定性合成预设（`CAMPUS_MCS`..`HETERO_COLLAB`）、GeoLife/Foursquare/Taxi 真实数据集适配器与内置样本、支持异构能耗/Geo-DP/博弈激励的 `SimulationEngine`、`MultiSeedBenchmarkRunner`、7 维 `ParameterSweepRunner` 与 LaTeX/BibTeX/SVG 出版级导出 |
+| `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Spring Boot 2.x 零配置自动装配 Starter（`crowdos.*` 含 `MEMORY`/`JSON`/`H2` 存储枚举）、可选 `ALGO`/`DataService` 条件装配与 `CrowdOSPluginSupport` SPI 校验工具 |
+| `crowdos-cli/` | `crowdos-cli` | 可执行 Fat JAR（`crowdos-cli-1.0.4.jar`），提供确定性 CLI（`algo` / `sim` / `task` / `data` / `plugin` / `live`）、带任务记忆复用的交互式 `agent`、`LiveServerHttpClient` 与 **11 工具 Stdio MCP Server** |
+| `crowdos-server/` | `crowdos-server` | 单 JAR 开箱即用实时服务端（`crowdos-server-1.0.4.jar`），含 REST/SSE/OpenAPI 3.0.3、JSON/H2 持久化、外场拍照与轨迹接口、口令保护、离线二维码、11 工具 Web AI Agent 与论文结论分析器、零构建管理大屏（`/`）与移动端 H5（`/worker`）、HTTP/HTTPS 启动脚本及 Docker |
+| `crowdos-plugin/` | *(AI 插件包)* | 面向 Antigravity / Claude Code / Cursor 的标准 MCP 插件包（`plugin.json`、`mcp_config.json`、`SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md`、跨平台安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md) |
+| `scripts/` | *(发版打包脚本)* | 跨平台本地发版打包脚本（`build-release.ps1` / `build-release.sh`），输出 `dist/crowdos-2.0/`（双 Fat JAR、`crowdos-plugin-2.0.zip`、`RELEASE_NOTES.txt` 及自动校验的 `SHA256SUMS.txt`） |
+
+---
+
+## 13 项内置与 SPI 算法总览
+
+CrowdOS 2.0 内置并自动注册 **13 项算法**，可通过 `kernel.getRegisteredAlgorithms()` 或 `GET /api/v1/algorithms` 动态查询与热切换。项目坚持严格学术诚信：**仅 6 项西工大已核验论文算法**标注 `@PaperReference` 并参与论文引用导出；内置基线与 M5 扩展算法均明确标为非论文实现，绝不虚构任何期刊/会议出处。
+
+| # | 算法名称 | 类型 | 已核验论文出处 / 来源 | 核心能力 |
+|---|---|---|---|---|
+| 1 | `DefaultAlgo` | 内置内核算法 | 内核默认基线（`AlgoFactoryAdapter`） | 默认约束匹配的任务分配、推荐与参与者选择基线 |
+| 2 | `PTMost` | 内置内核算法 | 内核经典基线（`PTMostFactory`） | 面向参与者的距离矩阵分配，最大化单人匹配任务数 |
+| 3 | `T_Most` | 内置内核算法 | 内核经典基线（`T_MostFactory`） | 面向任务的贪心空间分配，最大化完成任务数量 |
+| 4 | `T_Random` | 内置内核算法 | 内核随机基线（`T_RandomFactory`） | 可行域内随机分配基线，用于消融与公平对比 |
+| 5 | `GGA_I` | 内置内核算法 | 内核进化基线（`GGA_IFactory`） | 分组遗传算法（GGA-I）多任务组合优化分配器 |
+| 6 | `STCorrelatedMTA` | SPI · 西工大论文 | Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu (*IEEE TMC 2019*) | 时空相关性两阶段异构多任务分配、质量-预算贪心求解与局部交换优化 |
+| 7 | `CompactDAG` | SPI · 西工大论文 | Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang (*IEEE TMC 2022*) | 基于 `DependenceConstraint` 的 DAG 任务图拓扑分层、关键路径优先与紧凑调度 |
+| 8 | `OnlineMultiSkill` | SPI · 西工大论文 | Lei Han, Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo (*IEEE TMC 2023*) | 在线到达异构多技能任务匹配与最小协作团队组建 |
+| 9 | `RobustTA` | SPI · 西工大论文 | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | 面向履约不确定性的次模联合成功率增益冗余鲁棒任务分配 |
+| 10 | `TaskMe` | SPI · 西工大论文 | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | 支持主动最小绕行（FPMT）与机会低开销（MPMT）双模式多任务分配与选人 |
+| 11 | `PrivacyTruthfulAuction` | SPI · 西工大论文 | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | 面向不可信平台的平面 Laplace 隐私保护单调反向拍卖与 Myerson 临界值真实支付 |
+| 12 | `HeteroCollab` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | 人-无人机-车载异构协同调度器，综合行程耗时、电量安全裕度、感知覆盖、可靠度与负载均衡 |
+| 13 | `StackelbergIncentive` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | Stackelberg 预算可行挂牌定价与在线动态预算激励分配器，配套经验 IR/IC 真实性审计 |
+
+---
+
+## 科研实验与出版级导出套件（M4）
+
+面向 MCS 顶刊投稿、学位论文（如 IEEE TMC / `nwputhesis`）与课程实验的一站式可复现流水线：
+
+- **真实公开数据集适配器与内置脱敏样本**：
+  - 内置 `GeoLifeDatasetAdapter`（单文件 `.plt`、官方 `Data/` 目录递归读取或 CSV）、`FoursquareDatasetAdapter`（TSV/CSV 及确定性 POI → 多技能映射）与 `TaxiTraceDatasetAdapter`（Rome Taxi / T-Drive / DiDi）。
+  - 仓库自带 2 套零下载脱敏样本（`geolife_sample`、`foursquare_sample`）与 6 套确定性合成预设（`CAMPUS_MCS`、`MULTI_SKILL`、`DAG_WORKFLOW`、`ROBUST_STRESS`、`CLUSTERED_HOTSPOTS`、`HETERO_COLLAB`）。
+- **多种子统计基准评测（Mean ± Std）**：`MultiSeedBenchmarkRunner` 跨随机种子自动汇总任务完成率、行程距离、负载基尼系数、可靠度、能耗、隐私扰动距离与 TRO 真值 MAE 的均值、标准差与极值。
+- **7 维参数敏感性扫描**：`ParameterSweepRunner` 支持对 `PARTICIPANT_COUNT`、`TASK_COUNT`、`MALICIOUS_RATIO`、`RELIABILITY_FLOOR`、`BUDGET_SCALE`、`TIME_SLOTS` 与 `PRIVACY_EPSILON` 进行多算法曲线扫描，支持 CLI（`crowdos sim sweep`）、REST（`POST /api/v1/experiments/sweep`）、MCP（`crowdos_run_sweep`）与 Web 科研工作台操作。
+- **一键出版级导出**：
+  - **LaTeX `booktabs` 三线表**（`LatexReportExporter`）：自动加粗最优指标并完成特殊字符转义；
+  - **核验 BibTeX 文献库**（`BibTexExporter`）：严格仅从运行时 `@PaperReference` 与 `@misc{crowdos_nwpu}` 生成，杜绝虚构引用；
+  - **Okabe-Ito 色盲友好 SVG 矢量图**（`SvgChartExporter`）：支持 `±1 SD` 误差棒柱状图与多标记折线图。
+
+数据集下载方式、列格式规范与论文复现指南详见：**[docs/DATASETS_GUIDE.md](docs/DATASETS_GUIDE.md)**。
+
+---
+
+## 人-机-物异构协同、Geo-DP 与博弈激励（M5）
+
+- **人-机-物（HMT）异构协同调度**：
+  - 内核级建模 `HUMAN`、`UAV`、`VEHICLE` 三类节点（`NodeType`、`@ability NodeCapabilityCondition`、`HeterogeneousNodeConstraint`），刻画电量、续航里程、移动速度、感知半径、单位距离耗电与载重。
+  - 管理大屏（2D 画布与 Leaflet 地图）差异化渲染行人/无人机/车辆图标、感知覆盖圈与实时电量条，支持跨时间片电量扣减、低电跳过与一键充电（`POST /api/v1/participants/{id}/recharge`）；移动端 `/worker` 同步支持节点类型配置与充电。
+- **地理差分隐私（Geo-DP）实时可视化与权衡分析**：
+  - 基于平面 Laplace 扰动（`PrivacyLocationConstraint`）提供大屏实时开关与隐私预算 $\varepsilon$ 滑块（`GET/PUT /api/v1/privacy/config`），同屏叠加真实坐标与扰动坐标偏移矢量，并一键生成 $\varepsilon$ 隐私-效用权衡曲线（`POST /api/v1/privacy/tradeoff` 与 `PRIVACY_EPSILON` 扫描维）。
+- **博弈激励机制与经验 IR/IC 真实性审计**：
+  - `StackelbergIncentiveMechanism` 支持 `STACKELBERG_POSTED_PRICE`、`ONLINE_DYNAMIC_BUDGET` 与 `FIRST_PRICE_BASELINE` 结算（`POST /api/v1/auction/stackelberg`）；
+  - `IncentiveEvaluator`（`POST /api/v1/incentives/evaluate`）通过单边报价偏离扫描量化个体理性（IR）满足率与最大 DSIC 真实性遗憾度（`maxTruthfulnessRegret`），并在 Web 科研工作台直观绘制对比 SVG。
+
+---
+
+## 校园外场真机多模态实采部署（M6）
+
+一台笔记本即可在校园或户外零 CDN 搭建完整外场群智实采基站：
+
+- **离线 ISO/IEC 18004 SVG 二维码**：零外部依赖纯原生 ES6 二维码引擎（`qrcode-svg.js`），局域网无外网环境也能在大屏弹出高对比度扫码入网二维码。
+- **一键本地 HTTPS 启动脚本（`start-server-https.{cmd,sh}`）**：自动跳过 WSL/Docker/VPN 虚拟网卡探测主局域网 IPv4，并调用 JDK `keytool` 在 `crowdos-runtime-data/certs/` 生成匹配 LAN IP SAN 的自签名 PKCS12 证书（IP 变动自动重签），解锁手机真机 GPS 与摄像头权限。
+- **移动端多模态采集（`/worker`）与大屏可视化**：
+  - 后置摄像头 Canvas 自适应 JPEG 压缩上传（`<= 512 KB`，`POST /api/v1/media/upload`，支持纯照片提交），管理大屏提供缩略图列表与全屏照片灯箱；
+  - 连续 `watchPosition` GPS 轨迹流式上报（`POST /api/v1/participants/{id}/trajectory`，附一键「模拟校园漫步」兜底），大屏 2D 画布与 Leaflet 地图同步渲染轨迹折线与空间密度热力图。
+- **嵌入式 H2 数据库持久化与可选外场口令**：
+  - 通过 `--crowdos.storage-type=H2` 一键启用单 JAR 嵌入式 **H2（2.1.214）** 数据库存储运行态快照、媒体 BLOB 与索引轨迹（默认原子 `JSON`，亦支持 `MEMORY`）；
+  - 通过 `--crowdos.auth.enabled=true --crowdos.auth.passcode=<secret>` 开启常量时间外场访问口令认证（支持 `X-CrowdOS-Passcode` 请求头与 `?passcode=` 参数）。
+
+防火墙放行、热点组网、手机信任证书与外场实操详见：**[docs/FIELD_DEPLOY_GUIDE.md](docs/FIELD_DEPLOY_GUIDE.md)**。
+
+---
+
+## 全栈实时 AI Agent、11 工具 MCP 桥接与本地发版（M7）
+
+### 1. Web AI Agent 11 工具多步 Tool-Calling 实景操控（`POST /api/v1/agent/chat`）
+
+- 内置 **11 项实时编排工具**（`get_live_snapshot`、`load_preset`、`create_task`、`spawn_workers`、`select_algorithm`、`dispatch_tasks`、`hybrid_step`、`configure_privacy`、`evaluate_incentives`、`run_benchmark`、`analyze_experiment`），单轮支持最多 8 步自动串联执行。
+- 双模式平滑衔接：
+  - **OpenAI 兼容真实大模型多步调用**：可在控制台会话级抽屉临时配置 `baseUrl`、`apiKey`（严格仅驻留当前会话内存，绝不写入磁盘、`localStorage` 或日志）与 `model` 直接驱动活地图；
+  - **零外网确定性多步复合编排 + 任务记忆复用**：无 API Key 或离线环境下同样可执行复合中英文实景指令，返回可折叠 `toolSteps` 步骤时间线卡片，并在 `stateChanged === true` 时自动刷新画布、隐私图层与轨迹。
+
+### 2. AI 中/英文论文实验结论自动解读（`POST /api/v1/agent/analyze-experiment`）
+
+- 支持 `BENCHMARK`、`SWEEP`、`INCENTIVE`、`PRIVACY_TRADEOFF` 与 `LIVE_SNAPSHOT` 五类实验数据源，自动生成结构化 `executiveSummary`、`keyFindings`、`groundedMetrics`、`markdownReport`、`citedPapers` 及可直接粘贴进论文的 **`latexDiscussionSnippet`**。
+- 所有数值严格落地输入统计结果，`citedPapers` 仅来源于运行时已核验的 6 篇 `@PaperReference` 论文（零虚构引用）。可在科研工作台、隐私权衡弹窗、AI 助手页签及 MCP 工具中一键触发。
+
+### 3. `crowdos-mcp` 11 工具实景桥接与 `crowdos live` CLI
+
+`crowdos-mcp`（`java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp`）对外暴露 **11 个标准 Stdio JSON-RPC 2.0 MCP 工具**——在原有 8 个科研/仿真/质检/插件工具基础上新增 **3 个实时服务端联动工具**：
+
+- `crowdos_live_snapshot` — 读取运行中 `crowdos-server` 的健康状态或全量快照（支持 `CROWDOS_SERVER_URL` 与 `CROWDOS_SERVER_PASSCODE`）；
+- `crowdos_live_action` — 远程触发实时控制台动作（`load_preset`、`create_task`、`spawn_workers`、`select_algorithm`、`dispatch`、`step`、`reset`、`configure_privacy`、`evaluate_incentives`、`privacy_tradeoff`、`agent_chat`）；
+- `crowdos_analyze_experiment` — 调用实时服务生成中/英文论文实验结论与 LaTeX Discussion 片段（离线提供 `payload` 时可本地确定性回退分析）。
+
+Antigravity、Claude Code 与 Cursor 插件一键安装配置详见：**[crowdos-plugin/README.md](crowdos-plugin/README.md)**。
+
+### 4. 跨平台本地发版打包（`scripts/build-release.{ps1,sh}`）
+
+一条命令在 gitignored 的 `dist/crowdos-2.0/` 下生成带校验清单的完整本地发版包：
+
+```powershell
+# Windows PowerShell 5.1+（若本机 crowdos-mcp 占用 crowdos-cli-1.0.4.jar，建议加 -NoCleanCli）
+powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
+```
 
 ```bash
-mvn clean test
-mvn clean package
-
-# 一条命令启动可运行的实时群智感知系统（无需安装 MySQL / Redis / Node.js）
-java -jar crowdos-server/target/crowdos-server-1.0.4.jar
-# 或使用快捷脚本 / Docker：
-#   Windows: crowdos-server\bin\start-server.cmd
-#   Linux/macOS: ./crowdos-server/bin/start-server.sh
-#   Docker: docker compose up -d
+# Linux / macOS（Bash 3.2+）
+./scripts/build-release.sh --skip-tests
 ```
 
-启动后（约 2 秒）在浏览器访问：
-- **调度中心控制台大屏**：`http://localhost:8080/`（4 步新手引导、11 算法热切换与论文卡片、离线 2D 画布 / 可选西工大 OSM 真实地图、TRO 质检、11 算法对比实验室与 Web AI 助手）
-- **参与者 H5 采集端**：`http://localhost:8080/worker`（手机/浏览器上线接单、SSE 实时收单、数值/分类上报、麦克风环境音量 dB 采样与个人信誉收益追踪）
-- **OpenAPI 3.0.3 接口描述**：`http://localhost:8080/api/v1/openapi.json`
-你可以以任何方式使用CrowdOS提供的功能，但如果你想开发一个springboot应用程序。你只需要完成以下几个简单的步骤。
-1. 你需要一个像这样的 _CrowdKernelComponent.java_，它是由Spring框架使用的。
-```java
-// CrowdKernelComponent.java
-import cn.crowdos.kernel.CrowdKernel;
-import cn.crowdos.kernel.Kernel;
-import org.springframework.stereotype.Component;
+产物目录结构：
 
-@Component
-public class CrowdKernelComponent {
-    public CrowdKernel getKernel(){
-        CrowdKernel kernel = Kernel.getKernel();
-        if (!kernel.isInitialed())kernel.initial();
-        return kernel;
-    }
-}
+```text
+dist/crowdos-2.0/
+├── crowdos-server-1.0.4.jar      # 单 JAR 嵌入式 Spring Boot 实时服务端
+├── crowdos-cli-1.0.4.jar         # CLI + 交互式 Agent + 11 工具 MCP Server
+├── crowdos-plugin-2.0.zip        # 跨平台 Antigravity / MCP 插件压缩包
+├── bin/                          # start-server.{cmd,sh}, start-server-https.{cmd,sh}, crowdos{,.cmd}
+├── docs/                         # DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
+├── README.md / README_zh.md / LICENSE
+├── RELEASE_NOTES.txt
+└── SHA256SUMS.txt                # 确定性排序 SHA-256 校验清单（打包末自动自检）
 ```
-2. 你需要按照你的要求创建参与者类，你应该实现_Participant_接口。或者直接继承自 _AbstractParticipant_ 类。
+
+---
+
+## 内核架构与 Spring Boot 集成
+
+### 内核核心设计
+
+CrowdOS Kernel 通过领域模型（`Task` + `Constraint`、`Participant` + `@ability Condition`）、受保护系统资源视图（`SystemResourceCollection` / `SystemResourceHandler<T>`）与可插拔调度引擎（`AlgoFactory` / `AlgoFactoryProvider` SPI + `KernelEventBus`）实现应用逻辑与调度算法彻底解耦：
+
+![使用 CrowdOS Kernel 开发的群智应用架构](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/img1-1.png)
+
+- **Constraint / Condition 双分派**：`AbstractTask.canAssignTo(participant)` 执行严格双重校验——既检查参与者是否具备满足约束所需的全部能力（`AbstractParticipant` 通过带类级缓存的 `@ability` 反射自动暴露），也逐项调用 `Constraint.satisfy(condition)`。
+- **动态算法注册与 Java SPI**：支持运行时调用 `kernel.registerAlgoFactory(name, factory)` 动态扩展，或通过外部 JAR 声明 `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` 自动发现；也可执行 `crowdos plugin scaffold --name MyAlgo --out ./my-algo` 一键生成独立 Java 8 SPI 插件工程。详见 [docs/PLUGIN_GUIDE.md](docs/PLUGIN_GUIDE.md)。
+
+### 极简 Spring Boot 集成示例
+
 ```java
-import cn.crowdos.kernel.constraint.Condition;
-import cn.crowdos.kernel.wrapper.*;
-import cn.crowdos.kernel.resource.*;
-import com.fasterxml.jackson.annotation.JsonFormat;
-
-
-public class User extends AbstractParticipant {
+// 1. 继承 AbstractParticipant 并通过 @ability 声明参与者能力
+public class CampusWorker extends AbstractParticipant {
+    @ability
+    private Coordinate location;
 
     @ability
-    private IntegerCondition userId;
+    private SkillSetCondition skills;
 
     @ability
-    @JsonFormat(pattern = "yyyy.MM.dd")
-    private DateCondition activeTime;
-    
-    //...
+    private NodeCapabilityCondition capability;
+}
+
+// 2. 初始化内核、切换算法并提交任务与参与者
+CrowdKernel kernel = Kernel.getKernel();
+if (!kernel.isInitialed()) {
+    kernel.initial();
+}
+kernel.algoSelect("HeteroCollab");
+kernel.registerParticipant(worker);
+kernel.submitTask(new SimpleTask(constraints, Task.TaskDistributionType.RECOMMENDATION));
+```
+
+另可参考经典 Spring Boot 示例工程：[CrowdOS-demo](https://github.com/loyx/CrowdOS-demo)。
+
+---
+
+## 学术引用
+
+如果你在科研工作或论文中使用了 CrowdOS 平台或内置的 6 项论文算法，请引用 CrowdOS 平台及对应的已核验论文（与 `BibTexExporter` 运行时导出内容完全一致）：
+
+```bibtex
+@misc{crowdos_nwpu,
+  author       = {{CrowdOS Group, Northwestern Polytechnical University}},
+  title        = {{CrowdOS}: An Ubiquitous Operating System for Crowdsourcing and Mobile Crowd Sensing},
+  howpublished = {\url{https://github.com/crowdosNWPU/CrowdOS}},
+  note         = {Open-source platform, Northwestern Polytechnical University}
+}
+
+@article{wang2019_stcorrelatedmta,
+  author    = {Liang Wang and Zhiwen Yu and Daqing Zhang and Bin Guo and Chi Harold Liu},
+  title     = {{Heterogeneous Multi-Task Assignment in Mobile Crowdsensing Using Spatiotemporal Correlation}},
+  journal   = {IEEE TMC},
+  year      = {2019},
+  note      = {CrowdOS algorithm: STCorrelatedMTA}
+}
+
+@article{wang2022_compactdag,
+  author    = {Liang Wang and Zhiwen Yu and Qi Han and Dingqi Yang and Shirui Pan and Yuan Yao and Daqing Zhang},
+  title     = {{Compact Scheduling for Task Graph Oriented Mobile Crowdsourcing}},
+  journal   = {IEEE TMC},
+  year      = {2022},
+  note      = {CrowdOS algorithm: CompactDAG}
+}
+
+@article{han2023_onlinemultiskill,
+  author    = {Lei Han and Zhiwen Yu and Zhiyong Yu and Liang Wang and Houchun Yin and Bin Guo},
+  title     = {{Online Organizing Large-Scale Heterogeneous Tasks and Multi-Skilled Participants in Mobile Crowdsensing}},
+  journal   = {IEEE TMC},
+  year      = {2023},
+  note      = {CrowdOS algorithm: OnlineMultiSkill}
+}
+
+@article{wang2023_robustta,
+  author    = {Liang Wang and Zhiwen Yu and Kaishun Wu and Dingqi Yang and En Wang and Tian Wang and Yihan Mei and Bin Guo},
+  title     = {{Towards Robust Task Assignment in Mobile Crowdsensing Systems}},
+  journal   = {IEEE TMC},
+  year      = {2023},
+  note      = {CrowdOS algorithm: RobustTA}
+}
+
+@inproceedings{liu2016_taskme,
+  author    = {Yan Liu and Bin Guo and Yang Wang and Wenle Wu and Zhiwen Yu and Daqing Zhang},
+  title     = {{TaskMe: Multi-Task Allocation in Mobile Crowd Sensing}},
+  booktitle = {ACM UbiComp},
+  year      = {2016},
+  note      = {CrowdOS algorithm: TaskMe}
+}
+
+@article{wang2023_privacytruthfulauction,
+  author    = {Zhibo Wang and Jingxin Li and Jiahui Hu and Ju Ren and Qian Wang and Zhetao Li and Yanjun Li},
+  title     = {{Towards Privacy-Driven Truthful Incentives for Mobile Crowdsensing Under Untrusted Platform}},
+  journal   = {IEEE TMC},
+  year      = {2023},
+  note      = {CrowdOS algorithm: PrivacyTruthfulAuction}
 }
 ```
-3. 你需要按照你的意愿创建任务类，你应该实现 _Task_ 接口或直接继承 _AbstractTask_ 类或我们提供的任何其他任务类。
-```java
-import cn.crowdos.kernel.constraint.Constraint;
-import cn.crowdos.kernel.resource.SimpleTask;
 
-import java.util.List;
+---
 
+## 文档索引、社区与开源协议
 
-public class Task extends SimpleTask {
-    private int taskId;
-
-    public Task(List<Constraint> constraints, TaskDistributionType taskDistributionType) {
-        super(constraints, taskDistributionType);
-    }
-    
-    // ...
-}
-```
-4. 为了使用CrowdOS内核提供的功能，你应该首先注册参与者并提交任务。
-```
-// use 
-crowdKernelComponent.getKernel().registerParticipant(user);
-// and
-crowdKernelComponent.getKernel().submitTask(task);
-```
-5. 做你想做的一切。
-
-这是一个由CrowdOS驱动的Springboot应用程序的简单演示（[CrowdOS-demo](https://github.com/loyx/CrowdOS-demo)）。和[WeSense]()是一个实际运行的应用程序，它是基于CrowdOS的，你可以从安卓和IOS的应用程序商店中下载它。
-
-## 获得帮助
-如果你在使用CrowdOS时遇到任何问题，以下内容可能对你有帮助。
-- 访问我们的网站[www.crowdos.cn](https://www.crowdos.cn/)。
-- 查看[参考文档](https://crowdos.cn/crowdos_doc/public/apidocs/)。
-- 或者给我们发电子邮件。_crowdos_nwpu@163.com_
-
-
-## 报告问题
-CrowdOS使用GitHub的集成问题跟踪系统来记录bug和功能请求。
-如果你想提出一个问题，请遵循以下建议。
-- 在你记录一个bug之前，请搜索问题追踪器，看看是否有人已经报告了这个问题。
-- 如果该问题还不存在，请创建一个新的问题。
-- 请在问题报告中提供尽可能多的信息。我们希望知道CrowdOS的版本。
-  操作系统，以及你所使用的JVM版本。
-- 如果你需要粘贴代码或包括堆栈跟踪，请使用Markdown。````在你的文本前后都要转义。
-- 如果可能的话，尝试创建一个测试案例或项目来复制这个问题，并将其附加到问题中。
-## 模块
-**注：CrowdOS 2.0 已完整实现 `kernel`、`ALGO`、`DataService`、`SimulationSystem`、`crowdos-spring-boot-starter`、`crowdos-cli`、`crowdos-server` 与 `crowdos-plugin` 八大核心组件（支持 Java 8 + Maven 3.6+）。**
-### Kernel
-CrowdOS目标在于提升群智应用的构建效率，降低群智应用的使用门槛。目前CrowdOS使用CrowdOS Kernel和SpringBoot等Web框架快速开发基于群智感知功能的群智APP。一个使用CrowdOS Kernel开发的群智APP的框架图如下：  
-![img1-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img1-1.png)
-#### Kernel.constriaint与Kernel.resource
-##### 1、设计逻辑
-群智感知应用中关键的两个因素是任务与完成任务的参与者。在CrowdOS Kernel中任务被定义为包含一组**约束**（constraint包）条件的开发者自定义**任务**（resource包），参与者为包含一组能力的开发者自定义**参与者**（resource包）。
-任务Task（实际情况为实现Task接口的程序员自定义实体类）通过方法canAssignTo()，检测该任务能否分配给某个参与者Participant（实际情况为实现Participant接口的程序员自定义实体类）。
-每一个约束（实际情况为实现Constraint接口的程序员自定义实体类）通过方法satisfy()，检测某条件（实际情况为实现Condition接口的程序员自义定的实体类）是否满足自身要求。
-任务能否分配给某个参与者的充分必要条件为：任务的所有约束（Constraint）条件都要被该参与者所具备的能力（Ability）满足（在目前的术语中，参与者的能力（Ability）与满足约束的条件（Condition）是同一个意思）。在具体实现中，方法canAssignTo()会做两个检查：
-- 检查对于任务要求的某约束类型，该参与者是否具体满足该类型约束的能力。例如，任务要求在某一区域执行任务，此时需要坚持参与者是否提供了自己的GPS信息。
-- 检查参与者所具有的某个能力，是否是能满足该约束的条件。例如，检查参与者的GPS位置信息是否在任务要求的范围内。
-设计逻辑图如下所示:  
-![img2-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img2-1.png)
-##### 2、设计模式
-constraint包与resource包中的类实现了一种Double Dispatch模式（双分派的另一个常用的实现是Visitor模式）。同时使用了一些反射技术优化了代码实现。具体类图如下：  
-![img3-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img3-1.png)
-##### 3、其他内容
-constraint包中包含了构建任务的Constraint接口和构建参与者的Condition接口，并且提供了一部分实现简单实现。此外，在constraint.wrapper包中，提供了基础类型的Condition版本（此处的逻辑与JAVA包装类相同）。  
-![img5-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img5-1.png)  
-resource包中除过关键的Task和Participant接口外，还提供了对应的Abstract Class分别为AbstractTask和AbstractParticipant。当程序员开发自定义任务和参与者时，只要继承对应的抽象基类，而不必从实现基础接口开始（此处的设计逻辑与JAVA Container部分设计思路相同）。此外还提供了一些示例性的实体类。  
-![img4-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img4-1.png)
-#### Kernel.system
-##### 1、设计逻辑
-system包中的SystemResourceCollection管理了系统中的所有实体。目前，系统实体包括TaskPool、ParticipantPool、AlgoContainer和Schedule。系统实体需要继承Resource接口，实现getHandler()方法。出于对系统实体的保护，所有访问系统实体的操作都应该通过getHandler()方法，该方法返回某一个具体实体的处理句柄。其他包在访问系统实体时，必须通过实体句柄。系统实体句柄SystemResourceHandler<T>提供了两类访问方式：
-- T getResourceView()：访问该实体的不可更改视图；
-- T getResource()：访问该实体本身。
-system包对其他包（或代码）做出了一个约定：当其他包（或其他代码）使用getResourceView()时，system包保证系统功能正常（例如，调度系统、任务池管理、参与者池管理等）；当使用getResource()时，system包不提供该保证。
-基于system包提供的保证，其他包可以放心的通过系统实体句柄实现自己的功能。例如，在algorithms包中，算法的实现需要访问系统实体的各项信息，因此该包中所有操作仅可使用getResourceView()。
-##### 2、设计模式
-system包实现了一种类似于迭代模式的保证。具体的UML类图如下：  
-![img6-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img6-1.png)
-#### Kernel.algorithms
-##### 1、设计逻辑
-algorithms包定义了系统中所使用的群智感知相关算法，目前提供了任务分配、任务推荐和参与者选择算法接口。algorithms包实现了算法与系统流程的解耦。在实现algorithms包中算法的过程中，基于system包提供的保证，可以解耦算法流程与系统流程，确保系统流程的稳定运行。
-##### 2、设计模式
-algorithms包涉及的设计模式主要有两种，分别为：
-- algorithms自身使用了工程模式。每一类算法工厂产出一类特定的算法实现。目前每个算法工厂需要分别实现任务分配、任务推荐和参与者选择算法；
-- algorithms与Scheduler交互时，algorithms以模板模式的形式嵌入Scheduler。
-algorithms包的UML类图如下：  
-![img7-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img7-1.png)
-##### 3、算法说明
-algorithms包中提供了四种经典的任务分配算法，分别为T_Most、PT_Most、T_Random、GGA_I。四种算法对应的算法工厂均继承自算法适配器AlgoFactoryAdapter，每种算法都可支持但任务分配和多任务分配。
-接口AlgoFactory定义了内核中使用的所有算法的接口，目前定义了三个功能：  
-![img8-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img8-1.png)
-算法适配器AlgoFactoryAdapter实现接口AlgoFactory，为系统提供了默认任务分配、任务推荐和参与者选择算法，若不进行算法选择，则系统提供其中的默认算法实现，具体算法的接入可通过继承算法适配器AlgoFactoryAdapter或空间距离矩阵工厂基类AbstractDistanceMatrixAlgoFactory实现。
-
-##### 4、插件化扩展（动态注册与 Java SPI）
-- **运行时动态注册**：调用 `kernel.registerAlgoFactory(name, factory)` 注册自定义算法，通过 `kernel.getRegisteredAlgorithms()` 查询全部可用算法并调用 `kernel.algoSelect(name)` 热切换；
-- **Java SPI 自动发现**：外部模块只需实现 `cn.crowdos.kernel.algorithms.AlgoFactoryProvider` 并在 `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` 中声明，内核初始化时将自动加载；
-- **`@ability` 注解自动反射**：继承 `AbstractParticipant` 并在 `Condition` 字段标注 `@ability` 即可自动支持能力查询。
-- 详细扩展示例请参阅 [插件与扩展开发指南](docs/PLUGIN_GUIDE.md)。
-#### CrowdKernel系统接口与实现
-##### 1、1.CrowdKernel接口
-接口CrowdKernel定义了程序员与内核功能交互的接口。目前CrowdKernel定义了如下功能：  
-![img9-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img9-1.png)
-### ALGO（`crowdos-aaas` — 顶刊论文算法库与算法即服务）
-已内置并基于 Java SPI 自动注册 **6 项西工大群智计算顶刊/顶会论文算法**（均附 `@PaperReference` 元数据，开箱即用）：
-
-| 算法注册名（SPI） | 对应代表论文与出处 | 核心能力 |
-|---|---|---|
-| `STCorrelatedMTA` | Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu (*IEEE TMC 2019*) | 时空相关性两阶段异构多任务分配与质量-预算局部优化 |
-| `CompactDAG` | Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang (*IEEE TMC 2022*) | 基于 `DependenceConstraint` 的 DAG 任务图拓扑分层与紧凑调度 |
-| `OnlineMultiSkill` | Lei Han, Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo (*IEEE TMC 2023*) | 在线到达异构多技能任务匹配与最小协作团队组建 |
-| `RobustTA` | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | 工人履约不确定性下的次模可靠度冗余鲁棒分配 |
-| `TaskMe` | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | 同时实现参与者选择与 FPMT/MPMT 双模式多任务分配 |
-| `PrivacyTruthfulAuction` | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | 面向不可信平台的隐私保护单调反向拍卖与临界值真实定价 |
-
-同时提供 `AlgorithmCatalog` 算法目录查询与 Spring Boot REST 服务（`GET /api/v1/algorithms`、`POST /api/v1/assign`、`POST /api/v1/auction/settle`）。
-
-### DataService（`crowdos-dataservice` — TRO 任务结果质量优化与持久化）
-- **持久化仓储**：提供 `TaskRepository` / `ParticipantRepository` / `SubmissionRepository` 接口，自带线程安全内存实现与零外部数据库依赖的原子写 JSON 文件持久化实现；
-- **TRO 真值发现与质量评估**：内置 `MajorityVotingEvaluator`（分类多数投票）、`WeightedTruthDiscoveryEvaluator`（迭代加权真值发现）与 `OutlierFilteredMeanEvaluator`（Median+MAD / IQR 恶意离群过滤）；
-- **质量→信誉自动回流**：`QualityFeedbackService` 自动将质量分反馈给 `CredibilityBasedIncentive` 升降参与者信誉并派发 `KernelEventBus` 事件；
-- **传感器流水线**：`SensorPipelineService` 支持设备传感器数据校验、异常过滤与时间窗聚合统计。
-
-### SimulationSystem（`crowdos-simsys` — 离散仿真与多算法基准评测）
-- **场景生成与导入**：内置 `SyntheticScenarioGenerator`（含 `CAMPUS_MCS`、`MULTI_SKILL`、`DAG_WORKFLOW`、`ROBUST_STRESS`、`CLUSTERED_HOTSPOTS` 5 套确定性预设）、`CsvScenarioLoader` 与 `JsonScenarioIO`；
-- **离散时间步仿真**：`SimulationEngine` 统一通过 `CrowdKernel` 与 SPI 驱动全部算法，支持动态到达/超时、DAG 依赖解锁、蒙特卡洛工人履约爽约模拟，并可接入 `DataService` TRO 评估真值 MAE；
-- **一键基准对比与导出**：`BenchmarkRunner` + `ReportExporter` 支持横向评测全部 11 个内置与论文算法，一键导出论文级 Markdown / CSV / JSON 对比报告。
-
-### CrowdOS Spring Boot Starter、CLI / Agent 与 AI 插件生态
-- **`crowdos-spring-boot-starter`**：Spring Boot 2.x 零配置自动装配 Starter（通过 `crowdos.*` 配置默认算法、内存/JSON 持久化仓储与可选模块）及第三方 SPI 插件辅助工具 `CrowdOSPluginSupport`。
-- **`crowdos-cli`**（可执行 Fat JAR：`crowdos-cli/target/crowdos-cli-1.0.4.jar`，配 `crowdos-cli/bin/crowdos.cmd` / `crowdos` 启动脚本）：
-  - **确定性命令行**：支持 `algo list --papers`、`sim generate`、`task assign`、`sim benchmark`、`data quality` 与 `plugin scaffold`（一键生成外部 SPI 插件工程）；
-  - **交互式智能体（`crowdos agent`）**：支持离线中英文意图规划或对接任意 OpenAI 兼容模型，并借鉴团队 **AAMAS 2026 *MeCo*** 论文思想内置 `TaskMemoStore` 相似任务记忆复用；
-  - **Stdio MCP Server（`crowdos mcp`）**：暴露 6 个标准 JSON-RPC 2.0 MCP 工具供外部 AI 客户端调用。
-- **`crowdos-server`（开箱即用的实时群智感知系统）**：单 Fat JAR 内嵌 Spring Boot 服务端（`crowdos-server/target/crowdos-server-1.0.4.jar`，附 `crowdos-server/bin/start-server.{cmd,sh}`、`Dockerfile` 与 `docker-compose.yml`）：
-  - **全生命周期实时调度与重启恢复**：提供完整 `/api/v1/*` REST、`/api/v1/events/stream` SSE 实时推流与 `/api/v1/openapi.json`，兼容全部 11 种内置及顶刊算法，并以原子 JSON 文件持久化状态、重启自动恢复。
-  - **零构建双角色 Web 端**：内嵌调度中心控制台大屏（`/`，含 4 步交互引导与一键演示、2D 空间画布 + 可选西工大 OSM 真实地图、TRO 质检与信誉榜、11 算法 SVG 对比实验室、Web AI 助手）与手机/浏览器采集端（`/worker`，含 SSE 实时收单与麦克风 dB 采样）。
-  - **虚实混合人群引擎**：支持一键加载 5 套演示预设、注入带可靠度与恶意比例的虚拟工人并按步推进，与真实浏览器参与者同台协同运行。
-- **`crowdos-plugin`**：标准 Antigravity / AI Agent 插件包（含 `plugin.json`、`mcp_config.json`、`skills/crowdos/SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md` 与一键安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md)。
-
-
-## 引导
-[www.crowdos.cn](https://www.crowdos.cn/)网站包含了CrowdOS的一些细节信息。
-## 许可证
-CrowdOS项目是根据[Apache License](https://www.apache.org/licenses/LICENSE-2.0)的2.0版本发布的。
+- **专题文档**：
+  - [真实公开数据集与可复现科研实验指南](docs/DATASETS_GUIDE.md)
+  - [校园外场真机多模态实采部署手册](docs/FIELD_DEPLOY_GUIDE.md)
+  - [Java SPI 算法插件与扩展开发指南](docs/PLUGIN_GUIDE.md)
+  - [AI Agent 与 11 工具 MCP 插件包说明](crowdos-plugin/README.md)
+  - [贡献指南](CONTRIBUTING.md)
+- **官网与 API 参考**：[www.crowdos.cn](https://www.crowdos.cn/) · [Javadoc 参考文档](https://crowdos.cn/crowdos_doc/public/apidocs/)
+- **联系与问题反馈**：发送邮件至 `crowdos_nwpu@163.com`，或在 [GitHub Issues](https://github.com/crowdosNWPU/CrowdOS/issues) 提交问题（建议附带 CrowdOS 版本、操作系统及 JDK 版本）。
+- **开放原子开源基金会**：CrowdOS 已加入开放原子开源基金会，项目地址：[https://atomgit.com/transcend/CrowdOS](https://atomgit.com/transcend/CrowdOS)。
+- **开源许可证**：基于 [Apache License 2.0](LICENSE) 发布。

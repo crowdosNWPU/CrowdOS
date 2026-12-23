@@ -12,3 +12,7 @@ target/
 
 ### CrowdOS Server Runtime Data ###
 crowdos-runtime-data/
+
+### CrowdOS Local Release Output ###
+dist/
+
