@@ -54,6 +54,7 @@ public class LiveTaskView {
     private Double minSensingRadius;
     private Double minPayloadCapacity;
     private Double requiredRange;
+    private List<MediaItemView> mediaAttachments = new ArrayList<>();
 
     public LiveTaskView() {
     }
@@ -274,5 +275,15 @@ public class LiveTaskView {
 
     public void setRequiredRange(Double requiredRange) {
         this.requiredRange = requiredRange;
+    }
+
+    public List<MediaItemView> getMediaAttachments() {
+        return mediaAttachments;
+    }
+
+    public void setMediaAttachments(List<MediaItemView> mediaAttachments) {
+        this.mediaAttachments = mediaAttachments == null
+                ? new ArrayList<MediaItemView>()
+                : new ArrayList<>(mediaAttachments);
     }
 }

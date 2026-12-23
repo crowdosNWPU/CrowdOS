@@ -64,6 +64,7 @@ import cn.crowdos.server.model.IncentiveMechanismSummary;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.ParticipantPrivacyOverlay;
@@ -184,6 +185,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private final SseEventHub sseEventHub;
     private final RuntimeStateStore stateStore;
     private final CrowdOSProperties properties;
+    private final FieldDeploymentService fieldDeploymentService;
 
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long startedAtMillis = System.currentTimeMillis();
@@ -213,7 +215,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             ObjectProvider<DatasetRegistry> datasetRegistryProvider,
             SseEventHub sseEventHub,
             RuntimeStateStore stateStore,
-            ObjectProvider<CrowdOSProperties> propertiesProvider) {
+            ObjectProvider<CrowdOSProperties> propertiesProvider,
+            ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider) {
         this(
                 kernel,
                 algorithmCatalogProvider == null ? null : algorithmCatalogProvider.getIfAvailable(),
@@ -224,7 +227,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 datasetRegistryProvider == null ? null : datasetRegistryProvider.getIfAvailable(),
                 sseEventHub,
                 stateStore,
-                propertiesProvider == null ? null : propertiesProvider.getIfAvailable()
+                propertiesProvider == null ? null : propertiesProvider.getIfAvailable(),
+                fieldDeploymentServiceProvider == null ? null : fieldDeploymentServiceProvider.getIfAvailable()
         );
     }
 
@@ -248,7 +252,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 null,
                 sseEventHub,
                 stateStore,
-                properties
+                properties,
+                null
         );
     }
 
@@ -263,6 +268,33 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             SseEventHub sseEventHub,
             RuntimeStateStore stateStore,
             CrowdOSProperties properties) {
+        this(
+                kernel,
+                algorithmCatalog,
+                evaluatorRegistry,
+                qualityFeedbackService,
+                sensorPipelineService,
+                benchmarkRunner,
+                datasetRegistry,
+                sseEventHub,
+                stateStore,
+                properties,
+                null
+        );
+    }
+
+    public LiveCrowdServiceImpl(
+            CrowdKernel kernel,
+            AlgorithmCatalog algorithmCatalog,
+            QualityEvaluatorRegistry evaluatorRegistry,
+            QualityFeedbackService qualityFeedbackService,
+            SensorPipelineService sensorPipelineService,
+            BenchmarkRunner benchmarkRunner,
+            DatasetRegistry datasetRegistry,
+            SseEventHub sseEventHub,
+            RuntimeStateStore stateStore,
+            CrowdOSProperties properties,
+            FieldDeploymentService fieldDeploymentService) {
         if (kernel == null) {
             throw new IllegalArgumentException("CrowdKernel must not be null");
         }
@@ -279,6 +311,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         this.sseEventHub = sseEventHub != null ? sseEventHub : new SseEventHubImpl();
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         this.properties = properties;
+        this.fieldDeploymentService = fieldDeploymentService;
 
         recoverFromDisk();
     }
@@ -309,7 +342,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         try {
             List<LiveTaskView> result = new ArrayList<>(tasksById.size());
             for (LiveTask task : tasksById.values()) {
-                result.add(task.toView());
+                result.add(toTaskViewLocked(task));
             }
             return result;
         } finally {
@@ -321,7 +354,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public LiveTaskView getTask(String taskId) {
         lock.readLock().lock();
         try {
-            return requireTaskLocked(taskId).toView();
+            return toTaskViewLocked(requireTaskLocked(taskId));
         } finally {
             lock.readLock().unlock();
         }
@@ -392,7 +425,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             kernel.submitTask(task);
             persistLocked();
 
-            createdView = task.toView();
+            createdView = toTaskViewLocked(task);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("taskId", taskId);
             data.put("title", task.getTitle());
@@ -1236,7 +1269,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             for (String taskId : participant.getAssignedTaskIds()) {
                 LiveTask task = tasksById.get(taskId);
                 if (task != null) {
-                    assignedTasks.add(task.toView());
+                    assignedTasks.add(toTaskViewLocked(task));
                 }
             }
             response.setAssignedTasks(assignedTasks);
@@ -1273,10 +1306,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         if (request.getParticipantId() == null || request.getParticipantId().trim().isEmpty()) {
             throw new IllegalArgumentException("participantId must not be null or blank");
         }
+        boolean hasMedia = request.getMediaId() != null && !request.getMediaId().trim().isEmpty();
         if (request.getNumericValue() == null
                 && (request.getCategoryValue() == null || request.getCategoryValue().trim().isEmpty())
-                && (request.getPayload() == null || request.getPayload().trim().isEmpty())) {
-            throw new IllegalArgumentException("Submission must provide numericValue, categoryValue, or payload");
+                && (request.getPayload() == null || request.getPayload().trim().isEmpty())
+                && !hasMedia) {
+            throw new IllegalArgumentException(
+                    "Submission must provide numericValue, categoryValue, payload, or mediaId"
+            );
         }
 
         SubmissionAckResponse ack;
@@ -1304,13 +1341,33 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             throw new IllegalArgumentException("numericValue must be finite");
         }
 
+        MediaItemView attachedMedia = null;
+        if (request.getMediaId() != null && !request.getMediaId().trim().isEmpty()) {
+            if (fieldDeploymentService == null) {
+                throw new IllegalStateException("FieldDeploymentService is not available for media attachments");
+            }
+            attachedMedia = fieldDeploymentService.attachMediaToTask(
+                    request.getMediaId().trim(),
+                    task.getId(),
+                    participant.getId()
+            );
+        }
+
+        String effectivePayload = request.getPayload();
+        if ((effectivePayload == null || effectivePayload.trim().isEmpty())
+                && request.getNumericValue() == null
+                && (request.getCategoryValue() == null || request.getCategoryValue().trim().isEmpty())
+                && attachedMedia != null) {
+            effectivePayload = "media:" + attachedMedia.getId();
+        }
+
         long now = System.currentTimeMillis();
         TaskSubmission submission = new TaskSubmission(
                 task.getId(),
                 participant.getId(),
                 request.getNumericValue(),
                 request.getCategoryValue(),
-                request.getPayload(),
+                effectivePayload,
                 now
         );
 
@@ -1341,6 +1398,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         subData.put("numericValue", submission.getNumericValue());
         subData.put("categoryValue", submission.getCategoryValue());
         subData.put("taskSubmissionCount", Integer.valueOf(bucket.size()));
+        if (attachedMedia != null) {
+            subData.put("mediaId", attachedMedia.getId());
+            subData.put("mediaUrl", attachedMedia.getUrl());
+        }
         events.add(buildEvent(
                 "SUBMISSION_RECEIVED",
                 "Submission received from " + participant.getId() + " for task " + task.getId()
@@ -1351,9 +1412,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         SubmissionAckResponse ack = new SubmissionAckResponse();
         ack.setSubmission(copySubmission(submission));
         ack.setTaskSubmissionCount(bucket.size());
+        ack.setMedia(attachedMedia);
 
         boolean autoEval = request.getAutoEvaluate() == null || request.getAutoEvaluate().booleanValue();
-        if (autoEval && bucket.size() >= task.getMinSubmissions() && !"COMPLETED".equals(task.getLiveStatus())) {
+        if (autoEval
+                && bucket.size() >= task.getMinSubmissions()
+                && !"COMPLETED".equals(task.getLiveStatus())
+                && hasEvaluableValues(bucket)) {
             String method = (request.getEvaluationMethod() == null || request.getEvaluationMethod().trim().isEmpty())
                     ? "truth-discovery"
                     : request.getEvaluationMethod().trim();
@@ -1419,6 +1484,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         lock.writeLock().lock();
         try {
             clearLiveStateLocked();
+            if (fieldDeploymentService != null) {
+                fieldDeploymentService.clearAllFieldData();
+            }
             sensorPipelineService.clearAll();
             sseEventHub.clearHistory();
             stateStore.clear(kernel.getActiveAlgorithm());
@@ -2209,6 +2277,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         try {
             if (clearExisting) {
                 clearLiveStateLocked();
+                if (fieldDeploymentService != null) {
+                    fieldDeploymentService.clearAllFieldData();
+                }
             }
 
             java.util.Random maliciousRng = new java.util.Random(seed ^ 0x51A7BEEFL);
@@ -2513,6 +2584,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     if (movedDist > 0.0) {
                         worker.consumeEnergy(movedDist);
                         movedWorkers++;
+                        if (fieldDeploymentService != null) {
+                            fieldDeploymentService.recordInternalTrajectoryPoint(
+                                    worker.getId(),
+                                    worker.getX(),
+                                    worker.getY(),
+                                    Double.valueOf(worker.getSpeed()),
+                                    "HYBRID_STEP"
+                            );
+                        }
                     }
                 }
 
@@ -2780,6 +2860,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 kernel.algoSelect(savedAlgo.trim());
             }
 
+            if (fieldDeploymentService != null) {
+                fieldDeploymentService.restoreFieldData(
+                        persisted.getMediaItems(),
+                        persisted.getTrajectories()
+                );
+            }
+
             LOGGER.info(
                     "Recovered CrowdOS runtime state: {} tasks, {} participants, {} assignments, activeAlgorithm={}",
                     tasksById.size(),
@@ -2836,8 +2923,21 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
         state.setSubmissions(allSubs);
         state.setCompletedSubmissionsByParticipant(new LinkedHashMap<>(completedSubmissionsByParticipant));
+        if (fieldDeploymentService != null) {
+            state.setMediaItems(fieldDeploymentService.snapshotMediaMetadata());
+            state.setTrajectories(fieldDeploymentService.snapshotTrajectories());
+        }
 
         stateStore.save(state);
+    }
+
+    void persistCurrentState() {
+        lock.readLock().lock();
+        try {
+            persistLocked();
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     private void clearLiveStateLocked() {
@@ -2928,7 +3028,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         String storageType = (properties != null && properties.getStorageType() != null)
                 ? properties.getStorageType().name()
-                : (stateStore.isEnabled() ? "JSON" : "MEMORY");
+                : (stateStore.getStorageType() != null
+                        ? stateStore.getStorageType().name()
+                        : (stateStore.isEnabled() ? "JSON" : "MEMORY"));
         health.setStorageType(storageType);
         health.setStorageDir(stateStore.isEnabled()
                 ? stateStore.getStorageDirString()
@@ -2944,7 +3046,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         List<LiveTaskView> taskViews = new ArrayList<>(tasksById.size());
         for (LiveTask task : tasksById.values()) {
-            taskViews.add(task.toView());
+            taskViews.add(toTaskViewLocked(task));
         }
         snapshot.setTasks(taskViews);
 
@@ -3494,6 +3596,32 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             default:
                 return Arrays.asList(Double.valueOf(10.0), Double.valueOf(20.0), Double.valueOf(30.0));
         }
+    }
+
+    private LiveTaskView toTaskViewLocked(LiveTask task) {
+        LiveTaskView view = task.toView();
+        if (fieldDeploymentService != null) {
+            view.setMediaAttachments(fieldDeploymentService.getMediaForTask(task.getId()));
+        }
+        return view;
+    }
+
+    private static boolean hasEvaluableValues(List<TaskSubmission> submissions) {
+        if (submissions == null || submissions.isEmpty()) {
+            return false;
+        }
+        for (TaskSubmission sub : submissions) {
+            if (sub == null) {
+                continue;
+            }
+            if (sub.getNumericValue() != null && Double.isFinite(sub.getNumericValue().doubleValue())) {
+                return true;
+            }
+            if (sub.hasCategoryValue()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private LiveParticipantView toParticipantViewLocked(LiveParticipant participant) {

@@ -2412,4 +2412,366 @@ html, body {
 
 .help-icon.cyan { background: #0891b2; }
 
+/* ================= Milestone 6: Offline QR, Multimodal Media Lightbox, Trajectories & Passcode Auth ================= */
+input[type="password"] {
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+input[type="password"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Spatial Legend Swatches for M6 */
+.swatch.traj-line {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(56, 189, 248, 0.35), #38bdf8, #34d399);
+}
+
+.swatch.heatmap-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(239, 68, 68, 0.95) 0%, rgba(249, 115, 22, 0.72) 52%, rgba(250, 204, 21, 0.15) 100%);
+}
+
+/* Offline LAN QR Modal */
+.modal-card-qr {
+    max-width: 720px;
+}
+
+.qr-modal-body {
+    gap: 12px;
+}
+
+.qr-status-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.qr-http-tip {
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--amber-soft);
+    border: 1px solid rgba(251, 191, 36, 0.38);
+    color: var(--text-primary);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.qr-http-tip strong {
+    color: var(--amber);
+}
+
+.qr-http-tip code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-surface);
+    color: var(--accent);
+}
+
+.qr-layout-grid {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.qr-preview-pane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.qr-svg-frame {
+    width: 240px;
+    height: 240px;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    background: #ffffff;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.qr-svg-frame svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    shape-rendering: crispEdges;
+}
+
+.qr-svg-meta {
+    text-align: center;
+}
+
+.qr-controls-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    min-width: 0;
+}
+
+.qr-passcode-row {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+}
+
+.qr-passcode-row code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent);
+}
+
+.qr-url-preview-box {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px dashed var(--border-strong);
+}
+
+.qr-resolved-url {
+    font-size: 12px;
+    color: var(--accent);
+    word-break: break-all;
+    line-height: 1.45;
+}
+
+.qr-btn-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+/* Multimodal Task & Event Photo Thumbnails */
+.task-media-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+}
+
+.task-media-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.task-media-grid {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.media-thumb-btn {
+    position: relative;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+    overflow: hidden;
+    cursor: pointer;
+    width: 78px;
+    height: 62px;
+    flex-shrink: 0;
+    transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.media-thumb-btn:hover {
+    transform: translateY(-1px);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.media-thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.media-thumb-cap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 1px 4px;
+    background: rgba(15, 23, 42, 0.78);
+    color: #f8fafc;
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+
+.event-media-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font-family: inherit;
+    max-width: 100%;
+    transition: border-color var(--transition), background var(--transition);
+}
+
+.event-media-preview:hover {
+    border-color: var(--accent);
+    background: var(--bg-elevated);
+}
+
+.event-media-thumb {
+    width: 54px;
+    height: 42px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
+}
+
+.event-media-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 11.5px;
+}
+
+.event-media-info strong {
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Event Card Accents for M6 */
+.event-card.ev-media {
+    border-left-color: #06b6d4;
+}
+
+.event-card.ev-traj {
+    border-left-color: #34d399;
+}
+
+/* Multimodal Lightbox Modal */
+.modal-card-lightbox {
+    max-width: 760px;
+}
+
+.lightbox-body {
+    gap: 12px;
+}
+
+.lightbox-stage {
+    width: 100%;
+    min-height: 200px;
+    max-height: 56vh;
+    border-radius: var(--radius-md);
+    background: var(--bg-canvas);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 8px;
+}
+
+.lightbox-stage img {
+    max-width: 100%;
+    max-height: 54vh;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    display: block;
+}
+
+.lightbox-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.lightbox-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+    min-width: 0;
+}
+
+.lightbox-meta-item strong {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Passcode Auth Lock Modal */
+.modal-card-auth {
+    max-width: 440px;
+}
+
+.auth-lock-error {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--rose-soft);
+    border: 1px solid rgba(251, 113, 133, 0.45);
+    color: var(--rose);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+@media (max-width: 720px) {
+    .qr-layout-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .qr-preview-pane {
+        justify-self: center;
+    }
+
+    .lightbox-meta-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+
 

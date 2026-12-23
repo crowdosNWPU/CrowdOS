@@ -77,6 +77,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Hybrid Simulation", "Hybrid human/virtual crowd presets, worker spawning, and stepping"));
         tags.add(tag("Datasets & Experiments", "Real-world dataset samples/import and multi-seed parameter sensitivity sweeps"));
         tags.add(tag("Privacy & Incentives", "Geo-Indistinguishability location privacy controls, tradeoff curves, and IR/IC game-theoretic audits"));
+        tags.add(tag("Field Deployment & Multimodal", "LAN network discovery, field passcode status, multimodal photo upload/retrieval, and GPS/simulated trajectories"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded MeCo AI assistant"));
         return tags;
     }
@@ -111,6 +112,83 @@ final class OpenApiSpecBuilder {
                 "get", operation("System", "getOpenApiSpec", "Get OpenAPI 3.0.3 specification for all /api/v1/* routes",
                         null, null,
                         responses("200", jsonResponse("OpenAPI 3.0.3 JSON document", objectSchema())))
+        ));
+
+        // Field Deployment & Multimodal endpoints (Milestone 6)
+        paths.put("/api/v1/system/network-info", pathItem(
+                "get", operation("Field Deployment & Multimodal", "getNetworkInfo",
+                        "Detect active LAN IPv4 interfaces and build recommended HTTP/HTTPS worker onboarding URLs",
+                        null, null,
+                        responses("200", jsonResponse("Network discovery info", schemaRef("NetworkInfoResponse"))))
+        ));
+        paths.put("/api/v1/auth/status", pathItem(
+                "get", operation("Field Deployment & Multimodal", "getAuthStatus",
+                        "Check whether field passcode protection is active and whether the caller is authenticated",
+                        Collections.singletonList(
+                                queryParam("passcode", "Optional field passcode query parameter", "string", false)),
+                        null,
+                        responses("200", jsonResponse("Passcode authentication status", schemaRef("AuthStatusResponse"))))
+        ));
+        paths.put("/api/v1/media/upload", pathItem(
+                "post", operation("Field Deployment & Multimodal", "uploadMedia",
+                        "Upload a Base64-encoded compressed field photo (image/jpeg, image/png, image/webp <= 512 KB)",
+                        null, jsonRequestBody(schemaRef("MediaUploadRequest"), true),
+                        responses(
+                                "201", jsonResponse("Stored media metadata", schemaRef("MediaItemView")),
+                                "400", errorResponse("Invalid MIME type, Base64 payload, or size limit exceeded")))
+        ));
+        paths.put("/api/v1/media", pathItem(
+                "get", operation("Field Deployment & Multimodal", "listMedia",
+                        "List uploaded media metadata in reverse chronological order with optional task/participant filters",
+                        Arrays.asList(
+                                queryParam("taskId", "Optional task identifier filter", "string", false),
+                                queryParam("participantId", "Optional participant identifier filter", "string", false),
+                                queryParam("limit", "Maximum items to return (default 50)", "integer", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Ordered list of media metadata", arrayOfRef("MediaItemView"))))
+        ));
+        paths.put("/api/v1/media/{id}", pathItem(
+                "get", operation("Field Deployment & Multimodal", "getMediaBytes",
+                        "Download raw binary image bytes for a stored media attachment",
+                        Arrays.asList(
+                                pathParam("id", "Media identifier"),
+                                queryParam("passcode", "Optional field passcode when auth is enabled", "string", false)
+                        ),
+                        null,
+                        responses(
+                                "200", binaryImageResponse("Raw image bytes with nosniff and cache headers"),
+                                "404", errorResponse("Media not found")))
+        ));
+
+        Map<String, Object> participantTrajectoryItem = new LinkedHashMap<>();
+        participantTrajectoryItem.put("post", operation("Field Deployment & Multimodal", "recordParticipantTrajectory",
+                "Record a GPS or simulated trajectory sample for a participant",
+                Collections.singletonList(pathParam("id", "Participant identifier")),
+                jsonRequestBody(schemaRef("TrajectoryPointRequest"), true),
+                responses(
+                        "201", jsonResponse("Trajectory point recorded", schemaRef("TrajectoryReportResponse")),
+                        "400", errorResponse("Invalid coordinates or trajectory payload"),
+                        "404", errorResponse("Participant not found"))));
+        participantTrajectoryItem.put("get", operation("Field Deployment & Multimodal", "getParticipantTrajectory",
+                "Retrieve recorded trajectory history for a single participant",
+                Arrays.asList(
+                        pathParam("id", "Participant identifier"),
+                        queryParam("limit", "Maximum recent trajectory points to return (default 200)", "integer", false)
+                ),
+                null,
+                responses(
+                        "200", jsonResponse("Participant trajectory history", schemaRef("ParticipantTrajectoryResponse")),
+                        "404", errorResponse("Participant not found"))));
+        paths.put("/api/v1/participants/{id}/trajectory", participantTrajectoryItem);
+
+        paths.put("/api/v1/trajectories", pathItem(
+                "get", operation("Field Deployment & Multimodal", "getAllTrajectories",
+                        "Retrieve recorded movement trajectories across all participants",
+                        Collections.singletonList(
+                                queryParam("limitPerParticipant", "Maximum recent points per participant (default 200)", "integer", false)),
+                        null,
+                        responses("200", jsonResponse("Aggregated participant trajectories", schemaRef("AllTrajectoriesResponse"))))
         ));
 
         // Task endpoints
@@ -474,7 +552,8 @@ final class OpenApiSpecBuilder {
                 prop("minSpeed", "number"),
                 prop("minSensingRadius", "number"),
                 prop("minPayloadCapacity", "number"),
-                prop("requiredRange", "number")
+                prop("requiredRange", "number"),
+                propArrayRef("mediaAttachments", "MediaItemView")
         ));
         schemas.put("CreateTaskRequest", objectWithProps(
                 prop("title", "string"),
@@ -495,7 +574,8 @@ final class OpenApiSpecBuilder {
                 prop("minSpeed", "number"),
                 prop("minSensingRadius", "number"),
                 prop("minPayloadCapacity", "number"),
-                prop("requiredRange", "number")
+                prop("requiredRange", "number"),
+                propArrayRef("mediaAttachments", "MediaItemView")
         ));
         schemas.put("DispatchRequest", objectWithProps(
                 propArray("taskIds", "string"),
@@ -530,13 +610,15 @@ final class OpenApiSpecBuilder {
                 prop("categoryValue", "string"),
                 prop("payload", "string"),
                 prop("autoEvaluate", "boolean"),
-                prop("evaluationMethod", "string")
+                prop("evaluationMethod", "string"),
+                prop("mediaId", "string")
         ));
         schemas.put("SubmissionAckResponse", objectWithProps(
                 prop("submission", "object"),
                 prop("taskSubmissionCount", "integer"),
                 prop("autoEvaluated", "boolean"),
-                propRef("evaluation", "EvaluateTaskResponse")
+                propRef("evaluation", "EvaluateTaskResponse"),
+                propRef("media", "MediaItemView")
         ));
         schemas.put("LiveParticipantView", objectWithProps(
                 prop("id", "string"),
@@ -837,6 +919,95 @@ final class OpenApiSpecBuilder {
                 propArrayRef("mechanisms", "IncentiveMechanismSummary"),
                 prop("svg", "string")
         ));
+        schemas.put("LanAddressInfo", objectWithProps(
+                prop("interfaceName", "string"),
+                prop("displayName", "string"),
+                prop("ip", "string"),
+                prop("recommended", "boolean"),
+                prop("workerUrl", "string"),
+                prop("consoleUrl", "string")
+        ));
+        schemas.put("NetworkInfoResponse", objectWithProps(
+                prop("scheme", "string"),
+                prop("port", "integer"),
+                prop("httpsEnabled", "boolean"),
+                prop("authEnabled", "boolean"),
+                prop("primaryIp", "string"),
+                propArrayRef("lanAddresses", "LanAddressInfo"),
+                prop("recommendedWorkerUrl", "string"),
+                prop("recommendedConsoleUrl", "string"),
+                prop("localhostWorkerUrl", "string")
+        ));
+        schemas.put("AuthStatusResponse", objectWithProps(
+                prop("enabled", "boolean"),
+                prop("authenticated", "boolean"),
+                prop("headerName", "string"),
+                prop("queryParamName", "string")
+        ));
+        schemas.put("MediaUploadRequest", objectWithProps(
+                prop("participantId", "string"),
+                prop("taskId", "string"),
+                prop("fileName", "string"),
+                prop("contentType", "string"),
+                prop("dataBase64", "string"),
+                prop("width", "integer"),
+                prop("height", "integer"),
+                prop("caption", "string")
+        ));
+        schemas.put("MediaItemView", objectWithProps(
+                prop("id", "string"),
+                prop("taskId", "string"),
+                prop("participantId", "string"),
+                prop("fileName", "string"),
+                prop("contentType", "string"),
+                prop("sizeBytes", "integer"),
+                prop("width", "integer"),
+                prop("height", "integer"),
+                prop("caption", "string"),
+                prop("createdAt", "integer"),
+                prop("url", "string")
+        ));
+        schemas.put("TrajectoryPoint", objectWithProps(
+                prop("participantId", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("lat", "number"),
+                prop("lng", "number"),
+                prop("accuracy", "number"),
+                prop("speed", "number"),
+                prop("source", "string"),
+                prop("timestamp", "integer")
+        ));
+        schemas.put("TrajectoryPointRequest", objectWithProps(
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("lat", "number"),
+                prop("lng", "number"),
+                prop("accuracy", "number"),
+                prop("speed", "number"),
+                prop("timestamp", "integer"),
+                prop("source", "string"),
+                prop("updateLocation", "boolean")
+        ));
+        schemas.put("TrajectoryReportResponse", objectWithProps(
+                prop("participantId", "string"),
+                propRef("point", "TrajectoryPoint"),
+                prop("totalPoints", "integer"),
+                propRef("participant", "LiveParticipantView")
+        ));
+        schemas.put("ParticipantTrajectoryResponse", objectWithProps(
+                prop("participantId", "string"),
+                prop("participantName", "string"),
+                prop("nodeType", "string"),
+                prop("kind", "string"),
+                prop("pointCount", "integer"),
+                propArrayRef("points", "TrajectoryPoint")
+        ));
+        schemas.put("AllTrajectoriesResponse", objectWithProps(
+                prop("totalParticipantsWithTrajectories", "integer"),
+                prop("totalPoints", "integer"),
+                propArrayRef("trajectories", "ParticipantTrajectoryResponse")
+        ));
 
         Map<String, Object> components = new LinkedHashMap<>();
         components.put("schemas", schemas);
@@ -927,6 +1098,20 @@ final class OpenApiSpecBuilder {
         media.put("schema", simpleType("string"));
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("text/event-stream", media);
+        resp.put("content", content);
+        return resp;
+    }
+
+    private static Map<String, Object> binaryImageResponse(String description) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("description", description);
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "string");
+        schema.put("format", "binary");
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("schema", schema);
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("image/*", media);
         resp.put("content", content);
         return resp;
     }

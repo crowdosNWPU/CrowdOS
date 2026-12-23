@@ -50,6 +50,8 @@ class CrowdOSPropertiesTest {
         assertTrue(properties.hasDefaultAlgorithm());
         assertEquals("DefaultAlgo", properties.getTrimmedDefaultAlgorithm());
         assertFalse(properties.isJsonStorage());
+        assertFalse(properties.isH2Storage());
+        assertFalse(properties.isPersistentStorage());
         assertEquals(Paths.get("crowdos-data"), properties.resolveStoragePath());
         assertDoesNotThrow(properties::validate);
     }
@@ -66,6 +68,8 @@ class CrowdOSPropertiesTest {
         assertTrue(properties.hasDefaultAlgorithm());
         assertEquals("STCorrelatedMTA", properties.getTrimmedDefaultAlgorithm());
         assertTrue(properties.isJsonStorage());
+        assertFalse(properties.isH2Storage());
+        assertTrue(properties.isPersistentStorage());
         assertEquals(Paths.get("/tmp/crowdos-store"), properties.resolveStoragePath());
         assertDoesNotThrow(properties::validate);
 
@@ -76,6 +80,31 @@ class CrowdOSPropertiesTest {
         properties.setDefaultAlgorithm(null);
         assertFalse(properties.hasDefaultAlgorithm());
         assertEquals("", properties.getTrimmedDefaultAlgorithm());
+    }
+
+    @Test
+    void h2StorageTypeSupportsHelpersAndRequiresNonBlankStorageDir() {
+        CrowdOSProperties properties = new CrowdOSProperties();
+        properties.setStorageType(CrowdOSProperties.StorageType.H2);
+        properties.setStorageDir("  ./crowdos-h2-data  ");
+
+        assertEquals(CrowdOSProperties.StorageType.H2, properties.getStorageType());
+        assertFalse(properties.isJsonStorage());
+        assertTrue(properties.isH2Storage());
+        assertTrue(properties.isPersistentStorage());
+        assertEquals(Paths.get("./crowdos-h2-data"), properties.resolveStoragePath());
+        assertDoesNotThrow(properties::validate);
+
+        CrowdOSProperties blankH2Dir = new CrowdOSProperties();
+        blankH2Dir.setStorageType(CrowdOSProperties.StorageType.H2);
+        blankH2Dir.setStorageDir("   ");
+        assertThrows(IllegalArgumentException.class, blankH2Dir::validate);
+        assertThrows(IllegalArgumentException.class, blankH2Dir::resolveStoragePath);
+
+        CrowdOSProperties nullH2Dir = new CrowdOSProperties();
+        nullH2Dir.setStorageType(CrowdOSProperties.StorageType.H2);
+        nullH2Dir.setStorageDir(null);
+        assertThrows(IllegalArgumentException.class, nullH2Dir::validate);
     }
 
     @Test
@@ -145,6 +174,18 @@ class CrowdOSPropertiesTest {
             assertTrue(propertyNames.contains("crowdos.bad-quality-threshold"));
             assertTrue(propertyNames.contains("crowdos.enable-event-logging"));
             assertEquals(7, propertyNames.size());
+
+            Set<String> storageHints = new HashSet<>();
+            for (JsonNode hint : root.get("hints")) {
+                if ("crowdos.storage-type".equals(hint.get("name").asText())) {
+                    for (JsonNode value : hint.get("values")) {
+                        storageHints.add(value.get("value").asText());
+                    }
+                }
+            }
+            assertTrue(storageHints.contains("MEMORY"));
+            assertTrue(storageHints.contains("JSON"));
+            assertTrue(storageHints.contains("H2"));
         }
     }
 }

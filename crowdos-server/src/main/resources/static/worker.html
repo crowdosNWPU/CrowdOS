@@ -18,6 +18,7 @@
             </div>
         </div>
         <div class="w-header-actions">
+            <span class="w-auth-pill hidden" id="wAuthPill" title="外场访问口令已解锁">🔓 已解锁</span>
             <span class="w-sse-pill" id="wSsePill" title="实时推送状态">
                 <i class="dot" id="wSseDot"></i><span id="wSseText">连接中</span>
             </span>
@@ -107,51 +108,56 @@
 
             <!-- Onboarding / Edit Form -->
             <form id="workerProfileForm" class="w-form">
-                <div class="w-grid-2">
-                    <div class="field">
-                        <label for="wNickname">你的昵称 *</label>
-                        <input type="text" id="wNickname" required placeholder="例如：西工大同学-01">
+                <div id="workerFormIdentityFields" class="w-form-section">
+                    <div class="w-grid-2">
+                        <div class="field">
+                            <label for="wNickname">你的昵称 *</label>
+                            <input type="text" id="wNickname" required placeholder="例如：西工大同学-01">
+                        </div>
+                        <div class="field">
+                            <label for="wBidCost">单次期望报酬（元）</label>
+                            <input type="number" id="wBidCost" step="0.5" min="0" value="12.0" required>
+                        </div>
                     </div>
-                    <div class="field">
-                        <label for="wBidCost">单次期望报酬（元）</label>
-                        <input type="number" id="wBidCost" step="0.5" min="0" value="12.0" required>
-                    </div>
-                </div>
 
-                <div class="field">
-                    <label>终端平台类型（可选，默认行人）</label>
-                    <div class="nodetype-picker" id="wNodeTypePicker" role="radiogroup" aria-label="选择终端平台类型">
-                        <button type="button" class="nodetype-btn active" data-node-type="HUMAN" aria-pressed="true">🚶 行人</button>
-                        <button type="button" class="nodetype-btn" data-node-type="UAV" aria-pressed="false">🚁 无人机</button>
-                        <button type="button" class="nodetype-btn" data-node-type="VEHICLE" aria-pressed="false">🚗 车载终端</button>
+                    <div class="field">
+                        <label>终端平台类型（可选，默认行人）</label>
+                        <div class="nodetype-picker" id="wNodeTypePicker" role="radiogroup" aria-label="选择终端平台类型">
+                            <button type="button" class="nodetype-btn active" data-node-type="HUMAN" aria-pressed="true">🚶 行人</button>
+                            <button type="button" class="nodetype-btn" data-node-type="UAV" aria-pressed="false">🚁 无人机</button>
+                            <button type="button" class="nodetype-btn" data-node-type="VEHICLE" aria-pressed="false">🚗 车载终端</button>
+                        </div>
+                        <span class="muted small" id="wNodeTypeHint">行人：默认续航 60 · 速度 15 · 感知半径 12 · 载重 2 kg</span>
                     </div>
-                    <span class="muted small" id="wNodeTypeHint">行人：默认续航 60 · 速度 15 · 感知半径 12 · 载重 2 kg</span>
-                </div>
 
-                <div class="field">
-                    <label>我能采集哪些类型的数据（可多选）</label>
-                    <div class="skill-picker" id="wSkillPicker">
-                        <button type="button" class="chip selected" data-skill="noise">noise 噪音</button>
-                        <button type="button" class="chip selected" data-skill="air">air 空气</button>
-                        <button type="button" class="chip selected" data-skill="photo">photo 拍照</button>
-                        <button type="button" class="chip" data-skill="traffic">traffic 交通</button>
-                        <button type="button" class="chip" data-skill="temperature">temperature 温度</button>
-                        <button type="button" class="chip" data-skill="wifi">wifi 信号</button>
-                        <button type="button" class="chip" data-skill="navigation">navigation 导航</button>
-                        <button type="button" class="chip" data-skill="sensing">sensing 传感</button>
-                        <button type="button" class="chip" data-skill="camera">camera 影像</button>
-                        <button type="button" class="chip" data-skill="gps">gps 定位</button>
+                    <div class="field">
+                        <label>我能采集哪些类型的数据（可多选）</label>
+                        <div class="skill-picker" id="wSkillPicker">
+                            <button type="button" class="chip selected" data-skill="noise">noise 噪音</button>
+                            <button type="button" class="chip selected" data-skill="air">air 空气</button>
+                            <button type="button" class="chip selected" data-skill="photo">photo 拍照</button>
+                            <button type="button" class="chip" data-skill="traffic">traffic 交通</button>
+                            <button type="button" class="chip" data-skill="temperature">temperature 温度</button>
+                            <button type="button" class="chip" data-skill="wifi">wifi 信号</button>
+                            <button type="button" class="chip" data-skill="navigation">navigation 导航</button>
+                            <button type="button" class="chip" data-skill="sensing">sensing 传感</button>
+                            <button type="button" class="chip" data-skill="camera">camera 影像</button>
+                            <button type="button" class="chip" data-skill="gps">gps 定位</button>
+                        </div>
                     </div>
                 </div>
 
                 <div class="field">
                     <div class="loc-header">
-                        <label>点一下校园地图选你的位置</label>
+                        <label id="miniMapLabel">点一下校园地图选你的位置</label>
                         <button type="button" class="btn btn-secondary btn-xs" id="btnGeoLocate">📍 自动定位</button>
                     </div>
                     <div class="mini-map-wrap">
-                        <canvas id="miniLocationCanvas" width="480" height="210" aria-label="校园坐标选点画布"></canvas>
+                        <canvas id="miniLocationCanvas" width="480" height="210" aria-label="校园坐标选点与轨迹画布"></canvas>
                     </div>
+                </div>
+
+                <div id="workerFormCoordSubmitFields" class="w-form-section">
                     <div class="w-grid-2">
                         <div class="field">
                             <label for="wPosX">位置 X (0-100)</label>
@@ -162,12 +168,30 @@
                             <input type="number" id="wPosY" step="0.1" min="0" max="100" value="50.0" required>
                         </div>
                     </div>
-                </div>
 
-                <div class="form-btn-row">
-                    <button type="submit" class="btn btn-primary btn-block" id="btnSubmitProfile">🚀 确认上线，开始接单</button>
+                    <div class="form-btn-row">
+                        <button type="submit" class="btn btn-primary btn-block" id="btnSubmitProfile">🚀 确认上线，开始接单</button>
+                    </div>
                 </div>
             </form>
+        </section>
+
+        <!-- Section 1.5: Continuous GPS Trajectory Reporting -->
+        <section class="w-card" id="trajectoryCard">
+            <div class="w-card-head">
+                <h2>📍 连续轨迹采集</h2>
+                <span class="badge badge-info mono" id="wTrajCountBadge">0 点</span>
+            </div>
+            <div id="wHttpsGpsHint" class="https-hint-box hidden">
+                <strong>⚠ 当前为非 HTTPS 局域网连接：</strong>现代手机浏览器在非安全 HTTP 地址下会限制真实 GPS 定位与摄像头调用。建议服务端运行 <code>start-server-https.cmd</code> / <code>start-server-https.sh</code> 开启 HTTPS；室内或 HTTP 演示时可直接点击下方「模拟校园漫步上报」体验完整轨迹闭环。
+            </div>
+            <div class="traj-status-box">
+                <span class="muted small" id="wTrajLastInfo">上线后可开启真机连续 GPS 上报（≥3秒节流），或点击模拟漫步在上方地图实时绘制个人轨迹。</span>
+            </div>
+            <div class="traj-btn-row">
+                <button type="button" class="btn btn-primary btn-sm" id="btnToggleGpsTrack">开始连续 GPS 上报</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSimulateCampusWalk">🚶 模拟校园漫步上报</button>
+            </div>
         </section>
 
         <!-- Section 2: Assigned Tasks Inbox -->
@@ -221,6 +245,11 @@
                     </table>
                 </div>
             </div>
+
+            <div id="myMediaGalleryWrap" class="my-media-wrap hidden">
+                <h3>📷 我上传的现场照片</h3>
+                <div id="myMediaGallery" class="my-media-gallery"></div>
+            </div>
         </section>
 
         <!-- Section 4: Optional Advanced Device Sensor Stream (Collapsed by Default) -->
@@ -260,6 +289,38 @@
             </div>
         </details>
     </main>
+</div>
+
+<!-- Field Passcode Unlock Modal -->
+<div class="w-modal-backdrop hidden" id="workerAuthModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="workerAuthModalTitle">
+    <div class="w-modal-card">
+        <div class="w-modal-head">
+            <h2 id="workerAuthModalTitle">🔐 外场访问口令验证</h2>
+        </div>
+        <p class="muted small w-modal-desc">服务端已开启外场实采访问保护，请输入管理员提供的口令（或扫描大屏带口令二维码）解锁采集端。</p>
+        <form id="workerAuthForm" class="w-form">
+            <div class="field">
+                <label for="workerPasscodeInput">外场访问口令 *</label>
+                <input type="password" id="workerPasscodeInput" autocomplete="off" placeholder="请输入访问口令" required>
+            </div>
+            <div id="workerAuthError" class="auth-error hidden"></div>
+            <button type="submit" class="btn btn-primary btn-block" id="btnWorkerAuthSubmit">🔓 验证并解锁采集端</button>
+        </form>
+    </div>
+</div>
+
+<!-- Mobile Uploaded Photo Preview Modal -->
+<div class="w-modal-backdrop hidden" id="workerMediaPreviewBackdrop" role="dialog" aria-modal="true" aria-labelledby="workerMediaPreviewTitle">
+    <div class="w-modal-card w-modal-media">
+        <div class="w-modal-head">
+            <h2 id="workerMediaPreviewTitle">📷 现场照片预览</h2>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnCloseWorkerMediaPreview" aria-label="关闭预览">✕</button>
+        </div>
+        <div class="w-media-stage">
+            <img id="workerMediaPreviewImg" src="" alt="现场照片大图预览">
+        </div>
+        <div id="workerMediaPreviewMeta" class="muted small"></div>
+    </div>
 </div>
 
 <div class="toast-container" id="wToastContainer" aria-live="polite"></div>

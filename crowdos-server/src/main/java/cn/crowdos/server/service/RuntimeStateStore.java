@@ -10,7 +10,7 @@
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
- * imitations under the License.
+ * limitations under the License.
  */
 package cn.crowdos.server.service;
 
@@ -18,6 +18,8 @@ import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.MediaItemView;
+import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.starter.CrowdOSProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -33,64 +35,128 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
- * Atomic JSON runtime state store under {@code ${crowdos.storage-dir}/server-state.json}.
- *
- * <p>Persists tasks, participants, assignment edges, submissions, TRO quality reports,
- * reward allocations, credibility/trusted flags, active algorithm, and hybrid step counter
- * using write-to-temp + atomic/replace move. Missing, empty, or corrupt files are handled
- * gracefully on startup recovery.</p>
+ * Runtime state and field-data persistence store supporting {@code MEMORY}, atomic {@code JSON}
+ * ({@code ${crowdos.storage-dir}/server-state.json} + {@code media/}), and embedded {@code H2}
+ * ({@code ${crowdos.storage-dir}/crowdos-h2.mv.db}) backends.
  */
 @Component
 public class RuntimeStateStore {
 
     public static final String STATE_FILE_NAME = "server-state.json";
+    public static final String MEDIA_DIR_NAME = "media";
 
+    private static final int MAX_MEMORY_MEDIA_ENTRIES = 100;
+    private static final String[] MEDIA_EXTENSIONS = new String[]{".jpg", ".png", ".webp", ".bin"};
     private static final Logger LOGGER = LoggerFactory.getLogger(RuntimeStateStore.class);
 
+    private final CrowdOSProperties.StorageType storageType;
     private final boolean enabled;
     private final Path storageDir;
     private final Path stateFile;
+    private final Path mediaDir;
+    private final H2RuntimeDatabase h2Database;
     private final ObjectMapper objectMapper;
+    private final Map<String, StoredMediaPayload> memoryMediaStore = new LinkedHashMap<>();
 
     @Autowired
     public RuntimeStateStore(CrowdOSProperties properties) {
         this.objectMapper = createObjectMapper();
-        if (properties != null && !properties.isJsonStorage()) {
+        if (properties == null) {
+            this.storageType = CrowdOSProperties.StorageType.JSON;
+            this.enabled = true;
+            this.storageDir = new CrowdOSProperties().resolveStoragePath().toAbsolutePath().normalize();
+            this.stateFile = this.storageDir.resolve(STATE_FILE_NAME);
+            this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME);
+            this.h2Database = null;
+        } else if (properties.isH2Storage()) {
+            this.storageType = CrowdOSProperties.StorageType.H2;
+            this.enabled = true;
+            this.storageDir = properties.resolveStoragePath().toAbsolutePath().normalize();
+            this.h2Database = new H2RuntimeDatabase(this.storageDir);
+            this.stateFile = this.h2Database.getDatabaseFile();
+            this.mediaDir = null;
+        } else if (properties.isJsonStorage()) {
+            this.storageType = CrowdOSProperties.StorageType.JSON;
+            this.enabled = true;
+            this.storageDir = properties.resolveStoragePath().toAbsolutePath().normalize();
+            this.stateFile = this.storageDir.resolve(STATE_FILE_NAME);
+            this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME);
+            this.h2Database = null;
+        } else {
+            this.storageType = CrowdOSProperties.StorageType.MEMORY;
             this.enabled = false;
             this.storageDir = null;
             this.stateFile = null;
-        } else {
-            this.enabled = true;
-            Path resolvedDir = (properties != null)
-                    ? properties.resolveStoragePath()
-                    : new CrowdOSProperties().resolveStoragePath();
-            this.storageDir = resolvedDir.toAbsolutePath().normalize();
-            this.stateFile = this.storageDir.resolve(STATE_FILE_NAME);
+            this.mediaDir = null;
+            this.h2Database = null;
         }
     }
 
     /**
-     * Explicit directory constructor (primarily for unit tests and standalone wiring).
+     * Explicit directory constructor (defaults to JSON mode when non-null, MEMORY mode when null).
      *
      * @param storageDir directory in which {@code server-state.json} is persisted (null disables persistence)
      */
     public RuntimeStateStore(Path storageDir) {
+        this(storageDir, storageDir == null
+                ? CrowdOSProperties.StorageType.MEMORY
+                : CrowdOSProperties.StorageType.JSON);
+    }
+
+    /**
+     * Explicit directory and backend type constructor (for unit tests and standalone wiring).
+     *
+     * @param storageDir  storage directory (required for JSON and H2)
+     * @param storageType target storage strategy
+     */
+    public RuntimeStateStore(Path storageDir, CrowdOSProperties.StorageType storageType) {
         this.objectMapper = createObjectMapper();
-        if (storageDir == null) {
+        CrowdOSProperties.StorageType resolvedType = storageType == null
+                ? (storageDir == null ? CrowdOSProperties.StorageType.MEMORY : CrowdOSProperties.StorageType.JSON)
+                : storageType;
+        if (storageDir == null || resolvedType == CrowdOSProperties.StorageType.MEMORY) {
+            this.storageType = CrowdOSProperties.StorageType.MEMORY;
             this.enabled = false;
             this.storageDir = null;
             this.stateFile = null;
+            this.mediaDir = null;
+            this.h2Database = null;
+        } else if (resolvedType == CrowdOSProperties.StorageType.H2) {
+            this.storageType = CrowdOSProperties.StorageType.H2;
+            this.enabled = true;
+            this.storageDir = storageDir.toAbsolutePath().normalize();
+            this.h2Database = new H2RuntimeDatabase(this.storageDir);
+            this.stateFile = this.h2Database.getDatabaseFile();
+            this.mediaDir = null;
         } else {
+            this.storageType = CrowdOSProperties.StorageType.JSON;
             this.enabled = true;
             this.storageDir = storageDir.toAbsolutePath().normalize();
             this.stateFile = this.storageDir.resolve(STATE_FILE_NAME);
+            this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME);
+            this.h2Database = null;
         }
+    }
+
+    public CrowdOSProperties.StorageType getStorageType() {
+        return storageType;
+    }
+
+    public boolean isH2Mode() {
+        return storageType == CrowdOSProperties.StorageType.H2 && h2Database != null;
+    }
+
+    public boolean isJsonMode() {
+        return storageType == CrowdOSProperties.StorageType.JSON && stateFile != null;
     }
 
     public boolean isEnabled() {
@@ -105,18 +171,28 @@ public class RuntimeStateStore {
         return stateFile;
     }
 
+    public H2RuntimeDatabase getH2Database() {
+        return h2Database;
+    }
+
     public String getStorageDirString() {
         return storageDir == null ? "" : storageDir.toString();
     }
 
     /**
-     * Loads the persisted runtime state from disk if present and readable.
+     * Loads the persisted runtime state from H2 or disk JSON if present and readable.
      * Missing, empty, or corrupt files return {@link Optional#empty()} without throwing.
      *
      * @return optional recovered {@link PersistedRuntimeState}
      */
     public synchronized Optional<PersistedRuntimeState> load() {
-        if (!enabled || stateFile == null || !Files.exists(stateFile)) {
+        if (!enabled) {
+            return Optional.empty();
+        }
+        if (isH2Mode()) {
+            return loadFromH2();
+        }
+        if (stateFile == null || !Files.exists(stateFile)) {
             return Optional.empty();
         }
         try {
@@ -135,15 +211,31 @@ public class RuntimeStateStore {
     }
 
     /**
-     * Atomically persists the provided {@link PersistedRuntimeState} to {@code server-state.json}.
+     * Persists the provided {@link PersistedRuntimeState} atomically to H2 or {@code server-state.json}.
      *
      * @param state runtime state snapshot to save
      */
     public synchronized void save(PersistedRuntimeState state) {
-        if (!enabled || stateFile == null || state == null) {
+        if (!enabled || state == null) {
             return;
         }
-        state.setSavedAtEpochMs(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        state.setSavedAtEpochMs(now);
+
+        if (isH2Mode()) {
+            try {
+                String json = objectMapper.writeValueAsString(state);
+                h2Database.saveSnapshotJson(json, now);
+            } catch (IOException | RuntimeException ex) {
+                LOGGER.error("Failed to persist CrowdOS runtime state to H2 {}: {}",
+                        h2Database.getJdbcUrl(), ex.getMessage());
+            }
+            return;
+        }
+
+        if (stateFile == null) {
+            return;
+        }
         Path tempFile = null;
         try {
             if (storageDir != null && !Files.exists(storageDir)) {
@@ -171,17 +263,271 @@ public class RuntimeStateStore {
     }
 
     /**
-     * Writes an empty clean state snapshot preserving only the provided active algorithm name.
+     * Writes an empty clean state snapshot preserving only the provided active algorithm name
+     * and clears stored media/trajectory artifacts.
      *
      * @param activeAlgorithm active algorithm name to retain
      */
     public synchronized void clear(String activeAlgorithm) {
-        if (!enabled || stateFile == null) {
+        memoryMediaStore.clear();
+        if (!enabled) {
             return;
+        }
+        if (isH2Mode()) {
+            h2Database.clearAll();
+        } else {
+            clearJsonMediaDirectory();
         }
         PersistedRuntimeState empty = new PersistedRuntimeState();
         empty.setActiveAlgorithm(activeAlgorithm == null ? "DefaultAlgo" : activeAlgorithm);
         save(empty);
+    }
+
+    /**
+     * Persists binary media bytes to H2 BLOB storage, {@code ${storageDir}/media/}, or bounded memory.
+     *
+     * @param meta  media metadata
+     * @param bytes raw image bytes
+     */
+    public synchronized void saveMediaBytes(MediaItemView meta, byte[] bytes) {
+        if (meta == null || meta.getId() == null || meta.getId().trim().isEmpty() || bytes == null) {
+            throw new IllegalArgumentException("Media metadata and bytes must not be null");
+        }
+        if (isH2Mode()) {
+            h2Database.saveMedia(meta, bytes);
+            return;
+        }
+        if (isJsonMode() && mediaDir != null) {
+            String safeId = sanitizeMediaFileStem(meta.getId());
+            String ext = extensionForMime(meta.getContentType());
+            Path target = mediaDir.resolve(safeId + ext);
+            Path tempFile = null;
+            try {
+                if (!Files.exists(mediaDir)) {
+                    Files.createDirectories(mediaDir);
+                }
+                tempFile = Files.createTempFile(mediaDir, safeId + ".", ".tmp");
+                Files.write(tempFile, bytes);
+                try {
+                    Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException atomicFallback) {
+                    Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                tempFile = null;
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to write media file " + target + ": " + ex.getMessage(), ex);
+            } finally {
+                if (tempFile != null) {
+                    try {
+                        Files.deleteIfExists(tempFile);
+                    } catch (IOException ignored) {
+                        // Best-effort cleanup
+                    }
+                }
+            }
+            return;
+        }
+
+        // MEMORY mode: bounded FIFO map
+        String id = meta.getId().trim();
+        memoryMediaStore.put(id, new StoredMediaPayload(new MediaItemView(meta), bytes));
+        while (memoryMediaStore.size() > MAX_MEMORY_MEDIA_ENTRIES) {
+            Iterator<String> it = memoryMediaStore.keySet().iterator();
+            if (it.hasNext()) {
+                it.next();
+                it.remove();
+            } else {
+                break;
+            }
+        }
+    }
+
+    /**
+     * Loads raw binary media bytes by identifier from the active storage backend.
+     *
+     * @param mediaId media identifier
+     * @return optional raw image bytes
+     */
+    public synchronized Optional<byte[]> loadMediaBytes(String mediaId) {
+        if (mediaId == null || mediaId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = mediaId.trim();
+        if (isH2Mode()) {
+            Optional<StoredMediaPayload> loaded = h2Database.loadMedia(trimmed);
+            return loaded.isPresent() ? Optional.of(loaded.get().getBytes()) : Optional.empty();
+        }
+        if (isJsonMode() && mediaDir != null && Files.isDirectory(mediaDir)) {
+            String safeId = sanitizeMediaFileStem(trimmed);
+            for (String ext : MEDIA_EXTENSIONS) {
+                Path candidate = mediaDir.resolve(safeId + ext);
+                if (Files.isRegularFile(candidate)) {
+                    try {
+                        return Optional.of(Files.readAllBytes(candidate));
+                    } catch (IOException ex) {
+                        LOGGER.warn("Failed to read media file {}: {}", candidate, ex.getMessage());
+                        return Optional.empty();
+                    }
+                }
+            }
+            return Optional.empty();
+        }
+        StoredMediaPayload mem = memoryMediaStore.get(trimmed);
+        return mem == null ? Optional.empty() : Optional.of(mem.getBytes());
+    }
+
+    /**
+     * Loads full media metadata and binary bytes directly from H2 or memory cache if present.
+     *
+     * @param mediaId media identifier
+     * @return optional {@link StoredMediaPayload}
+     */
+    public synchronized Optional<StoredMediaPayload> loadMediaFromDb(String mediaId) {
+        if (mediaId == null || mediaId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = mediaId.trim();
+        if (isH2Mode()) {
+            return h2Database.loadMedia(trimmed);
+        }
+        StoredMediaPayload mem = memoryMediaStore.get(trimmed);
+        return Optional.ofNullable(mem);
+    }
+
+    /**
+     * Updates the task/participant link metadata for a stored media attachment.
+     *
+     * @param mediaId       media identifier
+     * @param taskId        associated task identifier
+     * @param participantId associated participant identifier
+     */
+    public synchronized void updateMediaLink(String mediaId, String taskId, String participantId) {
+        if (mediaId == null || mediaId.trim().isEmpty()) {
+            return;
+        }
+        String trimmed = mediaId.trim();
+        if (isH2Mode()) {
+            h2Database.updateMediaAttachment(trimmed, taskId, participantId);
+            return;
+        }
+        StoredMediaPayload existing = memoryMediaStore.get(trimmed);
+        if (existing != null) {
+            MediaItemView updatedMeta = new MediaItemView(existing.getMetadata());
+            if (taskId != null && !taskId.trim().isEmpty()) {
+                updatedMeta.setTaskId(taskId.trim());
+            }
+            if (participantId != null && !participantId.trim().isEmpty()) {
+                updatedMeta.setParticipantId(participantId.trim());
+            }
+            memoryMediaStore.put(trimmed, new StoredMediaPayload(updatedMeta, existing.getBytes()));
+        }
+    }
+
+    /**
+     * Appends a trajectory sample directly to the embedded H2 trajectories table when H2 mode is active.
+     *
+     * @param point trajectory point to persist
+     */
+    public synchronized void appendTrajectoryToDb(TrajectoryPoint point) {
+        if (isH2Mode() && point != null) {
+            h2Database.appendTrajectoryPoint(point);
+        }
+    }
+
+    /**
+     * Clears field-deployment media and trajectory artifacts in the active backend.
+     */
+    public synchronized void clearFieldStorage() {
+        memoryMediaStore.clear();
+        if (isH2Mode()) {
+            h2Database.clearFieldTables();
+        } else if (isJsonMode()) {
+            clearJsonMediaDirectory();
+        }
+    }
+
+    private Optional<PersistedRuntimeState> loadFromH2() {
+        Optional<String> jsonOpt = h2Database.loadSnapshotJson();
+        List<MediaItemView> h2Media = h2Database.listAllMediaMetadata();
+        Map<String, List<TrajectoryPoint>> h2Trajectories = h2Database.loadAllTrajectories(
+                FieldDeploymentServiceImpl.MAX_TRAJECTORY_POINTS_PER_PARTICIPANT
+        );
+        if (!jsonOpt.isPresent() && h2Media.isEmpty() && h2Trajectories.isEmpty()) {
+            return Optional.empty();
+        }
+        PersistedRuntimeState state = null;
+        if (jsonOpt.isPresent()) {
+            try {
+                state = objectMapper.readValue(jsonOpt.get(), PersistedRuntimeState.class);
+            } catch (IOException | RuntimeException ex) {
+                LOGGER.warn("Ignoring corrupt H2 snapshot JSON in {}: {}", h2Database.getJdbcUrl(), ex.getMessage());
+            }
+        }
+        if (state == null) {
+            if (h2Media.isEmpty() && h2Trajectories.isEmpty()) {
+                return Optional.empty();
+            }
+            state = new PersistedRuntimeState();
+        }
+        state.setMediaItems(h2Media);
+        state.setTrajectories(h2Trajectories);
+        return Optional.of(state);
+    }
+
+    private void clearJsonMediaDirectory() {
+        if (mediaDir == null || !Files.isDirectory(mediaDir)) {
+            return;
+        }
+        try (Stream<Path> files = Files.list(mediaDir)) {
+            Iterator<Path> it = files.iterator();
+            while (it.hasNext()) {
+                Path p = it.next();
+                if (Files.isRegularFile(p)) {
+                    try {
+                        Files.deleteIfExists(p);
+                    } catch (IOException ignored) {
+                        // Best-effort cleanup
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            LOGGER.warn("Failed to list media directory {} during clear: {}", mediaDir, ex.getMessage());
+        }
+    }
+
+    private static String sanitizeMediaFileStem(String mediaId) {
+        StringBuilder sb = new StringBuilder(mediaId.length());
+        for (int i = 0; i < mediaId.length(); i++) {
+            char c = mediaId.charAt(i);
+            if ((c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '-'
+                    || c == '_') {
+                sb.append(c);
+            }
+        }
+        if (sb.length() == 0) {
+            throw new IllegalArgumentException("Invalid mediaId: " + mediaId);
+        }
+        return sb.toString();
+    }
+
+    private static String extensionForMime(String contentType) {
+        if (contentType == null) {
+            return ".bin";
+        }
+        String lower = contentType.trim().toLowerCase(Locale.ROOT);
+        if ("image/jpeg".equals(lower)) {
+            return ".jpg";
+        }
+        if ("image/png".equals(lower)) {
+            return ".png";
+        }
+        if ("image/webp".equals(lower)) {
+            return ".webp";
+        }
+        return ".bin";
     }
 
     private static ObjectMapper createObjectMapper() {
@@ -211,6 +557,8 @@ public class RuntimeStateStore {
         private List<AssignmentEdge> assignments = new ArrayList<>();
         private List<TaskSubmission> submissions = new ArrayList<>();
         private Map<String, Integer> completedSubmissionsByParticipant = new LinkedHashMap<>();
+        private List<MediaItemView> mediaItems = new ArrayList<>();
+        private Map<String, List<TrajectoryPoint>> trajectories = new LinkedHashMap<>();
 
         public PersistedRuntimeState() {
         }
@@ -335,6 +683,36 @@ public class RuntimeStateStore {
             this.completedSubmissionsByParticipant = completedSubmissionsByParticipant == null
                     ? new LinkedHashMap<String, Integer>()
                     : new LinkedHashMap<>(completedSubmissionsByParticipant);
+        }
+
+        public List<MediaItemView> getMediaItems() {
+            return mediaItems;
+        }
+
+        public void setMediaItems(List<MediaItemView> mediaItems) {
+            this.mediaItems = mediaItems == null
+                    ? new ArrayList<MediaItemView>()
+                    : new ArrayList<>(mediaItems);
+        }
+
+        public Map<String, List<TrajectoryPoint>> getTrajectories() {
+            return trajectories;
+        }
+
+        public void setTrajectories(Map<String, List<TrajectoryPoint>> trajectories) {
+            this.trajectories = new LinkedHashMap<>();
+            if (trajectories != null) {
+                for (Map.Entry<String, List<TrajectoryPoint>> entry : trajectories.entrySet()) {
+                    if (entry.getKey() != null) {
+                        this.trajectories.put(
+                                entry.getKey(),
+                                entry.getValue() == null
+                                        ? new ArrayList<TrajectoryPoint>()
+                                        : new ArrayList<>(entry.getValue())
+                        );
+                    }
+                }
+            }
         }
     }
 }

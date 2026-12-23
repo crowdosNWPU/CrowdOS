@@ -41,6 +41,8 @@
         'ALGORITHM_CHANGED',
         'TASKS_DISPATCHED',
         'SUBMISSION_RECEIVED',
+        'MEDIA_UPLOADED',
+        'TRAJECTORY_UPDATED',
         'TRO_EVALUATED',
         'REWARDS_SETTLED',
         'SENSOR_INGESTED',
@@ -48,6 +50,7 @@
         'DATASET_IMPORTED',
         'VIRTUAL_WORKERS_SPAWNED',
         'HYBRID_STEP',
+        'HYBRID_STEP_EXECUTED',
         'SYSTEM_RESET',
         'BENCHMARK_COMPLETED',
         'PARAMETER_SWEEP_COMPLETED',
@@ -55,6 +58,21 @@
         'PARTICIPANT_RECHARGED',
         'INCENTIVE_EVALUATED'
     ];
+
+    const TRAJECTORY_PALETTE = [
+        '#38bdf8',
+        '#34d399',
+        '#fbbf24',
+        '#a78bfa',
+        '#fb7185',
+        '#22d3ee',
+        '#f97316',
+        '#4ade80',
+        '#e879f9',
+        '#60a5fa'
+    ];
+
+    const PASSCODE_STORAGE_KEY = 'crowdos_passcode';
 
     const BENCHMARK_METRICS = {
         assignmentRate: {
@@ -256,6 +274,20 @@
         sseRetryDelay: 1500,
         sseRetryTimer: null,
         refreshDebounceTimer: null,
+        trajectories: [],
+        trajectoriesDebounceTimer: null,
+        mediaIndex: new Map(),
+        networkInfo: null,
+        qrCurrentSvg: '',
+        qrCurrentUrl: '',
+        auth: {
+            enabled: false,
+            authenticated: true,
+            headerName: 'X-CrowdOS-Passcode',
+            queryParamName: 'passcode',
+            passcode: '',
+            initialized: false
+        },
         canvas: {
             zoom: 1,
             panX: 0,
@@ -271,7 +303,9 @@
             showRadius: true,
             showSensingRange: false,
             showDag: true,
-            showEdges: true
+            showEdges: true,
+            showTrajectories: true,
+            showHeatmap: false
         },
         leaflet: {
             loaded: false,
@@ -309,6 +343,8 @@
         TASKS_DISPATCHED: '算法派单',
         TASK_ASSIGNED: '任务分配',
         SUBMISSION_RECEIVED: '收到数据上报',
+        MEDIA_UPLOADED: '照片/媒体上传',
+        TRAJECTORY_UPDATED: '轨迹点上报',
         TRO_EVALUATED: 'TRO 真值质检',
         QUALITY_EVALUATED: '质量评估',
         REWARDS_SETTLED: '奖励结算',
@@ -318,6 +354,7 @@
         DATASET_IMPORTED: '导入真实数据集',
         VIRTUAL_WORKERS_SPAWNED: '添加虚拟工人',
         HYBRID_STEP: '模拟采集推进',
+        HYBRID_STEP_EXECUTED: '模拟采集推进',
         SYSTEM_RESET: '清空重置',
         BENCHMARK_COMPLETED: '算法对比完成',
         PARAMETER_SWEEP_COMPLETED: '参数敏感性扫描完成',
@@ -609,8 +646,179 @@
         return meanStr;
     }
 
+    function formatBytes(bytes) {
+        const n = Number(bytes);
+        if (!Number.isFinite(n) || n < 0) return '—';
+        if (n < 1024) return Math.round(n) + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function getTrajectoryColor(participantId) {
+        const key = String(participantId || '');
+        let hash = 0;
+        for (let i = 0; i < key.length; i++) {
+            hash = ((hash * 31) + key.charCodeAt(i)) >>> 0;
+        }
+        return TRAJECTORY_PALETTE[hash % TRAJECTORY_PALETTE.length];
+    }
+
+    function withAuthQuery(rawUrl) {
+        const url = rawUrl ? String(rawUrl) : '';
+        if (!url || !state.auth.passcode) {
+            return url;
+        }
+        const paramName = state.auth.queryParamName || 'passcode';
+        const re = new RegExp('([?&])' + paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=');
+        if (re.test(url)) {
+            return url;
+        }
+        const sep = url.includes('?') ? '&' : '?';
+        return url + sep + encodeURIComponent(paramName) + '=' + encodeURIComponent(state.auth.passcode);
+    }
+
+    function extractInitialPasscode() {
+        let fromUrl = '';
+        try {
+            const params = new URLSearchParams(window.location.search || '');
+            fromUrl = (params.get(state.auth.queryParamName || 'passcode') || params.get('passcode') || '').trim();
+            if (fromUrl) {
+                sessionStorage.setItem(PASSCODE_STORAGE_KEY, fromUrl);
+                if (window.history && window.history.replaceState) {
+                    const cleanUrl = new URL(window.location.href);
+                    cleanUrl.searchParams.delete('passcode');
+                    if (state.auth.queryParamName && state.auth.queryParamName !== 'passcode') {
+                        cleanUrl.searchParams.delete(state.auth.queryParamName);
+                    }
+                    window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+                }
+                return fromUrl;
+            }
+        } catch (_err) {
+            // ignore URL parsing / storage errors
+        }
+        try {
+            return (sessionStorage.getItem(PASSCODE_STORAGE_KEY) || '').trim();
+        } catch (_err) {
+            return '';
+        }
+    }
+
+    function updateAuthStatusButton() {
+        const btn = $('btnAuthLockStatus');
+        const txt = $('authLockStatusText');
+        if (!btn) return;
+        btn.classList.toggle('hidden', !state.auth.enabled);
+        if (txt) {
+            txt.textContent = state.auth.authenticated ? '口令已解锁' : '口令未解锁';
+        }
+    }
+
+    function openAuthLockModal(errorMsg) {
+        if (!state.auth.authenticated) {
+            if (state.sse) {
+                try {
+                    state.sse.close();
+                } catch (_e) {
+                    // ignore
+                }
+                state.sse = null;
+            }
+            if (state.sseRetryTimer) {
+                clearTimeout(state.sseRetryTimer);
+                state.sseRetryTimer = null;
+            }
+            state.sseConnected = false;
+        }
+        const modal = $('authLockModalBackdrop');
+        const errBox = $('authLockError');
+        const input = $('authPasscodeInput');
+        const cancelBtn = $('btnAuthLockCancel');
+        if (cancelBtn) {
+            cancelBtn.classList.toggle('hidden', !state.auth.authenticated);
+        }
+        if (errBox) {
+            if (errorMsg) {
+                errBox.textContent = errorMsg;
+                errBox.classList.remove('hidden');
+            } else {
+                errBox.textContent = '';
+                errBox.classList.add('hidden');
+            }
+        }
+        if (modal) {
+            modal.classList.remove('hidden');
+        }
+        if (input) {
+            input.value = '';
+            setTimeout(() => input.focus(), 30);
+        }
+    }
+
+    function closeAuthLockModal() {
+        const modal = $('authLockModalBackdrop');
+        const errBox = $('authLockError');
+        if (modal) modal.classList.add('hidden');
+        if (errBox) {
+            errBox.textContent = '';
+            errBox.classList.add('hidden');
+        }
+    }
+
+    async function checkAuthStatus(candidatePasscode) {
+        const candidate = candidatePasscode ? String(candidatePasscode).trim() : '';
+        const headers = {};
+        if (candidate) {
+            headers[state.auth.headerName || 'X-CrowdOS-Passcode'] = candidate;
+        }
+        try {
+            const res = await fetch('/api/v1/auth/status', { headers: headers });
+            if (!res.ok) {
+                state.auth.initialized = true;
+                return state.auth;
+            }
+            const data = await res.json();
+            state.auth.enabled = Boolean(data && data.enabled);
+            state.auth.authenticated = data && data.authenticated !== undefined ? Boolean(data.authenticated) : !state.auth.enabled;
+            if (data && data.headerName) {
+                state.auth.headerName = data.headerName;
+            }
+            if (data && data.queryParamName) {
+                state.auth.queryParamName = data.queryParamName;
+            }
+            if (state.auth.authenticated && candidate) {
+                state.auth.passcode = candidate;
+                try {
+                    sessionStorage.setItem(PASSCODE_STORAGE_KEY, candidate);
+                } catch (_e) {
+                    // ignore storage quota errors
+                }
+            } else if (state.auth.enabled && !state.auth.authenticated) {
+                state.auth.passcode = '';
+                try {
+                    sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
+                } catch (_e) {
+                    // ignore
+                }
+            }
+            state.auth.initialized = true;
+            updateAuthStatusButton();
+            return state.auth;
+        } catch (_err) {
+            state.auth.initialized = true;
+            return state.auth;
+        }
+    }
+
     async function apiFetch(url, options) {
-        const opts = Object.assign({ headers: {} }, options || {});
+        const opts = Object.assign({}, options || {});
+        opts.headers = Object.assign({}, opts.headers || {});
+        if (state.auth.passcode) {
+            const headerName = state.auth.headerName || 'X-CrowdOS-Passcode';
+            if (!opts.headers[headerName]) {
+                opts.headers[headerName] = state.auth.passcode;
+            }
+        }
         if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
             opts.headers['Content-Type'] = 'application/json';
             opts.body = JSON.stringify(opts.body);
@@ -625,11 +833,315 @@
                 json = { raw: text };
             }
         }
+        if (res.status === 401) {
+            state.auth.enabled = true;
+            state.auth.authenticated = false;
+            state.auth.passcode = '';
+            try {
+                sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
+            } catch (_e) {
+                // ignore
+            }
+            updateAuthStatusButton();
+            openAuthLockModal('外场访问口令无效或已过期，请输入正确口令后继续操作。');
+        }
         if (!res.ok) {
             const msg = (json && (json.message || json.error)) || ('HTTP ' + res.status + ' ' + res.statusText);
             throw new Error(msg);
         }
         return json;
+    }
+
+    /* ================= Offline LAN QR Modal ================= */
+    function openQrJoinModal() {
+        const modal = $('qrJoinModalBackdrop');
+        if (modal) modal.classList.remove('hidden');
+        loadNetworkInfoForQr();
+    }
+
+    function closeQrJoinModal() {
+        const modal = $('qrJoinModalBackdrop');
+        if (modal) modal.classList.add('hidden');
+    }
+
+    function resolveQrTargetUrl() {
+        const input = $('qrCustomUrlInput');
+        let baseUrl = (input && input.value ? input.value : '').trim();
+        if (!baseUrl) {
+            baseUrl = window.location.origin + '/worker';
+        }
+        const passRow = $('qrPasscodeRow');
+        const passChk = $('chkQrIncludePasscode');
+        const includePass = Boolean(
+            passRow && !passRow.classList.contains('hidden') &&
+            passChk && passChk.checked &&
+            state.auth.passcode
+        );
+        if (!includePass) {
+            return baseUrl;
+        }
+        const paramName = state.auth.queryParamName || 'passcode';
+        const re = new RegExp('([?&])' + paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=');
+        if (re.test(baseUrl)) {
+            return baseUrl;
+        }
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        return baseUrl + sep + encodeURIComponent(paramName) + '=' + encodeURIComponent(state.auth.passcode);
+    }
+
+    function renderQrPreview() {
+        const container = $('qrSvgContainer');
+        const metaEl = $('qrSvgMeta');
+        const urlEl = $('qrResolvedUrlText');
+        const targetUrl = resolveQrTargetUrl();
+        state.qrCurrentUrl = targetUrl;
+
+        if (urlEl) {
+            urlEl.textContent = targetUrl || '—';
+        }
+        if (!container) return;
+
+        if (!window.CrowdOSQrCode || typeof window.CrowdOSQrCode.toSvg !== 'function') {
+            state.qrCurrentSvg = '';
+            container.innerHTML = '<div class="empty-state">离线二维码引擎未加载（qrcode-svg.js）</div>';
+            if (metaEl) metaEl.textContent = '二维码引擎缺失';
+            return;
+        }
+
+        try {
+            let eccLevel = 'M';
+            let qrInfo = null;
+            try {
+                qrInfo = window.CrowdOSQrCode.encode(targetUrl, 'M');
+            } catch (_overM) {
+                eccLevel = 'L';
+                qrInfo = window.CrowdOSQrCode.encode(targetUrl, 'L');
+            }
+            const svgStr = window.CrowdOSQrCode.toSvg(targetUrl, {
+                eccLevel: eccLevel,
+                margin: 4,
+                darkColor: '#000000',
+                lightColor: '#ffffff',
+                title: 'CrowdOS Worker Join QR'
+            });
+            state.qrCurrentSvg = svgStr;
+            mountSvgSafely(container, svgStr, '二维码生成失败');
+            if (metaEl && qrInfo) {
+                metaEl.textContent = 'ISO/IEC 18004 · V' + qrInfo.version + ' (' + qrInfo.size + '×' + qrInfo.size + ') · ECC-' + qrInfo.eccLevel + ' · Mask ' + qrInfo.mask;
+            }
+        } catch (err) {
+            state.qrCurrentSvg = '';
+            container.innerHTML = '<div class="empty-state">链接过长，超出 QR 版本 1–10 容量上限：' + escapeHtml(err.message) + '</div>';
+            if (metaEl) metaEl.textContent = '编码失败';
+        }
+    }
+
+    async function loadNetworkInfoForQr() {
+        const lanSelect = $('qrLanSelect');
+        const customInput = $('qrCustomUrlInput');
+        const protoBadge = $('qrProtocolBadge');
+        const authBadge = $('qrAuthBadge');
+        const httpTip = $('qrHttpTip');
+        const passRow = $('qrPasscodeRow');
+
+        try {
+            const info = await apiFetch('/api/v1/system/network-info');
+            state.networkInfo = info;
+
+            const isHttps = Boolean(info && (info.httpsEnabled || String(info.scheme || '').toLowerCase() === 'https'));
+            const isAuth = Boolean((info && info.authEnabled) || state.auth.enabled);
+
+            if (protoBadge) {
+                protoBadge.className = 'badge ' + (isHttps ? 'badge-success' : 'badge-warn');
+                protoBadge.textContent = isHttps
+                    ? ('🔒 HTTPS 安全连接 (:' + (info.port || 8443) + ') · GPS/相机可用')
+                    : ('⚠️ HTTP 模式 (:' + (info.port || 8080) + ') · GPS/相机可能受限');
+            }
+            if (httpTip) {
+                httpTip.classList.toggle('hidden', isHttps);
+            }
+            if (authBadge) {
+                authBadge.className = 'badge ' + (isAuth ? 'badge-purple' : 'badge-neutral');
+                authBadge.textContent = isAuth ? '🔐 外场口令保护已开启' : '🔓 免口令开放接入';
+            }
+            if (passRow) {
+                passRow.classList.toggle('hidden', !(isAuth && Boolean(state.auth.passcode)));
+            }
+
+            const addrs = Array.isArray(info && info.lanAddresses) ? info.lanAddresses : [];
+            let recommendedUrl = (info && info.recommendedWorkerUrl) || '';
+
+            if (lanSelect) {
+                lanSelect.innerHTML = '';
+                let selectedVal = '';
+                addrs.forEach((a) => {
+                    if (!a || !a.workerUrl) return;
+                    const opt = document.createElement('option');
+                    opt.value = a.workerUrl;
+                    const iface = a.displayName || a.interfaceName || 'LAN';
+                    opt.textContent = (a.recommended ? '★ ' : '') + a.ip + ' · ' + iface;
+                    lanSelect.appendChild(opt);
+                    if (a.recommended && !selectedVal) {
+                        selectedVal = a.workerUrl;
+                    }
+                });
+                if (info && info.localhostWorkerUrl) {
+                    const hasLocal = addrs.some((a) => a && a.workerUrl === info.localhostWorkerUrl);
+                    if (!hasLocal) {
+                        const opt = document.createElement('option');
+                        opt.value = info.localhostWorkerUrl;
+                        opt.textContent = '本机回环 · ' + info.localhostWorkerUrl;
+                        lanSelect.appendChild(opt);
+                    }
+                }
+                if (lanSelect.options.length === 0) {
+                    const fallback = window.location.origin + '/worker';
+                    const opt = document.createElement('option');
+                    opt.value = fallback;
+                    opt.textContent = '当前页面地址 · ' + fallback;
+                    lanSelect.appendChild(opt);
+                }
+                if (!selectedVal) {
+                    selectedVal = recommendedUrl || lanSelect.options[0].value;
+                }
+                lanSelect.value = selectedVal;
+                if (!lanSelect.value && lanSelect.options.length > 0) {
+                    lanSelect.selectedIndex = 0;
+                    selectedVal = lanSelect.value;
+                }
+                recommendedUrl = selectedVal;
+            }
+
+            if (customInput) {
+                customInput.value = recommendedUrl || (info && info.recommendedWorkerUrl) || (window.location.origin + '/worker');
+            }
+            renderQrPreview();
+        } catch (err) {
+            if (protoBadge) {
+                const isHttps = window.location.protocol === 'https:';
+                protoBadge.className = 'badge ' + (isHttps ? 'badge-success' : 'badge-warn');
+                protoBadge.textContent = isHttps ? '🔒 HTTPS 模式' : '⚠️ HTTP 模式';
+            }
+            if (httpTip) {
+                httpTip.classList.toggle('hidden', window.location.protocol === 'https:');
+            }
+            if (customInput && !customInput.value.trim()) {
+                customInput.value = window.location.origin + '/worker';
+            }
+            renderQrPreview();
+            showToast('探测局域网地址失败，已回退至当前页面地址: ' + err.message, 'warn');
+        }
+    }
+
+    /* ================= Multimodal Photo Lightbox ================= */
+    function registerMediaItem(item, fallbackTaskId) {
+        if (!item || typeof item !== 'object') return '';
+        const rawUrl = item.url || item.mediaUrl || (item.id || item.mediaId ? ('/api/v1/media/' + encodeURIComponent(item.id || item.mediaId)) : '');
+        if (!rawUrl) return '';
+        const key = String(item.id || item.mediaId || rawUrl);
+        const existing = state.mediaIndex.get(key) || {};
+        const merged = {
+            id: item.id || item.mediaId || existing.id || key,
+            url: rawUrl,
+            taskId: item.taskId || fallbackTaskId || existing.taskId || '',
+            participantId: item.participantId || existing.participantId || '',
+            fileName: item.fileName || existing.fileName || '',
+            contentType: item.contentType || existing.contentType || 'image/jpeg',
+            sizeBytes: item.sizeBytes != null ? item.sizeBytes : existing.sizeBytes,
+            width: item.width != null ? item.width : existing.width,
+            height: item.height != null ? item.height : existing.height,
+            caption: item.caption || existing.caption || '',
+            createdAt: item.createdAt != null ? item.createdAt : existing.createdAt
+        };
+        state.mediaIndex.set(key, merged);
+        return key;
+    }
+
+    function openMediaLightbox(mediaKey) {
+        const item = typeof mediaKey === 'string' ? state.mediaIndex.get(mediaKey) : mediaKey;
+        if (!item || !item.url) {
+            showToast('未找到该照片的详细信息', 'warn');
+            return;
+        }
+        const authedUrl = withAuthQuery(item.url);
+        const img = $('lightboxImage');
+        const titleEl = $('mediaLightboxTitle');
+        const capEl = $('lightboxCaption');
+        const partEl = $('lightboxParticipant');
+        const taskEl = $('lightboxTask');
+        const dimEl = $('lightboxDimensions');
+        const timeEl = $('lightboxTime');
+        const dlBtn = $('btnLightboxDownload');
+
+        if (img) {
+            img.src = authedUrl;
+            img.alt = item.caption || item.fileName || '现场多模态照片';
+        }
+        if (titleEl) {
+            titleEl.textContent = '📷 ' + (item.fileName || item.id || '现场照片高清预览');
+        }
+        if (capEl) {
+            capEl.textContent = item.caption || '无文字说明（现场上传图片）';
+        }
+        if (partEl) {
+            partEl.textContent = item.participantId || '—';
+        }
+        if (taskEl) {
+            taskEl.textContent = item.taskId || '—';
+        }
+        if (dimEl) {
+            const dimPart = (item.width && item.height) ? (item.width + ' × ' + item.height) : '原图分辨率';
+            const sizePart = item.sizeBytes != null ? (' · ' + formatBytes(item.sizeBytes)) : '';
+            const typePart = item.contentType ? (' · ' + item.contentType.replace('image/', '').toUpperCase()) : '';
+            dimEl.textContent = dimPart + sizePart + typePart;
+        }
+        if (timeEl) {
+            timeEl.textContent = item.createdAt ? new Date(item.createdAt).toLocaleString() : '—';
+        }
+        if (dlBtn) {
+            dlBtn.href = authedUrl;
+            const ext = item.contentType && item.contentType.includes('png')
+                ? '.png'
+                : (item.contentType && item.contentType.includes('webp') ? '.webp' : '.jpg');
+            dlBtn.setAttribute('download', item.fileName || ('crowdos-media-' + sanitizeFilenamePart(item.id) + ext));
+        }
+
+        const modal = $('mediaLightboxBackdrop');
+        if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeMediaLightbox() {
+        const modal = $('mediaLightboxBackdrop');
+        const img = $('lightboxImage');
+        if (modal) modal.classList.add('hidden');
+        if (img) img.removeAttribute('src');
+    }
+
+    /* ================= Spatial Trajectories & Density Heatmap ================= */
+    async function loadTrajectories() {
+        if (state.auth.enabled && !state.auth.authenticated) {
+            return;
+        }
+        try {
+            const resp = await apiFetch('/api/v1/trajectories?limitPerParticipant=200');
+            state.trajectories = Array.isArray(resp && resp.trajectories) ? resp.trajectories : [];
+            renderCanvas();
+            if (state.viewMode === 'map' && state.leaflet.loaded) {
+                renderLeafletMarkers();
+            }
+        } catch (_err) {
+            // Keep existing trajectories state on transient errors
+        }
+    }
+
+    function scheduleTrajectoriesRefresh() {
+        if (state.trajectoriesDebounceTimer) {
+            clearTimeout(state.trajectoriesDebounceTimer);
+        }
+        state.trajectoriesDebounceTimer = setTimeout(() => {
+            state.trajectoriesDebounceTimer = null;
+            loadTrajectories();
+        }, 220);
     }
 
     /* ================= Theme Management ================= */
@@ -924,6 +1436,7 @@
         try {
             const snap = await apiFetch('/api/v1/system/snapshot');
             applySnapshot(snap);
+            scheduleTrajectoriesRefresh();
         } catch (err) {
             updateHealthOffline(err.message);
         }
@@ -1116,6 +1629,7 @@
             } else {
                 await refreshSnapshot();
             }
+            loadTrajectories();
             activateTab('tasks');
             showToast('🎉 完整演示已跑通！地图上已展示派单连线与工人移动，右侧可查看真值发现与奖励结果。', 'success');
         } catch (err) {
@@ -1198,6 +1712,9 @@
 
     /* ================= SSE Live Stream ================= */
     function connectSse() {
+        if (state.auth.enabled && !state.auth.authenticated) {
+            return;
+        }
         if (state.sse) {
             try {
                 state.sse.close();
@@ -1212,7 +1729,7 @@
         }
 
         try {
-            const es = new EventSource('/api/v1/events/stream');
+            const es = new EventSource(withAuthQuery('/api/v1/events/stream'));
             state.sse = es;
 
             es.onopen = () => {
@@ -1257,9 +1774,20 @@
 
                 const added = ingestEvent(payload, true);
                 if (added && payload.type !== 'connected' && payload.type !== 'CONNECTED') {
+                    const upperType = String(payload.type || '').toUpperCase();
                     scheduleSnapshotRefresh();
-                    if (String(payload.type || '').toUpperCase() === 'PRIVACY_CONFIG_UPDATED') {
+                    if (upperType === 'PRIVACY_CONFIG_UPDATED') {
                         loadPrivacyConfig();
+                    }
+                    if (
+                        upperType === 'TRAJECTORY_UPDATED' ||
+                        upperType === 'HYBRID_STEP' ||
+                        upperType === 'HYBRID_STEP_EXECUTED' ||
+                        upperType === 'PRESET_LOADED' ||
+                        upperType === 'DATASET_IMPORTED' ||
+                        upperType === 'SYSTEM_RESET'
+                    ) {
+                        scheduleTrajectoriesRefresh();
                     }
                 }
             };
@@ -1285,6 +1813,9 @@
                     // ignore
                 }
                 state.sse = null;
+                if (state.auth.enabled && !state.auth.authenticated) {
+                    return;
+                }
                 const delay = state.sseRetryDelay;
                 state.sseRetryDelay = Math.min(state.sseRetryDelay * 1.8, 10000);
                 state.sseRetryTimer = setTimeout(connectSse, delay);
@@ -1323,11 +1854,53 @@
 
     function eventCardAccentClass(type) {
         const t = String(type || '').toUpperCase();
+        if (t === 'MEDIA_UPLOADED') return 'ev-media';
+        if (t === 'TRAJECTORY_UPDATED') return 'ev-traj';
         if (t.includes('TRO') || t.includes('QUALITY') || t.includes('REWARD') || t.includes('RECHARG')) return 'ev-tro';
         if (t.includes('STEP') || t.includes('DISPATCH') || t.includes('ASSIGN') || t.includes('PRIVACY')) return 'ev-purple';
         if (t.includes('DELETE') || t.includes('RESET')) return 'ev-danger';
         if (t.includes('ALGO') || t.includes('SENSOR') || t.includes('INCENTIVE')) return 'ev-warn';
         return '';
+    }
+
+    function renderEventMediaPreviewHtml(ev) {
+        if (!ev || !ev.data || typeof ev.data !== 'object') {
+            return '';
+        }
+        const upperType = String(ev.type || '').toUpperCase();
+        const rawUrl = ev.data.mediaUrl || ev.data.url || (
+            upperType === 'MEDIA_UPLOADED' && ev.data.mediaId
+                ? ('/api/v1/media/' + encodeURIComponent(ev.data.mediaId))
+                : ''
+        );
+        if (!rawUrl || (upperType !== 'MEDIA_UPLOADED' && upperType !== 'SUBMISSION_RECEIVED' && !String(rawUrl).includes('/api/v1/media/'))) {
+            return '';
+        }
+        const mediaKey = registerMediaItem({
+            id: ev.data.mediaId || ev.data.id || rawUrl,
+            url: rawUrl,
+            taskId: ev.data.taskId || '',
+            participantId: ev.data.participantId || '',
+            contentType: ev.data.contentType || 'image/jpeg',
+            sizeBytes: ev.data.sizeBytes,
+            width: ev.data.width,
+            height: ev.data.height,
+            caption: ev.data.caption || '',
+            createdAt: ev.timestamp
+        });
+        if (!mediaKey) return '';
+        const thumbSrc = withAuthQuery(rawUrl);
+        const capText = ev.data.caption || (ev.data.participantId ? ('工人 ' + ev.data.participantId + ' 现场拍摄') : '现场上传照片');
+        const subMeta = (ev.data.sizeBytes != null ? formatBytes(ev.data.sizeBytes) + ' · ' : '') + '点击放大查看';
+        return (
+            '<button type="button" class="event-media-preview js-open-media" data-media-key="' + escapeHtml(mediaKey) + '" title="点击查看高清原图">' +
+            '  <img class="event-media-thumb" src="' + escapeHtml(thumbSrc) + '" alt="' + escapeHtml(capText) + '" loading="lazy">' +
+            '  <span class="event-media-info">' +
+            '    <strong>📷 ' + escapeHtml(capText) + '</strong>' +
+            '    <span class="muted small">' + escapeHtml(subMeta) + '</span>' +
+            '  </span>' +
+            '</button>'
+        );
     }
 
     function renderEvents() {
@@ -1347,6 +1920,7 @@
 
         list.innerHTML = filtered.slice(0, 120).map((ev) => {
             const hasData = ev.data && Object.keys(ev.data).length > 0;
+            const mediaPreviewHtml = renderEventMediaPreviewHtml(ev);
             return (
                 '<div class="event-card ' + eventCardAccentClass(ev.type) + '">' +
                 '  <div class="event-head">' +
@@ -1354,6 +1928,7 @@
                 '    <span class="event-time">' + escapeHtml(fmtTime(ev.timestamp)) + '</span>' +
                 '  </div>' +
                 '  <p class="event-summary">' + escapeHtml(ev.summary || '(无摘要)') + '</p>' +
+                mediaPreviewHtml +
                 (hasData
                     ? ('  <details class="event-json-details"><summary>查看原始详情数据</summary>' +
                        '    <pre class="json-pre">' + escapeHtml(JSON.stringify(ev.data, null, 2)) + '</pre>' +
@@ -2087,6 +2662,117 @@
             });
         }
 
+        // Layer 1c: Smooth Activity Density Heatmap (trajectory points + online participants)
+        if (state.canvas.showHeatmap) {
+            const heatPoints = [];
+            state.trajectories.forEach((traj) => {
+                const pts = Array.isArray(traj && traj.points) ? traj.points : [];
+                pts.forEach((pt) => {
+                    if (pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y))) {
+                        heatPoints.push({ x: Number(pt.x), y: Number(pt.y), weight: 1.0 });
+                    }
+                });
+            });
+            state.snapshot.participants.forEach((w) => {
+                if (w && Number.isFinite(Number(w.x)) && Number.isFinite(Number(w.y))) {
+                    heatPoints.push({ x: Number(w.x), y: Number(w.y), weight: 1.25 });
+                }
+            });
+
+            if (heatPoints.length > 0) {
+                const heatR = Math.max(18, Math.min(54, 11.5 * tf.scale));
+                const densityScale = Math.max(0.28, Math.min(1.0, 26 / Math.sqrt(heatPoints.length + 12)));
+                ctx.save();
+                if (isDark) {
+                    ctx.globalCompositeOperation = 'lighter';
+                }
+                heatPoints.forEach((hp) => {
+                    const pt = worldToScreen(hp.x, hp.y, tf);
+                    const coreAlpha = Math.min(0.46, 0.30 * hp.weight * densityScale);
+                    const midAlpha = Math.min(0.28, 0.18 * hp.weight * densityScale);
+                    const outerAlpha = Math.min(0.14, 0.08 * hp.weight * densityScale);
+                    const grad = ctx.createRadialGradient(pt.sx, pt.sy, 0, pt.sx, pt.sy, heatR);
+                    grad.addColorStop(0, 'rgba(239, 68, 68, ' + coreAlpha.toFixed(3) + ')');
+                    grad.addColorStop(0.38, 'rgba(249, 115, 22, ' + midAlpha.toFixed(3) + ')');
+                    grad.addColorStop(0.72, 'rgba(250, 204, 21, ' + outerAlpha.toFixed(3) + ')');
+                    grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(pt.sx, pt.sy, heatR, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.restore();
+            }
+        }
+
+        // Layer 1d: Per-Participant Trajectory Polylines & Directional Trail Dots
+        if (state.canvas.showTrajectories && state.trajectories.length > 0) {
+            state.trajectories.forEach((traj) => {
+                const pts = Array.isArray(traj && traj.points) ? traj.points : [];
+                if (pts.length === 0) return;
+                const color = getTrajectoryColor(traj.participantId);
+                const screenPts = pts
+                    .filter((pt) => pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y)))
+                    .map((pt) => worldToScreen(Number(pt.x), Number(pt.y), tf));
+                if (screenPts.length === 0) return;
+
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                if (screenPts.length >= 2) {
+                    const segCount = screenPts.length - 1;
+                    const arrowStep = Math.max(1, Math.floor(segCount / 5));
+                    for (let i = 0; i < segCount; i++) {
+                        const a = screenPts[i];
+                        const b = screenPts[i + 1];
+                        const progress = (i + 1) / segCount;
+                        ctx.globalAlpha = 0.25 + 0.68 * progress;
+                        ctx.lineWidth = 1.5 + 1.2 * progress;
+                        ctx.beginPath();
+                        ctx.moveTo(a.sx, a.sy);
+                        ctx.lineTo(b.sx, b.sy);
+                        ctx.stroke();
+
+                        const segLen = Math.hypot(b.sx - a.sx, b.sy - a.sy);
+                        if (segLen >= 10 && (i === segCount - 1 || i % arrowStep === 0)) {
+                            const mx = (a.sx + b.sx) / 2;
+                            const my = (a.sy + b.sy) / 2;
+                            const ang = Math.atan2(b.sy - a.sy, b.sx - a.sx);
+                            const head = 5.5;
+                            ctx.beginPath();
+                            ctx.moveTo(mx + Math.cos(ang) * head * 0.6, my + Math.sin(ang) * head * 0.6);
+                            ctx.lineTo(mx - Math.cos(ang - 0.55) * head, my - Math.sin(ang - 0.55) * head);
+                            ctx.lineTo(mx - Math.cos(ang + 0.55) * head, my - Math.sin(ang + 0.55) * head);
+                            ctx.closePath();
+                            ctx.fill();
+                        }
+                    }
+
+                    // Sampled directional trail dots
+                    const dotStep = Math.max(1, Math.ceil(screenPts.length / 24));
+                    for (let i = 0; i < screenPts.length; i++) {
+                        if (i !== 0 && i !== screenPts.length - 1 && i % dotStep !== 0) continue;
+                        const p = screenPts[i];
+                        const isLast = i === screenPts.length - 1;
+                        ctx.globalAlpha = isLast ? 0.95 : (0.35 + 0.5 * (i / screenPts.length));
+                        ctx.beginPath();
+                        ctx.arc(p.sx, p.sy, isLast ? 3.4 : 2.1, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                } else {
+                    const p = screenPts[0];
+                    ctx.globalAlpha = 0.72;
+                    ctx.beginPath();
+                    ctx.arc(p.sx, p.sy, 3.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            });
+        }
+
         // Layer 2: DAG Dependency Arrows
         if (state.canvas.showDag) {
             state.snapshot.tasks.forEach((t) => {
@@ -2648,6 +3334,77 @@
         state.snapshot.participants.forEach((p) => workersById.set(p.id, p));
         const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
 
+        // Density Heatmap Layer on Leaflet (translucent radial marker discs)
+        if (state.canvas.showHeatmap) {
+            const rawHeatPts = [];
+            state.trajectories.forEach((traj) => {
+                const pts = Array.isArray(traj && traj.points) ? traj.points : [];
+                pts.forEach((pt) => {
+                    if (pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y))) {
+                        rawHeatPts.push(worldToLatLng(Number(pt.x), Number(pt.y)));
+                    }
+                });
+            });
+            state.snapshot.participants.forEach((w) => {
+                if (w && Number.isFinite(Number(w.x)) && Number.isFinite(Number(w.y))) {
+                    rawHeatPts.push(worldToLatLng(Number(w.x), Number(w.y)));
+                }
+            });
+            const stride = Math.max(1, Math.ceil(rawHeatPts.length / 260));
+            for (let i = 0; i < rawHeatPts.length; i += stride) {
+                const ll = rawHeatPts[i];
+                L.circleMarker(ll, {
+                    radius: 22,
+                    stroke: false,
+                    fillColor: '#facc15',
+                    fillOpacity: 0.14,
+                    interactive: false
+                }).addTo(group);
+                L.circleMarker(ll, {
+                    radius: 11,
+                    stroke: false,
+                    fillColor: '#ef4444',
+                    fillOpacity: 0.24,
+                    interactive: false
+                }).addTo(group);
+            }
+        }
+
+        // Trajectory Polylines & Trail Dots on Leaflet
+        if (state.canvas.showTrajectories && state.trajectories.length > 0) {
+            state.trajectories.forEach((traj) => {
+                const pts = Array.isArray(traj && traj.points) ? traj.points : [];
+                const validPts = pts.filter((pt) => pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y)));
+                if (validPts.length === 0) return;
+                const color = getTrajectoryColor(traj.participantId);
+                const latlngs = validPts.map((pt) => worldToLatLng(Number(pt.x), Number(pt.y)));
+                const label = (traj.participantName || traj.participantId) + ' · ' + validPts.length + ' 轨迹点';
+
+                if (latlngs.length >= 2) {
+                    const poly = L.polyline(latlngs, {
+                        color: color,
+                        weight: 2.8,
+                        opacity: 0.86
+                    }).addTo(group);
+                    poly.bindTooltip(label);
+                }
+
+                const dotStep = Math.max(1, Math.ceil(latlngs.length / 20));
+                for (let i = 0; i < latlngs.length; i++) {
+                    if (i !== 0 && i !== latlngs.length - 1 && i % dotStep !== 0) continue;
+                    const isLast = i === latlngs.length - 1;
+                    L.circleMarker(latlngs[i], {
+                        radius: isLast ? 4.5 : 2.6,
+                        color: isLast ? '#ffffff' : color,
+                        weight: isLast ? 1.5 : 0,
+                        fillColor: color,
+                        fillOpacity: isLast ? 0.96 : 0.65,
+                        interactive: false
+                    }).addTo(group);
+                }
+            });
+        }
+
         // DAG lines
         if (state.canvas.showDag) {
             state.snapshot.tasks.forEach((t) => {
@@ -2805,6 +3562,29 @@
             const skills = Array.isArray(t.requiredSkills) ? t.requiredSkills : [];
             const deps = Array.isArray(t.dependencyTaskIds) ? t.dependencyTaskIds : [];
             const allowedNts = Array.isArray(t.allowedNodeTypes) ? t.allowedNodeTypes : [];
+            const mediaList = Array.isArray(t.mediaAttachments) ? t.mediaAttachments : [];
+            const mediaStripHtml = mediaList.length > 0
+                ? (
+                    '<div class="task-media-strip">' +
+                    '  <div class="task-media-head"><span>📷 现场照片附件 (' + mediaList.length + ')</span><span class="muted small">点击缩略图放大</span></div>' +
+                    '  <div class="task-media-grid">' +
+                    mediaList.map((m) => {
+                        const key = registerMediaItem(m, t.id);
+                        if (!key) return '';
+                        const rawUrl = m.url || ('/api/v1/media/' + encodeURIComponent(m.id));
+                        const thumbUrl = withAuthQuery(rawUrl);
+                        const cap = m.caption || m.fileName || m.participantId || '现场照片';
+                        return (
+                            '<button type="button" class="media-thumb-btn js-open-media" data-media-key="' + escapeHtml(key) + '" title="' + escapeHtml(cap) + '">' +
+                            '  <img class="media-thumb-img" src="' + escapeHtml(thumbUrl) + '" alt="' + escapeHtml(cap) + '" loading="lazy">' +
+                            (m.caption ? ('  <span class="media-thumb-cap">' + escapeHtml(m.caption) + '</span>') : '') +
+                            '</button>'
+                        );
+                    }).join('') +
+                    '  </div>' +
+                    '</div>'
+                )
+                : '';
 
             return (
                 '<article class="item-card" data-task-id="' + escapeHtml(t.id) + '">' +
@@ -2849,6 +3629,7 @@
                     ? assigned.map((pid) => '<span class="badge badge-neutral mono">' + escapeHtml(pid) + '</span>').join('')
                     : '<span class="muted small">尚未派单</span>') +
                 '  </div>' +
+                mediaStripHtml +
                 renderTroReportHtml(t) +
                 '  <div class="item-actions">' +
                 '    <div class="item-actions-left">' +
@@ -3644,6 +4425,7 @@
             } else {
                 await refreshSnapshot();
             }
+            loadTrajectories();
             if (!silent) {
                 showToast('步进 #' + resp.stepNumber + '：移动 ' + resp.movedWorkers + ' 工人，新增 ' + resp.newSubmissions + ' 提交，TRO 结算 ' + resp.evaluatedTasks + ' 任务', 'success');
             }
@@ -3699,8 +4481,120 @@
             if (e.key === 'Escape') {
                 closeHelpModal();
                 closePrivacyTradeoffModal();
+                closeQrJoinModal();
+                closeMediaLightbox();
+                if (state.auth.authenticated) {
+                    closeAuthLockModal();
+                }
             }
         });
+
+        // Offline LAN QR Join Modal
+        if ($('btnOpenQrJoin')) {
+            $('btnOpenQrJoin').addEventListener('click', openQrJoinModal);
+        }
+        if ($('btnCloseQrJoin')) {
+            $('btnCloseQrJoin').addEventListener('click', closeQrJoinModal);
+        }
+        if ($('btnQrJoinDone')) {
+            $('btnQrJoinDone').addEventListener('click', closeQrJoinModal);
+        }
+        if ($('qrJoinModalBackdrop')) {
+            $('qrJoinModalBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('qrJoinModalBackdrop')) closeQrJoinModal();
+            });
+        }
+        if ($('qrLanSelect')) {
+            $('qrLanSelect').addEventListener('change', (e) => {
+                if ($('qrCustomUrlInput') && e.target.value) {
+                    $('qrCustomUrlInput').value = e.target.value;
+                }
+                renderQrPreview();
+            });
+        }
+        if ($('qrCustomUrlInput')) {
+            $('qrCustomUrlInput').addEventListener('input', renderQrPreview);
+        }
+        if ($('chkQrIncludePasscode')) {
+            $('chkQrIncludePasscode').addEventListener('change', renderQrPreview);
+        }
+        if ($('btnCopyQrUrl')) {
+            $('btnCopyQrUrl').addEventListener('click', () => {
+                copyTextToClipboard(state.qrCurrentUrl, '已复制手机扫码接入链接到剪贴板');
+            });
+        }
+        if ($('btnDownloadQrSvg')) {
+            $('btnDownloadQrSvg').addEventListener('click', () => {
+                downloadTextFile(state.qrCurrentSvg, 'crowdos-worker-join-qr.svg', 'image/svg+xml;charset=utf-8');
+            });
+        }
+        if ($('btnRefreshQrNet')) {
+            $('btnRefreshQrNet').addEventListener('click', loadNetworkInfoForQr);
+        }
+
+        // Multimodal Media Photo Lightbox Modal
+        if ($('btnCloseLightbox')) {
+            $('btnCloseLightbox').addEventListener('click', closeMediaLightbox);
+        }
+        if ($('btnLightboxDone')) {
+            $('btnLightboxDone').addEventListener('click', closeMediaLightbox);
+        }
+        if ($('mediaLightboxBackdrop')) {
+            $('mediaLightboxBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('mediaLightboxBackdrop')) closeMediaLightbox();
+            });
+        }
+
+        // Field Passcode Auth Lock Modal & Topbar Status Button
+        if ($('btnAuthLockStatus')) {
+            $('btnAuthLockStatus').addEventListener('click', () => {
+                openAuthLockModal('');
+            });
+        }
+        if ($('btnAuthLockCancel')) {
+            $('btnAuthLockCancel').addEventListener('click', () => {
+                if (state.auth.authenticated) {
+                    closeAuthLockModal();
+                }
+            });
+        }
+        if ($('authLockModalBackdrop')) {
+            $('authLockModalBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('authLockModalBackdrop') && state.auth.authenticated) {
+                    closeAuthLockModal();
+                }
+            });
+        }
+        if ($('authLockForm')) {
+            $('authLockForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const input = $('authPasscodeInput');
+                const btn = $('btnAuthUnlock');
+                const errBox = $('authLockError');
+                const candidate = (input && input.value ? input.value : '').trim();
+                if (!candidate) {
+                    if (errBox) {
+                        errBox.textContent = '请输入访问口令';
+                        errBox.classList.remove('hidden');
+                    }
+                    return;
+                }
+                if (btn) btn.disabled = true;
+                try {
+                    const auth = await checkAuthStatus(candidate);
+                    if (auth.authenticated || !auth.enabled) {
+                        closeAuthLockModal();
+                        showToast('外场口令验证通过，已解锁控制台', 'success');
+                        await loadInitialData();
+                    } else if (errBox) {
+                        errBox.textContent = '口令不正确，请向实验组织者确认后重试。';
+                        errBox.classList.remove('hidden');
+                    }
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            });
+        }
 
         // Geo-DP Interactive Toolbar & Tradeoff Modal
         if ($('chkPrivacyEnabled')) {
@@ -3792,6 +4686,7 @@
                     body: { preset: preset, seed: 42, clearExisting: true }
                 });
                 applySnapshot(snap);
+                loadTrajectories();
                 showToast('已加载预设场景 ' + preset + '（任务 ' + state.snapshot.tasks.length + ' · 工人 ' + state.snapshot.participants.length + '）', 'success');
             } catch (err) {
                 showToast('加载场景失败: ' + err.message, 'error');
@@ -3835,6 +4730,8 @@
             try {
                 const snap = await apiFetch('/api/v1/hybrid/reset', { method: 'POST' });
                 state.canvas.pickedPoint = null;
+                state.trajectories = [];
+                state.mediaIndex.clear();
                 applySnapshot(snap);
                 showToast('系统画布与状态已重置', 'warn');
             } catch (err) {
@@ -3869,6 +4766,24 @@
         }
         $('chkLayerDag').addEventListener('change', (e) => { state.canvas.showDag = e.target.checked; rerenderSpatial(); });
         $('chkLayerEdges').addEventListener('change', (e) => { state.canvas.showEdges = e.target.checked; rerenderSpatial(); });
+        if ($('chkLayerTrajectories')) {
+            $('chkLayerTrajectories').addEventListener('change', (e) => {
+                state.canvas.showTrajectories = e.target.checked;
+                rerenderSpatial();
+                if (e.target.checked && state.trajectories.length === 0) {
+                    loadTrajectories();
+                }
+            });
+        }
+        if ($('chkLayerHeatmap')) {
+            $('chkLayerHeatmap').addEventListener('change', (e) => {
+                state.canvas.showHeatmap = e.target.checked;
+                rerenderSpatial();
+                if (e.target.checked && state.trajectories.length === 0) {
+                    loadTrajectories();
+                }
+            });
+        }
         $('btnZoomIn').addEventListener('click', () => { state.canvas.zoom = Math.min(3.5, state.canvas.zoom * 1.2); renderCanvas(); });
         $('btnZoomOut').addEventListener('click', () => { state.canvas.zoom = Math.max(0.6, state.canvas.zoom / 1.2); renderCanvas(); });
         $('btnZoomReset').addEventListener('click', () => { state.canvas.zoom = 1; state.canvas.panX = 0; state.canvas.panY = 0; renderCanvas(); });
@@ -3945,6 +4860,12 @@
         });
 
         $('taskListContainer').addEventListener('click', async (e) => {
+            const mediaBtn = e.target.closest('.js-open-media');
+            if (mediaBtn) {
+                openMediaLightbox(mediaBtn.dataset.mediaKey);
+                return;
+            }
+
             const dispatchBtn = e.target.closest('.js-dispatch-one');
             if (dispatchBtn) {
                 const id = dispatchBtn.dataset.id;
@@ -4115,6 +5036,15 @@
             renderEvents();
             $('tabCountEvents').textContent = '0';
         });
+
+        if ($('eventStreamList')) {
+            $('eventStreamList').addEventListener('click', (e) => {
+                const mediaBtn = e.target.closest('.js-open-media');
+                if (mediaBtn) {
+                    openMediaLightbox(mediaBtn.dataset.mediaKey);
+                }
+            });
+        }
 
         // Research Lab Sub-Mode Switch
         if ($('btnResearchModeBench')) {
@@ -4640,12 +5570,28 @@
         });
     }
 
+    async function loadInitialData() {
+        await Promise.all([
+            loadAlgorithms(),
+            loadDatasets(),
+            refreshSnapshot(),
+            loadPrivacyConfig(),
+            loadTrajectories()
+        ]);
+        connectSse();
+    }
+
     async function bootstrap() {
         initTheme();
         initCanvasInteractions();
         bindEvents();
-        await Promise.all([loadAlgorithms(), loadDatasets(), refreshSnapshot(), loadPrivacyConfig()]);
-        connectSse();
+        const candidatePasscode = extractInitialPasscode();
+        const auth = await checkAuthStatus(candidatePasscode);
+        if (auth.enabled && !auth.authenticated) {
+            openAuthLockModal('');
+            return;
+        }
+        await loadInitialData();
     }
 
     document.addEventListener('DOMContentLoaded', bootstrap);
