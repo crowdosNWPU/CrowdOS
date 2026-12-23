@@ -45,44 +45,120 @@
         'REWARDS_SETTLED',
         'SENSOR_INGESTED',
         'PRESET_LOADED',
+        'DATASET_IMPORTED',
         'VIRTUAL_WORKERS_SPAWNED',
         'HYBRID_STEP',
         'SYSTEM_RESET',
-        'BENCHMARK_COMPLETED'
+        'BENCHMARK_COMPLETED',
+        'PARAMETER_SWEEP_COMPLETED'
     ];
 
     const BENCHMARK_METRICS = {
+        assignmentRate: {
+            label: '分配率 Assignment Rate (%)',
+            higherBetter: true,
+            isPercentage: true,
+            digits: 1,
+            unit: '%',
+            getValue: (r) => (typeof r.assignmentRate === 'number' ? r.assignmentRate * 100 : null),
+            format: (v) => (v == null ? 'N/A' : v.toFixed(1) + '%')
+        },
         completionRate: {
             label: '完成率 Completion Rate (%)',
             higherBetter: true,
+            isPercentage: true,
+            digits: 1,
+            unit: '%',
             getValue: (r) => (typeof r.completionRate === 'number' ? r.completionRate * 100 : null),
             format: (v) => (v == null ? 'N/A' : v.toFixed(1) + '%')
         },
         totalTravelDistance: {
             label: '总移动距离 Total Travel Distance',
             higherBetter: false,
+            isPercentage: false,
+            digits: 2,
+            unit: '',
             getValue: (r) => (typeof r.totalTravelDistance === 'number' ? r.totalTravelDistance : null),
             format: (v) => (v == null ? 'N/A' : v.toFixed(2))
         },
         totalCost: {
             label: '总成本 Total Cost',
             higherBetter: false,
+            isPercentage: false,
+            digits: 2,
+            unit: '',
             getValue: (r) => (typeof r.totalCost === 'number' ? r.totalCost : null),
             format: (v) => (v == null ? 'N/A' : v.toFixed(2))
+        },
+        workloadGini: {
+            label: '负载均衡 Workload Gini',
+            higherBetter: false,
+            isPercentage: false,
+            digits: 3,
+            unit: '',
+            getValue: (r) => (typeof r.workloadGini === 'number' ? r.workloadGini : null),
+            format: (v) => (v == null ? 'N/A' : v.toFixed(3))
         },
         truthMae: {
             label: '真值误差 Truth MAE',
             higherBetter: false,
+            isPercentage: false,
+            digits: 3,
+            unit: '',
             getValue: (r) => (typeof r.truthMae === 'number' && !Number.isNaN(r.truthMae) ? r.truthMae : null),
             format: (v) => (v == null ? 'N/A' : v.toFixed(3))
         },
         runtimeMillis: {
             label: '运行耗时 Runtime (ms)',
             higherBetter: false,
+            isPercentage: false,
+            digits: 2,
+            unit: ' ms',
             getValue: (r) => (typeof r.runtimeMillis === 'number' ? r.runtimeMillis : null),
             format: (v) => (v == null ? 'N/A' : v.toFixed(2) + ' ms')
         }
     };
+
+    const BUILT_IN_DATASET_LABELS = {
+        geolife_sample: '真实轨迹：北京 GeoLife 样本',
+        foursquare_sample: '真实签到：城市 Foursquare POI 样本'
+    };
+
+    const SWEEP_PARAM_DEFAULTS = {
+        PARTICIPANT_COUNT: {
+            values: '10, 20, 30, 40',
+            hint: '单位：名工人（建议 3~6 个梯度）'
+        },
+        TASK_COUNT: {
+            values: '8, 14, 20, 26',
+            hint: '单位：个任务（考察任务规模上升下的调度表现）'
+        },
+        MALICIOUS_RATIO: {
+            values: '0.0, 0.1, 0.2, 0.3, 0.4',
+            hint: '恶意造假比例 0.0~0.5（已自动勾选噪声以评测真值误差 MAE）',
+            suggestNoise: true
+        },
+        RELIABILITY_FLOOR: {
+            values: '0.3, 0.5, 0.7, 0.9',
+            hint: '工人最低履约概率 0.1~1.0（验证抗爽约鲁棒性）'
+        },
+        BUDGET_SCALE: {
+            values: '0.5, 0.8, 1.0, 1.3, 1.6',
+            hint: '预算宽松倍率（观察成本与拍卖机制变化）'
+        },
+        TIME_SLOTS: {
+            values: '1, 2, 3, 4, 5',
+            hint: '动态到达时间片数（扫描时覆盖基准时间片设置）'
+        }
+    };
+
+    const DEFAULT_SWEEP_ALGOS = [
+        'T_Most',
+        'STCorrelatedMTA',
+        'RobustTA',
+        'OnlineMultiSkill',
+        'PrivacyTruthfulAuction'
+    ];
 
     const state = {
         theme: 'dark',
@@ -110,6 +186,14 @@
         selectedBenchAlgos: new Set(),
         benchmarkResponse: null,
         benchMetric: 'completionRate',
+        benchChartView: 'interactive',
+        benchmarkSvgMetric: 'completionRate',
+        researchMode: 'benchmark',
+        datasets: [],
+        builtInDatasetIds: new Set(['geolife_sample', 'foursquare_sample']),
+        selectedSweepAlgos: new Set(),
+        sweepResponse: null,
+        sweepMetric: 'completionRate',
         autoStepTimer: null,
         sse: null,
         sseConnected: false,
@@ -172,10 +256,12 @@
         REWARD_ALLOCATED: '发放激励',
         SENSOR_INGESTED: '传感器读数',
         PRESET_LOADED: '加载演示场景',
+        DATASET_IMPORTED: '导入真实数据集',
         VIRTUAL_WORKERS_SPAWNED: '添加虚拟工人',
         HYBRID_STEP: '模拟采集推进',
         SYSTEM_RESET: '清空重置',
-        BENCHMARK_COMPLETED: '算法对比完成'
+        BENCHMARK_COMPLETED: '算法对比完成',
+        PARAMETER_SWEEP_COMPLETED: '参数敏感性扫描完成'
     };
 
     function formatTaskStatusZh(status) {
@@ -260,6 +346,136 @@
         }, 3600);
     }
 
+    function isBuiltInDataset(id) {
+        if (!id) return false;
+        return state.builtInDatasetIds.has(String(id).trim());
+    }
+
+    function sanitizeFilenamePart(str) {
+        return String(str || 'export').replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'export';
+    }
+
+    async function copyTextToClipboard(text, successMsg) {
+        if (!text || !String(text).trim()) {
+            showToast('暂无可复制的导出内容', 'warn');
+            return;
+        }
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            }
+            showToast(successMsg || '已复制到剪贴板', 'success');
+        } catch (_err) {
+            showToast('复制失败，请检查浏览器剪贴板权限', 'warn');
+        }
+    }
+
+    function downloadTextFile(content, filename, mimeType) {
+        if (!content || !String(content).trim()) {
+            showToast('暂无可下载的文件内容', 'warn');
+            return;
+        }
+        const blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename || 'crowdos-export.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function mountSvgSafely(container, svgString, emptyMsg) {
+        if (!container) return;
+        const raw = svgString ? String(svgString).trim() : '';
+        if (!raw) {
+            container.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMsg || '暂无 SVG 图表可显示') + '</div>';
+            return;
+        }
+        try {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(raw, 'image/svg+xml');
+            const parseErr = doc.querySelector('parsererror');
+            const root = doc.documentElement;
+            if (parseErr || !root || root.tagName.toLowerCase() !== 'svg') {
+                container.innerHTML = '<div class="empty-state">SVG 渲染失败，可直接点击上方下载按钮保存原图。</div>';
+                return;
+            }
+            root.querySelectorAll('script').forEach((el) => el.remove());
+            root.querySelectorAll('*').forEach((el) => {
+                Array.from(el.attributes || []).forEach((attr) => {
+                    if (/^on/i.test(attr.name)) {
+                        el.removeAttribute(attr.name);
+                    }
+                });
+            });
+            root.setAttribute('width', '100%');
+            root.removeAttribute('height');
+            container.innerHTML = '';
+            container.appendChild(document.importNode(root, true));
+        } catch (_err) {
+            container.innerHTML = '<div class="empty-state">SVG 渲染异常，可直接点击下载按钮保存原图。</div>';
+        }
+    }
+
+    function extractMetricStats(aggRow, rawRow, metricKey) {
+        const cfg = BENCHMARK_METRICS[metricKey] || BENCHMARK_METRICS.completionRate;
+        const scale = cfg.isPercentage ? 100 : 1;
+        if (aggRow && Object.prototype.hasOwnProperty.call(aggRow, metricKey)) {
+            const ms = aggRow[metricKey];
+            if (ms && typeof ms === 'object' && typeof ms.mean === 'number' && Number.isFinite(ms.mean) && (ms.sampleCount == null || ms.sampleCount > 0)) {
+                const sd = typeof ms.stdDev === 'number' && Number.isFinite(ms.stdDev) ? ms.stdDev : 0;
+                return {
+                    mean: ms.mean * scale,
+                    stdDev: sd * scale,
+                    sampleCount: ms.sampleCount != null ? ms.sampleCount : (aggRow.seedCount || 1)
+                };
+            }
+            return null;
+        }
+        if (rawRow) {
+            const v = cfg.getValue(rawRow);
+            if (v != null && Number.isFinite(v)) {
+                return { mean: v, stdDev: 0, sampleCount: 1 };
+            }
+        }
+        return null;
+    }
+
+    function formatStatsHtml(stats, metricKey, showStd, omitUnit) {
+        if (!stats) return '<span class="muted">N/A</span>';
+        const cfg = BENCHMARK_METRICS[metricKey] || BENCHMARK_METRICS.completionRate;
+        const unit = omitUnit ? '' : (cfg.unit || '');
+        const meanStr = stats.mean.toFixed(cfg.digits) + unit;
+        if (showStd && stats.sampleCount > 1) {
+            const stdUnit = cfg.isPercentage ? '%' : '';
+            return meanStr + ' <span class="std-muted">± ' + stats.stdDev.toFixed(cfg.digits) + stdUnit + '</span>';
+        }
+        return meanStr;
+    }
+
+    function formatStatsPlain(stats, metricKey, showStd) {
+        if (!stats) return 'N/A';
+        const cfg = BENCHMARK_METRICS[metricKey] || BENCHMARK_METRICS.completionRate;
+        const unit = cfg.unit || '';
+        const meanStr = stats.mean.toFixed(cfg.digits) + unit;
+        if (showStd && stats.sampleCount > 1) {
+            const stdUnit = cfg.isPercentage ? '%' : '';
+            return meanStr + ' ± ' + stats.stdDev.toFixed(cfg.digits) + stdUnit;
+        }
+        return meanStr;
+    }
+
     async function apiFetch(url, options) {
         const opts = Object.assign({ headers: {} }, options || {});
         if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
@@ -300,6 +516,88 @@
             label.textContent = theme === 'dark' ? '浅色' : '深色';
         }
         renderCanvas();
+        if (state.benchmarkResponse && state.benchChartView === 'interactive') {
+            renderBenchmarkSvgChart();
+        }
+    }
+
+    /* ================= Real-World Datasets Discovery & Import ================= */
+    async function loadDatasets() {
+        try {
+            const list = await apiFetch('/api/v1/datasets');
+            if (!Array.isArray(list) || list.length === 0) {
+                return;
+            }
+            state.datasets = list;
+            list.forEach((d) => {
+                if (d && d.id) {
+                    state.builtInDatasetIds.add(d.id);
+                }
+            });
+            syncDatasetOptionGroups();
+        } catch (_err) {
+            // Keep built-in static fallback options intact
+        }
+    }
+
+    function formatDatasetOptionLabel(d) {
+        const prefix = BUILT_IN_DATASET_LABELS[d.id] || d.name || d.id;
+        if (d.participantCount > 0 && d.taskCount > 0) {
+            return prefix + ' (' + d.participantCount + '人/' + d.taskCount + '任务)';
+        }
+        return prefix;
+    }
+
+    function syncDatasetOptionGroups() {
+        if (!Array.isArray(state.datasets) || state.datasets.length === 0) {
+            return;
+        }
+        ['presetGroupReal', 'benchGroupReal', 'sweepGroupReal'].forEach((groupId) => {
+            const grp = $(groupId);
+            if (!grp) return;
+            const parentSel = grp.parentElement;
+            const prevVal = parentSel ? parentSel.value : null;
+            grp.innerHTML = '';
+            state.datasets.forEach((d) => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = formatDatasetOptionLabel(d);
+                if (d.description) {
+                    opt.title = d.description;
+                }
+                grp.appendChild(opt);
+            });
+            if (parentSel && prevVal) {
+                parentSel.value = prevVal;
+            }
+        });
+    }
+
+    async function loadBuiltInDatasetToCanvas(sampleId) {
+        const resp = await apiFetch('/api/v1/datasets/import', {
+            method: 'POST',
+            body: {
+                sampleId: sampleId,
+                loadToCanvas: true,
+                clearExisting: true
+            }
+        });
+        if (resp && resp.snapshot) {
+            applySnapshot(resp.snapshot);
+        } else {
+            await refreshSnapshot();
+        }
+        const label = BUILT_IN_DATASET_LABELS[sampleId] || (resp && resp.datasetId) || sampleId;
+        const pCount = state.snapshot.participants.length;
+        const tCount = state.snapshot.tasks.length;
+        const slots = resp && resp.scenario && resp.scenario.timeSlots ? resp.scenario.timeSlots : 3;
+        const banner = $('importResultBanner');
+        if (banner) {
+            banner.textContent = '已加载真实样本「' + label + '」：' + pCount + ' 工人 / ' + tCount + ' 任务 / ' + slots + ' 时间片（已同步到左侧地图）';
+            banner.classList.remove('hidden');
+        }
+        showToast('已加载真实数据集 ' + label + '（任务 ' + tCount + ' · 工人 ' + pCount + '）', 'success');
+        return resp;
     }
 
     /* ================= Algorithms & PaperReference ================= */
@@ -325,10 +623,14 @@
             if (state.selectedBenchAlgos.size === 0) {
                 algos.forEach((a) => state.selectedBenchAlgos.add(a.name));
             }
+            if (state.selectedSweepAlgos.size === 0) {
+                resetDefaultSweepAlgos();
+            }
 
             renderAlgorithmSelect();
             renderPaperReferenceBadge();
             renderBenchmarkAlgoChips();
+            renderSweepAlgoChips();
         } catch (err) {
             showToast('加载算法列表失败: ' + err.message, 'error');
         }
@@ -594,8 +896,8 @@
             if (badge) badge.textContent = '🎉 全流程完成';
             hint.textContent = '全部 ' + completedTasks.length + ' 个任务已完成真值发现与奖励结算' +
                 (totalAnomalies > 0 ? ('（精准拦截 ' + totalAnomalies + ' 次恶意造假）') : '') +
-                '！可在右侧查看质检详情、信誉榜，或试试「11算法对比」。';
-            nextBtn.textContent = '📊 去 11 算法对比实验室';
+                '！可在右侧查看质检详情、信誉榜，或进入「科研实验」跑多种子横评与参数扫描。';
+            nextBtn.textContent = '📊 去科研实验室';
             nextBtn.dataset.action = 'benchmark';
         }
     }
@@ -1853,7 +2155,39 @@
         }).join('');
     }
 
-    /* ================= Tab 4: 11-Algorithm Benchmark Lab ================= */
+    /* ================= Tab 3: Research Lab (Multi-Seed Benchmark + Parameter Sweep) ================= */
+    function switchResearchMode(mode) {
+        state.researchMode = mode === 'sweep' ? 'sweep' : 'benchmark';
+        const isBench = state.researchMode === 'benchmark';
+        const btnBench = $('btnResearchModeBench');
+        const btnSweep = $('btnResearchModeSweep');
+        const paneBench = $('researchPaneBenchmark');
+        const paneSweep = $('researchPaneSweep');
+        if (btnBench) {
+            btnBench.classList.toggle('active', isBench);
+            btnBench.setAttribute('aria-selected', String(isBench));
+        }
+        if (btnSweep) {
+            btnSweep.classList.toggle('active', !isBench);
+            btnSweep.setAttribute('aria-selected', String(!isBench));
+        }
+        if (paneBench) paneBench.classList.toggle('hidden', !isBench);
+        if (paneSweep) paneSweep.classList.toggle('hidden', isBench);
+    }
+
+    function resetDefaultSweepAlgos() {
+        state.selectedSweepAlgos.clear();
+        const available = new Set(state.algorithms.map((a) => a.name));
+        DEFAULT_SWEEP_ALGOS.forEach((name) => {
+            if (available.has(name)) {
+                state.selectedSweepAlgos.add(name);
+            }
+        });
+        if (state.selectedSweepAlgos.size === 0) {
+            state.algorithms.slice(0, 5).forEach((a) => state.selectedSweepAlgos.add(a.name));
+        }
+    }
+
     function renderBenchmarkAlgoChips() {
         const grid = $('benchAlgoChips');
         if (!grid) return;
@@ -1864,17 +2198,66 @@
         }).join('');
     }
 
+    function renderSweepAlgoChips() {
+        const grid = $('sweepAlgoChips');
+        if (!grid) return;
+        grid.innerHTML = state.algorithms.map((a) => {
+            const selected = state.selectedSweepAlgos.has(a.name);
+            const tag = a.hasPaperReference ? '★ ' : '';
+            return '<button type="button" class="chip-toggle ' + (selected ? 'selected' : '') + '" data-algo="' + escapeHtml(a.name) + '">' + tag + escapeHtml(a.name) + '</button>';
+        }).join('');
+    }
+
+    function getBenchmarkUnifiedRows(resp) {
+        const rawList = Array.isArray(resp && resp.results) ? resp.results : [];
+        const aggList = Array.isArray(resp && resp.aggregatedResults) ? resp.aggregatedResults : [];
+        const rawByAlgo = new Map();
+        rawList.forEach((r) => {
+            if (r && r.algorithmName && !rawByAlgo.has(r.algorithmName)) {
+                rawByAlgo.set(r.algorithmName, r);
+            }
+        });
+        if (aggList.length > 0) {
+            return aggList.map((agg) => ({
+                algorithmName: agg.algorithmName || 'Unknown',
+                paperVenue: agg.paperVenue || (rawByAlgo.get(agg.algorithmName) && rawByAlgo.get(agg.algorithmName).paperVenue) || '',
+                agg: agg,
+                raw: rawByAlgo.get(agg.algorithmName) || null
+            }));
+        }
+        return rawList.map((raw) => ({
+            algorithmName: raw.algorithmName || 'Unknown',
+            paperVenue: raw.paperVenue || '',
+            agg: null,
+            raw: raw
+        }));
+    }
+
+    function isMultiSeedBenchmark(resp, unifiedRows) {
+        if (resp && Array.isArray(resp.seeds) && resp.seeds.length > 1) return true;
+        return unifiedRows.some((r) => r.agg && r.agg.seedCount > 1);
+    }
+
     function renderBenchmarkResults() {
         const sec = $('benchmarkResultSection');
         const resp = state.benchmarkResponse;
         if (!sec || !resp) return;
         sec.classList.remove('hidden');
 
+        const unified = getBenchmarkUnifiedRows(resp);
+        const seedsList = Array.isArray(resp.seeds) && resp.seeds.length > 0
+            ? resp.seeds
+            : (resp.seed != null ? [resp.seed] : []);
+        const multiSeed = isMultiSeedBenchmark(resp, unified);
+
         if ($('benchScenarioTitle')) {
             $('benchScenarioTitle').textContent = '场景: ' + (resp.scenarioName || 'Benchmark');
         }
         if ($('benchMetaInfo')) {
-            $('benchMetaInfo').textContent = ' · seed=' + resp.seed + ' · 共 ' + (resp.results ? resp.results.length : 0) + ' 个算法';
+            const seedLabel = multiSeed
+                ? (seedsList.length + ' 种子 Mean ± SD (seeds: ' + seedsList.join(', ') + ')')
+                : ('seed=' + (seedsList[0] != null ? seedsList[0] : (resp.seed != null ? resp.seed : 42)));
+            $('benchMetaInfo').textContent = ' · ' + seedLabel + ' · 共 ' + unified.length + ' 个算法';
         }
 
         renderBenchmarkSvgChart();
@@ -1883,44 +2266,80 @@
 
     function renderBenchmarkSvgChart() {
         const box = $('benchSvgChart');
+        const noteEl = $('benchPubSvgNote');
         const resp = state.benchmarkResponse;
-        if (!box || !resp || !Array.isArray(resp.results) || resp.results.length === 0) {
+        if (!box || !resp) {
             return;
         }
+
+        if (state.benchChartView === 'pubsvg') {
+            box.className = 'svg-chart-box pub-svg-paper';
+            if (noteEl) {
+                if (state.benchMetric !== state.benchmarkSvgMetric) {
+                    const origCfg = BENCHMARK_METRICS[state.benchmarkSvgMetric] || BENCHMARK_METRICS.completionRate;
+                    noteEl.textContent = '提示：当前出版级 SVG 原图按「' + origCfg.label + '」生成；切换上方指标后可切回「交互图 (±SD)」实时查看，或重新运行生成该指标的出版级原图。';
+                    noteEl.classList.remove('hidden');
+                } else {
+                    noteEl.classList.add('hidden');
+                }
+            }
+            mountSvgSafely(box, resp.svg, '后端未返回出版级 SVG，可切换回「交互图 (±SD)」查看。');
+            return;
+        }
+
+        box.className = 'svg-chart-box';
+        if (noteEl) {
+            noteEl.classList.add('hidden');
+        }
+
+        const unified = getBenchmarkUnifiedRows(resp);
+        if (unified.length === 0) {
+            box.innerHTML = '<div class="empty-state">暂无可绘制的算法对比数据。</div>';
+            return;
+        }
+        const showStd = isMultiSeedBenchmark(resp, unified);
         const cfg = BENCHMARK_METRICS[state.benchMetric] || BENCHMARK_METRICS.completionRate;
-        const rows = resp.results.map((r) => ({
-            name: r.algorithmName || 'Unknown',
-            venue: r.paperVenue || '',
-            val: cfg.getValue(r)
+        const rows = unified.map((u) => ({
+            name: u.algorithmName,
+            venue: u.paperVenue,
+            stats: extractMetricStats(u.agg, u.raw, state.benchMetric)
         }));
 
-        const validVals = rows.map((r) => r.val).filter((v) => v != null && Number.isFinite(v));
-        const maxVal = validVals.length ? Math.max(...validVals, 0.0001) : 1;
-        const bestVal = validVals.length
-            ? (cfg.higherBetter ? Math.max(...validVals) : Math.min(...validVals))
-            : null;
+        const validStats = rows.map((r) => r.stats).filter((s) => s != null);
+        if (validStats.length === 0) {
+            box.innerHTML = '<div class="empty-state">当前评测未开启该指标（例如未勾选“加入噪声并评测真值误差”时无 MAE 数据）。</div>';
+            return;
+        }
+
+        const maxVal = Math.max(...validStats.map((s) => s.mean + (showStd ? s.stdDev : 0)), 0.0001);
+        const bestVal = cfg.higherBetter
+            ? Math.max(...validStats.map((s) => s.mean))
+            : Math.min(...validStats.map((s) => s.mean));
 
         const rowH = 30;
         const topPad = 28;
         const leftLabelW = 165;
-        const rightValW = 86;
-        const svgW = 620;
-        const barMaxW = svgW - leftLabelW - rightValW - 16;
+        const rightValW = showStd ? 132 : 88;
+        const svgW = 660;
+        const barMaxW = svgW - leftLabelW - rightValW - 18;
         const svgH = topPad + rows.length * rowH + 14;
 
         const isDark = state.theme === 'dark';
         const textCol = isDark ? '#e2e8f0' : '#0f172a';
         const subCol = isDark ? '#94a3b8' : '#475569';
         const trackCol = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+        const whiskerCol = isDark ? '#f8fafc' : '#1e293b';
 
         let barsSvg = '<text x="10" y="18" fill="' + subCol + '" font-size="12" font-weight="600">' +
-            escapeHtml(cfg.label) + (cfg.higherBetter ? '  (↑ 越高越优)' : '  (↓ 越低越优)') + '</text>';
+            escapeHtml(cfg.label) + (cfg.higherBetter ? '  (↑ 越高越优)' : '  (↓ 越低越优)') +
+            (showStd ? '  · 误差棒 = ±1 SD' : '') + '</text>';
 
         rows.forEach((row, i) => {
             const y = topPad + i * rowH;
-            const isBest = bestVal != null && row.val != null && Math.abs(row.val - bestVal) < 1e-9;
-            const ratio = row.val != null ? Math.max(0.02, Math.min(1, row.val / maxVal)) : 0;
-            const barW = row.val != null ? Math.round(ratio * barMaxW) : 0;
+            const s = row.stats;
+            const isBest = s != null && Math.abs(s.mean - bestVal) < 1e-9;
+            const ratio = s != null ? Math.max(0.02, Math.min(1, s.mean / maxVal)) : 0;
+            const barW = s != null ? Math.round(ratio * barMaxW) : 0;
             const barColor = isBest ? '#10b981' : (row.venue ? '#6366f1' : '#38bdf8');
 
             barsSvg += '<text x="' + (leftLabelW - 8) + '" y="' + (y + 15) + '" text-anchor="end" fill="' + textCol + '" font-size="11.5" font-weight="' + (isBest ? '700' : '500') + '">' +
@@ -1929,8 +2348,18 @@
             if (barW > 0) {
                 barsSvg += '<rect x="' + leftLabelW + '" y="' + (y + 4) + '" width="' + barW + '" height="16" rx="4" fill="' + barColor + '"/>';
             }
-            barsSvg += '<text x="' + (leftLabelW + barMaxW + 8) + '" y="' + (y + 16) + '" fill="' + (isBest ? '#10b981' : textCol) + '" font-size="11.5" font-family="Consolas, monospace" font-weight="' + (isBest ? '700' : '500') + '">' +
-                escapeHtml(cfg.format(row.val)) + '</text>';
+            if (showStd && s != null && s.stdDev > 0) {
+                const loVal = Math.max(0, s.mean - s.stdDev);
+                const hiVal = Math.min(maxVal, s.mean + s.stdDev);
+                const xLo = leftLabelW + (loVal / maxVal) * barMaxW;
+                const xHi = leftLabelW + (hiVal / maxVal) * barMaxW;
+                const cy = y + 12;
+                barsSvg += '<line x1="' + xLo.toFixed(1) + '" y1="' + cy + '" x2="' + xHi.toFixed(1) + '" y2="' + cy + '" stroke="' + whiskerCol + '" stroke-width="1.6"/>';
+                barsSvg += '<line x1="' + xLo.toFixed(1) + '" y1="' + (cy - 4) + '" x2="' + xLo.toFixed(1) + '" y2="' + (cy + 4) + '" stroke="' + whiskerCol + '" stroke-width="1.5"/>';
+                barsSvg += '<line x1="' + xHi.toFixed(1) + '" y1="' + (cy - 4) + '" x2="' + xHi.toFixed(1) + '" y2="' + (cy + 4) + '" stroke="' + whiskerCol + '" stroke-width="1.5"/>';
+            }
+            barsSvg += '<text x="' + (leftLabelW + barMaxW + 8) + '" y="' + (y + 16) + '" fill="' + (isBest ? '#10b981' : textCol) + '" font-size="11" font-family="Consolas, monospace" font-weight="' + (isBest ? '700' : '500') + '">' +
+                escapeHtml(formatStatsPlain(s, state.benchMetric, showStd)) + '</text>';
         });
 
         box.innerHTML = '<svg viewBox="0 0 ' + svgW + ' ' + svgH + '" role="img" aria-label="Algorithm Benchmark Chart">' + barsSvg + '</svg>';
@@ -1939,28 +2368,182 @@
     function renderBenchmarkTable() {
         const body = $('benchTableBody');
         const resp = state.benchmarkResponse;
-        if (!body || !resp || !Array.isArray(resp.results)) return;
+        if (!body || !resp) return;
 
+        const unified = getBenchmarkUnifiedRows(resp);
+        const showStd = isMultiSeedBenchmark(resp, unified);
         const cfg = BENCHMARK_METRICS[state.benchMetric] || BENCHMARK_METRICS.completionRate;
-        const vals = resp.results.map((r) => cfg.getValue(r)).filter((v) => v != null && Number.isFinite(v));
-        const bestVal = vals.length ? (cfg.higherBetter ? Math.max(...vals) : Math.min(...vals)) : null;
+        const activeMeans = unified
+            .map((u) => extractMetricStats(u.agg, u.raw, state.benchMetric))
+            .filter((s) => s != null)
+            .map((s) => s.mean);
+        const bestVal = activeMeans.length
+            ? (cfg.higherBetter ? Math.max(...activeMeans) : Math.min(...activeMeans))
+            : null;
 
-        body.innerHTML = resp.results.map((r) => {
-            const cur = cfg.getValue(r);
-            const isBest = bestVal != null && cur != null && Math.abs(cur - bestVal) < 1e-9;
+        body.innerHTML = unified.map((u) => {
+            const cur = extractMetricStats(u.agg, u.raw, state.benchMetric);
+            const isBest = bestVal != null && cur != null && Math.abs(cur.mean - bestVal) < 1e-9;
+
+            const assignStats = extractMetricStats(u.agg, u.raw, 'assignmentRate');
+            const compStats = extractMetricStats(u.agg, u.raw, 'completionRate');
+            const distStats = extractMetricStats(u.agg, u.raw, 'totalTravelDistance');
+            const costStats = extractMetricStats(u.agg, u.raw, 'totalCost');
+            const giniStats = extractMetricStats(u.agg, u.raw, 'workloadGini');
+            const maeStats = extractMetricStats(u.agg, u.raw, 'truthMae');
+            const timeStats = extractMetricStats(u.agg, u.raw, 'runtimeMillis');
+
+            let assignCellHtml = formatStatsHtml(assignStats, 'assignmentRate', showStd, false);
+            if (!showStd && u.raw && u.raw.totalTasks != null) {
+                assignCellHtml = escapeHtml((u.raw.assignedTasks || 0) + '/' + u.raw.totalTasks) +
+                    ' <span class="std-muted">(' + formatStatsPlain(assignStats, 'assignmentRate', false) + ')</span>';
+            }
+
             return (
                 '<tr class="' + (isBest ? 'best-row' : '') + '">' +
-                '  <td><strong>' + escapeHtml(r.algorithmName) + '</strong></td>' +
-                '  <td>' + (r.paperVenue ? '<span class="badge badge-purple">' + escapeHtml(r.paperVenue) + '</span>' : '<span class="muted">Baseline</span>') + '</td>' +
-                '  <td class="mono">' + (r.assignedTasks || 0) + ' / ' + (r.completedTasks || 0) + ' / ' + (r.totalTasks || 0) + '</td>' +
-                '  <td class="mono">' + fmtNum((r.completionRate || 0) * 100, 1) + '%</td>' +
-                '  <td class="mono">' + fmtNum(r.totalTravelDistance, 2) + '</td>' +
-                '  <td class="mono">' + fmtNum(r.totalCost, 2) + '</td>' +
-                '  <td class="mono">' + fmtNum(r.workloadGini, 3) + '</td>' +
-                '  <td class="mono">' + (r.truthMae != null ? fmtNum(r.truthMae, 3) : 'N/A') + '</td>' +
-                '  <td class="mono">' + fmtNum(r.runtimeMillis, 2) + '</td>' +
+                '  <td><strong>' + escapeHtml(u.algorithmName) + '</strong></td>' +
+                '  <td>' + (u.paperVenue ? '<span class="badge badge-purple">' + escapeHtml(u.paperVenue) + '</span>' : '<span class="muted">Baseline</span>') + '</td>' +
+                '  <td class="mono">' + assignCellHtml + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(compStats, 'completionRate', showStd, false) + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(distStats, 'totalTravelDistance', showStd, true) + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(costStats, 'totalCost', showStd, true) + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(giniStats, 'workloadGini', showStd, true) + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(maeStats, 'truthMae', showStd, true) + '</td>' +
+                '  <td class="mono">' + formatStatsHtml(timeStats, 'runtimeMillis', showStd, true) + '</td>' +
                 '</tr>'
             );
+        }).join('');
+    }
+
+    function syncSweepParamUi(param, autoFillValues) {
+        const cfg = SWEEP_PARAM_DEFAULTS[param] || SWEEP_PARAM_DEFAULTS.PARTICIPANT_COUNT;
+        if (autoFillValues && $('sweepValuesInput')) {
+            $('sweepValuesInput').value = cfg.values;
+        }
+        if ($('sweepValuesHint')) {
+            $('sweepValuesHint').textContent = cfg.hint;
+        }
+        if ($('sweepTimeSlots')) {
+            $('sweepTimeSlots').disabled = param === 'TIME_SLOTS';
+        }
+        if (autoFillValues && cfg.suggestNoise && $('sweepEnableNoise')) {
+            $('sweepEnableNoise').checked = true;
+        }
+    }
+
+    function parseSweepValues(str) {
+        if (!str) return [];
+        return str
+            .split(/[,，;\s]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .map((s) => Number(s))
+            .filter((n) => Number.isFinite(n));
+    }
+
+    function sweepHasMetricData(report, metricKey) {
+        if (!report || !Array.isArray(report.points)) return false;
+        return report.points.some((pt) =>
+            Array.isArray(pt.algorithmMetrics) && pt.algorithmMetrics.some((m) => extractMetricStats(m, null, metricKey) != null)
+        );
+    }
+
+    function renderSweepResults() {
+        const sec = $('sweepResultSection');
+        const resp = state.sweepResponse;
+        if (!sec || !resp || !resp.report) return;
+        sec.classList.remove('hidden');
+
+        const report = resp.report;
+        const points = Array.isArray(report.points) ? report.points : [];
+        const seeds = Array.isArray(report.seeds) ? report.seeds : [];
+        const algos = Array.isArray(report.algorithms) ? report.algorithms : [];
+
+        if ($('sweepSummaryTitle')) {
+            $('sweepSummaryTitle').textContent = (report.parameterLabel || report.parameter || '参数扫描') + ' · ' + (report.scenarioSource || '');
+        }
+        if ($('sweepMetaInfo')) {
+            $('sweepMetaInfo').textContent = ' · ' + points.length + ' 扫描点 · ' + Math.max(1, seeds.length) + ' 种子/点 · ' + algos.length + ' 算法';
+        }
+
+        renderSweepSvgChart();
+        renderSweepTable();
+    }
+
+    function renderSweepSvgChart() {
+        const box = $('sweepSvgChart');
+        const resp = state.sweepResponse;
+        if (!box || !resp) return;
+
+        const metric = state.sweepMetric;
+        const report = resp.report;
+        if (metric === 'truthMae' && !sweepHasMetricData(report, 'truthMae')) {
+            box.innerHTML = '<div class="empty-state">本次参数扫描未启用「加入噪声并评测真值误差」，因此没有真值误差 MAE 曲线。请勾选上方噪声开关后重新运行扫描。</div>';
+            return;
+        }
+
+        const svgMap = resp.svgByMetric && typeof resp.svgByMetric === 'object' ? resp.svgByMetric : null;
+        const svgStr = (svgMap && svgMap[metric]) || resp.svg || '';
+        mountSvgSafely(box, svgStr, '当前指标暂无可展示的折线图 SVG。');
+    }
+
+    function renderSweepTable() {
+        const head = $('sweepTableHead');
+        const body = $('sweepTableBody');
+        const resp = state.sweepResponse;
+        if (!head || !body || !resp || !resp.report) return;
+
+        const report = resp.report;
+        const points = Array.isArray(report.points) ? report.points : [];
+        const seeds = Array.isArray(report.seeds) ? report.seeds : [];
+        const showStd = seeds.length > 1;
+        const metric = state.sweepMetric;
+        const cfg = BENCHMARK_METRICS[metric] || BENCHMARK_METRICS.completionRate;
+
+        let algoNames = Array.isArray(report.algorithms) && report.algorithms.length > 0
+            ? report.algorithms.slice()
+            : [];
+        if (algoNames.length === 0 && points.length > 0 && Array.isArray(points[0].algorithmMetrics)) {
+            algoNames = points[0].algorithmMetrics.map((m) => m.algorithmName);
+        }
+
+        const venueByAlgo = new Map();
+        const bestByCol = points.map((pt) => {
+            const list = Array.isArray(pt.algorithmMetrics) ? pt.algorithmMetrics : [];
+            const means = [];
+            list.forEach((m) => {
+                if (m && m.algorithmName && m.paperVenue && !venueByAlgo.has(m.algorithmName)) {
+                    venueByAlgo.set(m.algorithmName, m.paperVenue);
+                }
+                const st = extractMetricStats(m, null, metric);
+                if (st != null) means.push(st.mean);
+            });
+            if (means.length === 0) return null;
+            return cfg.higherBetter ? Math.max(...means) : Math.min(...means);
+        });
+
+        const unitSuffix = report.parameterUnit ? (' (' + report.parameterUnit + ')') : '';
+        head.innerHTML = '<tr>' +
+            '<th>算法</th>' +
+            '<th>来源</th>' +
+            points.map((pt) => '<th>' + escapeHtml((pt.parameterLabel || String(pt.parameterValue)) + (pt.parameterLabel && String(pt.parameterLabel).endsWith('x') ? '' : unitSuffix)) + '</th>').join('') +
+            '</tr>';
+
+        body.innerHTML = algoNames.map((algoName) => {
+            const venue = venueByAlgo.get(algoName) || (state.algorithmMap.get(algoName) && state.algorithmMap.get(algoName).venue) || '';
+            const cells = points.map((pt, colIdx) => {
+                const list = Array.isArray(pt.algorithmMetrics) ? pt.algorithmMetrics : [];
+                const agg = list.find((m) => m && m.algorithmName === algoName) || null;
+                const st = extractMetricStats(agg, null, metric);
+                const best = bestByCol[colIdx];
+                const isBest = best != null && st != null && Math.abs(st.mean - best) < 1e-9;
+                return '<td class="mono ' + (isBest ? 'best-cell' : '') + '">' + formatStatsHtml(st, metric, showStd, metric !== 'completionRate') + '</td>';
+            }).join('');
+            return '<tr>' +
+                '  <td><strong>' + escapeHtml(algoName) + '</strong></td>' +
+                '  <td>' + (venue ? '<span class="badge badge-purple">' + escapeHtml(venue) + '</span>' : '<span class="muted">Baseline</span>') + '</td>' +
+                cells +
+                '</tr>';
         }).join('');
     }
 
@@ -2145,6 +2728,10 @@
         $('btnLoadPreset').addEventListener('click', async () => {
             const preset = $('presetSelect').value;
             try {
+                if (isBuiltInDataset(preset)) {
+                    await loadBuiltInDatasetToCanvas(preset);
+                    return;
+                }
                 const snap = await apiFetch('/api/v1/hybrid/preset', {
                     method: 'POST',
                     body: { preset: preset, seed: 42, clearExisting: true }
@@ -2152,7 +2739,7 @@
                 applySnapshot(snap);
                 showToast('已加载预设场景 ' + preset + '（任务 ' + state.snapshot.tasks.length + ' · 工人 ' + state.snapshot.participants.length + '）', 'success');
             } catch (err) {
-                showToast('加载预设失败: ' + err.message, 'error');
+                showToast('加载场景失败: ' + err.message, 'error');
             }
         });
 
@@ -2390,7 +2977,132 @@
             $('tabCountEvents').textContent = '0';
         });
 
-        // Benchmark Lab controls
+        // Research Lab Sub-Mode Switch
+        if ($('btnResearchModeBench')) {
+            $('btnResearchModeBench').addEventListener('click', () => switchResearchMode('benchmark'));
+        }
+        if ($('btnResearchModeSweep')) {
+            $('btnResearchModeSweep').addEventListener('click', () => switchResearchMode('sweep'));
+        }
+
+        // Real-World Dataset Custom Import Drawer
+        if ($('importFileInput')) {
+            $('importFileInput').addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) {
+                    if ($('importFileMeta')) $('importFileMeta').textContent = '未选择文件';
+                    return;
+                }
+                const lower = file.name.toLowerCase();
+                if ($('importFormat')) {
+                    if (lower.endsWith('.plt')) {
+                        $('importFormat').value = 'GEOLIFE';
+                    } else if (lower.endsWith('.tsv') || lower.includes('foursquare') || lower.includes('gowalla')) {
+                        $('importFormat').value = 'FOURSQUARE';
+                    } else if (lower.includes('taxi') || lower.includes('rome') || lower.includes('didi')) {
+                        $('importFormat').value = 'TAXI';
+                    }
+                }
+                if ($('importScenarioName') && !$('importScenarioName').value.trim()) {
+                    $('importScenarioName').value = file.name.replace(/\.[^.]+$/, '');
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const text = typeof reader.result === 'string' ? reader.result : '';
+                    if ($('importRawContent')) {
+                        $('importRawContent').value = text;
+                    }
+                    const lineCount = text ? text.split(/\r?\n/).length : 0;
+                    if ($('importFileMeta')) {
+                        $('importFileMeta').textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB · ' + lineCount + ' 行)';
+                    }
+                };
+                reader.onerror = () => {
+                    showToast('读取本地文件失败，请确认文件为 UTF-8 文本格式', 'error');
+                };
+                reader.readAsText(file, 'UTF-8');
+            });
+        }
+
+        if ($('btnClearImport')) {
+            $('btnClearImport').addEventListener('click', () => {
+                if ($('importRawContent')) $('importRawContent').value = '';
+                if ($('importFileInput')) $('importFileInput').value = '';
+                if ($('importScenarioName')) $('importScenarioName').value = '';
+                if ($('importFileMeta')) $('importFileMeta').textContent = '未选择文件';
+                if ($('importResultBanner')) $('importResultBanner').classList.add('hidden');
+            });
+        }
+
+        if ($('datasetImportForm')) {
+            $('datasetImportForm').addEventListener('click', async (e) => {
+                const sampleBtn = e.target.closest('.js-quick-sample');
+                if (!sampleBtn) return;
+                const sampleId = sampleBtn.dataset.sample;
+                sampleBtn.disabled = true;
+                try {
+                    await loadBuiltInDatasetToCanvas(sampleId);
+                } catch (err) {
+                    showToast('加载内置样本失败: ' + err.message, 'error');
+                } finally {
+                    sampleBtn.disabled = false;
+                }
+            });
+
+            $('datasetImportForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const rawContent = ($('importRawContent') ? $('importRawContent').value : '').trim();
+                if (!rawContent) {
+                    showToast('请先选择本地文件或粘贴真实数据集原始文本', 'warn');
+                    return;
+                }
+                const btn = $('btnImportDataset');
+                const origText = btn ? btn.textContent : '';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = '⏳ 正在解析并导入...';
+                }
+                const body = {
+                    format: $('importFormat') ? $('importFormat').value : 'GEOLIFE',
+                    rawContent: rawContent,
+                    scenarioName: ($('importScenarioName') && $('importScenarioName').value.trim()) || undefined,
+                    maxParticipants: Number(($('importMaxParticipants') && $('importMaxParticipants').value) || 25),
+                    maxTasks: Number(($('importMaxTasks') && $('importMaxTasks').value) || 15),
+                    timeSlots: Number(($('importTimeSlots') && $('importTimeSlots').value) || 3),
+                    taskRadius: Number(($('importTaskRadius') && $('importTaskRadius').value) || 22),
+                    seed: Number(($('importSeed') && $('importSeed').value) || 42),
+                    loadToCanvas: true,
+                    clearExisting: true
+                };
+                try {
+                    const resp = await apiFetch('/api/v1/datasets/import', { method: 'POST', body: body });
+                    if (resp && resp.snapshot) {
+                        applySnapshot(resp.snapshot);
+                    } else {
+                        await refreshSnapshot();
+                    }
+                    const sc = resp && resp.scenario;
+                    const pCount = sc && Array.isArray(sc.participants) ? sc.participants.length : state.snapshot.participants.length;
+                    const tCount = sc && Array.isArray(sc.tasks) ? sc.tasks.length : state.snapshot.tasks.length;
+                    const slots = sc && sc.timeSlots ? sc.timeSlots : body.timeSlots;
+                    const label = (sc && sc.name) || (resp && resp.datasetId) || body.format;
+                    if ($('importResultBanner')) {
+                        $('importResultBanner').textContent = '已导入 [' + (resp.format || body.format) + '] ' + label + '：' + pCount + ' 工人 / ' + tCount + ' 任务 / ' + slots + ' 时间片，并加载至左侧地图！';
+                        $('importResultBanner').classList.remove('hidden');
+                    }
+                    showToast('自定义真实数据导入成功：' + pCount + ' 工人 / ' + tCount + ' 任务', 'success');
+                } catch (err) {
+                    showToast('导入真实数据失败: ' + err.message, 'error');
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = origText;
+                    }
+                }
+            });
+        }
+
+        // Benchmark Lab controls (Mode 1)
         $('benchUseCanvas').addEventListener('change', (e) => {
             $('benchPreset').disabled = e.target.checked;
         });
@@ -2431,26 +3143,43 @@
 
         $('benchmarkForm').addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (state.selectedBenchAlgos.size === 0) {
+                showToast('请至少选择一个参评算法', 'warn');
+                return;
+            }
             const runBtn = $('btnRunBenchmark');
             runBtn.disabled = true;
             const origHtml = runBtn.innerHTML;
-            runBtn.textContent = '⏳ 正在运行多算法评测...';
+            const seedCount = Number(($('benchSeedCount') && $('benchSeedCount').value) || 1);
+            runBtn.textContent = seedCount > 1
+                ? ('⏳ 正在运行 ' + seedCount + ' 种子多算法评测...')
+                : '⏳ 正在运行多算法评测...';
 
+            const useCanvas = $('benchUseCanvas').checked;
+            const selectedSource = $('benchPreset').value;
             const body = {
                 algorithms: Array.from(state.selectedBenchAlgos),
-                preset: $('benchPreset').value,
-                useCurrentCanvas: $('benchUseCanvas').checked,
+                useCurrentCanvas: useCanvas,
                 seed: Number($('benchSeed').value || 42),
+                seedCount: seedCount,
                 timeSlots: Number($('benchTimeSlots').value || 1),
                 enableReliability: $('benchEnableReliability').checked,
-                enableNoise: $('benchEnableNoise').checked
+                enableNoise: $('benchEnableNoise').checked,
+                metric: state.benchMetric
             };
+            if (!useCanvas && isBuiltInDataset(selectedSource)) {
+                body.dataset = selectedSource;
+            } else {
+                body.preset = selectedSource;
+            }
 
             try {
                 const resp = await apiFetch('/api/v1/benchmark/run', { method: 'POST', body: body });
                 state.benchmarkResponse = resp;
+                state.benchmarkSvgMetric = state.benchMetric;
                 renderBenchmarkResults();
-                showToast('基准对比完成：共评测 ' + (resp.results ? resp.results.length : 0) + ' 个算法', 'success');
+                const algoCnt = (resp.aggregatedResults && resp.aggregatedResults.length) || (resp.results && resp.results.length) || 0;
+                showToast('多算法横评完成：共评测 ' + algoCnt + ' 个算法' + (seedCount > 1 ? (' (' + seedCount + ' 种子 Mean ± SD)') : ''), 'success');
             } catch (err) {
                 showToast('运行基准对比失败: ' + err.message, 'error');
             } finally {
@@ -2467,39 +3196,234 @@
             renderBenchmarkResults();
         });
 
-        $('btnCopyMarkdown').addEventListener('click', async () => {
-            const md = state.benchmarkResponse && state.benchmarkResponse.markdown;
-            if (!md) return;
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(md);
-                } else {
-                    const ta = document.createElement('textarea');
-                    ta.value = md;
-                    document.body.appendChild(ta);
-                    ta.select();
-                    document.execCommand('copy');
-                    ta.remove();
-                }
-                showToast('已复制 Markdown 对比表格到剪贴板', 'success');
-            } catch (_err) {
-                showToast('复制失败，请检查浏览器剪贴板权限', 'warn');
-            }
+        if ($('benchChartViewToggle')) {
+            $('benchChartViewToggle').addEventListener('click', (e) => {
+                const btn = e.target.closest('.filter-pill');
+                if (!btn) return;
+                state.benchChartView = btn.dataset.view === 'pubsvg' ? 'pubsvg' : 'interactive';
+                $('benchChartViewToggle').querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('active', p === btn));
+                renderBenchmarkSvgChart();
+            });
+        }
+
+        $('btnCopyMarkdown').addEventListener('click', () => {
+            copyTextToClipboard(state.benchmarkResponse && state.benchmarkResponse.markdown, '已复制 Markdown 对比表格到剪贴板');
         });
 
         $('btnDownloadCsv').addEventListener('click', () => {
-            const csv = state.benchmarkResponse && state.benchmarkResponse.csv;
-            if (!csv) return;
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'crowdos-benchmark-' + (state.benchmarkResponse.scenarioName || 'results') + '.csv';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            const resp = state.benchmarkResponse;
+            downloadTextFile(
+                resp && resp.csv,
+                'crowdos-benchmark-' + sanitizeFilenamePart(resp && resp.scenarioName) + '.csv',
+                'text/csv;charset=utf-8'
+            );
         });
+
+        if ($('btnCopyLatex')) {
+            $('btnCopyLatex').addEventListener('click', () => {
+                copyTextToClipboard(state.benchmarkResponse && state.benchmarkResponse.latex, '已复制 LaTeX 三线表 (booktabs) 到剪贴板');
+            });
+        }
+
+        if ($('btnCopyBibtex')) {
+            $('btnCopyBibtex').addEventListener('click', () => {
+                copyTextToClipboard(state.benchmarkResponse && state.benchmarkResponse.bibtex, '已复制已核验 BibTeX 参考文献到剪贴板');
+            });
+        }
+
+        if ($('btnDownloadBenchSvg')) {
+            $('btnDownloadBenchSvg').addEventListener('click', () => {
+                const resp = state.benchmarkResponse;
+                downloadTextFile(
+                    resp && resp.svg,
+                    'crowdos-benchmark-' + sanitizeFilenamePart(resp && resp.scenarioName) + '-' + sanitizeFilenamePart(state.benchmarkSvgMetric) + '.svg',
+                    'image/svg+xml;charset=utf-8'
+                );
+            });
+        }
+
+        // Parameter Sensitivity Sweep controls (Mode 2)
+        if ($('sweepParamSelect')) {
+            $('sweepParamSelect').addEventListener('change', (e) => {
+                syncSweepParamUi(e.target.value, true);
+            });
+            syncSweepParamUi($('sweepParamSelect').value, false);
+        }
+
+        if ($('sweepUseCanvas')) {
+            $('sweepUseCanvas').addEventListener('change', (e) => {
+                if ($('sweepBaseSource')) {
+                    $('sweepBaseSource').disabled = e.target.checked;
+                }
+            });
+        }
+
+        if ($('sweepAlgoChips')) {
+            $('sweepAlgoChips').addEventListener('click', (e) => {
+                const btn = e.target.closest('.chip-toggle');
+                if (!btn) return;
+                const name = btn.dataset.algo;
+                if (state.selectedSweepAlgos.has(name)) {
+                    state.selectedSweepAlgos.delete(name);
+                } else {
+                    state.selectedSweepAlgos.add(name);
+                }
+                renderSweepAlgoChips();
+            });
+        }
+
+        if ($('btnSweepSelDefault')) {
+            $('btnSweepSelDefault').addEventListener('click', () => {
+                resetDefaultSweepAlgos();
+                renderSweepAlgoChips();
+            });
+        }
+
+        if ($('btnSweepSelAll')) {
+            $('btnSweepSelAll').addEventListener('click', () => {
+                state.algorithms.forEach((a) => state.selectedSweepAlgos.add(a.name));
+                renderSweepAlgoChips();
+            });
+        }
+
+        if ($('btnSweepSelPapers')) {
+            $('btnSweepSelPapers').addEventListener('click', () => {
+                state.selectedSweepAlgos.clear();
+                state.algorithms.filter((a) => a.hasPaperReference).forEach((a) => state.selectedSweepAlgos.add(a.name));
+                renderSweepAlgoChips();
+            });
+        }
+
+        if ($('btnSweepSelNone')) {
+            $('btnSweepSelNone').addEventListener('click', () => {
+                state.selectedSweepAlgos.clear();
+                renderSweepAlgoChips();
+            });
+        }
+
+        if ($('sweepForm')) {
+            $('sweepForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (state.selectedSweepAlgos.size === 0) {
+                    showToast('请至少选择一个对比算法', 'warn');
+                    return;
+                }
+                const values = parseSweepValues($('sweepValuesInput') ? $('sweepValuesInput').value : '');
+                if (values.length < 2) {
+                    showToast('请至少输入 2 个用逗号分隔的扫描数值（例如：10, 20, 30, 40）', 'warn');
+                    return;
+                }
+
+                const runBtn = $('btnRunSweep');
+                const origHtml = runBtn ? runBtn.innerHTML : '';
+                const seedsPerPoint = Number(($('sweepSeedsPerPoint') && $('sweepSeedsPerPoint').value) || 3);
+                if (runBtn) {
+                    runBtn.disabled = true;
+                    runBtn.textContent = '⏳ 正在运行参数敏感性扫描 (' + values.length + '点 × ' + seedsPerPoint + '种子)...';
+                }
+
+                const useCanvas = Boolean($('sweepUseCanvas') && $('sweepUseCanvas').checked);
+                const baseSource = $('sweepBaseSource') ? $('sweepBaseSource').value : 'CAMPUS_MCS';
+                const param = $('sweepParamSelect') ? $('sweepParamSelect').value : 'PARTICIPANT_COUNT';
+                const body = {
+                    parameter: param,
+                    values: values,
+                    algorithms: Array.from(state.selectedSweepAlgos),
+                    useCurrentCanvas: useCanvas,
+                    seed: Number(($('sweepSeed') && $('sweepSeed').value) || 42),
+                    seedsPerPoint: seedsPerPoint,
+                    timeSlots: Number(($('sweepTimeSlots') && $('sweepTimeSlots').value) || 1),
+                    enableReliability: Boolean($('sweepEnableReliability') && $('sweepEnableReliability').checked),
+                    enableNoise: Boolean($('sweepEnableNoise') && $('sweepEnableNoise').checked),
+                    metric: state.sweepMetric
+                };
+                if (!useCanvas && isBuiltInDataset(baseSource)) {
+                    body.dataset = baseSource;
+                } else {
+                    body.preset = baseSource;
+                }
+
+                try {
+                    const resp = await apiFetch('/api/v1/experiments/sweep', { method: 'POST', body: body });
+                    state.sweepResponse = resp;
+                    if (resp && resp.metric && BENCHMARK_METRICS[resp.metric]) {
+                        state.sweepMetric = resp.metric;
+                        if ($('sweepMetricSwitcher')) {
+                            $('sweepMetricSwitcher').querySelectorAll('.filter-pill').forEach((p) => {
+                                p.classList.toggle('active', p.dataset.metric === state.sweepMetric);
+                            });
+                        }
+                    }
+                    renderSweepResults();
+                    showToast('参数敏感性扫描完成：' + values.length + ' 个扫描点 × ' + seedsPerPoint + ' 种子', 'success');
+                } catch (err) {
+                    showToast('参数敏感性扫描失败: ' + err.message, 'error');
+                } finally {
+                    if (runBtn) {
+                        runBtn.disabled = false;
+                        runBtn.innerHTML = origHtml;
+                    }
+                }
+            });
+        }
+
+        if ($('sweepMetricSwitcher')) {
+            $('sweepMetricSwitcher').addEventListener('click', (e) => {
+                const btn = e.target.closest('.filter-pill');
+                if (!btn) return;
+                state.sweepMetric = btn.dataset.metric;
+                $('sweepMetricSwitcher').querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('active', p === btn));
+                renderSweepSvgChart();
+                renderSweepTable();
+            });
+        }
+
+        if ($('btnSweepCopyMarkdown')) {
+            $('btnSweepCopyMarkdown').addEventListener('click', () => {
+                copyTextToClipboard(state.sweepResponse && state.sweepResponse.markdown, '已复制参数扫描 Markdown 报告到剪贴板');
+            });
+        }
+
+        if ($('btnSweepDownloadCsv')) {
+            $('btnSweepDownloadCsv').addEventListener('click', () => {
+                const resp = state.sweepResponse;
+                const param = (resp && resp.report && resp.report.parameter) || 'sweep';
+                downloadTextFile(
+                    resp && resp.csv,
+                    'crowdos-sweep-' + sanitizeFilenamePart(param) + '.csv',
+                    'text/csv;charset=utf-8'
+                );
+            });
+        }
+
+        if ($('btnSweepCopyLatex')) {
+            $('btnSweepCopyLatex').addEventListener('click', () => {
+                const resp = state.sweepResponse;
+                const latexMap = resp && resp.latexByMetric && typeof resp.latexByMetric === 'object' ? resp.latexByMetric : null;
+                const latex = (latexMap && latexMap[state.sweepMetric]) || (resp && resp.latex);
+                copyTextToClipboard(latex, '已复制参数扫描 LaTeX 三线表到剪贴板');
+            });
+        }
+
+        if ($('btnSweepCopyBibtex')) {
+            $('btnSweepCopyBibtex').addEventListener('click', () => {
+                copyTextToClipboard(state.sweepResponse && state.sweepResponse.bibtex, '已复制已核验 BibTeX 参考文献到剪贴板');
+            });
+        }
+
+        if ($('btnSweepDownloadSvg')) {
+            $('btnSweepDownloadSvg').addEventListener('click', () => {
+                const resp = state.sweepResponse;
+                const svgMap = resp && resp.svgByMetric && typeof resp.svgByMetric === 'object' ? resp.svgByMetric : null;
+                const svgStr = (svgMap && svgMap[state.sweepMetric]) || (resp && resp.svg);
+                const param = (resp && resp.report && resp.report.parameter) || 'sweep';
+                downloadTextFile(
+                    svgStr,
+                    'crowdos-sweep-' + sanitizeFilenamePart(param) + '-' + sanitizeFilenamePart(state.sweepMetric) + '.svg',
+                    'image/svg+xml;charset=utf-8'
+                );
+            });
+        }
 
         // AI Agent controls
         $('agentQuickPrompts').addEventListener('click', (e) => {
@@ -2534,7 +3458,7 @@
         initTheme();
         initCanvasInteractions();
         bindEvents();
-        await Promise.all([loadAlgorithms(), refreshSnapshot()]);
+        await Promise.all([loadAlgorithms(), loadDatasets(), refreshSnapshot()]);
         connectSse();
     }
 
