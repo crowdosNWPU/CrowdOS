@@ -61,11 +61,17 @@
             </div>
 
             <div class="header-links">
+                <button type="button" class="btn btn-ghost btn-sm hidden" id="btnAuthLockStatus" title="当前已启用外场访问口令，点击可重新验证或切换口令">
+                    <span>🔐</span><span id="authLockStatusText">口令已解锁</span>
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnOpenQrJoin" title="展示离线局域网二维码，手机扫码直接加入采集">
+                    <span>📱</span><span>扫码加入</span>
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnOpenHelp">
                     <span>❓</span><span>新手指南</span>
                 </button>
                 <a class="btn btn-primary-soft btn-sm" href="/worker" target="_blank" rel="noopener" title="在新标签页扮演真人参与者接单上报">
-                    <span>📱</span><span>我来当工人</span>
+                    <span>👷</span><span>我来当工人</span>
                 </a>
                 <button type="button" class="btn btn-ghost btn-sm" id="themeToggleBtn" title="切换浅色/深色外观">
                     <span id="themeIcon">☀️</span><span id="themeLabel">浅色</span>
@@ -220,6 +226,8 @@
                         <label class="mini-check" title="显示节点感知半径与续航范围圈"><input type="checkbox" id="chkLayerSensingRange"><span>感知圈</span></label>
                         <label class="mini-check" title="显示任务前后依赖箭头"><input type="checkbox" id="chkLayerDag" checked><span>依赖线</span></label>
                         <label class="mini-check" title="显示算法分配连线"><input type="checkbox" id="chkLayerEdges" checked><span>派单线</span></label>
+                        <label class="mini-check" title="显示参与者连续移动轨迹折线与方向点"><input type="checkbox" id="chkLayerTrajectories" checked><span>轨迹线</span></label>
+                        <label class="mini-check" title="显示轨迹与参与者活动密度热力图"><input type="checkbox" id="chkLayerHeatmap"><span>热力图</span></label>
                         <button type="button" class="icon-btn" id="btnZoomIn" title="放大">+</button>
                         <button type="button" class="icon-btn" id="btnZoomOut" title="缩小">−</button>
                         <button type="button" class="icon-btn" id="btnZoomReset" title="重置缩放">⤢</button>
@@ -300,6 +308,8 @@
                 <span class="legend-item"><i class="swatch worker-malicious"></i>恶意节点</span>
                 <span class="legend-item"><i class="swatch edge-line"></i>派单连线</span>
                 <span class="legend-item"><i class="swatch geodp-line"></i>Geo-DP 偏移</span>
+                <span class="legend-item"><i class="swatch traj-line"></i>移动轨迹</span>
+                <span class="legend-item"><i class="swatch heatmap-dot"></i>密度热力</span>
             </div>
         </section>
 
@@ -1046,6 +1056,8 @@
                             <option value="ALL">全部动态</option>
                             <option value="TASKS_DISPATCHED">任务派单</option>
                             <option value="SUBMISSION_RECEIVED">收到上报</option>
+                            <option value="MEDIA_UPLOADED">照片/媒体上传</option>
+                            <option value="TRAJECTORY_UPDATED">轨迹点上报</option>
                             <option value="TRO_EVALUATED">真值质检</option>
                             <option value="REWARDS_SETTLED">奖励结算</option>
                             <option value="ALGORITHM_CHANGED">切换算法</option>
@@ -1185,9 +1197,146 @@
     </div>
 </div>
 
+<!-- Offline LAN QR Code Join Modal -->
+<div class="modal-backdrop hidden" id="qrJoinModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="qrJoinModalTitle">
+    <div class="modal-card modal-card-qr">
+        <div class="modal-head">
+            <div>
+                <h2 id="qrJoinModalTitle">📱 手机扫码加入校园外场采集</h2>
+                <p class="muted small">离线 ISO/IEC 18004 矢量二维码 · 无需外网 CDN · 同局域网手机即扫即用</p>
+            </div>
+            <button type="button" class="icon-btn" id="btnCloseQrJoin" aria-label="关闭扫码窗口">✕</button>
+        </div>
+
+        <div class="modal-body qr-modal-body">
+            <div class="qr-status-row" id="qrStatusBadges">
+                <span class="badge badge-info" id="qrProtocolBadge">检测协议中...</span>
+                <span class="badge badge-neutral" id="qrAuthBadge">检测口令状态...</span>
+            </div>
+
+            <div class="qr-http-tip hidden" id="qrHttpTip">
+                <strong>⚠️ 当前为 HTTP 模式：</strong>现代手机浏览器（iOS Safari / Android Chrome）在非 <code>localhost</code> 的 HTTP 地址下会限制 GPS 定位与摄像头调用。外场真机实采请使用一键 HTTPS 启动脚本：<code>crowdos-server\bin\start-server-https.cmd</code>（Windows）或 <code>./crowdos-server/bin/start-server-https.sh</code>（Linux/macOS）。
+            </div>
+
+            <div class="qr-layout-grid">
+                <div class="qr-preview-pane">
+                    <div class="qr-svg-frame" id="qrSvgContainer" aria-label="局域网扫码加入二维码">
+                        <div class="empty-state">正在生成离线二维码...</div>
+                    </div>
+                    <div class="qr-svg-meta mono small muted" id="qrSvgMeta">ISO/IEC 18004 · 等待地址</div>
+                </div>
+
+                <div class="qr-controls-pane">
+                    <div class="field">
+                        <label for="qrLanSelect">自动探测局域网网卡</label>
+                        <select id="qrLanSelect" class="select-input">
+                            <option value="">正在探测局域网 IP...</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="qrCustomUrlInput">接入链接（支持手动编辑覆盖域名或端口）</label>
+                        <input type="text" id="qrCustomUrlInput" placeholder="https://192.168.1.100:8443/worker" autocomplete="off">
+                    </div>
+
+                    <div class="qr-passcode-row hidden" id="qrPasscodeRow">
+                        <label class="mini-check">
+                            <input type="checkbox" id="chkQrIncludePasscode" checked>
+                            <span>自动附带外场访问口令 (<code>?passcode=...</code>)，扫码免手动输入</span>
+                        </label>
+                    </div>
+
+                    <div class="qr-url-preview-box">
+                        <span class="muted small">当前二维码编码内容：</span>
+                        <code class="qr-resolved-url mono" id="qrResolvedUrlText">—</code>
+                    </div>
+
+                    <div class="qr-btn-group">
+                        <button type="button" class="btn btn-primary btn-sm" id="btnCopyQrUrl">📋 复制接入链接</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadQrSvg">⬇ 下载 .svg 矢量图</button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshQrNet">🔄 重新探测</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-foot">
+            <button type="button" class="btn btn-secondary" id="btnQrJoinDone">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Multimodal Media Photo Lightbox Modal -->
+<div class="modal-backdrop hidden" id="mediaLightboxBackdrop" role="dialog" aria-modal="true" aria-labelledby="mediaLightboxTitle">
+    <div class="modal-card modal-card-wide modal-card-lightbox">
+        <div class="modal-head">
+            <div>
+                <h2 id="mediaLightboxTitle">📷 现场照片高清预览</h2>
+                <p class="muted small" id="lightboxCaption">—</p>
+            </div>
+            <button type="button" class="icon-btn" id="btnCloseLightbox" aria-label="关闭灯箱">✕</button>
+        </div>
+
+        <div class="modal-body lightbox-body">
+            <div class="lightbox-stage">
+                <img id="lightboxImage" src="" alt="现场照片高清预览">
+            </div>
+            <div class="lightbox-meta-grid">
+                <div class="lightbox-meta-item">
+                    <span class="muted small">上报工人</span>
+                    <strong class="mono" id="lightboxParticipant">—</strong>
+                </div>
+                <div class="lightbox-meta-item">
+                    <span class="muted small">关联任务</span>
+                    <strong class="mono" id="lightboxTask">—</strong>
+                </div>
+                <div class="lightbox-meta-item">
+                    <span class="muted small">分辨率 / 体积</span>
+                    <strong class="mono" id="lightboxDimensions">—</strong>
+                </div>
+                <div class="lightbox-meta-item">
+                    <span class="muted small">上传时间</span>
+                    <strong class="mono" id="lightboxTime">—</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-foot">
+            <a class="btn btn-primary btn-sm" id="btnLightboxDownload" href="#" download="crowdos-photo.jpg">⬇ 下载原图</a>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnLightboxDone">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Optional Field Passcode Auth Lock Modal -->
+<div class="modal-backdrop hidden" id="authLockModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="authLockModalTitle">
+    <div class="modal-card modal-card-auth">
+        <div class="modal-head">
+            <div>
+                <h2 id="authLockModalTitle">🔐 外场访问口令验证</h2>
+                <p class="muted small">服务端已开启外场口令保护，请输入访问口令以解锁管理控制台与实时事件流</p>
+            </div>
+        </div>
+
+        <form id="authLockForm" class="modal-body">
+            <div class="field">
+                <label for="authPasscodeInput">访问口令 (Passcode)</label>
+                <input type="password" id="authPasscodeInput" placeholder="请输入外场访问口令..." autocomplete="current-password" required>
+            </div>
+            <p class="muted small" id="authLockHint">提示：口令仅保存在当前浏览器会话（sessionStorage），关闭标签页后自动清除。</p>
+            <div class="auth-lock-error hidden" id="authLockError" role="alert"></div>
+            <div class="form-actions">
+                <button type="button" class="btn btn-secondary hidden" id="btnAuthLockCancel">取消</button>
+                <button type="submit" class="btn btn-primary" id="btnAuthUnlock">🔓 验证并解锁控制台</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Toast Notification Container -->
 <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
+<script src="/js/qrcode-svg.js"></script>
 <script src="/js/console.js"></script>
 </body>
 </html>
