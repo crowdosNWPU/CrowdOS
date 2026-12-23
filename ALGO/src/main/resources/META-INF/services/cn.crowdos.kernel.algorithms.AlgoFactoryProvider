@@ -1,0 +1,6 @@
+cn.crowdos.aaas.algorithms.STCorrelatedMTAProvider
+cn.crowdos.aaas.algorithms.CompactDAGProvider
+cn.crowdos.aaas.algorithms.OnlineMultiSkillProvider
+cn.crowdos.aaas.algorithms.RobustTAProvider
+cn.crowdos.aaas.algorithms.TaskMeProvider
+cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider
