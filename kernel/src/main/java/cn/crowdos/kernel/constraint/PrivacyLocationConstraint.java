@@ -147,6 +147,59 @@ public class PrivacyLocationConstraint implements Constraint {
         return new Coordinate(perturbedLon, perturbedLat);
     }
 
+    /**
+     * Returns the theoretical expected radial perturbation distance {@code E[r] = 2 / epsilon}
+     * of the planar Laplace Geo-Indistinguishability mechanism.
+     *
+     * @param epsilon privacy budget parameter ({@code > 0})
+     * @return expected perturbation distance {@code 2.0 / epsilon}
+     */
+    public static double expectedPerturbationDistance(double epsilon) {
+        if (Double.isNaN(epsilon) || Double.isInfinite(epsilon) || epsilon <= 0.0) {
+            throw new IllegalArgumentException("Epsilon must be finite and > 0, got: " + epsilon);
+        }
+        return 2.0 / epsilon;
+    }
+
+    /**
+     * Applies planar Laplace Geo-Indistinguishability perturbation to {@code original} and clamps
+     * the resulting coordinate into the bounding box {@code [minX, maxX] x [minY, maxY]}.
+     *
+     * @param original true coordinate to protect
+     * @param epsilon  privacy parameter ({@code > 0})
+     * @param random   random number generator (pass a seeded instance for deterministic perturbation)
+     * @param minX     minimum longitude / X bound
+     * @param maxX     maximum longitude / X bound ({@code >= minX})
+     * @param minY     minimum latitude / Y bound
+     * @param maxY     maximum latitude / Y bound ({@code >= minY})
+     * @return perturbed coordinate clamped within the specified bounds
+     */
+    public static Coordinate perturbClamped(
+            Coordinate original,
+            double epsilon,
+            Random random,
+            double minX,
+            double maxX,
+            double minY,
+            double maxY) {
+        if (Double.isNaN(minX) || Double.isInfinite(minX)
+                || Double.isNaN(maxX) || Double.isInfinite(maxX)
+                || minX > maxX) {
+            throw new IllegalArgumentException(
+                    "Invalid X bounds: [" + minX + ", " + maxX + "]");
+        }
+        if (Double.isNaN(minY) || Double.isInfinite(minY)
+                || Double.isNaN(maxY) || Double.isInfinite(maxY)
+                || minY > maxY) {
+            throw new IllegalArgumentException(
+                    "Invalid Y bounds: [" + minY + ", " + maxY + "]");
+        }
+        Coordinate perturbed = perturb(original, epsilon, random);
+        double clampedX = Math.max(minX, Math.min(maxX, perturbed.getLongitude()));
+        double clampedY = Math.max(minY, Math.min(maxY, perturbed.getLatitude()));
+        return new Coordinate(clampedX, clampedY);
+    }
+
     @Override
     public boolean satisfy(Condition condition) {
         if (!(condition instanceof Coordinate)) {
