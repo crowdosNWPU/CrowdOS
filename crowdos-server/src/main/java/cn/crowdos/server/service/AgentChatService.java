@@ -16,19 +16,31 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.ExperimentAnalysisRequest;
+import cn.crowdos.server.model.ExperimentAnalysisResponse;
 
 /**
- * Frozen contract for the embedded CrowdOS AI assistant with MeCo-style task memoization
- * and live tool orchestration over the running server.
+ * Frozen contract for the embedded CrowdOS AI assistant with MeCo-style task memoization,
+ * multi-step live tool orchestration, and statistically grounded experiment conclusion drafting.
  */
 public interface AgentChatService {
 
     /**
      * Processes a natural-language user prompt, optionally consulting/updating task memoization
-     * and invoking live server tools (dispatch, benchmark, algorithm recommendation, evaluation).
+     * and invoking multi-step live server tools (LLM function-calling or deterministic offline workflow).
      *
      * @param request chat request payload
-     * @return assistant reply with metadata and optional structured action result
+     * @return assistant reply with metadata, tool execution trace, and optional structured action result
      */
     AgentChatResponse chat(AgentChatRequest request);
+
+    /**
+     * Produces statistically grounded publication-ready conclusions (executive summary, key findings,
+     * LaTeX discussion snippet, Markdown report, and verified {@code @PaperReference} citations)
+     * for benchmark, sweep, incentive, privacy-tradeoff, or live snapshot data.
+     *
+     * @param request experiment analysis request payload
+     * @return structured analysis response
+     */
+    ExperimentAnalysisResponse analyzeExperiment(ExperimentAnalysisRequest request);
 }

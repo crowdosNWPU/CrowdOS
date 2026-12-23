@@ -1,0 +1,401 @@
+#!/usr/bin/env bash
+# Builds and assembles a clean local release bundle for CrowdOS 2.0 on Linux / macOS.
+# POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+VERSION="2.0.0"
+OUTPUT_DIR="dist/crowdos-2.0"
+SKIP_TESTS=0
+NO_CLEAN_CLI=0
+OFFLINE=0
+
+SERVER_JAR_NAME="crowdos-server-1.0.4.jar"
+CLI_JAR_NAME="crowdos-cli-1.0.4.jar"
+
+usage() {
+    cat <<'EOF'
+Usage: build-release.sh [options]
+
+Options:
+  --version <ver>    Release version label (default: 2.0.0)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-2.0)
+  --skip-tests       Pass -DskipTests to Maven
+  --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
+  --offline          Pass -o (offline mode) to Maven
+  -h, --help         Show this help message
+
+Examples:
+  ./scripts/build-release.sh --skip-tests
+  ./scripts/build-release.sh --version 2.0.0 --output dist/crowdos-2.0 --no-clean-cli --offline
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --version)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "[ERROR] --version requires a value." >&2
+                exit 1
+            fi
+            VERSION="$2"
+            shift 2
+            ;;
+        --version=*)
+            VERSION="${1#*=}"
+            if [[ -z "${VERSION}" ]]; then
+                echo "[ERROR] --version requires a non-empty value." >&2
+                exit 1
+            fi
+            shift
+            ;;
+        --output)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "[ERROR] --output requires a directory path." >&2
+                exit 1
+            fi
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --output=*)
+            OUTPUT_DIR="${1#*=}"
+            if [[ -z "${OUTPUT_DIR}" ]]; then
+                echo "[ERROR] --output requires a non-empty directory path." >&2
+                exit 1
+            fi
+            shift
+            ;;
+        --skip-tests)
+            SKIP_TESTS=1
+            shift
+            ;;
+        --no-clean-cli)
+            NO_CLEAN_CLI=1
+            shift
+            ;;
+        --offline)
+            OFFLINE=1
+            shift
+            ;;
+        *)
+            echo "[ERROR] Unknown argument: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ ! -f "${REPO_ROOT}/pom.xml" ]]; then
+    echo "[ERROR] Could not locate CrowdOS repository root (missing pom.xml in ${REPO_ROOT})." >&2
+    exit 1
+fi
+
+if [[ "${OUTPUT_DIR}" == /* ]]; then
+    RESOLVED_OUT="${OUTPUT_DIR}"
+else
+    RESOLVED_OUT="${REPO_ROOT}/${OUTPUT_DIR}"
+fi
+RESOLVED_OUT="${RESOLVED_OUT%/}"
+while [[ "${RESOLVED_OUT}" == */. ]]; do
+    RESOLVED_OUT="${RESOLVED_OUT%/.}"
+done
+
+if [[ -z "${RESOLVED_OUT}" || "${RESOLVED_OUT}" == "/" || "${RESOLVED_OUT}" == "${REPO_ROOT}" ]]; then
+    echo "[ERROR] Refusing to use unsafe --output path: '${RESOLVED_OUT}'" >&2
+    exit 1
+fi
+
+SHORT_VERSION="${VERSION}"
+if [[ "${VERSION}" =~ ^([0-9]+\.[0-9]+) ]]; then
+    SHORT_VERSION="${BASH_REMATCH[1]}"
+fi
+PLUGIN_ZIP_NAME="crowdos-plugin-${SHORT_VERSION}.zip"
+
+SERVER_JAR_SRC="${REPO_ROOT}/crowdos-server/target/${SERVER_JAR_NAME}"
+CLI_JAR_SRC="${REPO_ROOT}/crowdos-cli/target/${CLI_JAR_NAME}"
+PLUGIN_SRC_DIR="${REPO_ROOT}/crowdos-plugin"
+
+if ! command -v mvn >/dev/null 2>&1; then
+    echo "[ERROR] Maven ('mvn') not found in PATH. Please install Maven 3.6+ and retry." >&2
+    exit 1
+fi
+
+run_mvn() {
+    echo "[BUILD] Running: mvn $*"
+    (cd "${REPO_ROOT}" && mvn "$@")
+}
+
+compute_sha256() {
+    local target_file="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "${target_file}" | awk '{print tolower($1)}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "${target_file}" | awk '{print tolower($1)}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "${target_file}" | awk '{print tolower($NF)}'
+    elif command -v python3 >/dev/null 2>&1 && python3 -c 'import hashlib' >/dev/null 2>&1; then
+        python3 - "${target_file}" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as f:
+    for chunk in iter(lambda: f.read(65536), b""):
+        h.update(chunk)
+print(h.hexdigest().lower())
+PY
+    else
+        echo "[ERROR] Neither sha256sum, shasum, openssl, nor python3 is available for SHA-256 checksums." >&2
+        return 1
+    fi
+}
+
+format_size() {
+    local bytes="$1"
+    awk -v b="${bytes}" 'BEGIN {
+        if (b >= 1048576) {
+            printf "%.2f MB", b / 1048576.0
+        } else if (b >= 1024) {
+            printf "%.1f KB", b / 1024.0
+        } else {
+            printf "%d B", b
+        }
+    }'
+}
+
+file_size_bytes() {
+    wc -c < "$1" | awk '{print $1}'
+}
+
+create_plugin_zip() {
+    local zip_path="$1"
+    rm -f "${zip_path}"
+    if command -v zip >/dev/null 2>&1; then
+        (cd "${REPO_ROOT}" && zip -r -q "${zip_path}" crowdos-plugin -x '*.DS_Store' '*/.DS_Store' '*/Thumbs.db')
+    elif command -v python3 >/dev/null 2>&1 && python3 -c 'import zipfile' >/dev/null 2>&1; then
+        python3 - "${REPO_ROOT}" "${zip_path}" <<'PY'
+import os, sys, zipfile
+repo_root, zip_path = sys.argv[1], sys.argv[2]
+plugin_dir = os.path.join(repo_root, "crowdos-plugin")
+entries = []
+for dirpath, dirnames, filenames in os.walk(plugin_dir):
+    dirnames.sort()
+    for fname in sorted(filenames):
+        if fname in (".DS_Store", "Thumbs.db"):
+            continue
+        full = os.path.join(dirpath, fname)
+        rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
+        entries.append((rel, full))
+entries.sort(key=lambda x: x[0])
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for rel, full in entries:
+        zf.write(full, arcname=rel)
+PY
+    elif command -v jar >/dev/null 2>&1; then
+        (cd "${REPO_ROOT}" && jar cfM "${zip_path}" crowdos-plugin)
+    else
+        echo "[ERROR] Cannot create ${PLUGIN_ZIP_NAME}: none of 'zip', 'python3', or 'jar' is available." >&2
+        return 1
+    fi
+}
+
+echo "========================================================================"
+echo "  CrowdOS ${VERSION} Local Release Builder (POSIX Bash)"
+echo "  Repo Root : ${REPO_ROOT}"
+echo "  Output Dir: ${RESOLVED_OUT}"
+echo "  Flags     : skip_tests=${SKIP_TESTS}, no_clean_cli=${NO_CLEAN_CLI}, offline=${OFFLINE}"
+echo "========================================================================"
+
+COMMON_ARGS=(-B)
+if [[ "${OFFLINE}" -eq 1 ]]; then
+    COMMON_ARGS+=(-o)
+fi
+if [[ "${SKIP_TESTS}" -eq 1 ]]; then
+    COMMON_ARGS+=(-DskipTests)
+fi
+
+if [[ "${NO_CLEAN_CLI}" -eq 1 ]]; then
+    run_mvn "${COMMON_ARGS[@]}" clean package -pl crowdos-server -am
+    if [[ -f "${CLI_JAR_SRC}" ]]; then
+        echo "[INFO] --no-clean-cli set: reusing existing ${CLI_JAR_SRC}"
+    else
+        echo "[INFO] --no-clean-cli set and ${CLI_JAR_NAME} missing: packaging crowdos-cli without 'clean'."
+        run_mvn "${COMMON_ARGS[@]}" package -pl crowdos-cli -am
+    fi
+else
+    run_mvn "${COMMON_ARGS[@]}" package
+fi
+
+if [[ ! -f "${SERVER_JAR_SRC}" ]]; then
+    echo "[ERROR] Missing built server Fat JAR: ${SERVER_JAR_SRC}" >&2
+    exit 1
+fi
+if [[ ! -f "${CLI_JAR_SRC}" ]]; then
+    echo "[ERROR] Missing built CLI Fat JAR: ${CLI_JAR_SRC}" >&2
+    exit 1
+fi
+if [[ ! -d "${PLUGIN_SRC_DIR}" ]]; then
+    echo "[ERROR] Missing crowdos-plugin directory: ${PLUGIN_SRC_DIR}" >&2
+    exit 1
+fi
+
+echo "[STAGE] Preparing release directory: ${RESOLVED_OUT}"
+rm -rf "${RESOLVED_OUT}"
+mkdir -p "${RESOLVED_OUT}/bin" "${RESOLVED_OUT}/docs"
+
+cp "${SERVER_JAR_SRC}" "${RESOLVED_OUT}/${SERVER_JAR_NAME}"
+cp "${CLI_JAR_SRC}" "${RESOLVED_OUT}/${CLI_JAR_NAME}"
+
+PLUGIN_ZIP_PATH="${RESOLVED_OUT}/${PLUGIN_ZIP_NAME}"
+echo "[STAGE] Creating cross-platform plugin archive: ${PLUGIN_ZIP_NAME}"
+create_plugin_zip "${PLUGIN_ZIP_PATH}"
+
+copy_required() {
+    local src="$1"
+    local dst="$2"
+    if [[ ! -f "${src}" ]]; then
+        echo "[ERROR] Missing required release file: ${src}" >&2
+        exit 1
+    fi
+    cp "${src}" "${dst}"
+}
+
+copy_required "${REPO_ROOT}/crowdos-server/bin/start-server.cmd"       "${RESOLVED_OUT}/bin/start-server.cmd"
+copy_required "${REPO_ROOT}/crowdos-server/bin/start-server.sh"        "${RESOLVED_OUT}/bin/start-server.sh"
+copy_required "${REPO_ROOT}/crowdos-server/bin/start-server-https.cmd" "${RESOLVED_OUT}/bin/start-server-https.cmd"
+copy_required "${REPO_ROOT}/crowdos-server/bin/start-server-https.sh"  "${RESOLVED_OUT}/bin/start-server-https.sh"
+copy_required "${REPO_ROOT}/crowdos-cli/bin/crowdos.cmd"               "${RESOLVED_OUT}/bin/crowdos.cmd"
+copy_required "${REPO_ROOT}/crowdos-cli/bin/crowdos"                   "${RESOLVED_OUT}/bin/crowdos"
+
+chmod +x "${RESOLVED_OUT}/bin/start-server.sh" \
+         "${RESOLVED_OUT}/bin/start-server-https.sh" \
+         "${RESOLVED_OUT}/bin/crowdos"
+
+copy_required "${REPO_ROOT}/docs/DATASETS_GUIDE.md"     "${RESOLVED_OUT}/docs/DATASETS_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/FIELD_DEPLOY_GUIDE.md" "${RESOLVED_OUT}/docs/FIELD_DEPLOY_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/PLUGIN_GUIDE.md"       "${RESOLVED_OUT}/docs/PLUGIN_GUIDE.md"
+
+copy_required "${REPO_ROOT}/README.md"    "${RESOLVED_OUT}/README.md"
+copy_required "${REPO_ROOT}/README_zh.md" "${RESOLVED_OUT}/README_zh.md"
+if [[ -f "${REPO_ROOT}/LICENSE" ]]; then
+    cp "${REPO_ROOT}/LICENSE" "${RESOLVED_OUT}/LICENSE"
+fi
+
+BUILD_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+GIT_COMMIT="unknown"
+if command -v git >/dev/null 2>&1; then
+    GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+fi
+
+cat > "${RESOLVED_OUT}/RELEASE_NOTES.txt" <<EOF
+CrowdOS ${VERSION} Release Notes
+========================================================================
+Project      : CrowdOS - Ubiquitous Operating System for Crowdsourcing & MCS
+Organization : CrowdOS Group, Northwestern Polytechnical University (NWPU)
+Repository   : https://github.com/crowdosNWPU/CrowdOS
+License      : Apache License 2.0
+Build Time   : ${BUILD_UTC}
+Git Commit   : ${GIT_COMMIT}
+
+Bundle Contents
+------------------------------------------------------------------------
+- ${SERVER_JAR_NAME}      : All-in-one executable Spring Boot live server (JDK 8+)
+- ${CLI_JAR_NAME}         : Executable CLI, interactive agent, and 11-tool Stdio MCP server
+- ${PLUGIN_ZIP_NAME}      : Antigravity / Claude Code / Cursor MCP plugin bundle
+- bin/                : Cross-platform HTTP, local HTTPS (keytool), and CLI scripts
+- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
+- README.md / README_zh.md / LICENSE / SHA256SUMS.txt
+
+CrowdOS 2.0 Highlights (Milestones 1-7)
+------------------------------------------------------------------------
+- 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU
+  @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),
+  and 2 SPI extensions (HeteroCollab, StackelbergIncentive).
+- Research & Publication Suite: GeoLife/Foursquare/Taxi adapters + samples,
+  multi-seed Mean +/- Std benchmarks, 7-dimension sweeps (incl. PRIVACY_EPSILON),
+  and 1-click LaTeX booktabs / verified BibTeX / Okabe-Ito SVG exports.
+- HMT Heterogeneous + Geo-DP + Game Incentives: Human/UAV/Vehicle battery &
+  range scheduling, interactive planar Laplace Geo-DP overlays & tradeoff curve,
+  and Stackelberg / online dynamic budget incentives with IR/IC auditing.
+- Campus Field Multimodal Deployment: Offline ISO/IEC 18004 SVG QR code,
+  1-click JDK keytool HTTPS scripts, mobile /worker photo compression & GPS
+  trajectories, optional embedded H2 persistence, and optional field passcode.
+- Full-Stack Live AI Agent & 11-Tool MCP Bridge: Multi-step Tool-Calling web
+  agent driving the live map, CN/EN paper experiment analysis API, crowdos live
+  CLI commands, and 11-tool crowdos-mcp live bridge.
+
+Quick Start
+------------------------------------------------------------------------
+  HTTP Live Server  : ./bin/start-server.sh   (or bin\\start-server.cmd)
+  HTTPS Field Mode  : ./bin/start-server-https.sh --port 8443 --storage H2 --passcode NWPU2026
+  CLI & MCP Server  : ./bin/crowdos algo list --papers --format md
+                      ./bin/crowdos live status
+                      java -jar ${CLI_JAR_NAME} mcp
+  Verify Checksums  : sha256sum -c SHA256SUMS.txt
+EOF
+
+CHECKSUMS_FILE="${RESOLVED_OUT}/SHA256SUMS.txt"
+: > "${CHECKSUMS_FILE}"
+
+REL_FILES_LIST="$(cd "${RESOLVED_OUT}" && find . -type f ! -name 'SHA256SUMS.txt' | sed 's|^\./||' | LC_ALL=C sort)"
+
+while IFS= read -r rel_path; do
+    [[ -z "${rel_path}" ]] && continue
+    hash_val="$(compute_sha256 "${RESOLVED_OUT}/${rel_path}")"
+    printf '%s  %s\n' "${hash_val}" "${rel_path}" >> "${CHECKSUMS_FILE}"
+done <<EOF
+${REL_FILES_LIST}
+EOF
+
+# Self-verify SHA256SUMS.txt
+VERIFIED_COUNT=0
+EXPECTED_COUNT=0
+MISMATCH_COUNT=0
+while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    EXPECTED_COUNT=$((EXPECTED_COUNT + 1))
+    expected_hash="${line%%  *}"
+    rel_path="${line#*  }"
+    if [[ ! -f "${RESOLVED_OUT}/${rel_path}" ]]; then
+        MISMATCH_COUNT=$((MISMATCH_COUNT + 1))
+        continue
+    fi
+    actual_hash="$(compute_sha256 "${RESOLVED_OUT}/${rel_path}")"
+    if [[ "${actual_hash}" == "${expected_hash}" ]]; then
+        VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
+    else
+        MISMATCH_COUNT=$((MISMATCH_COUNT + 1))
+    fi
+done < "${CHECKSUMS_FILE}"
+
+if [[ "${MISMATCH_COUNT}" -ne 0 || "${VERIFIED_COUNT}" -ne "${EXPECTED_COUNT}" ]]; then
+    echo "[ERROR] SHA256SUMS.txt verification failed (verified=${VERIFIED_COUNT}, expected=${EXPECTED_COUNT}, mismatches=${MISMATCH_COUNT})." >&2
+    exit 1
+fi
+
+echo ""
+echo "Release Bundle Summary (${RESOLVED_OUT})"
+printf '%-38s %12s  %s\n' "Artifact" "Size" "SHA-256 (prefix)"
+printf '%-38s %12s  %s\n' "--------------------------------------" "------------" "--------------------"
+
+TOTAL_BYTES=0
+while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    hash_val="${line%%  *}"
+    rel_path="${line#*  }"
+    fbytes="$(file_size_bytes "${RESOLVED_OUT}/${rel_path}")"
+    TOTAL_BYTES=$((TOTAL_BYTES + fbytes))
+    hsize="$(format_size "${fbytes}")"
+    printf '%-38s %12s  %.16s...\n' "${rel_path}" "${hsize}" "${hash_val}"
+done < "${CHECKSUMS_FILE}"
+
+SUMS_BYTES="$(file_size_bytes "${CHECKSUMS_FILE}")"
+TOTAL_BYTES=$((TOTAL_BYTES + SUMS_BYTES))
+printf '%-38s %12s  %s\n' "SHA256SUMS.txt" "$(format_size "${SUMS_BYTES}")" "(manifest)"
+printf '%-38s %12s  %s\n' "--------------------------------------" "------------" "--------------------"
+echo "Total: $((EXPECTED_COUNT + 1)) files ($(format_size "${TOTAL_BYTES}")) | SHA-256 Verification: OK (${VERIFIED_COUNT}/${EXPECTED_COUNT} verified)"

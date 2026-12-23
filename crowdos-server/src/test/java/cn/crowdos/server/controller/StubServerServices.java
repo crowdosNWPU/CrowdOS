@@ -23,9 +23,11 @@ import cn.crowdos.kernel.sensor.SensorData;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentToolStep;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CitedPaperInfo;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
@@ -33,6 +35,8 @@ import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.ExperimentAnalysisRequest;
+import cn.crowdos.server.model.ExperimentAnalysisResponse;
 import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
@@ -988,10 +992,12 @@ final class StubServerServices {
 
         RuntimeException nextException;
         AgentChatRequest lastChatRequest;
+        ExperimentAnalysisRequest lastAnalysisRequest;
 
         void reset() {
             nextException = null;
             lastChatRequest = null;
+            lastAnalysisRequest = null;
         }
 
         @Override
@@ -1008,10 +1014,55 @@ final class StubServerServices {
             response.setMemoHit(true);
             response.setMemoHits(3);
             response.setToolUsed("recommend_algorithm");
+            response.setMode("OFFLINE_SINGLE");
+            response.setUsedLlm(false);
+            response.setStateChanged(false);
+            Map<String, Object> stepArgs = new LinkedHashMap<>();
+            stepArgs.put("prompt", request != null ? request.getPrompt() : "");
+            response.setToolSteps(Collections.singletonList(
+                    new AgentToolStep(1, "recommend_algorithm", stepArgs, true, "Recommended STCorrelatedMTA", 2L)
+            ));
             Map<String, Object> action = new LinkedHashMap<>();
             action.put("algorithm", "STCorrelatedMTA");
             response.setActionResult(action);
             return response;
+        }
+
+        @Override
+        public ExperimentAnalysisResponse analyzeExperiment(ExperimentAnalysisRequest request) {
+            if (nextException != null) {
+                RuntimeException toThrow = nextException;
+                nextException = null;
+                throw toThrow;
+            }
+            this.lastAnalysisRequest = request;
+            String sourceType = (request != null && request.getSourceType() != null && !request.getSourceType().trim().isEmpty())
+                    ? request.getSourceType().trim().toUpperCase(java.util.Locale.ROOT)
+                    : "LIVE_SNAPSHOT";
+            String lang = (request != null && request.getLanguage() != null && request.getLanguage().trim().toLowerCase(java.util.Locale.ROOT).startsWith("en"))
+                    ? "en"
+                    : "zh";
+            ExperimentAnalysisResponse resp = new ExperimentAnalysisResponse();
+            resp.setSourceType(sourceType);
+            resp.setLanguage(lang);
+            resp.setTitle(request != null && request.getTitle() != null ? request.getTitle() : ("Stub Analysis: " + sourceType));
+            resp.setExecutiveSummary("Stub grounded summary for " + sourceType);
+            resp.setKeyFindings(Arrays.asList("Finding 1: STCorrelatedMTA leads.", "Finding 2: Zero fabricated citations."));
+            resp.setLatexDiscussionSnippet("In our evaluation, STCorrelatedMTA~\\cite{wang2018_stcorrelatedmta} achieves 90.00\\% completion.");
+            resp.setMarkdownReport("# Stub Analysis\n\n- Finding 1\n");
+            resp.setCitedPapers(Collections.singletonList(new CitedPaperInfo(
+                    "STCorrelatedMTA",
+                    "wang2018_stcorrelatedmta",
+                    "Task Allocation with Geographic Partition in Spatial Crowdsourcing",
+                    "Jiangtao Wang, Yasha Wang, Daqing Zhang, Feng Wang, Yuanduo He, Leye Wang",
+                    "IEEE TMC",
+                    2018
+            )));
+            resp.setUsedLlm(false);
+            Map<String, Object> metrics = new LinkedHashMap<>();
+            metrics.put("topAlgorithm", "STCorrelatedMTA");
+            resp.setGroundedMetrics(metrics);
+            return resp;
         }
     }
 }

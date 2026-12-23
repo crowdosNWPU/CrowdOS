@@ -10,22 +10,38 @@
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
- * imitations under the License.
+ * limitations under the License.
  */
 package cn.crowdos.server.service;
 
 import cn.crowdos.aaas.registry.AlgorithmCatalog;
 import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
+import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentToolStep;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
+import cn.crowdos.server.model.ExperimentAnalysisRequest;
+import cn.crowdos.server.model.ExperimentAnalysisResponse;
 import cn.crowdos.server.model.HybridPresetRequest;
+import cn.crowdos.server.model.HybridSpawnRequest;
+import cn.crowdos.server.model.HybridStepRequest;
+import cn.crowdos.server.model.HybridStepResponse;
+import cn.crowdos.server.model.IncentiveEvaluateRequest;
+import cn.crowdos.server.model.IncentiveEvaluateResponse;
+import cn.crowdos.server.model.IncentiveMechanismSummary;
+import cn.crowdos.server.model.LiveParticipantView;
+import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.PrivacyConfigRequest;
+import cn.crowdos.server.model.PrivacyConfigResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.simsys.engine.SimulationResult;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -47,19 +63,27 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Self-contained Java 8 {@link AgentChatService} implementation with persistent MeCo-style
- * {@link ServerTaskMemoStore}, optional OpenAI-compatible LLM integration via
- * {@link HttpURLConnection} ({@code CROWDOS_LLM_API_KEY}), and deterministic CN/EN offline
- * intent planning + live tool orchestration over {@link LiveCrowdService} and {@link HybridCrowdService}.
+ * Self-contained Java 8 {@link AgentChatService} implementation combining:
+ * <ul>
+ *   <li>Persistent MeCo-style {@link ServerTaskMemoStore} similarity recall;</li>
+ *   <li>11-tool OpenAI-compatible multi-step function-calling loop (with per-request or env
+ *       credentials, never logging/persisting/echoing {@code apiKey}) and graceful offline fallback;</li>
+ *   <li>Deterministic CN/EN multi-step offline workflow orchestrator and backward-compatible
+ *       single-step planner;</li>
+ *   <li>Statistically grounded {@link ExperimentAnalysisEngine} for publication conclusion drafting.</li>
+ * </ul>
  */
 @Service
 public class AgentChatServiceImpl implements AgentChatService {
@@ -70,10 +94,38 @@ public class AgentChatServiceImpl implements AgentChatService {
     public static final String DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1";
     public static final String DEFAULT_LLM_MODEL = "gpt-4o-mini";
 
+    public static final String MODE_LLM_TOOL_CALLING = "LLM_TOOL_CALLING";
+    public static final String MODE_OFFLINE_WORKFLOW = "OFFLINE_WORKFLOW";
+    public static final String MODE_OFFLINE_SINGLE = "OFFLINE_SINGLE";
+
+    private static final int DEFAULT_MAX_STEPS = 6;
+    private static final int MAX_ALLOWED_STEPS = 8;
+    private static final int MAX_HYBRID_STEPS = 5;
     private static final double MEMO_RECALL_THRESHOLD = 0.50;
     private static final int LLM_CONNECT_TIMEOUT_MS = 10_000;
     private static final int LLM_READ_TIMEOUT_MS = 30_000;
-    private static final Pattern SEED_PATTERN = Pattern.compile("(?:seed|种子)[=:\\s]+(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final int MAX_TOOL_JSON_CHARS = 6000;
+
+    private static final Set<String> MUTATING_TOOLS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "load_preset",
+            "create_task",
+            "spawn_workers",
+            "select_algorithm",
+            "dispatch_tasks",
+            "hybrid_step",
+            "configure_privacy"
+    )));
+
+    private static final Pattern SEED_PATTERN = Pattern.compile("(?:seed|种子)\\s*[=:：]?\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EPSILON_PATTERN = Pattern.compile("(?:epsilon|eps|ε)\\s*[=:：]?\\s*([0-9]+(?:\\.[0-9]+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STEPS_PATTERN_1 = Pattern.compile("(?:推进|步进|运行|执行|step|advance)\\s*(\\d+)\\s*(?:步|次|steps?|times?)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STEPS_PATTERN_2 = Pattern.compile("(\\d+)\\s*(?:步|steps?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SPAWN_COUNT_PATTERN = Pattern.compile("(?:spawn|注入|生成|添加|新增|投放|增派|add)\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BUDGET_PATTERN = Pattern.compile("(?:budget|预算)\\s*[=:：]?\\s*([0-9]+(?:\\.[0-9]+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COORD_XY_PATTERN = Pattern.compile("x\\s*[=:：]\\s*([0-9]+(?:\\.[0-9]+)?)[,\\s]+y\\s*[=:：]\\s*([0-9]+(?:\\.[0-9]+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COORD_PAIR_PATTERN = Pattern.compile("\\(\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,，]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*\\)");
+    private static final Pattern QUOTED_TITLE_PATTERN = Pattern.compile("[\"'「《]([^\"'」》]{2,60})[\"'」》]");
+    private static final Pattern CN_TASK_TITLE_PATTERN = Pattern.compile("(?:创建|新建|发布|添加)(?:一个|一项)?([^，。,.;；\\s]{2,24}任务)");
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentChatServiceImpl.class);
 
@@ -81,6 +133,7 @@ public class AgentChatServiceImpl implements AgentChatService {
     private final HybridCrowdService hybridCrowdService;
     private final AlgorithmCatalog algorithmCatalog;
     private final ServerTaskMemoStore memoStore;
+    private final ExperimentAnalysisEngine analysisEngine;
     private final String llmApiKey;
     private final String llmBaseUrl;
     private final String llmModel;
@@ -134,6 +187,9 @@ public class AgentChatServiceImpl implements AgentChatService {
         this.llmModel = (llmModel == null || llmModel.trim().isEmpty())
                 ? DEFAULT_LLM_MODEL
                 : llmModel.trim();
+        this.analysisEngine = new ExperimentAnalysisEngine(
+                liveCrowdService, algorithmCatalog, this.llmApiKey, this.llmBaseUrl, this.llmModel
+        );
     }
 
     public ServerTaskMemoStore getMemoStore() {
@@ -142,6 +198,11 @@ public class AgentChatServiceImpl implements AgentChatService {
 
     public boolean isLlmConfigured() {
         return !llmApiKey.isEmpty();
+    }
+
+    @Override
+    public ExperimentAnalysisResponse analyzeExperiment(ExperimentAnalysisRequest request) {
+        return analysisEngine.analyze(request);
     }
 
     @Override
@@ -160,26 +221,524 @@ public class AgentChatServiceImpl implements AgentChatService {
             help.setReply(buildOfflineHelp());
             help.setToolUsed("help");
             help.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+            help.setMode(MODE_OFFLINE_SINGLE);
+            help.setUsedLlm(false);
+            help.setStateChanged(false);
             return help;
         }
 
+        int maxSteps = clampMaxSteps(request.getMaxSteps());
+        String language = resolveLanguage(request.getLanguage(), prompt);
+
+        String effectiveApiKey = firstNonBlank(request.getApiKey(), llmApiKey);
+        String effectiveBaseUrl = firstNonBlank(request.getBaseUrl(), llmBaseUrl);
+        String effectiveModel = firstNonBlank(request.getModel(), llmModel);
+
+        // 1. OpenAI-compatible Multi-Step Tool-Calling Loop when effective apiKey is configured
+        if (!effectiveApiKey.isEmpty()) {
+            AgentChatResponse llmResponse = tryRunLlmToolCallingLoop(
+                    prompt, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel
+            );
+            if (llmResponse != null) {
+                return llmResponse;
+            }
+            // Round 0 unreachable/failed -> fall through cleanly to deterministic offline mode
+        }
+
+        // 2. Deterministic Offline Multi-Step Workflow detection (2+ distinct tool actions)
+        List<PlannedAction> plannedActions = planOfflineWorkflow(prompt, language);
+        if (plannedActions.size() >= 2) {
+            return executeOfflineWorkflow(prompt, language, plannedActions, maxSteps);
+        }
+
+        // 3. New M7 Single-Step Actions (e.g. configure_privacy, create_task, spawn_workers,
+        //    select_algorithm, hybrid_step, evaluate_incentives, analyze_experiment)
+        if (plannedActions.size() == 1 && !isLegacySingleAction(plannedActions.get(0).toolName)) {
+            return executeSingleM7Tool(prompt, language, plannedActions.get(0));
+        }
+
+        // 4. Backward-Compatible Single-Step Offline Planner with MeCo Memo Recall
+        return executeLegacySingleStep(prompt);
+    }
+
+    // -------------------------------------------------------------------------
+    // OpenAI-Compatible Multi-Step Tool-Calling Loop
+    // -------------------------------------------------------------------------
+
+    private AgentChatResponse tryRunLlmToolCallingLoop(
+            String prompt,
+            String language,
+            int maxSteps,
+            String apiKey,
+            String baseUrl,
+            String model) {
+        ArrayNode messages = objectMapper.createArrayNode();
+        ObjectNode sysMsg = objectMapper.createObjectNode();
+        sysMsg.put("role", "system");
+        sysMsg.put("content", buildLlmSystemPrompt(language));
+        messages.add(sysMsg);
+
+        ObjectNode userMsg = objectMapper.createObjectNode();
+        userMsg.put("role", "user");
+        userMsg.put("content", prompt);
+        messages.add(userMsg);
+
+        ArrayNode tools = buildOpenAiToolSchemas();
+        ToolExecutionContext ctx = new ToolExecutionContext(language);
+        List<AgentToolStep> executedSteps = new ArrayList<>();
+        boolean stateChanged = false;
+        Object lastActionResult = null;
+        String lastToolUsed = null;
+        String recommendedAlgo = null;
+
+        int executedCount = 0;
+        int maxRounds = maxSteps + 2;
+
+        for (int round = 0; round < maxRounds; round++) {
+            boolean allowTools = executedCount < maxSteps;
+            JsonNode assistantMsg;
+            try {
+                assistantMsg = invokeChatCompletions(
+                        baseUrl, apiKey, model, messages, allowTools ? tools : null
+                );
+            } catch (IOException | RuntimeException ex) {
+                LOGGER.warn("LLM endpoint unavailable on round {} ({}); {}",
+                        Integer.valueOf(round),
+                        sanitizeErrorMessage(ex.getMessage(), apiKey),
+                        executedSteps.isEmpty()
+                                ? "falling back to deterministic offline planner"
+                                : "summarizing already-executed tool steps");
+                if (executedSteps.isEmpty()) {
+                    return null;
+                }
+                AgentChatResponse partial = new AgentChatResponse();
+                partial.setMode(MODE_LLM_TOOL_CALLING);
+                partial.setUsedLlm(true);
+                partial.setToolSteps(executedSteps);
+                partial.setStateChanged(stateChanged);
+                partial.setToolUsed(executedSteps.size() == 1 ? lastToolUsed : "llm_tool_calling");
+                partial.setRecommendedAlgorithm(recommendedAlgo != null
+                        ? recommendedAlgo
+                        : liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+                partial.setActionResult(lastActionResult);
+                partial.setReply(buildWorkflowSummaryReply(language, executedSteps, ctx, stateChanged));
+                return partial;
+            }
+
+            if (assistantMsg == null || !assistantMsg.isObject()) {
+                if (executedSteps.isEmpty()) {
+                    return null;
+                }
+                break;
+            }
+
+            JsonNode toolCallsNode = assistantMsg.get("tool_calls");
+            if (toolCallsNode != null && toolCallsNode.isArray() && toolCallsNode.size() > 0 && allowTools) {
+                messages.add(assistantMsg.deepCopy());
+
+                for (JsonNode call : toolCallsNode) {
+                    if (executedCount >= maxSteps) {
+                        break;
+                    }
+                    String callId = call.path("id").asText("call_" + (executedCount + 1));
+                    JsonNode fn = call.path("function");
+                    String toolName = fn.path("name").asText("").trim();
+                    Map<String, Object> parsedArgs = parseToolArgumentsJson(fn.path("arguments"));
+
+                    executedCount++;
+                    ToolRunOutcome outcome = executeLiveTool(executedCount, toolName, parsedArgs, ctx);
+                    executedSteps.add(outcome.step);
+                    if (outcome.step.isSuccess() && MUTATING_TOOLS.contains(toolName)) {
+                        stateChanged = true;
+                    }
+                    if (outcome.rawResult != null) {
+                        lastActionResult = outcome.rawResult;
+                    }
+                    lastToolUsed = toolName;
+                    if (outcome.recommendedAlgorithm != null) {
+                        recommendedAlgo = outcome.recommendedAlgorithm;
+                    }
+
+                    ObjectNode toolMsg = objectMapper.createObjectNode();
+                    toolMsg.put("role", "tool");
+                    toolMsg.put("tool_call_id", callId);
+                    toolMsg.put("name", toolName);
+                    toolMsg.put("content", serializeToolResultForLlm(outcome));
+                    messages.add(toolMsg);
+                }
+                continue;
+            }
+
+            // Final assistant reply
+            String finalContent = assistantMsg.path("content").asText("").trim();
+            if (finalContent.isEmpty()) {
+                finalContent = executedSteps.isEmpty()
+                        ? buildOfflineHelp()
+                        : buildWorkflowSummaryReply(language, executedSteps, ctx, stateChanged);
+            }
+            // Extra safety: ensure apiKey never appears in reply
+            finalContent = stripSecret(finalContent, apiKey);
+
+            AgentChatResponse resp = new AgentChatResponse();
+            resp.setReply(finalContent);
+            resp.setUsedLlm(true);
+            resp.setMode(MODE_LLM_TOOL_CALLING);
+            resp.setToolSteps(executedSteps);
+            resp.setStateChanged(stateChanged);
+            resp.setToolUsed(executedSteps.isEmpty()
+                    ? "llm_chat"
+                    : (executedSteps.size() == 1 ? lastToolUsed : "llm_tool_calling"));
+            resp.setRecommendedAlgorithm(recommendedAlgo != null
+                    ? recommendedAlgo
+                    : liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+            resp.setActionResult(lastActionResult);
+            return resp;
+        }
+
+        AgentChatResponse resp = new AgentChatResponse();
+        resp.setReply(buildWorkflowSummaryReply(language, executedSteps, ctx, stateChanged));
+        resp.setUsedLlm(true);
+        resp.setMode(MODE_LLM_TOOL_CALLING);
+        resp.setToolSteps(executedSteps);
+        resp.setStateChanged(stateChanged);
+        resp.setToolUsed(executedSteps.size() == 1 ? lastToolUsed : "llm_tool_calling");
+        resp.setRecommendedAlgorithm(recommendedAlgo != null
+                ? recommendedAlgo
+                : liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+        resp.setActionResult(lastActionResult);
+        return resp;
+    }
+
+    private JsonNode invokeChatCompletions(
+            String baseUrl,
+            String apiKey,
+            String model,
+            ArrayNode messages,
+            ArrayNode tools) throws IOException {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("model", model);
+        payload.set("messages", messages);
+        if (tools != null && tools.size() > 0) {
+            payload.set("tools", tools);
+            payload.put("tool_choice", "auto");
+        }
+
+        String endpoint = resolveChatCompletionsUrl(baseUrl);
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(LLM_CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(LLM_READ_TIMEOUT_MS);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+
+        byte[] body = objectMapper.writeValueAsBytes(payload);
+        try {
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body);
+                os.flush();
+            }
+            int status = conn.getResponseCode();
+            InputStream stream = (status >= 200 && status < 300) ? conn.getInputStream() : conn.getErrorStream();
+            String respText = stream == null ? "" : readUtf8(stream);
+            if (status < 200 || status >= 300) {
+                throw new IOException("HTTP " + status);
+            }
+            JsonNode root = objectMapper.readTree(respText);
+            JsonNode choices = root.get("choices");
+            if (choices != null && choices.isArray() && choices.size() > 0) {
+                return choices.get(0).get("message");
+            }
+            return null;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private String buildLlmSystemPrompt(String language) {
+        SystemHealthResponse h = liveCrowdService.getHealth();
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are CrowdOS 2.0 Live Operations & Research AI Agent (Northwestern Polytechnical University).\n")
+                .append("You can directly control the live CrowdOS server using the 11 provided tools.\n")
+                .append("Current live status: activeAlgorithm=").append(h.getActiveAlgorithm())
+                .append(", tasks=").append(h.getTotalTasks())
+                .append(" (completed=").append(h.getCompletedTasks()).append(")")
+                .append(", participants=").append(h.getTotalParticipants())
+                .append(" (nodeTypes=").append(h.getNodeTypeCounts()).append(").\n")
+                .append("Academic integrity guardrail: ONLY the 6 @PaperReference SPI algorithms ")
+                .append("(STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction) ")
+                .append("have peer-reviewed citations. HeteroCollab and StackelbergIncentive are CrowdOS SPI extensions ")
+                .append("WITHOUT @PaperReference — NEVER attribute 'IEEE TMC' or fabricate papers for them.\n")
+                .append("Respond clearly in ")
+                .append("zh".equals(language) ? "Chinese" : "English")
+                .append(" with grounded metrics from your tool executions.");
+        return sb.toString();
+    }
+
+    // -------------------------------------------------------------------------
+    // Deterministic Offline Multi-Step Workflow Planner & Executor
+    // -------------------------------------------------------------------------
+
+    private List<PlannedAction> planOfflineWorkflow(String prompt, String language) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        List<PlannedAction> actions = new ArrayList<>();
+
+        boolean wantsLoadPreset = matchesLoadPreset(lower);
+        boolean wantsPrivacy = matchesConfigurePrivacy(lower);
+        boolean wantsSpawn = matchesSpawnWorkers(lower);
+        boolean wantsCreateTask = matchesCreateTask(lower);
+        String mentionedAlgo = detectFirstMentionedAlgorithm(prompt);
+        boolean wantsSelectAlgo = mentionedAlgo != null && matchesSelectAlgorithm(lower);
+        boolean wantsDispatch = matchesDispatch(lower);
+        boolean wantsStep = matchesHybridStep(lower);
+        boolean wantsIncentives = matchesEvaluateIncentives(lower);
+        boolean wantsBenchmark = matchesBenchmark(lower);
+        boolean wantsAnalyze = matchesAnalyzeExperiment(lower);
+
+        Double parsedEpsilon = extractEpsilon(prompt);
+
+        // Safe dependency order:
+        // load_preset -> configure_privacy -> spawn_workers -> create_task
+        // -> select_algorithm -> dispatch_tasks -> hybrid_step
+        // -> evaluate_incentives -> run_benchmark -> analyze_experiment
+        // Note: load_preset runs BEFORE configure_privacy because clearExisting=true resets runtime privacy state.
+        if (wantsLoadPreset) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("preset", detectPresetOrDefault(prompt, "CAMPUS_MCS"));
+            args.put("seed", Long.valueOf(extractSeed(prompt, 42L)));
+            args.put("clearExisting", Boolean.TRUE);
+            actions.add(new PlannedAction("load_preset", args));
+        }
+
+        if (wantsPrivacy) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            boolean disable = containsAny(lower, "关闭", "禁用", "取消隐私", "disable", "turn off");
+            args.put("enabled", Boolean.valueOf(!disable));
+            args.put("epsilon", Double.valueOf(parsedEpsilon != null ? parsedEpsilon.doubleValue() : 0.5));
+            args.put("seed", Long.valueOf(extractSeed(prompt, 42L)));
+            actions.add(new PlannedAction("configure_privacy", args));
+        }
+
+        if (wantsSpawn) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("count", Integer.valueOf(extractSpawnCount(prompt, 5)));
+            if (containsAny(lower, "uav", "drone", "无人机", "空中")) {
+                args.put("nodeType", "UAV");
+            } else if (containsAny(lower, "vehicle", "car", "车载", "车辆")) {
+                args.put("nodeType", "VEHICLE");
+            } else if (containsAny(lower, "mixed", "异构", "混合")) {
+                args.put("nodeType", "MIXED");
+            } else {
+                args.put("nodeType", "HUMAN");
+            }
+            actions.add(new PlannedAction("spawn_workers", args));
+        }
+
+        if (wantsCreateTask) {
+            actions.add(new PlannedAction("create_task", buildCreateTaskArgsFromPrompt(prompt, language)));
+        }
+
+        if (wantsSelectAlgo) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("algorithm", mentionedAlgo);
+            actions.add(new PlannedAction("select_algorithm", args));
+        }
+
+        if (wantsDispatch) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            if (mentionedAlgo != null) {
+                args.put("algorithm", mentionedAlgo);
+            }
+            if (wantsPrivacy && parsedEpsilon != null
+                    && !containsAny(lower, "关闭", "禁用", "disable", "turn off")) {
+                args.put("privacyEpsilon", parsedEpsilon);
+            }
+            actions.add(new PlannedAction("dispatch_tasks", args));
+        }
+
+        if (wantsStep) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("steps", Integer.valueOf(extractHybridSteps(prompt, 1)));
+            args.put("autoDispatch", Boolean.TRUE);
+            args.put("autoEvaluate", Boolean.TRUE);
+            actions.add(new PlannedAction("hybrid_step", args));
+        }
+
+        if (wantsIncentives) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            Double budget = extractBudget(prompt);
+            if (budget != null) {
+                args.put("budgetLimit", budget);
+            } else {
+                args.put("budgetLimit", Double.valueOf(60.0));
+            }
+            boolean willHaveLive = wantsLoadPreset || wantsSpawn || !liveCrowdService.listParticipants().isEmpty();
+            args.put("useCurrentParticipants", Boolean.valueOf(willHaveLive));
+            actions.add(new PlannedAction("evaluate_incentives", args));
+        }
+
+        if (wantsBenchmark) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            List<String> algos = detectAllMentionedAlgorithms(prompt);
+            if (algos.isEmpty()) {
+                if (containsAny(lower, "所有算法", "全部算法", "all algorithms", "all algos")) {
+                    args.put("algorithms", Collections.singletonList("all"));
+                } else {
+                    String preset = detectPresetOrDefault(prompt, "CAMPUS_MCS");
+                    args.put("algorithms", defaultBenchmarkAlgosForPreset(preset));
+                }
+            } else {
+                args.put("algorithms", algos);
+            }
+            args.put("preset", detectPresetOrDefault(prompt, "CAMPUS_MCS"));
+            args.put("useCurrentCanvas", Boolean.valueOf(containsAny(lower, "canvas", "画布", "当前场景", "live")));
+            args.put("seed", Long.valueOf(extractSeed(prompt, 42L)));
+            args.put("enableReliability", Boolean.TRUE);
+            args.put("enableNoise", Boolean.valueOf(containsAny(lower, "noise", "tro", "malicious", "噪声", "恶意")));
+            actions.add(new PlannedAction("run_benchmark", args));
+        }
+
+        if (wantsAnalyze) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            String explicitLang = language;
+            if (containsAny(lower, "英文", "english")) {
+                explicitLang = "en";
+            } else if (containsAny(lower, "中文", "chinese")) {
+                explicitLang = "zh";
+            }
+            args.put("language", explicitLang);
+            if (wantsBenchmark) {
+                args.put("sourceType", ExperimentAnalysisEngine.SOURCE_BENCHMARK);
+            } else if (wantsIncentives) {
+                args.put("sourceType", ExperimentAnalysisEngine.SOURCE_INCENTIVE);
+            } else {
+                args.put("sourceType", ExperimentAnalysisEngine.SOURCE_LIVE_SNAPSHOT);
+            }
+            actions.add(new PlannedAction("analyze_experiment", args));
+        }
+
+        return actions;
+    }
+
+    private AgentChatResponse executeOfflineWorkflow(
+            String prompt,
+            String language,
+            List<PlannedAction> plannedActions,
+            int maxSteps) {
+        int limit = Math.min(plannedActions.size(), maxSteps);
+        ToolExecutionContext ctx = new ToolExecutionContext(language);
+        List<AgentToolStep> steps = new ArrayList<>(limit);
+        boolean stateChanged = false;
+        Object lastResult = null;
+        String recommendedAlgo = null;
+
+        for (int i = 0; i < limit; i++) {
+            PlannedAction action = plannedActions.get(i);
+            ToolRunOutcome outcome = executeLiveTool(i + 1, action.toolName, action.arguments, ctx);
+            steps.add(outcome.step);
+            if (outcome.step.isSuccess() && MUTATING_TOOLS.contains(action.toolName)) {
+                stateChanged = true;
+            }
+            if (outcome.rawResult != null) {
+                lastResult = outcome.rawResult;
+            }
+            if (outcome.recommendedAlgorithm != null) {
+                recommendedAlgo = outcome.recommendedAlgorithm;
+            }
+        }
+
+        String finalAlgo = recommendedAlgo != null
+                ? recommendedAlgo
+                : liveCrowdService.getActiveAlgorithm().getActiveAlgorithm();
+        String reply = buildWorkflowSummaryReply(language, steps, ctx, stateChanged);
+
+        AgentChatResponse response = new AgentChatResponse();
+        response.setReply(reply);
+        response.setRecommendedAlgorithm(finalAlgo);
+        response.setToolUsed("offline_workflow");
+        response.setActionResult(lastResult);
+        response.setToolSteps(steps);
+        response.setStateChanged(stateChanged);
+        response.setUsedLlm(false);
+        response.setMode(MODE_OFFLINE_WORKFLOW);
+        response.setMemoHit(false);
+        response.setMemoHits(0);
+
+        memoStore.record(
+                prompt,
+                "offline_workflow",
+                finalAlgo,
+                detectPresetOrNull(prompt),
+                "offline_workflow",
+                abbreviate(reply, 240)
+        );
+        return response;
+    }
+
+    private AgentChatResponse executeSingleM7Tool(String prompt, String language, PlannedAction action) {
+        ToolExecutionContext ctx = new ToolExecutionContext(language);
+        ToolRunOutcome outcome = executeLiveTool(1, action.toolName, action.arguments, ctx);
+        boolean stateChanged = outcome.step.isSuccess() && MUTATING_TOOLS.contains(action.toolName);
+        String finalAlgo = outcome.recommendedAlgorithm != null
+                ? outcome.recommendedAlgorithm
+                : liveCrowdService.getActiveAlgorithm().getActiveAlgorithm();
+
+        String reply;
+        if ("analyze_experiment".equals(action.toolName) && outcome.rawResult instanceof ExperimentAnalysisResponse) {
+            ExperimentAnalysisResponse analysis = (ExperimentAnalysisResponse) outcome.rawResult;
+            reply = formatAnalysisReply(analysis);
+        } else {
+            reply = outcome.step.getSummary();
+        }
+
+        AgentChatResponse response = new AgentChatResponse();
+        response.setReply(reply);
+        response.setRecommendedAlgorithm(finalAlgo);
+        response.setToolUsed(action.toolName);
+        response.setActionResult(outcome.rawResult);
+        response.setToolSteps(Collections.singletonList(outcome.step));
+        response.setStateChanged(stateChanged);
+        response.setUsedLlm(false);
+        response.setMode(MODE_OFFLINE_SINGLE);
+        response.setMemoHit(false);
+        response.setMemoHits(0);
+        return response;
+    }
+
+    // -------------------------------------------------------------------------
+    // Backward-Compatible Single-Step Offline Planner (M3/M5 Contracts)
+    // -------------------------------------------------------------------------
+
+    private AgentChatResponse executeLegacySingleStep(String prompt) {
         Optional<ServerTaskMemoStore.MemoMatch> recalled = memoStore.recallBest(prompt, MEMO_RECALL_THRESHOLD);
         boolean memoHit = recalled.isPresent();
         int memoHits = memoHit ? recalled.get().getEntry().getHitCount() : 0;
 
+        long startMs = System.currentTimeMillis();
         AgentChatResponse response = executeOfflineIntent(prompt, recalled.orElse(null));
+        long durationMs = Math.max(0L, System.currentTimeMillis() - startMs);
+
         response.setMemoHit(memoHit);
         response.setMemoHits(memoHits);
+        response.setUsedLlm(false);
+        response.setMode(MODE_OFFLINE_SINGLE);
 
-        if (isLlmConfigured()) {
-            try {
-                String llmReply = callOpenAiCompatibleLlm(prompt, response, recalled.orElse(null));
-                if (llmReply != null && !llmReply.trim().isEmpty()) {
-                    response.setReply(llmReply.trim());
-                }
-            } catch (IOException | RuntimeException ex) {
-                LOGGER.warn("LLM endpoint unavailable ({}); falling back to deterministic offline planner", ex.getMessage());
-            }
+        String stepToolName = mapLegacyToolToStepName(response.getToolUsed());
+        boolean changed = MUTATING_TOOLS.contains(stepToolName);
+        response.setStateChanged(changed);
+        if (response.getToolSteps().isEmpty()) {
+            Map<String, Object> stepArgs = new LinkedHashMap<>();
+            stepArgs.put("prompt", abbreviate(prompt, 120));
+            AgentToolStep step = new AgentToolStep(
+                    1,
+                    stepToolName,
+                    stepArgs,
+                    true,
+                    abbreviate(response.getReply(), 180),
+                    durationMs
+            );
+            response.setToolSteps(Collections.singletonList(step));
         }
 
         if (memoHit) {
@@ -210,19 +769,17 @@ public class AgentChatServiceImpl implements AgentChatService {
         String lower = prompt.toLowerCase(Locale.ROOT);
 
         // 1. Load scenario preset into live server
-        if (containsAny(lower, "load preset", "加载预设", "加载场景", "载入预设", "载入场景")
-                || (containsAny(lower, "preset", "预设", "场景")
-                && containsAny(lower, "load", "加载", "初始化", "导入"))) {
+        if (matchesLoadPreset(lower)) {
             return handleLoadPreset(prompt);
         }
 
         // 2. Trigger live task dispatch
-        if (containsAny(lower, "dispatch", "派单", "一键派单", "分配任务", "调度任务", "开始调度")) {
+        if (matchesDispatch(lower)) {
             return handleDispatch(prompt);
         }
 
         // 3. Run multi-algorithm benchmark
-        if (containsAny(lower, "benchmark", "对比", "基准", "评测", "compare", "跑个实验", "仿真对比")) {
+        if (matchesBenchmark(lower)) {
             return handleBenchmark(prompt);
         }
 
@@ -257,6 +814,356 @@ public class AgentChatServiceImpl implements AgentChatService {
         help.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
         return help;
     }
+
+    // -------------------------------------------------------------------------
+    // 11 Live Tool Dispatcher
+    // -------------------------------------------------------------------------
+
+    private ToolRunOutcome executeLiveTool(
+            int stepIndex,
+            String toolName,
+            Map<String, Object> rawArgs,
+            ToolExecutionContext ctx) {
+        Map<String, Object> args = rawArgs == null ? new LinkedHashMap<String, Object>() : sanitizeArgsMap(rawArgs);
+        long startNs = System.nanoTime();
+        try {
+            if ("get_live_snapshot".equals(toolName)) {
+                SystemSnapshotResponse snap = liveCrowdService.getSnapshot();
+                PrivacyConfigResponse privacy = liveCrowdService.getPrivacyConfig();
+                ctx.lastSnapshot = snap;
+                SystemHealthResponse h = snap.getHealth();
+                String summary = String.format(
+                        Locale.US,
+                        "Snapshot: algo=%s, tasks=%d (%d completed), workers=%d (%s), edges=%d, Geo-DP=%s",
+                        h.getActiveAlgorithm(),
+                        h.getTotalTasks(),
+                        h.getCompletedTasks(),
+                        h.getTotalParticipants(),
+                        h.getNodeTypeCounts(),
+                        snap.getAssignments().size(),
+                        privacy.isEnabled() ? String.format(Locale.US, "ON(ε=%.2f)", privacy.getEpsilon()) : "OFF"
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, snap, h.getActiveAlgorithm());
+            }
+
+            if ("load_preset".equals(toolName)) {
+                HybridPresetRequest req = new HybridPresetRequest();
+                String preset = stringArg(args, "preset", "CAMPUS_MCS");
+                req.setPreset(preset);
+                req.setSeed(Long.valueOf(longArg(args, "seed", 42L)));
+                Integer tasks = intArgOrNull(args, "tasks");
+                Integer participants = intArgOrNull(args, "participants");
+                if (tasks != null) req.setTasks(tasks);
+                if (participants != null) req.setParticipants(participants);
+                req.setClearExisting(Boolean.valueOf(boolArg(args, "clearExisting", true)));
+
+                SystemSnapshotResponse snap = hybridCrowdService.loadPreset(req);
+                ctx.lastSnapshot = snap;
+                SystemHealthResponse h = snap.getHealth();
+                String rec = recommendForPreset(preset.toUpperCase(Locale.ROOT));
+                String summary = String.format(
+                        Locale.US,
+                        "Loaded preset %s (seed=%d): %d tasks, %d workers (%s)",
+                        preset, req.getSeed(), h.getTotalTasks(), h.getTotalParticipants(), h.getNodeTypeCounts()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, snap.getHealth(), rec);
+            }
+
+            if ("create_task".equals(toolName)) {
+                CreateTaskRequest req = new CreateTaskRequest();
+                req.setTitle(stringArg(args, "title", "Agent Live Task"));
+                Double x = doubleArgOrNull(args, "x");
+                Double y = doubleArgOrNull(args, "y");
+                Double radius = doubleArgOrNull(args, "radius");
+                req.setX(x != null ? x : Double.valueOf(50.0));
+                req.setY(y != null ? y : Double.valueOf(50.0));
+                req.setRadius(radius != null ? radius : Double.valueOf(30.0));
+                req.setTaskType(stringArg(args, "taskType", "NUMERIC"));
+                List<String> skills = stringListArg(args, "requiredSkills");
+                if (!skills.isEmpty()) req.setRequiredSkills(skills);
+                List<String> nodeTypes = stringListArg(args, "allowedNodeTypes");
+                if (!nodeTypes.isEmpty()) req.setAllowedNodeTypes(nodeTypes);
+                Double minBattery = doubleArgOrNull(args, "minBatteryLevel");
+                if (minBattery != null) req.setMinBatteryLevel(minBattery);
+                Double minSpeed = doubleArgOrNull(args, "minSpeed");
+                if (minSpeed != null) req.setMinSpeed(minSpeed);
+                Double reqRange = doubleArgOrNull(args, "requiredRange");
+                if (reqRange != null) req.setRequiredRange(reqRange);
+                Double minRel = doubleArgOrNull(args, "minReliability");
+                if (minRel != null) req.setMinReliability(minRel);
+                Double maxBudget = doubleArgOrNull(args, "maxBudget");
+                if (maxBudget != null) req.setMaxBudget(maxBudget);
+                Double rewardPool = doubleArgOrNull(args, "rewardPool");
+                req.setRewardPool(rewardPool != null ? rewardPool : Double.valueOf(80.0));
+                Integer minSubs = intArgOrNull(args, "minSubmissions");
+                req.setMinSubmissions(minSubs != null ? minSubs : Integer.valueOf(2));
+                Double trueVal = doubleArgOrNull(args, "trueValue");
+                if (trueVal != null) req.setTrueValue(trueVal);
+
+                LiveTaskView created = liveCrowdService.createTask(req);
+                String summary = String.format(
+                        Locale.US,
+                        "Created task %s '%s' at (%.1f, %.1f), allowedNodes=%s",
+                        created.getId(), created.getTitle(), created.getX(), created.getY(),
+                        created.getAllowedNodeTypes().isEmpty() ? "ALL" : created.getAllowedNodeTypes()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, created, null);
+            }
+
+            if ("spawn_workers".equals(toolName)) {
+                HybridSpawnRequest req = new HybridSpawnRequest();
+                req.setCount(Integer.valueOf(Math.max(1, Math.min(100, (int) longArg(args, "count", 5L)))));
+                String nodeType = stringArg(args, "nodeType", "");
+                if (!nodeType.isEmpty()) req.setNodeType(nodeType);
+                Double mal = doubleArgOrNull(args, "maliciousRatio");
+                if (mal != null) req.setMaliciousRatio(mal);
+                Double minRel = doubleArgOrNull(args, "minReliability");
+                if (minRel != null) req.setMinReliability(minRel);
+                Double maxRel = doubleArgOrNull(args, "maxReliability");
+                if (maxRel != null) req.setMaxReliability(maxRel);
+                Long seed = longArgOrNull(args, "seed");
+                if (seed != null) req.setSeed(seed);
+
+                List<LiveParticipantView> spawned = hybridCrowdService.spawnVirtualWorkers(req);
+                String summary = String.format(
+                        Locale.US,
+                        "Spawned %d virtual worker(s) (nodeType=%s)",
+                        spawned.size(),
+                        nodeType.isEmpty() ? "HUMAN" : nodeType
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, spawned, null);
+            }
+
+            if ("select_algorithm".equals(toolName)) {
+                String algo = stringArg(args, "algorithm", "");
+                if (algo.isEmpty()) {
+                    throw new IllegalArgumentException("algorithm parameter is required");
+                }
+                ActiveAlgorithmResponse active = liveCrowdService.setActiveAlgorithm(algo);
+                String summary = "Selected active algorithm: " + active.getActiveAlgorithm();
+                return ok(stepIndex, toolName, args, startNs, summary, active, active.getActiveAlgorithm());
+            }
+
+            if ("dispatch_tasks".equals(toolName)) {
+                DispatchRequest req = new DispatchRequest();
+                String algo = stringArg(args, "algorithm", "");
+                if (!algo.isEmpty()) req.setAlgorithm(algo);
+                List<String> taskIds = stringListArg(args, "taskIds");
+                if (!taskIds.isEmpty()) req.setTaskIds(taskIds);
+                Double eps = doubleArgOrNull(args, "privacyEpsilon");
+                if (eps != null) req.setPrivacyEpsilon(eps);
+
+                DispatchResponse dispatch = liveCrowdService.dispatch(req);
+                String summary = String.format(
+                        Locale.US,
+                        "Dispatched %d task(s) to %d worker(s) via %s (dist=%.2f, cost=%.2f, edges=%d)",
+                        dispatch.getDispatchedTaskCount(),
+                        dispatch.getTotalAssignedWorkers(),
+                        dispatch.getAlgorithm(),
+                        dispatch.getTotalTravelDistance(),
+                        dispatch.getTotalEstimatedCost(),
+                        dispatch.getEdges().size()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, dispatch, dispatch.getAlgorithm());
+            }
+
+            if ("hybrid_step".equals(toolName)) {
+                int steps = Math.max(1, Math.min(MAX_HYBRID_STEPS, (int) longArg(args, "steps", 1L)));
+                Long baseSeed = longArgOrNull(args, "seed");
+                Boolean autoDispatch = Boolean.valueOf(boolArg(args, "autoDispatch", true));
+                Boolean autoEvaluate = Boolean.valueOf(boolArg(args, "autoEvaluate", true));
+                String evalMethod = stringArg(args, "evaluationMethod", "truth-discovery");
+
+                int totalMoved = 0;
+                int totalSubs = 0;
+                int totalDropouts = 0;
+                int totalEvaluated = 0;
+                HybridStepResponse lastStep = null;
+                for (int s = 0; s < steps; s++) {
+                    HybridStepRequest req = new HybridStepRequest();
+                    if (baseSeed != null) {
+                        req.setSeed(Long.valueOf(baseSeed.longValue() + s));
+                    }
+                    req.setAutoDispatch(autoDispatch);
+                    req.setAutoEvaluate(autoEvaluate);
+                    req.setEvaluationMethod(evalMethod);
+                    lastStep = hybridCrowdService.step(req);
+                    totalMoved += lastStep.getMovedWorkers();
+                    totalSubs += lastStep.getNewSubmissions();
+                    totalDropouts += lastStep.getDropouts();
+                    totalEvaluated += lastStep.getEvaluatedTasks();
+                }
+                if (lastStep != null && lastStep.getSnapshot() != null) {
+                    ctx.lastSnapshot = lastStep.getSnapshot();
+                }
+                String summary = String.format(
+                        Locale.US,
+                        "Advanced %d hybrid step(s) (now step #%d): moved=%d, submissions=%d, dropouts=%d, evaluated=%d",
+                        steps,
+                        lastStep == null ? 0 : lastStep.getStepNumber(),
+                        totalMoved, totalSubs, totalDropouts, totalEvaluated
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, lastStep, null);
+            }
+
+            if ("configure_privacy".equals(toolName)) {
+                PrivacyConfigRequest req = new PrivacyConfigRequest();
+                req.setEnabled(Boolean.valueOf(boolArg(args, "enabled", true)));
+                Double eps = doubleArgOrNull(args, "epsilon");
+                req.setEpsilon(eps != null ? eps : Double.valueOf(0.5));
+                Long seed = longArgOrNull(args, "seed");
+                if (seed != null) req.setSeed(seed);
+
+                PrivacyConfigResponse cfg = liveCrowdService.updatePrivacyConfig(req);
+                String summary = String.format(
+                        Locale.US,
+                        "Configured Geo-DP privacy: enabled=%s, ε=%.2f, theoretical 2/ε=%.2f, empirical mean=%.2f (%d overlays)",
+                        cfg.isEnabled(),
+                        cfg.getEpsilon(),
+                        cfg.getExpectedPerturbationDistance(),
+                        cfg.getMeanPerturbationDistance(),
+                        cfg.getOverlays().size()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, cfg, null);
+            }
+
+            if ("evaluate_incentives".equals(toolName)) {
+                IncentiveEvaluateRequest req = new IncentiveEvaluateRequest();
+                Double budget = doubleArgOrNull(args, "budgetLimit");
+                req.setBudgetLimit(budget != null ? budget : Double.valueOf(60.0));
+                if (args.containsKey("useCurrentParticipants")) {
+                    req.setUseCurrentParticipants(Boolean.valueOf(boolArg(args, "useCurrentParticipants", true)));
+                } else {
+                    req.setUseCurrentParticipants(Boolean.valueOf(!liveCrowdService.listParticipants().isEmpty()));
+                }
+                Integer pCount = intArgOrNull(args, "participantCount");
+                if (pCount != null) req.setParticipantCount(pCount);
+                Long seed = longArgOrNull(args, "seed");
+                if (seed != null) req.setSeed(seed);
+
+                IncentiveEvaluateResponse eval = liveCrowdService.evaluateIncentives(req);
+                ctx.lastIncentive = eval;
+                int dsicCount = 0;
+                for (IncentiveMechanismSummary m : eval.getMechanisms()) {
+                    if (m.isIncentiveCompatible()) {
+                        dsicCount++;
+                    }
+                }
+                String summary = String.format(
+                        Locale.US,
+                        "Audited %d incentive mechanisms (%d bidders, budget=%.1f, source=%s): %d/%d DSIC-verified",
+                        eval.getMechanisms().size(), eval.getBidderCount(),
+                        eval.getBudgetLimit(), eval.getSource(), dsicCount, eval.getMechanisms().size()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, eval, null);
+            }
+
+            if ("run_benchmark".equals(toolName)) {
+                BenchmarkRunRequest req = new BenchmarkRunRequest();
+                List<String> algos = stringListArg(args, "algorithms");
+                if (!algos.isEmpty()) {
+                    req.setAlgorithms(algos);
+                }
+                String preset = stringArg(args, "preset", "");
+                if (!preset.isEmpty()) req.setPreset(preset);
+                String dataset = stringArg(args, "dataset", "");
+                if (!dataset.isEmpty()) req.setDataset(dataset);
+                req.setUseCurrentCanvas(Boolean.valueOf(boolArg(args, "useCurrentCanvas", false)));
+                req.setSeed(Long.valueOf(longArg(args, "seed", 42L)));
+                Integer seedCount = intArgOrNull(args, "seedCount");
+                if (seedCount != null) {
+                    req.setSeedCount(Integer.valueOf(Math.max(1, Math.min(5, seedCount.intValue()))));
+                }
+                req.setEnableReliability(Boolean.valueOf(boolArg(args, "enableReliability", true)));
+                req.setEnableNoise(Boolean.valueOf(boolArg(args, "enableNoise", false)));
+
+                BenchmarkRunResponse bench = liveCrowdService.runBenchmark(req);
+                ctx.lastBenchmark = bench;
+                String winner = selectTopAlgorithm(bench.getResults(),
+                        algos.isEmpty() ? "STCorrelatedMTA" : algos.get(0));
+                String summary = String.format(
+                        Locale.US,
+                        "Benchmark on %s (%d algorithm(s), %d seed(s)): top performer = %s",
+                        bench.getScenarioName(), bench.getResults().size(),
+                        Math.max(1, bench.getSeeds().size()), winner
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, bench, winner);
+            }
+
+            if ("analyze_experiment".equals(toolName)) {
+                ExperimentAnalysisRequest req = new ExperimentAnalysisRequest();
+                String requestedSource = stringArg(args, "sourceType", "");
+                String lang = stringArg(args, "language", ctx.language);
+                req.setLanguage(lang);
+                String focusMetric = stringArg(args, "focusMetric", "");
+                if (!focusMetric.isEmpty()) req.setFocusMetric(focusMetric);
+                String title = stringArg(args, "title", "");
+                if (!title.isEmpty()) req.setTitle(title);
+
+                Map<String, Object> explicitPayload = mapArgOrNull(args, "payload");
+                if (explicitPayload != null && !explicitPayload.isEmpty()) {
+                    req.setSourceType(requestedSource);
+                    req.setPayload(explicitPayload);
+                } else {
+                    // Auto-chain prior step output when payload omitted
+                    if ((requestedSource.isEmpty() || ExperimentAnalysisEngine.SOURCE_BENCHMARK.equalsIgnoreCase(requestedSource))
+                            && ctx.lastBenchmark != null) {
+                        req.setSourceType(ExperimentAnalysisEngine.SOURCE_BENCHMARK);
+                        req.setPayload(toMap(ctx.lastBenchmark));
+                    } else if ((requestedSource.isEmpty() || ExperimentAnalysisEngine.SOURCE_INCENTIVE.equalsIgnoreCase(requestedSource))
+                            && ctx.lastIncentive != null) {
+                        req.setSourceType(ExperimentAnalysisEngine.SOURCE_INCENTIVE);
+                        req.setPayload(toMap(ctx.lastIncentive));
+                    } else if (!requestedSource.isEmpty()) {
+                        req.setSourceType(requestedSource);
+                    } else if (ctx.lastSnapshot != null) {
+                        req.setSourceType(ExperimentAnalysisEngine.SOURCE_LIVE_SNAPSHOT);
+                        req.setPayload(toMap(ctx.lastSnapshot));
+                    } else {
+                        req.setSourceType(ExperimentAnalysisEngine.SOURCE_LIVE_SNAPSHOT);
+                    }
+                }
+
+                ExperimentAnalysisResponse analysis = analysisEngine.analyze(req, false);
+                ctx.lastAnalysis = analysis;
+                String summary = String.format(
+                        Locale.US,
+                        "Drafted %s %s paper analysis (%d key findings, %d verified citations)",
+                        analysis.getSourceType(),
+                        analysis.getLanguage().toUpperCase(Locale.ROOT),
+                        analysis.getKeyFindings().size(),
+                        analysis.getCitedPapers().size()
+                );
+                return ok(stepIndex, toolName, args, startNs, summary, analysis, null);
+            }
+
+            throw new IllegalArgumentException("Unknown CrowdOS live tool: " + toolName);
+        } catch (RuntimeException ex) {
+            long durationMs = elapsedMillis(startNs);
+            AgentToolStep failedStep = new AgentToolStep(
+                    stepIndex, toolName, args, false, "Error: " + ex.getMessage(), durationMs
+            );
+            return new ToolRunOutcome(failedStep, null, null);
+        }
+    }
+
+    private ToolRunOutcome ok(
+            int stepIndex,
+            String toolName,
+            Map<String, Object> args,
+            long startNs,
+            String summary,
+            Object rawResult,
+            String recommendedAlgo) {
+        AgentToolStep step = new AgentToolStep(
+                stepIndex, toolName, args, true, summary, elapsedMillis(startNs)
+        );
+        return new ToolRunOutcome(step, rawResult, recommendedAlgo);
+    }
+
+    // -------------------------------------------------------------------------
+    // Legacy Single-Step Handlers (100% Backward Compatible)
+    // -------------------------------------------------------------------------
 
     private AgentChatResponse handleLoadPreset(String prompt) {
         String preset = detectPresetOrDefault(prompt, "CAMPUS_MCS");
@@ -317,16 +1224,10 @@ public class AgentChatServiceImpl implements AgentChatService {
         long seed = extractSeed(prompt, 42L);
         List<String> algos = detectAllMentionedAlgorithms(prompt);
         if (algos.isEmpty()) {
-            if ("ROBUST_STRESS".equals(preset)) {
-                algos = Arrays.asList("RobustTA", "STCorrelatedMTA", "T_Most");
-            } else if ("DAG_WORKFLOW".equals(preset)) {
-                algos = Arrays.asList("CompactDAG", "STCorrelatedMTA", "T_Most");
-            } else if ("MULTI_SKILL".equals(preset)) {
-                algos = Arrays.asList("OnlineMultiSkill", "STCorrelatedMTA", "T_Most");
-            } else if ("HETERO_COLLAB".equals(preset)) {
-                algos = Arrays.asList("HeteroCollab", "STCorrelatedMTA", "T_Most");
+            if (containsAny(lower, "所有算法", "全部算法", "all algorithms", "all algos")) {
+                algos = Collections.singletonList("all");
             } else {
-                algos = Arrays.asList("STCorrelatedMTA", "RobustTA", "TaskMe", "T_Most");
+                algos = defaultBenchmarkAlgosForPreset(preset);
             }
         }
 
@@ -502,71 +1403,303 @@ public class AgentChatServiceImpl implements AgentChatService {
         return response;
     }
 
-    private String callOpenAiCompatibleLlm(
-            String prompt,
-            AgentChatResponse localPlan,
-            ServerTaskMemoStore.MemoMatch recalled) throws IOException {
-        ObjectNode payload = objectMapper.createObjectNode();
-        payload.put("model", llmModel);
+    // -------------------------------------------------------------------------
+    // OpenAI Tool Schemas (11 Tools)
+    // -------------------------------------------------------------------------
 
-        ArrayNode messages = objectMapper.createArrayNode();
-        ObjectNode sysMsg = objectMapper.createObjectNode();
-        sysMsg.put("role", "system");
-        StringBuilder sysPrompt = new StringBuilder();
-        sysPrompt.append("You are CrowdOS 2.0 Embedded AI Assistant (NWPU). ")
-                .append("Summarize the verified CrowdOS tool output clearly and accurately in the user's language, ")
-                .append("preserving exact algorithm names, @PaperReference venues/years, and numerical metrics.\n");
-        if (recalled != null) {
-            sysPrompt.append("MeCo memo recall matched previous task: action=")
-                    .append(recalled.getEntry().getActionType())
-                    .append(", algo=").append(recalled.getEntry().getRecommendedAlgorithm()).append('\n');
+    private ArrayNode buildOpenAiToolSchemas() {
+        ArrayNode tools = objectMapper.createArrayNode();
+
+        tools.add(toolSchema("get_live_snapshot",
+                "Read current live CrowdOS system snapshot, fleet counts, tasks, assignments, and privacy state.",
+                objectSchema(), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("load_preset",
+                "Load a synthetic preset (CAMPUS_MCS, CLUSTERED_HOTSPOTS, MULTI_SKILL, DAG_WORKFLOW, ROBUST_STRESS, HETERO_COLLAB) or dataset sample into the live canvas.",
+                propsSchema(
+                        propDef("preset", "string", "Scenario preset or built-in dataset ID"),
+                        propDef("seed", "integer", "Random seed (default 42)"),
+                        propDef("tasks", "integer", "Optional task count override"),
+                        propDef("participants", "integer", "Optional participant count override"),
+                        propDef("clearExisting", "boolean", "Whether to clear existing live state first (default true)")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("create_task",
+                "Create a new live crowdsensing task on the map with optional heterogeneous node constraints.",
+                propsSchema(
+                        propDef("title", "string", "Task title"),
+                        propDef("x", "number", "X coordinate (0..100)"),
+                        propDef("y", "number", "Y coordinate (0..100)"),
+                        propDef("radius", "number", "Sensing radius"),
+                        propDef("taskType", "string", "NUMERIC or CATEGORICAL"),
+                        propArrayDef("requiredSkills", "string", "Required skills list"),
+                        propArrayDef("allowedNodeTypes", "string", "Allowed node types: HUMAN, UAV, VEHICLE"),
+                        propDef("minBatteryLevel", "number", "Minimum battery %"),
+                        propDef("minSpeed", "number", "Minimum worker speed"),
+                        propDef("requiredRange", "number", "Minimum remaining range"),
+                        propDef("minReliability", "number", "Minimum reliability (0..1)"),
+                        propDef("maxBudget", "number", "Maximum task budget"),
+                        propDef("rewardPool", "number", "Task reward pool"),
+                        propDef("minSubmissions", "integer", "Minimum submissions before TRO evaluation"),
+                        propDef("trueValue", "number", "Optional ground truth value")
+                ), Collections.singletonList("title")));
+
+        tools.add(toolSchema("spawn_workers",
+                "Spawn virtual crowd workers (HUMAN, UAV, VEHICLE, or MIXED) onto the live canvas.",
+                propsSchema(
+                        propDef("count", "integer", "Number of virtual workers to spawn (1..100)"),
+                        propDef("nodeType", "string", "HUMAN, UAV, VEHICLE, or MIXED"),
+                        propDef("maliciousRatio", "number", "Fraction of malicious workers (0..1)"),
+                        propDef("minReliability", "number", "Minimum worker reliability"),
+                        propDef("maxReliability", "number", "Maximum worker reliability"),
+                        propDef("seed", "integer", "Optional random seed")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("select_algorithm",
+                "Switch the active CrowdKernel scheduling algorithm.",
+                propsSchema(
+                        propDef("algorithm", "string", "Registered algorithm name (e.g., HeteroCollab, RobustTA, STCorrelatedMTA, PrivacyTruthfulAuction, StackelbergIncentive)")
+                ), Collections.singletonList("algorithm")));
+
+        tools.add(toolSchema("dispatch_tasks",
+                "Dispatch ready or selected live tasks to available workers using the active or specified algorithm.",
+                propsSchema(
+                        propDef("algorithm", "string", "Optional algorithm override"),
+                        propArrayDef("taskIds", "string", "Optional list of specific task IDs"),
+                        propDef("privacyEpsilon", "number", "Optional Geo-DP epsilon override for this dispatch")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("hybrid_step",
+                "Advance the hybrid crowd simulation by 1..5 discrete steps (mobility, submissions, TRO evaluation).",
+                propsSchema(
+                        propDef("steps", "integer", "Number of steps to advance (1..5, default 1)"),
+                        propDef("seed", "integer", "Optional base seed"),
+                        propDef("autoDispatch", "boolean", "Auto-dispatch ready tasks each step"),
+                        propDef("autoEvaluate", "boolean", "Auto-run TRO evaluation when submissions suffice"),
+                        propDef("evaluationMethod", "string", "truth-discovery, majority, or outlier-mean")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("configure_privacy",
+                "Enable, disable, or tune live Geo-Indistinguishability (Geo-DP) location privacy.",
+                propsSchema(
+                        propDef("enabled", "boolean", "Whether Geo-DP perturbation is enabled"),
+                        propDef("epsilon", "number", "Privacy budget epsilon > 0 (smaller = stronger privacy)"),
+                        propDef("seed", "integer", "Optional deterministic noise seed")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("evaluate_incentives",
+                "Run game-theoretic IR and DSIC truthfulness audit comparing StackelbergIncentive, PrivacyTruthfulAuction, and FirstPriceBaseline.",
+                propsSchema(
+                        propDef("budgetLimit", "number", "Platform budget limit (default 60.0)"),
+                        propDef("useCurrentParticipants", "boolean", "Use live participants when available"),
+                        propDef("participantCount", "integer", "Synthetic bidder count when not using live participants"),
+                        propDef("seed", "integer", "Optional random seed")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("run_benchmark",
+                "Run multi-algorithm benchmark on a preset, built-in dataset sample, or current live canvas.",
+                propsSchema(
+                        propArrayDef("algorithms", "string", "Algorithm names (or ['all'])"),
+                        propDef("preset", "string", "Scenario preset"),
+                        propDef("dataset", "string", "Optional built-in dataset sample ID"),
+                        propDef("useCurrentCanvas", "boolean", "Benchmark current live canvas"),
+                        propDef("seed", "integer", "Base seed"),
+                        propDef("seedCount", "integer", "Number of seeds (1..5)"),
+                        propDef("enableReliability", "boolean", "Enable worker dropout reliability simulation"),
+                        propDef("enableNoise", "boolean", "Enable malicious noise & TRO truth evaluation")
+                ), Collections.<String>emptyList()));
+
+        tools.add(toolSchema("analyze_experiment",
+                "Draft publication-ready CN/EN paper conclusions, LaTeX discussion snippet, and verified @PaperReference citations from a prior step or live state.",
+                propsSchema(
+                        propDef("sourceType", "string", "BENCHMARK, SWEEP, INCENTIVE, PRIVACY_TRADEOFF, or LIVE_SNAPSHOT"),
+                        propDef("language", "string", "zh or en"),
+                        propDef("focusMetric", "string", "Optional primary metric (e.g. completionRate, totalTravelDistance)"),
+                        propDef("title", "string", "Optional custom report title")
+                ), Collections.<String>emptyList()));
+
+        return tools;
+    }
+
+    private ObjectNode toolSchema(String name, String description, ObjectNode properties, List<String> required) {
+        ObjectNode tool = objectMapper.createObjectNode();
+        tool.put("type", "function");
+        ObjectNode fn = objectMapper.createObjectNode();
+        fn.put("name", name);
+        fn.put("description", description);
+        ObjectNode params = objectMapper.createObjectNode();
+        params.put("type", "object");
+        params.set("properties", properties);
+        if (required != null && !required.isEmpty()) {
+            ArrayNode reqArr = objectMapper.createArrayNode();
+            for (String r : required) {
+                reqArr.add(r);
+            }
+            params.set("required", reqArr);
         }
-        sysPrompt.append("Verified local tool execution (").append(localPlan.getToolUsed()).append("):\n")
-                .append(localPlan.getReply());
-        sysMsg.put("content", sysPrompt.toString());
-        messages.add(sysMsg);
+        fn.set("parameters", params);
+        tool.set("function", fn);
+        return tool;
+    }
 
-        ObjectNode userMsg = objectMapper.createObjectNode();
-        userMsg.put("role", "user");
-        userMsg.put("content", prompt);
-        messages.add(userMsg);
+    private ObjectNode objectSchema() {
+        return objectMapper.createObjectNode();
+    }
 
-        payload.set("messages", messages);
+    private ObjectNode propsSchema(PropEntry... entries) {
+        ObjectNode props = objectMapper.createObjectNode();
+        for (PropEntry e : entries) {
+            props.set(e.name, e.schema);
+        }
+        return props;
+    }
 
-        String endpoint = resolveChatCompletionsUrl(llmBaseUrl);
-        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(LLM_CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(LLM_READ_TIMEOUT_MS);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-        conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + llmApiKey);
+    private PropEntry propDef(String name, String type, String desc) {
+        ObjectNode s = objectMapper.createObjectNode();
+        s.put("type", type);
+        s.put("description", desc);
+        return new PropEntry(name, s);
+    }
 
-        byte[] body = objectMapper.writeValueAsBytes(payload);
+    private PropEntry propArrayDef(String name, String itemType, String desc) {
+        ObjectNode s = objectMapper.createObjectNode();
+        s.put("type", "array");
+        ObjectNode items = objectMapper.createObjectNode();
+        items.put("type", itemType);
+        s.set("items", items);
+        s.put("description", desc);
+        return new PropEntry(name, s);
+    }
+
+    // -------------------------------------------------------------------------
+    // Summary & Result Sanitization Helpers
+    // -------------------------------------------------------------------------
+
+    private String serializeToolResultForLlm(ToolRunOutcome outcome) {
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("toolName", outcome.step.getToolName());
+        envelope.put("success", Boolean.valueOf(outcome.step.isSuccess()));
+        envelope.put("summary", outcome.step.getSummary());
+        if (outcome.rawResult != null) {
+            envelope.put("data", sanitizeResultForLlm(outcome.rawResult));
+        }
         try {
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body);
-                os.flush();
+            String json = objectMapper.writeValueAsString(envelope);
+            if (json.length() > MAX_TOOL_JSON_CHARS) {
+                return json.substring(0, MAX_TOOL_JSON_CHARS) + "...(truncated)";
             }
-            int status = conn.getResponseCode();
-            InputStream stream = (status >= 200 && status < 300) ? conn.getInputStream() : conn.getErrorStream();
-            String respText = stream == null ? "" : readUtf8(stream);
-            if (status < 200 || status >= 300) {
-                throw new IOException("HTTP " + status + ": " + respText);
-            }
-            JsonNode root = objectMapper.readTree(respText);
-            JsonNode choices = root.get("choices");
-            if (choices != null && choices.isArray() && choices.size() > 0) {
-                JsonNode msg = choices.get(0).get("message");
-                if (msg != null && msg.hasNonNull("content")) {
-                    return msg.get("content").asText();
-                }
-            }
-            return null;
-        } finally {
-            conn.disconnect();
+            return json;
+        } catch (IOException ex) {
+            return "{\"success\":" + outcome.step.isSuccess() + ",\"summary\":" + quoteJson(outcome.step.getSummary()) + "}";
         }
+    }
+
+    private Object sanitizeResultForLlm(Object raw) {
+        JsonNode node = objectMapper.valueToTree(raw);
+        return stripBulkyFields(node);
+    }
+
+    private JsonNode stripBulkyFields(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isObject()) {
+            ObjectNode copy = objectMapper.createObjectNode();
+            java.util.Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> e = fields.next();
+                String key = e.getKey();
+                if ("svg".equals(key) || "svgByMetric".equals(key) || "latexByMetric".equals(key)
+                        || "csv".equals(key) || "bibtex".equals(key) || "dataBase64".equals(key)) {
+                    copy.put(key, "[omitted for brevity]");
+                    continue;
+                }
+                if ("markdown".equals(key) || "latex".equals(key) || "markdownReport".equals(key)) {
+                    String txt = e.getValue().asText("");
+                    copy.put(key, txt.length() > 800 ? (txt.substring(0, 800) + "...[truncated]") : txt);
+                    continue;
+                }
+                copy.set(key, stripBulkyFields(e.getValue()));
+            }
+            return copy;
+        }
+        if (node.isArray()) {
+            ArrayNode arr = objectMapper.createArrayNode();
+            int limit = Math.min(node.size(), 25);
+            for (int i = 0; i < limit; i++) {
+                arr.add(stripBulkyFields(node.get(i)));
+            }
+            if (node.size() > limit) {
+                arr.add("...(" + (node.size() - limit) + " more items)");
+            }
+            return arr;
+        }
+        return node;
+    }
+
+    private String buildWorkflowSummaryReply(
+            String language,
+            List<AgentToolStep> steps,
+            ToolExecutionContext ctx,
+            boolean stateChanged) {
+        boolean zh = "zh".equals(language);
+        StringBuilder sb = new StringBuilder();
+        if (zh) {
+            sb.append("已完成 ").append(steps.size()).append(" 步实景工作流");
+            if (stateChanged) {
+                sb.append("（已实时更新画布状态）");
+            }
+            sb.append("：\n");
+        } else {
+            sb.append("Completed ").append(steps.size()).append("-step live workflow");
+            if (stateChanged) {
+                sb.append(" (live canvas updated)");
+            }
+            sb.append(":\n");
+        }
+
+        for (AgentToolStep step : steps) {
+            sb.append(step.getStepIndex()).append(". [")
+                    .append(step.getToolName()).append("] ")
+                    .append(step.isSuccess() ? "OK" : "FAILED")
+                    .append(" (").append(step.getDurationMs()).append("ms) - ")
+                    .append(step.getSummary()).append('\n');
+        }
+
+        if (ctx.lastAnalysis != null) {
+            sb.append('\n').append(formatAnalysisReply(ctx.lastAnalysis));
+        } else if (ctx.lastIncentive != null && !ctx.lastIncentive.getMechanisms().isEmpty()) {
+            sb.append('\n').append(zh ? "激励审计摘要：" : "Incentive Audit Summary: ");
+            for (IncentiveMechanismSummary m : ctx.lastIncentive.getMechanisms()) {
+                sb.append(String.format(
+                        Locale.US,
+                        "\n- %s: IR=%.0f%%, maxRegret=%.4f, DSIC=%s, platformUtil=%.2f",
+                        m.getMechanismName(),
+                        m.getIrSatisfactionRate() * 100.0,
+                        m.getMaxTruthfulnessRegret(),
+                        m.isIncentiveCompatible(),
+                        m.getPlatformUtility()
+                ));
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private String formatAnalysisReply(ExperimentAnalysisResponse analysis) {
+        boolean zh = "zh".equals(analysis.getLanguage());
+        StringBuilder sb = new StringBuilder();
+        sb.append(zh ? "【实验结论摘要】" : "[Executive Summary] ").append(analysis.getExecutiveSummary());
+        if (!analysis.getKeyFindings().isEmpty()) {
+            sb.append('\n').append(zh ? "【关键发现】" : "[Key Findings]");
+            for (int i = 0; i < analysis.getKeyFindings().size(); i++) {
+                sb.append('\n').append(i + 1).append(". ").append(analysis.getKeyFindings().get(i));
+            }
+        }
+        if (analysis.getLatexDiscussionSnippet() != null && !analysis.getLatexDiscussionSnippet().isEmpty()) {
+            sb.append('\n').append(zh ? "【LaTeX 讨论片段】\n" : "[LaTeX Discussion Snippet]\n")
+                    .append(analysis.getLatexDiscussionSnippet());
+        }
+        return sb.toString();
     }
 
     private String buildOfflineHelp() {
@@ -574,12 +1707,157 @@ public class AgentChatServiceImpl implements AgentChatService {
         AlgorithmMetadata meta = liveCrowdService.getActiveAlgorithm().getMetadata();
         return "CrowdOS 2.0 AI Assistant (Active Algorithm: " + activeAlgo
                 + (meta != null && meta.hasPaperReference() ? (" [" + meta.getVenue() + " " + meta.getYear() + "]") : "")
-                + ")\nSupported commands (EN/CN):\n"
-                + "  - Recommend algorithm: \"推荐抗工人爽约的顶刊算法\" / \"推荐人机物异构无人机调度算法\" / \"recommend Stackelberg posted-price incentive\"\n"
-                + "  - Run benchmark: \"运行多算法基准对比\" / \"benchmark HeteroCollab and T_Most on HETERO_COLLAB\"\n"
-                + "  - Load preset: \"加载 HETERO_COLLAB 预设场景\" / \"load preset CAMPUS_MCS\"\n"
-                + "  - Dispatch tasks: \"一键派单\" / \"dispatch tasks using PrivacyTruthfulAuction\"\n"
+                + ")\nSupported commands (EN/CN, single-step & multi-step workflows):\n"
+                + "  - Multi-step HMT workflow: \"加载异构场景并切换 HeteroCollab 派单推进 2 步并评估激励\"\n"
+                + "  - Privacy + Task + Dispatch: \"开启 Geo-DP ε=0.5 创建空中巡检任务并派单\"\n"
+                + "  - Benchmark + Paper Analysis: \"对比所有算法并生成论文中文分析\"\n"
+                + "  - Recommend algorithm: \"推荐抗工人爽约的顶刊算法\" / \"推荐人机物异构无人机调度算法\"\n"
                 + "  - System summary: \"总结当前系统状态\" / \"show system snapshot\"";
+    }
+
+    // -------------------------------------------------------------------------
+    // Intent Detection & Parameter Extraction Helpers
+    // -------------------------------------------------------------------------
+
+    private static boolean matchesLoadPreset(String lower) {
+        if (containsAny(lower, "load preset", "加载预设", "加载场景", "载入预设", "载入场景",
+                "加载异构", "载入异构", "加载校园", "载入校园", "加载鲁棒", "加载多技能", "加载热点",
+                "load hetero", "load campus", "load robust", "load dag", "load multi-skill", "load hotspot")) {
+            return true;
+        }
+        return containsAny(lower, "preset", "预设", "场景")
+                && containsAny(lower, "load", "加载", "初始化", "导入", "载入");
+    }
+
+    private static boolean matchesConfigurePrivacy(String lower) {
+        if (containsAny(lower, "开启 geo-dp", "开启geo-dp", "启用 geo-dp", "启用geo-dp", "打开 geo-dp",
+                "关闭 geo-dp", "关闭geo-dp", "禁用geo-dp", "开启隐私", "启用隐私", "开启差分隐私", "关闭隐私", "配置隐私",
+                "enable geo-dp", "disable geo-dp", "configure privacy", "set privacy", "enable privacy",
+                "disable privacy", "turn on geo-dp", "turn off geo-dp", "geo-dp ε", "geo-dp epsilon", "geodp")) {
+            return true;
+        }
+        return containsAny(lower, "geo-dp", "差分隐私", "隐私保护", "位置隐私")
+                && containsAny(lower, "开启", "启用", "打开", "关闭", "禁用", "设置", "配置",
+                "enable", "disable", "set", "configure", "ε", "epsilon");
+    }
+
+    private static boolean matchesSpawnWorkers(String lower) {
+        return containsAny(lower, "spawn", "注入工人", "注入虚拟", "生成工人", "生成虚拟",
+                "添加工人", "新增工人", "投放工人", "增派工人", "投放无人机", "生成无人机", "添加无人机", "注入无人机",
+                "add workers", "add uav", "add vehicle");
+    }
+
+    private static boolean matchesCreateTask(String lower) {
+        if (containsAny(lower, "create task", "create a task", "create an", "new task", "publish task", "add task",
+                "创建任务", "新建任务", "发布任务", "添加任务", "创建一个", "新建一个", "创建空中", "创建无人机",
+                "创建车载", "创建巡检", "创建感知", "建空中任务", "建任务", "发布空中", "发布巡检")) {
+            return true;
+        }
+        return containsAny(lower, "创建", "新建", "发布") && containsAny(lower, "任务", "task");
+    }
+
+    private static boolean matchesSelectAlgorithm(String lower) {
+        return containsAny(lower, "切换", "选择算法", "改用", "设为", "select_algorithm",
+                "select algorithm", "select ", "switch to", "switch algorithm", "set algorithm", "use algorithm");
+    }
+
+    private static boolean matchesDispatch(String lower) {
+        return containsAny(lower, "dispatch", "派单", "一键派单", "分配任务", "调度任务", "开始调度", "执行派单", "并派单", "再派单");
+    }
+
+    private static boolean matchesHybridStep(String lower) {
+        return containsAny(lower, "hybrid_step", "hybrid step", "推进", "步进", "仿真步", "模拟运行",
+                "advance ", "step simulation", "run step", "steps")
+                || STEPS_PATTERN_1.matcher(lower).find()
+                || STEPS_PATTERN_2.matcher(lower).find();
+    }
+
+    private static boolean matchesEvaluateIncentives(String lower) {
+        return containsAny(lower, "evaluate_incentives", "evaluate incentive", "audit incentive",
+                "incentive audit", "incentive evaluation", "评估激励", "激励评估", "审计激励", "激励审计",
+                "真实性审计", "博弈审计", "博弈激励审计", "检查激励", "核验激励");
+    }
+
+    private static boolean matchesBenchmark(String lower) {
+        return containsAny(lower, "benchmark", "run_benchmark", "对比", "横评", "基准", "评测", "compare", "跑个实验", "仿真对比");
+    }
+
+    private static boolean matchesAnalyzeExperiment(String lower) {
+        return containsAny(lower, "analyze_experiment", "analyze experiment", "paper analysis", "paper conclusion",
+                "draft conclusion", "latex discussion", "生成论文", "生成中文论文", "生成英文论文", "论文分析",
+                "论文结论", "论文解读", "论文中文分析", "论文英文分析", "解读实验", "实验结论", "解读当前",
+                "解读运行状态", "解读状态", "生成分析报告", "生成中文分析", "生成英文分析",
+                "generate analysis", "analyze results", "write discussion", "summarize experiment", "中文分析", "英文分析");
+    }
+
+    private static boolean isLegacySingleAction(String toolName) {
+        return "load_preset".equals(toolName)
+                || "dispatch_tasks".equals(toolName)
+                || "run_benchmark".equals(toolName);
+    }
+
+    private static String mapLegacyToolToStepName(String legacyTool) {
+        if ("system_snapshot".equals(legacyTool)) {
+            return "get_live_snapshot";
+        }
+        return legacyTool == null ? "help" : legacyTool;
+    }
+
+    private Map<String, Object> buildCreateTaskArgsFromPrompt(String prompt, String language) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        Map<String, Object> args = new LinkedHashMap<>();
+
+        String title = null;
+        Matcher qm = QUOTED_TITLE_PATTERN.matcher(prompt);
+        if (qm.find()) {
+            title = qm.group(1).trim();
+        } else {
+            Matcher cnm = CN_TASK_TITLE_PATTERN.matcher(prompt);
+            if (cnm.find()) {
+                title = cnm.group(1).trim();
+            }
+        }
+        if (title == null || title.isEmpty()) {
+            if (containsAny(lower, "空中", "无人机", "uav", "drone", "aerial")) {
+                title = "zh".equals(language) ? "空中巡检任务" : "Aerial UAV Inspection Task";
+            } else if (containsAny(lower, "车载", "车辆", "vehicle", "car")) {
+                title = "zh".equals(language) ? "车载道路巡检任务" : "Vehicular Road Sensing Task";
+            } else {
+                title = "zh".equals(language) ? "实时群智感知任务" : "Live Crowdsensing Task";
+            }
+        }
+        args.put("title", title);
+
+        double x = 50.0;
+        double y = 50.0;
+        Matcher xy = COORD_XY_PATTERN.matcher(prompt);
+        if (xy.find()) {
+            x = parseDoubleSafe(xy.group(1), 50.0);
+            y = parseDoubleSafe(xy.group(2), 50.0);
+        } else {
+            Matcher pair = COORD_PAIR_PATTERN.matcher(prompt);
+            if (pair.find()) {
+                x = parseDoubleSafe(pair.group(1), 50.0);
+                y = parseDoubleSafe(pair.group(2), 50.0);
+            }
+        }
+        args.put("x", Double.valueOf(x));
+        args.put("y", Double.valueOf(y));
+        args.put("radius", Double.valueOf(30.0));
+        args.put("rewardPool", Double.valueOf(80.0));
+        args.put("minSubmissions", Integer.valueOf(2));
+        args.put("trueValue", Double.valueOf(42.0));
+
+        if (containsAny(lower, "空中", "无人机", "uav", "drone", "aerial")) {
+            args.put("allowedNodeTypes", Collections.singletonList("UAV"));
+            args.put("requiredSkills", Arrays.asList("camera", "gps"));
+            args.put("minBatteryLevel", Double.valueOf(20.0));
+        } else if (containsAny(lower, "车载", "车辆", "vehicle", "car")) {
+            args.put("allowedNodeTypes", Collections.singletonList("VEHICLE"));
+            args.put("requiredSkills", Arrays.asList("lidar", "gps"));
+            args.put("minBatteryLevel", Double.valueOf(20.0));
+        }
+        return args;
     }
 
     private List<String> detectAllMentionedAlgorithms(String prompt) {
@@ -596,6 +1874,22 @@ public class AgentChatServiceImpl implements AgentChatService {
     private String detectFirstMentionedAlgorithm(String prompt) {
         List<String> found = detectAllMentionedAlgorithms(prompt);
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    private static List<String> defaultBenchmarkAlgosForPreset(String preset) {
+        if ("ROBUST_STRESS".equals(preset)) {
+            return Arrays.asList("RobustTA", "STCorrelatedMTA", "T_Most");
+        }
+        if ("DAG_WORKFLOW".equals(preset)) {
+            return Arrays.asList("CompactDAG", "STCorrelatedMTA", "T_Most");
+        }
+        if ("MULTI_SKILL".equals(preset)) {
+            return Arrays.asList("OnlineMultiSkill", "STCorrelatedMTA", "T_Most");
+        }
+        if ("HETERO_COLLAB".equals(preset)) {
+            return Arrays.asList("HeteroCollab", "STCorrelatedMTA", "T_Most");
+        }
+        return Arrays.asList("STCorrelatedMTA", "RobustTA", "TaskMe", "T_Most");
     }
 
     private static String selectTopAlgorithm(List<SimulationResult> results, String fallback) {
@@ -635,6 +1929,12 @@ public class AgentChatServiceImpl implements AgentChatService {
 
     private static String detectPresetOrNull(String prompt) {
         String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "geolife_sample", "geolife")) {
+            return "geolife_sample";
+        }
+        if (containsAny(lower, "foursquare_sample", "foursquare")) {
+            return "foursquare_sample";
+        }
         if (containsAny(lower, "hetero_collab", "hetero-collab", "hetero", "异构", "无人机", "人机物")) {
             return "HETERO_COLLAB";
         }
@@ -671,6 +1971,262 @@ public class AgentChatServiceImpl implements AgentChatService {
             }
         }
         return defaultSeed;
+    }
+
+    private static Double extractEpsilon(String prompt) {
+        Matcher m = EPSILON_PATTERN.matcher(prompt);
+        if (m.find()) {
+            double v = parseDoubleSafe(m.group(1), -1.0);
+            if (v > 0.0) {
+                return Double.valueOf(v);
+            }
+        }
+        return null;
+    }
+
+    private static int extractHybridSteps(String prompt, int defaultSteps) {
+        Matcher m1 = STEPS_PATTERN_1.matcher(prompt);
+        if (m1.find()) {
+            int v = parseIntSafe(m1.group(1), defaultSteps);
+            return Math.max(1, Math.min(MAX_HYBRID_STEPS, v));
+        }
+        Matcher m2 = STEPS_PATTERN_2.matcher(prompt);
+        if (m2.find()) {
+            int v = parseIntSafe(m2.group(1), defaultSteps);
+            return Math.max(1, Math.min(MAX_HYBRID_STEPS, v));
+        }
+        return defaultSteps;
+    }
+
+    private static int extractSpawnCount(String prompt, int defaultCount) {
+        Matcher m = SPAWN_COUNT_PATTERN.matcher(prompt);
+        if (m.find()) {
+            int v = parseIntSafe(m.group(1), defaultCount);
+            return Math.max(1, Math.min(100, v));
+        }
+        return defaultCount;
+    }
+
+    private static Double extractBudget(String prompt) {
+        Matcher m = BUDGET_PATTERN.matcher(prompt);
+        if (m.find()) {
+            double v = parseDoubleSafe(m.group(1), -1.0);
+            if (v > 0.0) {
+                return Double.valueOf(v);
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> parseToolArgumentsJson(JsonNode argsNode) {
+        if (argsNode == null || argsNode.isNull()) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            if (argsNode.isTextual()) {
+                String raw = argsNode.asText("").trim();
+                if (raw.isEmpty()) {
+                    return new LinkedHashMap<>();
+                }
+                Map<String, Object> parsed = objectMapper.readValue(raw, new TypeReference<Map<String, Object>>() {
+                });
+                return parsed == null ? new LinkedHashMap<String, Object>() : sanitizeArgsMap(parsed);
+            }
+            if (argsNode.isObject()) {
+                Map<String, Object> parsed = objectMapper.convertValue(
+                        argsNode, new TypeReference<Map<String, Object>>() {
+                        }
+                );
+                return parsed == null ? new LinkedHashMap<String, Object>() : sanitizeArgsMap(parsed);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return new LinkedHashMap<>();
+        }
+        return new LinkedHashMap<>();
+    }
+
+    private Map<String, Object> toMap(Object obj) {
+        return objectMapper.convertValue(obj, new TypeReference<Map<String, Object>>() {
+        });
+    }
+
+    private static Map<String, Object> sanitizeArgsMap(Map<String, Object> raw) {
+        Map<String, Object> clean = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : raw.entrySet()) {
+            if (e.getKey() == null) {
+                continue;
+            }
+            String lowerKey = e.getKey().toLowerCase(Locale.ROOT);
+            if (lowerKey.contains("apikey") || lowerKey.contains("api_key") || lowerKey.contains("authorization")) {
+                continue;
+            }
+            clean.put(e.getKey(), e.getValue());
+        }
+        return clean;
+    }
+
+    private static int clampMaxSteps(Integer requested) {
+        if (requested == null) {
+            return DEFAULT_MAX_STEPS;
+        }
+        return Math.max(1, Math.min(MAX_ALLOWED_STEPS, requested.intValue()));
+    }
+
+    private static String resolveLanguage(String requested, String prompt) {
+        if (requested != null && !requested.trim().isEmpty()) {
+            String lower = requested.trim().toLowerCase(Locale.ROOT);
+            if (lower.startsWith("zh") || "cn".equals(lower)) {
+                return "zh";
+            }
+            if (lower.startsWith("en")) {
+                return "en";
+            }
+        }
+        return containsCjk(prompt) ? "zh" : "en";
+    }
+
+    private static boolean containsCjk(String text) {
+        if (text == null) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= '\u4e00' && c <= '\u9fff') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String stringArg(Map<String, Object> args, String key, String fallback) {
+        Object v = args.get(key);
+        if (v == null) return fallback;
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() ? fallback : s;
+    }
+
+    private static long longArg(Map<String, Object> args, String key, long fallback) {
+        Long v = longArgOrNull(args, key);
+        return v == null ? fallback : v.longValue();
+    }
+
+    private static Long longArgOrNull(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v == null) return null;
+        if (v instanceof Number) return Long.valueOf(((Number) v).longValue());
+        try {
+            return Long.valueOf(Long.parseLong(String.valueOf(v).trim()));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer intArgOrNull(Map<String, Object> args, String key) {
+        Long v = longArgOrNull(args, key);
+        return v == null ? null : Integer.valueOf(v.intValue());
+    }
+
+    private static Double doubleArgOrNull(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v == null) return null;
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            return Double.isFinite(d) ? Double.valueOf(d) : null;
+        }
+        try {
+            double d = Double.parseDouble(String.valueOf(v).trim());
+            return Double.isFinite(d) ? Double.valueOf(d) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean boolArg(Map<String, Object> args, String key, boolean fallback) {
+        Object v = args.get(key);
+        if (v == null) return fallback;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(s) || "1".equals(s) || "yes".equals(s)) return true;
+        if ("false".equals(s) || "0".equals(s) || "no".equals(s)) return false;
+        return fallback;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> stringListArg(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v == null) return Collections.emptyList();
+        List<String> out = new ArrayList<>();
+        if (v instanceof List) {
+            for (Object item : (List<Object>) v) {
+                if (item != null && !String.valueOf(item).trim().isEmpty()) {
+                    out.add(String.valueOf(item).trim());
+                }
+            }
+        } else if (v instanceof String) {
+            String[] parts = ((String) v).split(",");
+            for (String p : parts) {
+                if (!p.trim().isEmpty()) {
+                    out.add(p.trim());
+                }
+            }
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapArgOrNull(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v instanceof Map) {
+            return new LinkedHashMap<>((Map<String, Object>) v);
+        }
+        return null;
+    }
+
+    private static double parseDoubleSafe(String raw, double fallback) {
+        try {
+            double v = Double.parseDouble(raw);
+            return Double.isFinite(v) ? v : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static int parseIntSafe(String raw, int fallback) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static long elapsedMillis(long startNs) {
+        return Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+    }
+
+    private static String firstNonBlank(String preferred, String fallback) {
+        if (preferred != null && !preferred.trim().isEmpty()) {
+            return preferred.trim();
+        }
+        return fallback == null ? "" : fallback.trim();
+    }
+
+    private static String sanitizeErrorMessage(String msg, String secret) {
+        if (msg == null) {
+            return "unknown error";
+        }
+        return stripSecret(msg, secret);
+    }
+
+    private static String stripSecret(String text, String secret) {
+        if (text == null || secret == null || secret.isEmpty()) {
+            return text;
+        }
+        return text.replace(secret, "[REDACTED]");
+    }
+
+    private static String quoteJson(String text) {
+        if (text == null) return "\"\"";
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
     }
 
     private static String resolveChatCompletionsUrl(String baseUrl) {
@@ -710,5 +2266,49 @@ public class AgentChatServiceImpl implements AgentChatService {
         }
         String clean = text.replace('\r', ' ').replace('\n', ' ').trim();
         return clean.length() <= maxLen ? clean : (clean.substring(0, maxLen - 3) + "...");
+    }
+
+    private static final class PlannedAction {
+        final String toolName;
+        final Map<String, Object> arguments;
+
+        PlannedAction(String toolName, Map<String, Object> arguments) {
+            this.toolName = toolName;
+            this.arguments = arguments;
+        }
+    }
+
+    private static final class ToolExecutionContext {
+        final String language;
+        BenchmarkRunResponse lastBenchmark;
+        IncentiveEvaluateResponse lastIncentive;
+        SystemSnapshotResponse lastSnapshot;
+        ExperimentAnalysisResponse lastAnalysis;
+
+        ToolExecutionContext(String language) {
+            this.language = language;
+        }
+    }
+
+    private static final class ToolRunOutcome {
+        final AgentToolStep step;
+        final Object rawResult;
+        final String recommendedAlgorithm;
+
+        ToolRunOutcome(AgentToolStep step, Object rawResult, String recommendedAlgorithm) {
+            this.step = step;
+            this.rawResult = rawResult;
+            this.recommendedAlgorithm = recommendedAlgorithm;
+        }
+    }
+
+    private static final class PropEntry {
+        final String name;
+        final ObjectNode schema;
+
+        PropEntry(String name, ObjectNode schema) {
+            this.name = name;
+            this.schema = schema;
+        }
     }
 }

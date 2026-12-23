@@ -478,11 +478,20 @@ final class OpenApiSpecBuilder {
 
         paths.put("/api/v1/agent/chat", pathItem(
                 "post", operation("Benchmark & Agent", "chatWithAgent",
-                        "Send a prompt to the embedded CrowdOS AI assistant with MeCo memoization",
+                        "Send a prompt to the embedded CrowdOS AI assistant with multi-step live tool calling and MeCo memoization",
                         null, jsonRequestBody(schemaRef("AgentChatRequest"), true),
                         responses(
-                                "200", jsonResponse("Assistant reply and optional action result", schemaRef("AgentChatResponse")),
+                                "200", jsonResponse("Assistant reply, live tool steps, and optional action result", schemaRef("AgentChatResponse")),
                                 "400", errorResponse("Invalid chat request")))
+        ));
+
+        paths.put("/api/v1/agent/analyze-experiment", pathItem(
+                "post", operation("Benchmark & Agent", "analyzeExperiment",
+                        "Draft statistically grounded CN/EN paper conclusions, LaTeX discussion snippets, and verified @PaperReference citations",
+                        null, jsonRequestBody(schemaRef("ExperimentAnalysisRequest"), false),
+                        responses(
+                                "200", jsonResponse("Grounded experiment analysis, LaTeX snippet, Markdown report, and verified citations", schemaRef("ExperimentAnalysisResponse")),
+                                "400", errorResponse("Invalid sourceType or missing experiment payload")))
         ));
 
         return paths;
@@ -832,7 +841,20 @@ final class OpenApiSpecBuilder {
         ));
         schemas.put("AgentChatRequest", objectWithProps(
                 prop("prompt", "string"),
-                prop("resetMemo", "boolean")
+                prop("resetMemo", "boolean"),
+                prop("baseUrl", "string"),
+                prop("apiKey", "string"),
+                prop("model", "string"),
+                prop("language", "string"),
+                prop("maxSteps", "integer")
+        ));
+        schemas.put("AgentToolStep", objectWithProps(
+                prop("stepIndex", "integer"),
+                prop("toolName", "string"),
+                prop("arguments", "object"),
+                prop("success", "boolean"),
+                prop("summary", "string"),
+                prop("durationMs", "integer")
         ));
         schemas.put("AgentChatResponse", objectWithProps(
                 prop("reply", "string"),
@@ -840,7 +862,41 @@ final class OpenApiSpecBuilder {
                 prop("memoHit", "boolean"),
                 prop("memoHits", "integer"),
                 prop("toolUsed", "string"),
-                prop("actionResult", "object")
+                prop("actionResult", "object"),
+                propArrayRef("toolSteps", "AgentToolStep"),
+                prop("stateChanged", "boolean"),
+                prop("usedLlm", "boolean"),
+                prop("mode", "string")
+        ));
+        schemas.put("CitedPaperInfo", objectWithProps(
+                prop("algorithmName", "string"),
+                prop("citeKey", "string"),
+                prop("paperTitle", "string"),
+                prop("authors", "string"),
+                prop("venue", "string"),
+                prop("year", "integer")
+        ));
+        schemas.put("ExperimentAnalysisRequest", objectWithProps(
+                prop("sourceType", "string"),
+                prop("language", "string"),
+                prop("focusMetric", "string"),
+                prop("title", "string"),
+                prop("payload", "object"),
+                prop("baseUrl", "string"),
+                prop("apiKey", "string"),
+                prop("model", "string")
+        ));
+        schemas.put("ExperimentAnalysisResponse", objectWithProps(
+                prop("sourceType", "string"),
+                prop("language", "string"),
+                prop("title", "string"),
+                prop("executiveSummary", "string"),
+                propArray("keyFindings", "string"),
+                prop("latexDiscussionSnippet", "string"),
+                prop("markdownReport", "string"),
+                propArrayRef("citedPapers", "CitedPaperInfo"),
+                prop("usedLlm", "boolean"),
+                prop("groundedMetrics", "object")
         ));
         schemas.put("PrivacyConfigRequest", objectWithProps(
                 prop("enabled", "boolean"),

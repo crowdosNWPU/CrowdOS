@@ -6,7 +6,11 @@
         "-jar",
         "${CROWDOS_CLI_JAR}",
         "mcp"
-      ]
+      ],
+      "env": {
+        "CROWDOS_SERVER_URL": "http://127.0.0.1:8080",
+        "CROWDOS_SERVER_PASSCODE": ""
+      }
     }
   }
 }

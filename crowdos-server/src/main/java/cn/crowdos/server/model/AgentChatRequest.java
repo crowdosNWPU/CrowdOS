@@ -24,6 +24,11 @@ public class AgentChatRequest {
 
     private String prompt;
     private Boolean resetMemo = Boolean.FALSE;
+    private String baseUrl;
+    private String apiKey;
+    private String model;
+    private String language;
+    private Integer maxSteps = Integer.valueOf(6);
 
     public AgentChatRequest() {
     }
@@ -46,5 +51,58 @@ public class AgentChatRequest {
 
     public void setResetMemo(Boolean resetMemo) {
         this.resetMemo = resetMemo;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public String getApiKey() {
+        return apiKey;
+    }
+
+    public void setApiKey(String apiKey) {
+        this.apiKey = apiKey;
+    }
+
+    public String getModel() {
+        return model;
+    }
+
+    public void setModel(String model) {
+        this.model = model;
+    }
+
+    public String getLanguage() {
+        return language;
+    }
+
+    public void setLanguage(String language) {
+        this.language = language;
+    }
+
+    public Integer getMaxSteps() {
+        return maxSteps;
+    }
+
+    public void setMaxSteps(Integer maxSteps) {
+        this.maxSteps = maxSteps;
+    }
+
+    @Override
+    public String toString() {
+        return "AgentChatRequest{"
+                + "promptLength=" + (prompt == null ? 0 : prompt.length())
+                + ", resetMemo=" + resetMemo
+                + ", baseUrl='" + baseUrl + '\''
+                + ", apiKeyConfigured=" + (apiKey != null && !apiKey.trim().isEmpty())
+                + ", model='" + model + '\''
+                + ", language='" + language + '\''
+                + ", maxSteps=" + maxSteps
+                + '}';
     }
 }

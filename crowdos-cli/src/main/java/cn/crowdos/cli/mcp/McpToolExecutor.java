@@ -18,6 +18,8 @@ import cn.crowdos.aaas.registry.AlgorithmCatalog;
 import cn.crowdos.cli.service.AssignmentRunResult;
 import cn.crowdos.cli.service.BenchmarkRunOutput;
 import cn.crowdos.cli.service.CrowdOSFacade;
+import cn.crowdos.cli.service.LiveServerHttpClient;
+import cn.crowdos.cli.service.LocalExperimentAnalyzer;
 import cn.crowdos.cli.service.PluginScaffolder;
 import cn.crowdos.cli.service.ScaffoldResult;
 import cn.crowdos.cli.service.SweepRunOutput;
@@ -48,8 +50,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Defines the 8 CrowdOS MCP tools, their JSON Schemas, OpenAI function-calling
- * schemas, and in-process execution dispatch backed by {@link CrowdOSFacade}.
+ * Defines the 11 CrowdOS MCP tools, their JSON Schemas, OpenAI function-calling
+ * schemas, in-process execution dispatch backed by {@link CrowdOSFacade}, and
+ * live {@code crowdos-server} bridge tools backed by {@link LiveServerHttpClient}.
  */
 public class McpToolExecutor {
 
@@ -61,9 +64,12 @@ public class McpToolExecutor {
     public static final String TOOL_SCAFFOLD_PLUGIN = "crowdos_scaffold_plugin";
     public static final String TOOL_IMPORT_DATASET = "crowdos_import_dataset";
     public static final String TOOL_RUN_SWEEP = "crowdos_run_sweep";
+    public static final String TOOL_LIVE_SNAPSHOT = "crowdos_live_snapshot";
+    public static final String TOOL_LIVE_ACTION = "crowdos_live_action";
+    public static final String TOOL_ANALYZE_EXPERIMENT = "crowdos_analyze_experiment";
 
     private static final List<String> PRESET_ENUM = Collections.unmodifiableList(Arrays.asList(
-            "CAMPUS_MCS", "MULTI_SKILL", "DAG_WORKFLOW", "ROBUST_STRESS", "CLUSTERED_HOTSPOTS"
+            "CAMPUS_MCS", "MULTI_SKILL", "DAG_WORKFLOW", "ROBUST_STRESS", "CLUSTERED_HOTSPOTS", "HETERO_COLLAB"
     ));
 
     private static final List<String> FORMAT_ENUM = Collections.unmodifiableList(Arrays.asList(
@@ -84,12 +90,18 @@ public class McpToolExecutor {
 
     private static final List<String> SWEEP_PARAMETER_ENUM = Collections.unmodifiableList(Arrays.asList(
             "PARTICIPANT_COUNT", "TASK_COUNT", "MALICIOUS_RATIO",
-            "RELIABILITY_FLOOR", "BUDGET_SCALE", "TIME_SLOTS"
+            "RELIABILITY_FLOOR", "BUDGET_SCALE", "TIME_SLOTS", "PRIVACY_EPSILON"
     ));
 
     private static final List<String> METRIC_ENUM = Collections.unmodifiableList(Arrays.asList(
             "assignmentRate", "completionRate", "totalTravelDistance", "avgTravelDistance",
-            "totalCost", "runtimeMillis", "workloadStdDev", "workloadGini", "truthMae"
+            "totalCost", "runtimeMillis", "workloadStdDev", "workloadGini", "truthMae",
+            "meanPerturbationDistance", "totalEnergyConsumed", "avgWorkerUtility",
+            "platformUtility", "budgetUtilization", "irSatisfactionRate", "maxTruthfulnessRegret"
+    ));
+
+    private static final List<String> ANALYSIS_LANGUAGE_ENUM = Collections.unmodifiableList(Arrays.asList(
+            "zh", "en"
     ));
 
     private static final Set<String> KNOWN_TOOLS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
@@ -100,18 +112,29 @@ public class McpToolExecutor {
             TOOL_EVALUATE_QUALITY,
             TOOL_SCAFFOLD_PLUGIN,
             TOOL_IMPORT_DATASET,
-            TOOL_RUN_SWEEP
+            TOOL_RUN_SWEEP,
+            TOOL_LIVE_SNAPSHOT,
+            TOOL_LIVE_ACTION,
+            TOOL_ANALYZE_EXPERIMENT
     )));
 
     private final CrowdOSFacade facade;
     private final ObjectMapper mapper;
+    private final LiveServerHttpClient liveClient;
+    private final LocalExperimentAnalyzer localAnalyzer;
 
     public McpToolExecutor(CrowdOSFacade facade) {
+        this(facade, null);
+    }
+
+    public McpToolExecutor(CrowdOSFacade facade, LiveServerHttpClient liveClient) {
         if (facade == null) {
             throw new IllegalArgumentException("CrowdOSFacade must not be null");
         }
         this.facade = facade;
         this.mapper = facade.getObjectMapper();
+        this.liveClient = liveClient == null ? new LiveServerHttpClient(this.mapper) : liveClient;
+        this.localAnalyzer = new LocalExperimentAnalyzer(facade);
     }
 
     public boolean hasTool(String toolName) {
@@ -123,7 +146,7 @@ public class McpToolExecutor {
     }
 
     /**
-     * Builds the MCP {@code tools/list} array containing all 8 CrowdOS tool definitions.
+     * Builds the MCP {@code tools/list} array containing all 11 CrowdOS tool definitions.
      *
      * @return Jackson {@link ArrayNode} of MCP tool descriptors
      */
@@ -169,11 +192,26 @@ public class McpToolExecutor {
                 "Run a multi-seed 1D parameter sensitivity sweep across CrowdOS algorithms on a preset, real dataset sample, or scenario, returning formatted Markdown/CSV/JSON/LaTeX/BibTeX/SVG output and structured summary.",
                 buildRunSweepSchema()
         ));
+        tools.add(buildToolDescriptor(
+                TOOL_LIVE_SNAPSHOT,
+                "Query live health metrics or the full real-time state snapshot (tasks, participants, assignments, leaderboard, recent events) from a running crowdos-server instance.",
+                buildLiveSnapshotSchema()
+        ));
+        tools.add(buildToolDescriptor(
+                TOOL_LIVE_ACTION,
+                "Execute a live operational action on a running crowdos-server instance (load_preset, create_task, spawn_workers, select_algorithm, dispatch, step, reset, configure_privacy, evaluate_incentives, privacy_tradeoff, or agent_chat).",
+                buildLiveActionSchema()
+        ));
+        tools.add(buildToolDescriptor(
+                TOOL_ANALYZE_EXPERIMENT,
+                "Draft grounded paper-ready CN/EN experiment conclusions and LaTeX discussion snippets (with strictly verified @PaperReference citations) via live crowdos-server or deterministic offline local fallback when payload is provided.",
+                buildAnalyzeExperimentSchema()
+        ));
         return tools;
     }
 
     /**
-     * Builds OpenAI Chat Completions {@code tools} array wrapping the exact same 8 tools.
+     * Builds OpenAI Chat Completions {@code tools} array wrapping the exact same 11 tools.
      *
      * @return Jackson {@link ArrayNode} in OpenAI function-calling schema
      */
@@ -196,7 +234,7 @@ public class McpToolExecutor {
     /**
      * Executes a named CrowdOS tool with JSON arguments and returns the text/JSON result payload.
      *
-     * @param toolName  one of the 8 canonical CrowdOS tool names
+     * @param toolName  one of the 11 canonical CrowdOS tool names
      * @param arguments JSON object node of tool arguments (may be null)
      * @return formatted text or JSON result
      * @throws IOException if file I/O fails
@@ -227,6 +265,12 @@ public class McpToolExecutor {
                 return executeImportDataset(args);
             case TOOL_RUN_SWEEP:
                 return executeRunSweep(args);
+            case TOOL_LIVE_SNAPSHOT:
+                return executeLiveSnapshot(args);
+            case TOOL_LIVE_ACTION:
+                return executeLiveAction(args);
+            case TOOL_ANALYZE_EXPERIMENT:
+                return executeAnalyzeExperiment(args);
             default:
                 throw new IllegalArgumentException("Unknown tool: " + toolName);
         }
@@ -509,6 +553,51 @@ public class McpToolExecutor {
         return mapper.writeValueAsString(payload);
     }
 
+    private String executeLiveSnapshot(JsonNode args) throws IOException {
+        String serverUrl = readOptionalString(args, "serverUrl");
+        String passcode = readOptionalString(args, "passcode");
+        boolean healthOnly = readOptionalBoolean(args, "healthOnly", false);
+        boolean includeEvents = readOptionalBoolean(args, "includeEvents", true);
+
+        JsonNode result = healthOnly
+                ? liveClient.fetchHealth(serverUrl, passcode)
+                : liveClient.fetchSnapshot(serverUrl, passcode, includeEvents);
+        return mapper.writeValueAsString(result);
+    }
+
+    private String executeLiveAction(JsonNode args) throws IOException {
+        String action = readRequiredString(args, "action");
+        String serverUrl = readOptionalString(args, "serverUrl");
+        String passcode = readOptionalString(args, "passcode");
+        JsonNode paramsNode = readOptionalJsonObject(args, "params");
+
+        JsonNode result = liveClient.executeAction(action, paramsNode, serverUrl, passcode);
+        return mapper.writeValueAsString(result);
+    }
+
+    private String executeAnalyzeExperiment(JsonNode args) throws IOException {
+        String sourceType = LocalExperimentAnalyzer.normalizeSourceType(readRequiredString(args, "sourceType"));
+        String language = LocalExperimentAnalyzer.normalizeLanguage(readOptionalString(args, "language"));
+        String focusMetric = readOptionalString(args, "focusMetric");
+        String title = readOptionalString(args, "title");
+        JsonNode payloadNode = readOptionalJsonObject(args, "payload");
+        String serverUrl = readOptionalString(args, "serverUrl");
+        String passcode = readOptionalString(args, "passcode");
+
+        try {
+            JsonNode liveResult = liveClient.analyzeExperiment(
+                    sourceType, language, focusMetric, title, payloadNode, serverUrl, passcode
+            );
+            return mapper.writeValueAsString(liveResult);
+        } catch (LiveServerHttpClient.ServerUnreachableException unreachable) {
+            if (payloadNode != null && payloadNode.isObject() && payloadNode.size() > 0) {
+                ObjectNode fallback = localAnalyzer.analyze(sourceType, language, focusMetric, title, payloadNode);
+                return mapper.writeValueAsString(fallback);
+            }
+            throw unreachable;
+        }
+    }
+
     private ObjectNode buildToolDescriptor(String name, String description, ObjectNode inputSchema) {
         ObjectNode node = mapper.createObjectNode();
         node.put("name", name);
@@ -528,7 +617,7 @@ public class McpToolExecutor {
         ObjectNode schema = newObjectSchema();
         ObjectNode props = (ObjectNode) schema.get("properties");
         props.set("preset", enumProp("string", PRESET_ENUM,
-                "Benchmark scenario preset (CAMPUS_MCS, MULTI_SKILL, DAG_WORKFLOW, ROBUST_STRESS, CLUSTERED_HOTSPOTS)."));
+                "Benchmark scenario preset (CAMPUS_MCS, MULTI_SKILL, DAG_WORKFLOW, ROBUST_STRESS, CLUSTERED_HOTSPOTS, HETERO_COLLAB)."));
         props.set("seed", prop("integer", "Deterministic random seed (default 42)."));
         props.set("tasks", prop("integer", "Optional override for number of tasks."));
         props.set("participants", prop("integer", "Optional override for number of participants."));
@@ -615,7 +704,7 @@ public class McpToolExecutor {
         ObjectNode schema = newObjectSchema();
         ObjectNode props = (ObjectNode) schema.get("properties");
         props.set("parameter", enumProp("string", SWEEP_PARAMETER_ENUM,
-                "Parameter dimension to sweep (PARTICIPANT_COUNT, TASK_COUNT, MALICIOUS_RATIO, RELIABILITY_FLOOR, BUDGET_SCALE, TIME_SLOTS)."));
+                "Parameter dimension to sweep (PARTICIPANT_COUNT, TASK_COUNT, MALICIOUS_RATIO, RELIABILITY_FLOOR, BUDGET_SCALE, TIME_SLOTS, PRIVACY_EPSILON)."));
         ObjectNode valuesProp = mapper.createObjectNode();
         valuesProp.put("type", "array");
         valuesProp.put("description", "Ordered numeric values for the swept parameter (e.g. [10, 20, 30]).");
@@ -643,6 +732,81 @@ public class McpToolExecutor {
         props.set("outPath", prop("string", "Optional file path where the formatted sweep report is saved."));
         addRequired(schema, "parameter", "values");
         return schema;
+    }
+
+    private ObjectNode buildLiveSnapshotSchema() {
+        ObjectNode schema = newObjectSchema();
+        ObjectNode props = (ObjectNode) schema.get("properties");
+        props.set("serverUrl", prop("string",
+                "Optional crowdos-server base URL (defaults to CROWDOS_SERVER_URL env or http://127.0.0.1:8080)."));
+        props.set("passcode", prop("string",
+                "Optional field passcode sent via X-CrowdOS-Passcode header (defaults to CROWDOS_SERVER_PASSCODE env)."));
+        props.set("healthOnly", prop("boolean",
+                "If true, query GET /api/v1/system/health; otherwise query GET /api/v1/system/snapshot (default false)."));
+        props.set("includeEvents", prop("boolean",
+                "When healthOnly is false, whether to include recentEvents in the snapshot (default true)."));
+        return schema;
+    }
+
+    private ObjectNode buildLiveActionSchema() {
+        ObjectNode schema = newObjectSchema();
+        ObjectNode props = (ObjectNode) schema.get("properties");
+        props.set("action", enumProp("string", LiveServerHttpClient.SUPPORTED_ACTIONS,
+                "Live server operational action to invoke on crowdos-server."));
+        props.set("params", prop("object",
+                "Optional JSON object payload forwarded to the corresponding crowdos-server REST endpoint."));
+        props.set("serverUrl", prop("string",
+                "Optional crowdos-server base URL (defaults to CROWDOS_SERVER_URL env or http://127.0.0.1:8080)."));
+        props.set("passcode", prop("string",
+                "Optional field passcode sent via X-CrowdOS-Passcode header (defaults to CROWDOS_SERVER_PASSCODE env)."));
+        addRequired(schema, "action");
+        return schema;
+    }
+
+    private ObjectNode buildAnalyzeExperimentSchema() {
+        ObjectNode schema = newObjectSchema();
+        ObjectNode props = (ObjectNode) schema.get("properties");
+        props.set("sourceType", enumProp("string", LocalExperimentAnalyzer.SUPPORTED_SOURCE_TYPES,
+                "Experiment source category: BENCHMARK, SWEEP, INCENTIVE, PRIVACY_TRADEOFF, or LIVE_SNAPSHOT."));
+        props.set("language", enumProp("string", ANALYSIS_LANGUAGE_ENUM,
+                "Output analysis language: zh (Chinese, default) or en (English)."));
+        props.set("focusMetric", prop("string",
+                "Optional target metric to emphasize (e.g., completionRate, totalTravelDistance, truthMae, irSatisfactionRate)."));
+        props.set("title", prop("string",
+                "Optional custom title for the generated paper conclusion report."));
+        props.set("payload", prop("object",
+                "Optional structured experiment output JSON; required for deterministic local offline fallback if crowdos-server is unreachable."));
+        props.set("serverUrl", prop("string",
+                "Optional crowdos-server base URL (defaults to CROWDOS_SERVER_URL env or http://127.0.0.1:8080)."));
+        props.set("passcode", prop("string",
+                "Optional field passcode sent via X-CrowdOS-Passcode header (defaults to CROWDOS_SERVER_PASSCODE env)."));
+        addRequired(schema, "sourceType");
+        return schema;
+    }
+
+    private JsonNode readOptionalJsonObject(JsonNode args, String field) throws IOException {
+        if (args == null || !args.has(field) || args.get(field).isNull()) {
+            return null;
+        }
+        JsonNode node = args.get(field);
+        if (node.isObject()) {
+            return node;
+        }
+        if (node.isTextual()) {
+            String raw = node.asText().trim();
+            if (raw.isEmpty()) {
+                return null;
+            }
+            try {
+                JsonNode parsed = mapper.readTree(raw);
+                if (parsed != null && parsed.isObject()) {
+                    return parsed;
+                }
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Parameter '" + field + "' must be a valid JSON object", e);
+            }
+        }
+        throw new IllegalArgumentException("Parameter '" + field + "' must be a JSON object");
     }
 
     private ObjectNode newObjectSchema() {

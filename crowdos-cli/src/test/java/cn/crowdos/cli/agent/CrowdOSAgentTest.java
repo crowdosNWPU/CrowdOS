@@ -196,12 +196,15 @@ class CrowdOSAgentTest {
             assertEquals(2, callCounter.get());
             assertEquals("Bearer test-api-key", capturedAuthHeaders.get(0));
 
-            // Request 1 must send all 8 tools
+            // Request 1 must send all 11 tools
             JsonNode req1 = capturedRequests.get(0);
             assertEquals("mock-gpt", req1.get("model").asText());
-            assertEquals(8, req1.get("tools").size());
+            assertEquals(11, req1.get("tools").size());
             boolean hasImportTool = false;
             boolean hasSweepTool = false;
+            boolean hasLiveSnapshotTool = false;
+            boolean hasLiveActionTool = false;
+            boolean hasAnalyzeTool = false;
             for (JsonNode tool : req1.get("tools")) {
                 String name = tool.at("/function/name").asText();
                 if ("crowdos_import_dataset".equals(name)) {
@@ -210,9 +213,21 @@ class CrowdOSAgentTest {
                 if ("crowdos_run_sweep".equals(name)) {
                     hasSweepTool = true;
                 }
+                if ("crowdos_live_snapshot".equals(name)) {
+                    hasLiveSnapshotTool = true;
+                }
+                if ("crowdos_live_action".equals(name)) {
+                    hasLiveActionTool = true;
+                }
+                if ("crowdos_analyze_experiment".equals(name)) {
+                    hasAnalyzeTool = true;
+                }
             }
             assertTrue(hasImportTool);
             assertTrue(hasSweepTool);
+            assertTrue(hasLiveSnapshotTool);
+            assertTrue(hasLiveActionTool);
+            assertTrue(hasAnalyzeTool);
 
             // Request 2 must carry the two real tool execution outputs
             JsonNode req2Messages = capturedRequests.get(1).get("messages");

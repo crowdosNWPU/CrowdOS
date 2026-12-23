@@ -20,6 +20,8 @@ import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
+import cn.crowdos.server.model.ExperimentAnalysisRequest;
+import cn.crowdos.server.model.ExperimentAnalysisResponse;
 import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
@@ -170,5 +172,20 @@ public class HybridAndBenchmarkController {
             throw new IllegalArgumentException("Agent chat request body must not be null");
         }
         return agentChatService.chat(request);
+    }
+
+    /**
+     * Generates statistically grounded publication-ready conclusions (executive summary,
+     * key findings, LaTeX discussion snippet, Markdown report, and verified {@code @PaperReference}
+     * citations) from experiment results or live runtime state.
+     *
+     * @param request experiment analysis request payload (defaults to {@code LIVE_SNAPSHOT} in {@code zh} when omitted)
+     * @return structured experiment analysis response
+     */
+    @PostMapping("/agent/analyze-experiment")
+    public ExperimentAnalysisResponse analyzeExperiment(
+            @RequestBody(required = false) ExperimentAnalysisRequest request) {
+        ExperimentAnalysisRequest effective = (request != null) ? request : new ExperimentAnalysisRequest();
+        return agentChatService.analyzeExperiment(effective);
     }
 }

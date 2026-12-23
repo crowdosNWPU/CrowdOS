@@ -24,6 +24,7 @@ import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.ExperimentAnalysisResponse;
 import cn.crowdos.server.model.HybridStepResponse;
 import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.LiveParticipantView;
@@ -189,7 +190,8 @@ class StandaloneControllersHttpTest {
                 "GET /api/v1/datasets",
                 "POST /api/v1/datasets/import",
                 "POST /api/v1/experiments/sweep",
-                "POST /api/v1/agent/chat"
+                "POST /api/v1/agent/chat",
+                "POST /api/v1/agent/analyze-experiment"
         );
         for (String expected : expectedRoutes) {
             assertTrue(routes.contains(expected), "Missing route: " + expected);
@@ -296,6 +298,12 @@ class StandaloneControllersHttpTest {
         expectedOperations.put("/api/v1/datasets/import", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/experiments/sweep", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/agent/chat", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/agent/analyze-experiment", Collections.singletonList("post"));
+
+        assertTrue(root.path("components").path("schemas").has("AgentToolStep"));
+        assertTrue(root.path("components").path("schemas").has("CitedPaperInfo"));
+        assertTrue(root.path("components").path("schemas").has("ExperimentAnalysisRequest"));
+        assertTrue(root.path("components").path("schemas").has("ExperimentAnalysisResponse"));
 
         for (Map.Entry<String, List<String>> entry : expectedOperations.entrySet()) {
             assertTrue(paths.has(entry.getKey()), "OpenAPI missing path: " + entry.getKey());
@@ -664,7 +672,7 @@ class StandaloneControllersHttpTest {
                 liveService.lastBenchmarkRunRequest.getAlgorithms());
 
         // POST /api/v1/agent/chat
-        String chatPayload = "{\"prompt\":\"Recommend algorithm for correlated tasks\",\"resetMemo\":false}";
+        String chatPayload = "{\"prompt\":\"Recommend algorithm for correlated tasks\",\"resetMemo\":false,\"language\":\"en\",\"maxSteps\":6}";
         HttpResult chatResp = request("POST", "/api/v1/agent/chat", chatPayload, null);
         assertEquals(200, chatResp.status);
         AgentChatResponse chatBody = objectMapper.readValue(chatResp.body, AgentChatResponse.class);
@@ -672,8 +680,31 @@ class StandaloneControllersHttpTest {
         assertTrue(chatBody.isMemoHit());
         assertEquals(3, chatBody.getMemoHits());
         assertEquals("recommend_algorithm", chatBody.getToolUsed());
+        assertEquals("OFFLINE_SINGLE", chatBody.getMode());
+        assertFalse(chatBody.isUsedLlm());
+        assertEquals(1, chatBody.getToolSteps().size());
         assertNotNull(chatBody.getActionResult());
         assertEquals("Recommend algorithm for correlated tasks", agentService.lastChatRequest.getPrompt());
+
+        // POST /api/v1/agent/analyze-experiment (explicit body)
+        String analyzePayload = "{\"sourceType\":\"BENCHMARK\",\"language\":\"en\",\"focusMetric\":\"completionRate\",\"title\":\"Benchmark Discussion\"}";
+        HttpResult analyzeResp = request("POST", "/api/v1/agent/analyze-experiment", analyzePayload, null);
+        assertEquals(200, analyzeResp.status);
+        ExperimentAnalysisResponse analysisBody = objectMapper.readValue(analyzeResp.body, ExperimentAnalysisResponse.class);
+        assertEquals("BENCHMARK", analysisBody.getSourceType());
+        assertEquals("en", analysisBody.getLanguage());
+        assertEquals("Benchmark Discussion", analysisBody.getTitle());
+        assertFalse(analysisBody.getKeyFindings().isEmpty());
+        assertTrue(analysisBody.getLatexDiscussionSnippet().contains("\\cite{"));
+        assertEquals(1, analysisBody.getCitedPapers().size());
+        assertEquals("BENCHMARK", agentService.lastAnalysisRequest.getSourceType());
+
+        // POST /api/v1/agent/analyze-experiment (omitted body -> defaults cleanly)
+        HttpResult analyzeDefaultResp = request("POST", "/api/v1/agent/analyze-experiment", null, null);
+        assertEquals(200, analyzeDefaultResp.status);
+        ExperimentAnalysisResponse defaultAnalysis = objectMapper.readValue(analyzeDefaultResp.body, ExperimentAnalysisResponse.class);
+        assertEquals("LIVE_SNAPSHOT", defaultAnalysis.getSourceType());
+        assertEquals("zh", defaultAnalysis.getLanguage());
     }
 
     @Test
