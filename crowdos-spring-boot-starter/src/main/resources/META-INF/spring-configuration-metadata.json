@@ -1,0 +1,125 @@
+{
+  "groups": [
+    {
+      "name": "crowdos",
+      "type": "cn.crowdos.starter.CrowdOSProperties",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "description": "Configuration properties for CrowdOS Spring Boot auto-configuration."
+    }
+  ],
+  "properties": [
+    {
+      "name": "crowdos.default-algorithm",
+      "type": "java.lang.String",
+      "description": "Default CrowdOS scheduling algorithm name selected on startup when non-blank and registered.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": "DefaultAlgo"
+    },
+    {
+      "name": "crowdos.auto-initialize-kernel",
+      "type": "java.lang.Boolean",
+      "description": "Whether CrowdKernel.initial() should be invoked automatically during Spring Boot startup.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": true
+    },
+    {
+      "name": "crowdos.storage-type",
+      "type": "cn.crowdos.starter.CrowdOSProperties$StorageType",
+      "description": "Repository storage backend for crowdos-dataservice repositories (MEMORY or JSON).",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": "MEMORY"
+    },
+    {
+      "name": "crowdos.storage-dir",
+      "type": "java.lang.String",
+      "description": "Directory path for JsonFile*Repository storage files when crowdos.storage-type is JSON.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": "crowdos-data"
+    },
+    {
+      "name": "crowdos.good-quality-threshold",
+      "type": "java.lang.Double",
+      "description": "Quality score threshold (0.0 to 1.0) at or above which QualityFeedbackService rewards participant credibility.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": 0.7
+    },
+    {
+      "name": "crowdos.bad-quality-threshold",
+      "type": "java.lang.Double",
+      "description": "Quality score threshold (0.0 to 1.0) below which QualityFeedbackService penalizes participant credibility.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": 0.4
+    },
+    {
+      "name": "crowdos.enable-event-logging",
+      "type": "java.lang.Boolean",
+      "description": "Whether to attach an SLF4J event listener to KernelEventBus for lifecycle event logging.",
+      "sourceType": "cn.crowdos.starter.CrowdOSProperties",
+      "defaultValue": false
+    }
+  ],
+  "hints": [
+    {
+      "name": "crowdos.default-algorithm",
+      "values": [
+        {
+          "value": "DefaultAlgo",
+          "description": "Built-in default constraint-matching algorithm."
+        },
+        {
+          "value": "PTMost",
+          "description": "Built-in PTMost spatial multi-task assignment algorithm."
+        },
+        {
+          "value": "T_Most",
+          "description": "Built-in T_Most greedy multi-task assignment algorithm."
+        },
+        {
+          "value": "T_Random",
+          "description": "Built-in T_Random randomized baseline assignment algorithm."
+        },
+        {
+          "value": "GGA_I",
+          "description": "Built-in grouping genetic algorithm for multi-task assignment."
+        },
+        {
+          "value": "STCorrelatedMTA",
+          "description": "Spatiotemporal correlation-aware heterogeneous multi-task assignment (IEEE TMC 2019)."
+        },
+        {
+          "value": "CompactDAG",
+          "description": "Compact scheduling for task-graph oriented mobile crowdsourcing (IEEE TMC 2022)."
+        },
+        {
+          "value": "OnlineMultiSkill",
+          "description": "Online heterogeneous multi-skill task and team organization (IEEE TMC 2023)."
+        },
+        {
+          "value": "RobustTA",
+          "description": "Reliability-aware robust redundant task assignment (IEEE TMC 2023)."
+        },
+        {
+          "value": "TaskMe",
+          "description": "Dual-mode FPMT/MPMT multi-task allocation (ACM UbiComp 2016)."
+        },
+        {
+          "value": "PrivacyTruthfulAuction",
+          "description": "Privacy-driven truthful reverse auction incentive mechanism (IEEE TMC 2023)."
+        }
+      ]
+    },
+    {
+      "name": "crowdos.storage-type",
+      "values": [
+        {
+          "value": "MEMORY",
+          "description": "Use thread-safe InMemory*Repository beans."
+        },
+        {
+          "value": "JSON",
+          "description": "Use atomic JsonFile*Repository beans persisted under crowdos.storage-dir."
+        }
+      ]
+    }
+  ]
+}
