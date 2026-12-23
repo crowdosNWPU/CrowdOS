@@ -22,6 +22,7 @@ import cn.crowdos.cli.mcp.McpStdioServer;
 import cn.crowdos.cli.service.AssignmentRunResult;
 import cn.crowdos.cli.service.BenchmarkRunOutput;
 import cn.crowdos.cli.service.CrowdOSFacade;
+import cn.crowdos.cli.service.LiveServerHttpClient;
 import cn.crowdos.cli.service.PluginScaffolder;
 import cn.crowdos.cli.service.ScaffoldResult;
 import cn.crowdos.cli.service.SweepRunOutput;
@@ -35,6 +36,7 @@ import cn.crowdos.simsys.experiment.MetricKey;
 import cn.crowdos.simsys.experiment.SweepConfig;
 import cn.crowdos.simsys.experiment.SweepParameter;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -42,6 +44,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -80,21 +83,30 @@ public class CommandRouter {
 
     private final CrowdOSFacade facade;
     private final OpenAiCompatibleClient llmClientOverride;
+    private final LiveServerHttpClient liveClient;
 
     public CommandRouter() {
-        this(new CrowdOSFacade(), null);
+        this(new CrowdOSFacade(), null, null);
     }
 
     public CommandRouter(CrowdOSFacade facade) {
-        this(facade, null);
+        this(facade, null, null);
     }
 
     public CommandRouter(CrowdOSFacade facade, OpenAiCompatibleClient llmClientOverride) {
+        this(facade, llmClientOverride, null);
+    }
+
+    public CommandRouter(
+            CrowdOSFacade facade,
+            OpenAiCompatibleClient llmClientOverride,
+            LiveServerHttpClient liveClient) {
         if (facade == null) {
             throw new IllegalArgumentException("CrowdOSFacade must not be null");
         }
         this.facade = facade;
         this.llmClientOverride = llmClientOverride;
+        this.liveClient = liveClient == null ? new LiveServerHttpClient(facade.getObjectMapper()) : liveClient;
     }
 
     /**
@@ -137,6 +149,8 @@ public class CommandRouter {
                     return handleData(args, out);
                 case "plugin":
                     return handlePlugin(args, out);
+                case "live":
+                    return handleLive(args, out);
                 case "agent":
                     return handleAgent(args, in, out);
                 case "mcp":
@@ -185,11 +199,11 @@ public class CommandRouter {
     private int handleSim(String[] args, PrintStream out) throws IOException {
         if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
             out.println("Usage:");
-            out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+            out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS|HETERO_COLLAB> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
             out.println("  crowdos sim import --format geolife|foursquare|taxi [--input <file> | --sample] [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]");
             out.println("  crowdos sim import --list-samples [--format table|md|json]");
             out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name> | --dataset geolife_sample|foursquare_sample] [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|bibtex|svg] [--out file]");
-            out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
+            out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS|PRIVACY_EPSILON> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
             return 0;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
@@ -322,7 +336,7 @@ public class CommandRouter {
     private int handleSimGenerate(String[] args, PrintStream out) throws IOException {
         CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
         if (parsed.getFlag("help", false)) {
-            out.println("Usage: crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+            out.println("Usage: crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS|HETERO_COLLAB> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
             return 0;
         }
         String preset = parsed.getRequiredOption("preset");
@@ -423,7 +437,7 @@ public class CommandRouter {
     private int handleSimSweep(String[] args, PrintStream out) throws IOException {
         CliArgs parsed = CliArgs.parse(args, 2, SIM_SWEEP_FLAGS);
         if (parsed.getFlag("help", false)) {
-            out.println("Usage: crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
+            out.println("Usage: crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS|PRIVACY_EPSILON> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
             return 0;
         }
         SweepParameter param = SweepParameter.fromString(parsed.getRequiredOption("param"));
@@ -561,6 +575,178 @@ public class CommandRouter {
         return 0;
     }
 
+    private int handleLive(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            printLiveHelp(out);
+            return 0;
+        }
+        String sub = args[1].toLowerCase(Locale.ROOT);
+        if ("status".equals(sub)) {
+            return handleLiveStatus(args, out);
+        }
+        if ("snapshot".equals(sub)) {
+            return handleLiveSnapshot(args, out);
+        }
+        if ("action".equals(sub)) {
+            return handleLiveAction(args, out);
+        }
+        throw new CliParseException("Unknown subcommand 'live " + args[1] + "'. Expected: status, snapshot, or action");
+    }
+
+    private int handleLiveStatus(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos live status [--server-url <url>] [--passcode <secret>] [--format json|text]");
+            return 0;
+        }
+        String serverUrl = parsed.getOption("server-url");
+        String passcode = parsed.getOption("passcode");
+        String format = parsed.getOption("format", "text").trim().toLowerCase(Locale.ROOT);
+        if (!"json".equals(format) && !"text".equals(format)) {
+            throw new CliParseException("Unsupported live status format '" + format + "'. Expected: json or text");
+        }
+
+        JsonNode health = liveClient.fetchHealth(serverUrl, passcode);
+        if ("json".equals(format)) {
+            out.println(facade.getObjectMapper().writeValueAsString(health));
+        } else {
+            out.print(formatLiveStatusText(health, LiveServerHttpClient.resolveServerUrl(serverUrl)));
+        }
+        return 0;
+    }
+
+    private int handleLiveSnapshot(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos live snapshot [--server-url <url>] [--passcode <secret>] [--format json|text]");
+            return 0;
+        }
+        String serverUrl = parsed.getOption("server-url");
+        String passcode = parsed.getOption("passcode");
+        String format = parsed.getOption("format", "text").trim().toLowerCase(Locale.ROOT);
+        if (!"json".equals(format) && !"text".equals(format)) {
+            throw new CliParseException("Unsupported live snapshot format '" + format + "'. Expected: json or text");
+        }
+
+        JsonNode snapshot = liveClient.fetchSnapshot(serverUrl, passcode, true);
+        if ("json".equals(format)) {
+            out.println(facade.getObjectMapper().writeValueAsString(snapshot));
+        } else {
+            out.print(formatLiveSnapshotText(snapshot, LiveServerHttpClient.resolveServerUrl(serverUrl)));
+        }
+        return 0;
+    }
+
+    private int handleLiveAction(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos live action --action <name> [--params '<json>' | --params-file <path>] [--server-url <url>] [--passcode <secret>]");
+            out.println("Actions: " + LiveServerHttpClient.SUPPORTED_ACTIONS);
+            return 0;
+        }
+        String action = parsed.getRequiredOption("action");
+        String paramsRaw = parsed.getOption("params");
+        String paramsFile = parsed.getOption("params-file");
+        boolean hasParams = paramsRaw != null && !paramsRaw.trim().isEmpty();
+        boolean hasParamsFile = paramsFile != null && !paramsFile.trim().isEmpty();
+        if (hasParams && hasParamsFile) {
+            throw new CliParseException("Options '--params' and '--params-file' are mutually exclusive");
+        }
+
+        JsonNode paramsNode = null;
+        if (hasParams) {
+            paramsNode = parseJsonObjectOption(paramsRaw, "--params");
+        } else if (hasParamsFile) {
+            Path path = Paths.get(paramsFile.trim());
+            if (!Files.exists(path)) {
+                throw new CliParseException("Params file not found: " + path.toAbsolutePath().normalize());
+            }
+            String fileText = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+            paramsNode = parseJsonObjectOption(fileText, "--params-file");
+        }
+
+        String serverUrl = parsed.getOption("server-url");
+        String passcode = parsed.getOption("passcode");
+        JsonNode response = liveClient.executeAction(action, paramsNode, serverUrl, passcode);
+        out.println(facade.getObjectMapper().writeValueAsString(response));
+        return 0;
+    }
+
+    private JsonNode parseJsonObjectOption(String rawJson, String optionName) {
+        try {
+            JsonNode node = facade.getObjectMapper().readTree(rawJson);
+            if (node == null || !node.isObject()) {
+                throw new CliParseException("Option '" + optionName + "' must be a JSON object");
+            }
+            return node;
+        } catch (CliParseException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new CliParseException("Invalid JSON for option '" + optionName + "': " + e.getMessage(), e);
+        }
+    }
+
+    private static void printLiveHelp(PrintStream out) {
+        out.println("Usage:");
+        out.println("  crowdos live status [--server-url <url>] [--passcode <secret>] [--format json|text]");
+        out.println("  crowdos live snapshot [--server-url <url>] [--passcode <secret>] [--format json|text]");
+        out.println("  crowdos live action --action <name> [--params '<json>' | --params-file <path>] [--server-url <url>] [--passcode <secret>]");
+        out.println();
+        out.println("Supported actions: " + LiveServerHttpClient.SUPPORTED_ACTIONS);
+    }
+
+    private static String formatLiveStatusText(JsonNode health, String resolvedUrl) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CrowdOS Live Server Status (").append(resolvedUrl).append(")\n");
+        sb.append("  Status          : ").append(health.path("status").asText("UNKNOWN")).append('\n');
+        sb.append("  Version         : ").append(health.path("version").asText("-")).append('\n');
+        sb.append("  Active Algorithm: ").append(health.path("activeAlgorithm").asText("-")).append('\n');
+        sb.append("  Algorithms      : ").append(health.path("registeredAlgorithmCount").asInt(0)).append('\n');
+        sb.append("  Tasks           : total=").append(health.path("totalTasks").asInt(0))
+                .append(", active=").append(health.path("activeTasks").asInt(0))
+                .append(", completed=").append(health.path("completedTasks").asInt(0)).append('\n');
+        sb.append("  Participants    : total=").append(health.path("totalParticipants").asInt(0))
+                .append(", online=").append(health.path("onlineParticipants").asInt(0))
+                .append(", human=").append(health.path("humanParticipants").asInt(0))
+                .append(", virtual=").append(health.path("virtualParticipants").asInt(0)).append('\n');
+        JsonNode nodeTypes = health.get("nodeTypeCounts");
+        if (nodeTypes != null && nodeTypes.isObject() && nodeTypes.size() > 0) {
+            sb.append("  Node Types      : ").append(nodeTypes.toString()).append('\n');
+        }
+        sb.append("  Storage         : ").append(health.path("storageType").asText("-")).append('\n');
+        sb.append("  Uptime (ms)     : ").append(health.path("uptimeMillis").asLong(0L)).append('\n');
+        return sb.toString();
+    }
+
+    private static String formatLiveSnapshotText(JsonNode snapshot, String resolvedUrl) {
+        StringBuilder sb = new StringBuilder();
+        JsonNode health = snapshot.path("health");
+        if (health.isObject() && health.size() > 0) {
+            sb.append(formatLiveStatusText(health, resolvedUrl));
+        } else {
+            sb.append("CrowdOS Live System Snapshot (").append(resolvedUrl).append(")\n");
+        }
+        JsonNode tasks = snapshot.path("tasks");
+        JsonNode participants = snapshot.path("participants");
+        JsonNode assignments = snapshot.path("assignments");
+        JsonNode events = snapshot.path("recentEvents");
+        sb.append("  Snapshot Counts : tasks=").append(tasks.isArray() ? tasks.size() : 0)
+                .append(", participants=").append(participants.isArray() ? participants.size() : 0)
+                .append(", assignments=").append(assignments.isArray() ? assignments.size() : 0)
+                .append(", recentEvents=").append(events.isArray() ? events.size() : 0).append('\n');
+        if (tasks.isArray() && tasks.size() > 0) {
+            sb.append("  Tasks Preview   :\n");
+            int limit = Math.min(5, tasks.size());
+            for (int i = 0; i < limit; i++) {
+                JsonNode t = tasks.get(i);
+                sb.append("    - ").append(t.path("id").asText("t" + (i + 1)))
+                        .append(" [").append(t.path("status").asText("-")).append("] ")
+                        .append(t.path("title").asText("")).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
     private int handleAgent(String[] args, InputStream in, PrintStream out) throws IOException {
         CliArgs parsed = CliArgs.parse(args, 1, COMMON_HELP_FLAGS);
         if (parsed.getFlag("help", false)) {
@@ -667,7 +853,7 @@ public class CommandRouter {
         out.println("  crowdos --version");
         out.println("  crowdos --help");
         out.println("  crowdos algo list [--papers] [--format table|md|json]");
-        out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS>");
+        out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS|HETERO_COLLAB>");
         out.println("                       [--seed 42] [--tasks N] [--participants N] [--out file.json]");
         out.println("  crowdos sim import --format geolife|foursquare|taxi [--input <file> | --sample]");
         out.println("                     [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]");
@@ -676,7 +862,7 @@ public class CommandRouter {
         out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name> | --dataset geolife_sample|foursquare_sample]");
         out.println("                        [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise]");
         out.println("                        [--metric completionRate] [--format md|csv|json|latex|bibtex|svg] [--out file]");
-        out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS>");
+        out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS|PRIVACY_EPSILON>");
         out.println("                    --values <v1,v2,...> --algos <a,b|all>");
         out.println("                    [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>]");
         out.println("                    [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise]");
@@ -684,6 +870,10 @@ public class CommandRouter {
         out.println("  crowdos data quality --input <submissions.json> [--method truth-discovery|majority|outlier-mean]");
         out.println("                       [--task-id t1] [--format json|text]");
         out.println("  crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>");
+        out.println("  crowdos live status [--server-url <url>] [--passcode <secret>] [--format json|text]");
+        out.println("  crowdos live snapshot [--server-url <url>] [--passcode <secret>] [--format json|text]");
+        out.println("  crowdos live action --action <name> [--params '<json>' | --params-file <path>]");
+        out.println("                      [--server-url <url>] [--passcode <secret>]");
         out.println("  crowdos agent [--prompt \"...\"] [--memo-file .crowdos/memo.json]");
         out.println("  crowdos mcp");
     }

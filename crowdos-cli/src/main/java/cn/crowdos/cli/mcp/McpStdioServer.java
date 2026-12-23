@@ -218,6 +218,8 @@ public class McpStdioServer {
             return buildSuccessResponse(idNode, buildToolResult(output, false));
         } catch (IllegalArgumentException e) {
             return buildErrorResponse(idNode, ERROR_INVALID_PARAMS, "Invalid params: " + e.getMessage());
+        } catch (IllegalStateException e) {
+            return buildSuccessResponse(idNode, buildToolResult("Error: " + e.getMessage(), true));
         } catch (IOException e) {
             errorWriter.println("[crowdos-mcp] Tool '" + toolName + "' I/O error: " + e.getMessage());
             errorWriter.flush();

@@ -6,6 +6,8 @@ if defined CROWDOS_CLI_JAR (
     set "JAR_PATH=%CROWDOS_CLI_JAR%"
 ) else if exist "%SCRIPT_DIR%..\target\crowdos-cli-1.0.4.jar" (
     set "JAR_PATH=%SCRIPT_DIR%..\target\crowdos-cli-1.0.4.jar"
+) else if exist "%SCRIPT_DIR%..\crowdos-cli-1.0.4.jar" (
+    set "JAR_PATH=%SCRIPT_DIR%..\crowdos-cli-1.0.4.jar"
 ) else if exist "%SCRIPT_DIR%crowdos-cli-1.0.4.jar" (
     set "JAR_PATH=%SCRIPT_DIR%crowdos-cli-1.0.4.jar"
 ) else (

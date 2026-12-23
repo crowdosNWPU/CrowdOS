@@ -192,17 +192,36 @@ class McpStdioServerTest {
         assertEquals(2, pingResp.get("id").asInt());
         assertTrue(pingResp.get("result").isObject());
 
-        // 3. tools/list -> 8 tools
+        // 3. tools/list -> 11 tools (8 M2/M4 tools + 3 M7 live bridge tools)
         JsonNode listToolsResp = responses.get(2);
         assertEquals(3, listToolsResp.get("id").asInt());
         JsonNode toolsArr = listToolsResp.at("/result/tools");
-        assertEquals(8, toolsArr.size());
+        assertEquals(11, toolsArr.size());
         Set<String> toolNames = new LinkedHashSet<>();
+        boolean hasHeteroPreset = false;
+        boolean hasPrivacySweep = false;
         for (JsonNode t : toolsArr) {
-            toolNames.add(t.get("name").asText());
+            String name = t.get("name").asText();
+            toolNames.add(name);
             assertTrue(t.get("inputSchema").isObject());
             assertEquals("object", t.at("/inputSchema/type").asText());
+            if ("crowdos_generate_scenario".equals(name)) {
+                for (JsonNode p : t.at("/inputSchema/properties/preset/enum")) {
+                    if ("HETERO_COLLAB".equals(p.asText())) {
+                        hasHeteroPreset = true;
+                    }
+                }
+            }
+            if ("crowdos_run_sweep".equals(name)) {
+                for (JsonNode p : t.at("/inputSchema/properties/parameter/enum")) {
+                    if ("PRIVACY_EPSILON".equals(p.asText())) {
+                        hasPrivacySweep = true;
+                    }
+                }
+            }
         }
+        assertTrue(hasHeteroPreset, "Expected HETERO_COLLAB in crowdos_generate_scenario preset enum");
+        assertTrue(hasPrivacySweep, "Expected PRIVACY_EPSILON in crowdos_run_sweep parameter enum");
         assertEquals(new LinkedHashSet<>(Arrays.asList(
                 "crowdos_list_algorithms",
                 "crowdos_generate_scenario",
@@ -211,7 +230,10 @@ class McpStdioServerTest {
                 "crowdos_evaluate_quality",
                 "crowdos_scaffold_plugin",
                 "crowdos_import_dataset",
-                "crowdos_run_sweep"
+                "crowdos_run_sweep",
+                "crowdos_live_snapshot",
+                "crowdos_live_action",
+                "crowdos_analyze_experiment"
         )), toolNames);
 
         // 4. crowdos_list_algorithms
@@ -410,7 +432,7 @@ class McpStdioServerTest {
             }
         }
         assertEquals(3, parsed.size());
-        assertEquals(8, parsed.get(0).at("/result/tools").size());
+        assertEquals(11, parsed.get(0).at("/result/tools").size());
         assertFalse(parsed.get(1).at("/result/isError").asBoolean());
         assertFalse(parsed.get(2).at("/result/isError").asBoolean());
     }
