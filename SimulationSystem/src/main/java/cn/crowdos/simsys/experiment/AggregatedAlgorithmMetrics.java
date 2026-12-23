@@ -22,7 +22,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Multi-seed aggregated statistics across all 9 evaluation metrics for a single CrowdOS algorithm.
+ * Multi-seed aggregated statistics across all evaluation metrics for a single CrowdOS algorithm,
+ * including optional Milestone 5 Geo-DP, energy, and game-theoretic incentive metrics.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AggregatedAlgorithmMetrics {
@@ -39,6 +40,14 @@ public class AggregatedAlgorithmMetrics {
     private MetricSummary workloadStdDev;
     private MetricSummary workloadGini;
     private MetricSummary truthMae;
+    private MetricSummary meanPerturbationDistance;
+    private MetricSummary totalEnergyConsumed;
+    private MetricSummary energyDepletionCount;
+    private MetricSummary avgWorkerUtility;
+    private MetricSummary platformUtility;
+    private MetricSummary budgetUtilization;
+    private MetricSummary irSatisfactionRate;
+    private MetricSummary maxTruthfulnessRegret;
 
     /**
      * Default no-arg constructor for Jackson deserialization.
@@ -59,6 +68,35 @@ public class AggregatedAlgorithmMetrics {
             MetricSummary workloadStdDev,
             MetricSummary workloadGini,
             MetricSummary truthMae) {
+        this(
+                algorithmName, paperVenue, seedCount,
+                assignmentRate, completionRate, totalTravelDistance, avgTravelDistance,
+                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae,
+                null, null, null, null, null, null, null, null
+        );
+    }
+
+    public AggregatedAlgorithmMetrics(
+            String algorithmName,
+            String paperVenue,
+            int seedCount,
+            MetricSummary assignmentRate,
+            MetricSummary completionRate,
+            MetricSummary totalTravelDistance,
+            MetricSummary avgTravelDistance,
+            MetricSummary totalCost,
+            MetricSummary runtimeMillis,
+            MetricSummary workloadStdDev,
+            MetricSummary workloadGini,
+            MetricSummary truthMae,
+            MetricSummary meanPerturbationDistance,
+            MetricSummary totalEnergyConsumed,
+            MetricSummary energyDepletionCount,
+            MetricSummary avgWorkerUtility,
+            MetricSummary platformUtility,
+            MetricSummary budgetUtilization,
+            MetricSummary irSatisfactionRate,
+            MetricSummary maxTruthfulnessRegret) {
         this.algorithmName = algorithmName;
         this.paperVenue = paperVenue;
         this.seedCount = seedCount;
@@ -71,6 +109,14 @@ public class AggregatedAlgorithmMetrics {
         this.workloadStdDev = workloadStdDev;
         this.workloadGini = workloadGini;
         this.truthMae = truthMae;
+        this.meanPerturbationDistance = meanPerturbationDistance;
+        this.totalEnergyConsumed = totalEnergyConsumed;
+        this.energyDepletionCount = energyDepletionCount;
+        this.avgWorkerUtility = avgWorkerUtility;
+        this.platformUtility = platformUtility;
+        this.budgetUtilization = budgetUtilization;
+        this.irSatisfactionRate = irSatisfactionRate;
+        this.maxTruthfulnessRegret = maxTruthfulnessRegret;
     }
 
     /**
@@ -95,6 +141,14 @@ public class AggregatedAlgorithmMetrics {
         MetricSummary stdDevSummary = summarize(safeRuns, MetricKey.WORKLOAD_STD_DEV, false);
         MetricSummary giniSummary = summarize(safeRuns, MetricKey.WORKLOAD_GINI, false);
         MetricSummary maeSummary = summarize(safeRuns, MetricKey.TRUTH_MAE, true);
+        MetricSummary perturbSummary = summarize(safeRuns, MetricKey.MEAN_PERTURBATION_DISTANCE, true);
+        MetricSummary energySummary = summarize(safeRuns, MetricKey.TOTAL_ENERGY_CONSUMED, true);
+        MetricSummary depletionSummary = summarizeEnergyDepletionCount(safeRuns);
+        MetricSummary workerUtilSummary = summarize(safeRuns, MetricKey.AVG_WORKER_UTILITY, true);
+        MetricSummary platformUtilSummary = summarize(safeRuns, MetricKey.PLATFORM_UTILITY, true);
+        MetricSummary budgetUtilSummary = summarize(safeRuns, MetricKey.BUDGET_UTILIZATION, true);
+        MetricSummary irRateSummary = summarize(safeRuns, MetricKey.IR_SATISFACTION_RATE, true);
+        MetricSummary maxRegretSummary = summarize(safeRuns, MetricKey.MAX_TRUTHFULNESS_REGRET, true);
 
         return new AggregatedAlgorithmMetrics(
                 algorithmName,
@@ -108,7 +162,15 @@ public class AggregatedAlgorithmMetrics {
                 runtimeSummary,
                 stdDevSummary,
                 giniSummary,
-                maeSummary
+                maeSummary,
+                perturbSummary,
+                energySummary,
+                depletionSummary,
+                workerUtilSummary,
+                platformUtilSummary,
+                budgetUtilSummary,
+                irRateSummary,
+                maxRegretSummary
         );
     }
 
@@ -126,11 +188,21 @@ public class AggregatedAlgorithmMetrics {
         return MetricSummary.fromValues(values);
     }
 
+    private static MetricSummary summarizeEnergyDepletionCount(List<SimulationResult> runs) {
+        List<Double> values = new ArrayList<>(runs.size());
+        for (SimulationResult run : runs) {
+            if (run != null && run.getEnergyDepletionCount() != null) {
+                values.add(Double.valueOf(run.getEnergyDepletionCount().doubleValue()));
+            }
+        }
+        return values.isEmpty() ? null : MetricSummary.fromValues(values);
+    }
+
     /**
      * Retrieves the {@link MetricSummary} corresponding to the given {@link MetricKey}.
      *
      * @param key metric key
-     * @return metric summary (may be {@code null} for {@link MetricKey#TRUTH_MAE})
+     * @return metric summary (may be {@code null} for optional metrics)
      */
     public MetricSummary getMetric(MetricKey key) {
         if (key == null) {
@@ -155,6 +227,20 @@ public class AggregatedAlgorithmMetrics {
                 return workloadGini;
             case TRUTH_MAE:
                 return truthMae;
+            case MEAN_PERTURBATION_DISTANCE:
+                return meanPerturbationDistance;
+            case TOTAL_ENERGY_CONSUMED:
+                return totalEnergyConsumed;
+            case AVG_WORKER_UTILITY:
+                return avgWorkerUtility;
+            case PLATFORM_UTILITY:
+                return platformUtility;
+            case BUDGET_UTILIZATION:
+                return budgetUtilization;
+            case IR_SATISFACTION_RATE:
+                return irSatisfactionRate;
+            case MAX_TRUTHFULNESS_REGRET:
+                return maxTruthfulnessRegret;
             default:
                 throw new IllegalArgumentException("Unsupported MetricKey: " + key);
         }
@@ -256,6 +342,70 @@ public class AggregatedAlgorithmMetrics {
         this.truthMae = truthMae;
     }
 
+    public MetricSummary getMeanPerturbationDistance() {
+        return meanPerturbationDistance;
+    }
+
+    public void setMeanPerturbationDistance(MetricSummary meanPerturbationDistance) {
+        this.meanPerturbationDistance = meanPerturbationDistance;
+    }
+
+    public MetricSummary getTotalEnergyConsumed() {
+        return totalEnergyConsumed;
+    }
+
+    public void setTotalEnergyConsumed(MetricSummary totalEnergyConsumed) {
+        this.totalEnergyConsumed = totalEnergyConsumed;
+    }
+
+    public MetricSummary getEnergyDepletionCount() {
+        return energyDepletionCount;
+    }
+
+    public void setEnergyDepletionCount(MetricSummary energyDepletionCount) {
+        this.energyDepletionCount = energyDepletionCount;
+    }
+
+    public MetricSummary getAvgWorkerUtility() {
+        return avgWorkerUtility;
+    }
+
+    public void setAvgWorkerUtility(MetricSummary avgWorkerUtility) {
+        this.avgWorkerUtility = avgWorkerUtility;
+    }
+
+    public MetricSummary getPlatformUtility() {
+        return platformUtility;
+    }
+
+    public void setPlatformUtility(MetricSummary platformUtility) {
+        this.platformUtility = platformUtility;
+    }
+
+    public MetricSummary getBudgetUtilization() {
+        return budgetUtilization;
+    }
+
+    public void setBudgetUtilization(MetricSummary budgetUtilization) {
+        this.budgetUtilization = budgetUtilization;
+    }
+
+    public MetricSummary getIrSatisfactionRate() {
+        return irSatisfactionRate;
+    }
+
+    public void setIrSatisfactionRate(MetricSummary irSatisfactionRate) {
+        this.irSatisfactionRate = irSatisfactionRate;
+    }
+
+    public MetricSummary getMaxTruthfulnessRegret() {
+        return maxTruthfulnessRegret;
+    }
+
+    public void setMaxTruthfulnessRegret(MetricSummary maxTruthfulnessRegret) {
+        this.maxTruthfulnessRegret = maxTruthfulnessRegret;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -272,7 +422,15 @@ public class AggregatedAlgorithmMetrics {
                 && Objects.equals(runtimeMillis, that.runtimeMillis)
                 && Objects.equals(workloadStdDev, that.workloadStdDev)
                 && Objects.equals(workloadGini, that.workloadGini)
-                && Objects.equals(truthMae, that.truthMae);
+                && Objects.equals(truthMae, that.truthMae)
+                && Objects.equals(meanPerturbationDistance, that.meanPerturbationDistance)
+                && Objects.equals(totalEnergyConsumed, that.totalEnergyConsumed)
+                && Objects.equals(energyDepletionCount, that.energyDepletionCount)
+                && Objects.equals(avgWorkerUtility, that.avgWorkerUtility)
+                && Objects.equals(platformUtility, that.platformUtility)
+                && Objects.equals(budgetUtilization, that.budgetUtilization)
+                && Objects.equals(irSatisfactionRate, that.irSatisfactionRate)
+                && Objects.equals(maxTruthfulnessRegret, that.maxTruthfulnessRegret);
     }
 
     @Override
@@ -280,7 +438,10 @@ public class AggregatedAlgorithmMetrics {
         return Objects.hash(
                 algorithmName, paperVenue, seedCount,
                 assignmentRate, completionRate, totalTravelDistance, avgTravelDistance,
-                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae
+                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae,
+                meanPerturbationDistance, totalEnergyConsumed, energyDepletionCount,
+                avgWorkerUtility, platformUtility, budgetUtilization,
+                irSatisfactionRate, maxTruthfulnessRegret
         );
     }
 

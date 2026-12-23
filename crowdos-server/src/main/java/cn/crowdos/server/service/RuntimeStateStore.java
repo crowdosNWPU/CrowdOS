@@ -203,6 +203,9 @@ public class RuntimeStateStore {
         private long taskSequence;
         private long participantSequence;
         private long savedAtEpochMs;
+        private boolean privacyEnabled = false;
+        private double privacyEpsilon = 0.5;
+        private long privacySeed = 42L;
         private List<LiveTaskView> tasks = new ArrayList<>();
         private List<LiveParticipantView> participants = new ArrayList<>();
         private List<AssignmentEdge> assignments = new ArrayList<>();
@@ -258,6 +261,32 @@ public class RuntimeStateStore {
 
         public void setSavedAtEpochMs(long savedAtEpochMs) {
             this.savedAtEpochMs = savedAtEpochMs;
+        }
+
+        public boolean isPrivacyEnabled() {
+            return privacyEnabled;
+        }
+
+        public void setPrivacyEnabled(boolean privacyEnabled) {
+            this.privacyEnabled = privacyEnabled;
+        }
+
+        public double getPrivacyEpsilon() {
+            return privacyEpsilon;
+        }
+
+        public void setPrivacyEpsilon(double privacyEpsilon) {
+            if (Double.isFinite(privacyEpsilon) && privacyEpsilon > 0.0) {
+                this.privacyEpsilon = privacyEpsilon;
+            }
+        }
+
+        public long getPrivacySeed() {
+            return privacySeed;
+        }
+
+        public void setPrivacySeed(long privacySeed) {
+            this.privacySeed = privacySeed;
         }
 
         public List<LiveTaskView> getTasks() {

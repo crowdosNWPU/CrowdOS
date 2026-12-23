@@ -37,7 +37,7 @@ import java.util.Random;
 import java.util.Set;
 
 /**
- * Executes 6-dimension parameter sensitivity sweeps ({@link SweepParameter}) across multiple
+ * Executes 7-dimension parameter sensitivity sweeps ({@link SweepParameter}) across multiple
  * deterministic seeds on both synthetic presets and real-world {@link ScenarioSpec}s.
  */
 public class ParameterSweepRunner {
@@ -248,6 +248,7 @@ public class ParameterSweepRunner {
                 break;
             }
             case MALICIOUS_RATIO:
+            case PRIVACY_EPSILON:
             default:
                 break;
         }
@@ -283,9 +284,9 @@ public class ParameterSweepRunner {
                     Double trueVal = t.getTrueValue() != null
                             ? t.getTrueValue()
                             : Double.valueOf(round4(20.0 + rng.nextDouble() * 60.0));
-                    updated.add(new SimulatedTaskSpec(
-                            t.getId(), t.getX(), t.getY(), t.getRadius(), t.getRequiredSkills(),
-                            t.getMinReliability(), t.getMaxBudget(), t.getDependencyTaskIds(),
+                    updated.add(copyTaskWith(
+                            t, t.getId(), t.getX(), t.getY(), t.getMinReliability(),
+                            t.getMaxBudget(), t.getDependencyTaskIds(),
                             t.getArrivalSlot(), t.getDeadlineSlot(), trueVal
                     ));
                 }
@@ -302,9 +303,9 @@ public class ParameterSweepRunner {
                     if (minRel != null && minRel.doubleValue() > ceiling) {
                         minRel = Double.valueOf(floor);
                     }
-                    updatedTasks.add(new SimulatedTaskSpec(
-                            t.getId(), t.getX(), t.getY(), t.getRadius(), t.getRequiredSkills(),
-                            minRel, t.getMaxBudget(), t.getDependencyTaskIds(),
+                    updatedTasks.add(copyTaskWith(
+                            t, t.getId(), t.getX(), t.getY(), minRel,
+                            t.getMaxBudget(), t.getDependencyTaskIds(),
                             t.getArrivalSlot(), t.getDeadlineSlot(), t.getTrueValue()
                     ));
                 }
@@ -317,9 +318,9 @@ public class ParameterSweepRunner {
                 for (SimulatedTaskSpec t : tasks) {
                     double baseBudget = t.getMaxBudget() != null ? t.getMaxBudget().doubleValue() : baselineBudget;
                     double newBudget = round4(Math.max(0.0, baseBudget * paramVal));
-                    scaledTasks.add(new SimulatedTaskSpec(
-                            t.getId(), t.getX(), t.getY(), t.getRadius(), t.getRequiredSkills(),
-                            t.getMinReliability(), Double.valueOf(newBudget), t.getDependencyTaskIds(),
+                    scaledTasks.add(copyTaskWith(
+                            t, t.getId(), t.getX(), t.getY(), t.getMinReliability(),
+                            Double.valueOf(newBudget), t.getDependencyTaskIds(),
                             t.getArrivalSlot(), t.getDeadlineSlot(), t.getTrueValue()
                     ));
                 }
@@ -333,6 +334,7 @@ public class ParameterSweepRunner {
                 tasks = redistributeTaskSlots(base, tasks, targetSlots);
                 break;
             }
+            case PRIVACY_EPSILON:
             default:
                 break;
         }
@@ -364,6 +366,7 @@ public class ParameterSweepRunner {
         boolean enableNoise = config.isEnableNoise();
         double maliciousRatio = 0.0;
         int simSlots = config.getTimeSlots();
+        Double locationPrivacyEpsilon = null;
 
         if (param == SweepParameter.MALICIOUS_RATIO) {
             enableNoise = true;
@@ -372,6 +375,8 @@ public class ParameterSweepRunner {
             enableReliability = true;
         } else if (param == SweepParameter.TIME_SLOTS) {
             simSlots = Math.max(1, (int) Math.round(paramVal));
+        } else if (param == SweepParameter.PRIVACY_EPSILON) {
+            locationPrivacyEpsilon = Double.valueOf(paramVal);
         }
 
         if (simSlots == 0) {
@@ -386,16 +391,14 @@ public class ParameterSweepRunner {
                 .maliciousWorkerRatio(maliciousRatio)
                 .noiseStdDev(1.0)
                 .maliciousBias(25.0)
+                .locationPrivacyEpsilon(locationPrivacyEpsilon)
                 .build();
     }
 
     private static List<SimulatedParticipantSpec> cloneParticipants(List<SimulatedParticipantSpec> src) {
         List<SimulatedParticipantSpec> list = new ArrayList<>(src.size());
         for (SimulatedParticipantSpec p : src) {
-            list.add(new SimulatedParticipantSpec(
-                    p.getId(), p.getX(), p.getY(), new ArrayList<>(p.getSkills()),
-                    p.getReliability(), p.getBidCost(), p.getArrivalSlot(), p.isAvailable()
-            ));
+            list.add(copyParticipantWith(p, p.getId(), p.getX(), p.getY(), p.getReliability(), p.getArrivalSlot()));
         }
         return list;
     }
@@ -403,14 +406,50 @@ public class ParameterSweepRunner {
     private static List<SimulatedTaskSpec> cloneTasks(List<SimulatedTaskSpec> src) {
         List<SimulatedTaskSpec> list = new ArrayList<>(src.size());
         for (SimulatedTaskSpec t : src) {
-            list.add(new SimulatedTaskSpec(
-                    t.getId(), t.getX(), t.getY(), t.getRadius(),
-                    new ArrayList<>(t.getRequiredSkills()), t.getMinReliability(), t.getMaxBudget(),
-                    new ArrayList<>(t.getDependencyTaskIds()), t.getArrivalSlot(), t.getDeadlineSlot(),
-                    t.getTrueValue()
+            list.add(copyTaskWith(
+                    t, t.getId(), t.getX(), t.getY(), t.getMinReliability(),
+                    t.getMaxBudget(), t.getDependencyTaskIds(),
+                    t.getArrivalSlot(), t.getDeadlineSlot(), t.getTrueValue()
             ));
         }
         return list;
+    }
+
+    private static SimulatedParticipantSpec copyParticipantWith(
+            SimulatedParticipantSpec src,
+            String id,
+            double x,
+            double y,
+            double reliability,
+            int arrivalSlot) {
+        return new SimulatedParticipantSpec(
+                id, x, y, new ArrayList<>(src.getSkills()),
+                reliability, src.getBidCost(), arrivalSlot, src.isAvailable(),
+                src.getNodeType(), src.getBatteryLevel(), src.getMaxRange(),
+                src.getSpeed(), src.getSensingRadius(),
+                src.getEnergyPerDistance(), src.getPayloadCapacity()
+        );
+    }
+
+    private static SimulatedTaskSpec copyTaskWith(
+            SimulatedTaskSpec src,
+            String id,
+            double x,
+            double y,
+            Double minReliability,
+            Double maxBudget,
+            List<String> dependencyTaskIds,
+            int arrivalSlot,
+            int deadlineSlot,
+            Double trueValue) {
+        return new SimulatedTaskSpec(
+                id, x, y, src.getRadius(),
+                new ArrayList<>(src.getRequiredSkills()), minReliability, maxBudget,
+                new ArrayList<>(dependencyTaskIds), arrivalSlot, deadlineSlot, trueValue,
+                new ArrayList<>(src.getAllowedNodeTypes()), src.getMinBatteryLevel(),
+                src.getMinSpeed(), src.getMinSensingRadius(),
+                src.getMinPayloadCapacity(), src.getRequiredRange()
+        );
     }
 
     private static List<SimulatedParticipantSpec> adjustParticipantCount(
@@ -439,9 +478,8 @@ public class ParameterSweepRunner {
             }
             if (!hasSlotZero) {
                 SimulatedParticipantSpec first = subset.get(0);
-                subset.set(0, new SimulatedParticipantSpec(
-                        first.getId(), first.getX(), first.getY(), first.getSkills(),
-                        first.getReliability(), first.getBidCost(), 0, first.isAvailable()
+                subset.set(0, copyParticipantWith(
+                        first, first.getId(), first.getX(), first.getY(), first.getReliability(), 0
                 ));
             }
             return subset;
@@ -464,10 +502,8 @@ public class ParameterSweepRunner {
             usedIds.add(newId);
             double x = round4(clamp(template.getX() + rng.nextGaussian() * jitterX, 0.0, areaWidth));
             double y = round4(clamp(template.getY() + rng.nextGaussian() * jitterY, 0.0, areaHeight));
-            expanded.add(new SimulatedParticipantSpec(
-                    newId, x, y, template.getSkills(),
-                    template.getReliability(), template.getBidCost(), template.getArrivalSlot(),
-                    template.isAvailable()
+            expanded.add(copyParticipantWith(
+                    template, newId, x, y, template.getReliability(), template.getArrivalSlot()
             ));
         }
         return expanded;
@@ -500,9 +536,9 @@ public class ParameterSweepRunner {
                         filteredDeps.add(dep);
                     }
                 }
-                trimmed.add(new SimulatedTaskSpec(
-                        t.getId(), t.getX(), t.getY(), t.getRadius(), t.getRequiredSkills(),
-                        t.getMinReliability(), t.getMaxBudget(), filteredDeps,
+                trimmed.add(copyTaskWith(
+                        t, t.getId(), t.getX(), t.getY(), t.getMinReliability(),
+                        t.getMaxBudget(), filteredDeps,
                         t.getArrivalSlot(), t.getDeadlineSlot(), t.getTrueValue()
                 ));
             }
@@ -526,9 +562,9 @@ public class ParameterSweepRunner {
             usedIds.add(newId);
             double x = round4(clamp(template.getX() + rng.nextGaussian() * jitterX, 0.0, areaWidth));
             double y = round4(clamp(template.getY() + rng.nextGaussian() * jitterY, 0.0, areaHeight));
-            expanded.add(new SimulatedTaskSpec(
-                    newId, x, y, template.getRadius(), template.getRequiredSkills(),
-                    template.getMinReliability(), template.getMaxBudget(), Collections.<String>emptyList(),
+            expanded.add(copyTaskWith(
+                    template, newId, x, y, template.getMinReliability(),
+                    template.getMaxBudget(), Collections.<String>emptyList(),
                     template.getArrivalSlot(), template.getDeadlineSlot(), template.getTrueValue()
             ));
         }
@@ -559,10 +595,7 @@ public class ParameterSweepRunner {
                 mapped = (floor + ceiling) * 0.5;
             }
             mapped = round4(clamp(mapped, floor, ceiling));
-            updated.add(new SimulatedParticipantSpec(
-                    p.getId(), p.getX(), p.getY(), p.getSkills(),
-                    mapped, p.getBidCost(), p.getArrivalSlot(), p.isAvailable()
-            ));
+            updated.add(copyParticipantWith(p, p.getId(), p.getX(), p.getY(), mapped, p.getArrivalSlot()));
         }
         return updated;
     }
@@ -599,10 +632,7 @@ public class ParameterSweepRunner {
             } else {
                 slot = (i - initialCohort) % targetSlots;
             }
-            result.add(new SimulatedParticipantSpec(
-                    p.getId(), p.getX(), p.getY(), p.getSkills(),
-                    p.getReliability(), p.getBidCost(), slot, p.isAvailable()
-            ));
+            result.add(copyParticipantWith(p, p.getId(), p.getX(), p.getY(), p.getReliability(), slot));
         }
         return result;
     }
@@ -636,9 +666,9 @@ public class ParameterSweepRunner {
         for (SimulatedTaskSpec t : tasks) {
             int arrival = assignedArrival.containsKey(t.getId()) ? assignedArrival.get(t.getId()).intValue() : 0;
             int deadline = targetSlots <= 1 ? 0 : Math.min(targetSlots - 1, arrival + lifetime);
-            result.add(new SimulatedTaskSpec(
-                    t.getId(), t.getX(), t.getY(), t.getRadius(), t.getRequiredSkills(),
-                    t.getMinReliability(), t.getMaxBudget(), t.getDependencyTaskIds(),
+            result.add(copyTaskWith(
+                    t, t.getId(), t.getX(), t.getY(), t.getMinReliability(),
+                    t.getMaxBudget(), t.getDependencyTaskIds(),
                     arrival, deadline, t.getTrueValue()
             ));
         }

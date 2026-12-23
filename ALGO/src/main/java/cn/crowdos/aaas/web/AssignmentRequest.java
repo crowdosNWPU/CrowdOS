@@ -68,6 +68,13 @@ public class AssignmentRequest {
         private Double reliability;
         private Double bidCost;
         private Boolean available = Boolean.TRUE;
+        private String nodeType;
+        private Double batteryLevel;
+        private Double maxRange;
+        private Double speed;
+        private Double sensingRadius;
+        private Double energyPerDistance;
+        private Double payloadCapacity;
 
         public ParticipantDto() {
         }
@@ -127,6 +134,62 @@ public class AssignmentRequest {
         public void setAvailable(Boolean available) {
             this.available = available;
         }
+
+        public String getNodeType() {
+            return nodeType;
+        }
+
+        public void setNodeType(String nodeType) {
+            this.nodeType = nodeType;
+        }
+
+        public Double getBatteryLevel() {
+            return batteryLevel;
+        }
+
+        public void setBatteryLevel(Double batteryLevel) {
+            this.batteryLevel = batteryLevel;
+        }
+
+        public Double getMaxRange() {
+            return maxRange;
+        }
+
+        public void setMaxRange(Double maxRange) {
+            this.maxRange = maxRange;
+        }
+
+        public Double getSpeed() {
+            return speed;
+        }
+
+        public void setSpeed(Double speed) {
+            this.speed = speed;
+        }
+
+        public Double getSensingRadius() {
+            return sensingRadius;
+        }
+
+        public void setSensingRadius(Double sensingRadius) {
+            this.sensingRadius = sensingRadius;
+        }
+
+        public Double getEnergyPerDistance() {
+            return energyPerDistance;
+        }
+
+        public void setEnergyPerDistance(Double energyPerDistance) {
+            this.energyPerDistance = energyPerDistance;
+        }
+
+        public Double getPayloadCapacity() {
+            return payloadCapacity;
+        }
+
+        public void setPayloadCapacity(Double payloadCapacity) {
+            this.payloadCapacity = payloadCapacity;
+        }
     }
 
     /**
@@ -143,6 +206,12 @@ public class AssignmentRequest {
         private Double minReliability;
         private Double maxBudget;
         private List<String> dependencyTaskIds;
+        private List<String> allowedNodeTypes;
+        private Double minBatteryLevel;
+        private Double minSpeed;
+        private Double minSensingRadius;
+        private Double minPayloadCapacity;
+        private Double requiredRange;
 
         public TaskDto() {
         }
@@ -225,6 +294,54 @@ public class AssignmentRequest {
 
         public void setDependencyTaskIds(List<String> dependencyTaskIds) {
             this.dependencyTaskIds = dependencyTaskIds;
+        }
+
+        public List<String> getAllowedNodeTypes() {
+            return allowedNodeTypes;
+        }
+
+        public void setAllowedNodeTypes(List<String> allowedNodeTypes) {
+            this.allowedNodeTypes = allowedNodeTypes;
+        }
+
+        public Double getMinBatteryLevel() {
+            return minBatteryLevel;
+        }
+
+        public void setMinBatteryLevel(Double minBatteryLevel) {
+            this.minBatteryLevel = minBatteryLevel;
+        }
+
+        public Double getMinSpeed() {
+            return minSpeed;
+        }
+
+        public void setMinSpeed(Double minSpeed) {
+            this.minSpeed = minSpeed;
+        }
+
+        public Double getMinSensingRadius() {
+            return minSensingRadius;
+        }
+
+        public void setMinSensingRadius(Double minSensingRadius) {
+            this.minSensingRadius = minSensingRadius;
+        }
+
+        public Double getMinPayloadCapacity() {
+            return minPayloadCapacity;
+        }
+
+        public void setMinPayloadCapacity(Double minPayloadCapacity) {
+            this.minPayloadCapacity = minPayloadCapacity;
+        }
+
+        public Double getRequiredRange() {
+            return requiredRange;
+        }
+
+        public void setRequiredRange(Double requiredRange) {
+            this.requiredRange = requiredRange;
         }
     }
 }

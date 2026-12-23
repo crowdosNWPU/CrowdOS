@@ -37,11 +37,21 @@ import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
 import cn.crowdos.server.model.HybridStepResponse;
+import cn.crowdos.server.model.IncentiveEvaluateRequest;
+import cn.crowdos.server.model.IncentiveEvaluateResponse;
+import cn.crowdos.server.model.IncentiveMechanismSummary;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
+import cn.crowdos.server.model.ParticipantPrivacyOverlay;
+import cn.crowdos.server.model.PrivacyConfigRequest;
+import cn.crowdos.server.model.PrivacyConfigResponse;
+import cn.crowdos.server.model.PrivacyTradeoffPoint;
+import cn.crowdos.server.model.PrivacyTradeoffRequest;
+import cn.crowdos.server.model.PrivacyTradeoffResponse;
+import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
@@ -162,6 +172,11 @@ final class StubServerServices {
         health.setStorageDir("./crowdos-runtime-data");
         health.setSseSubscribers(2);
         health.setUptimeMillis(12345L);
+        Map<String, Integer> nodeTypes = new LinkedHashMap<>();
+        nodeTypes.put("HUMAN", Integer.valueOf(8));
+        nodeTypes.put("UAV", Integer.valueOf(0));
+        nodeTypes.put("VEHICLE", Integer.valueOf(0));
+        health.setNodeTypeCounts(nodeTypes);
         return health;
     }
 
@@ -207,6 +222,14 @@ final class StubServerServices {
         BenchmarkRunRequest lastBenchmarkRunRequest;
         DatasetImportRequest lastDatasetImportRequest;
         ParameterSweepRequest lastParameterSweepRequest;
+        String lastRechargedParticipantId;
+        RechargeParticipantRequest lastRechargeRequest;
+        PrivacyConfigRequest lastPrivacyConfigRequest;
+        PrivacyTradeoffRequest lastPrivacyTradeoffRequest;
+        IncentiveEvaluateRequest lastIncentiveEvaluateRequest;
+        boolean privacyEnabled;
+        double privacyEpsilon = 0.5;
+        long privacySeed = 42L;
 
         void reset() {
             nextException = null;
@@ -229,6 +252,14 @@ final class StubServerServices {
             lastBenchmarkRunRequest = null;
             lastDatasetImportRequest = null;
             lastParameterSweepRequest = null;
+            lastRechargedParticipantId = null;
+            lastRechargeRequest = null;
+            lastPrivacyConfigRequest = null;
+            lastPrivacyTradeoffRequest = null;
+            lastIncentiveEvaluateRequest = null;
+            privacyEnabled = false;
+            privacyEpsilon = 0.5;
+            privacySeed = 42L;
         }
 
         private void maybeThrow() {
@@ -720,6 +751,113 @@ final class StubServerServices {
             response.setSvgByMetric(svgByMetric);
             response.setLatexByMetric(latexByMetric);
             return response;
+        }
+
+        @Override
+        public LiveParticipantView rechargeParticipant(String participantId, RechargeParticipantRequest request) {
+            maybeThrow();
+            if ("missing".equals(participantId)) {
+                throw new NoSuchElementException("Participant not found: " + participantId);
+            }
+            this.lastRechargedParticipantId = participantId;
+            this.lastRechargeRequest = request;
+            LiveParticipantView view = sampleParticipant(participantId);
+            double target = (request != null && request.getTargetBattery() != null)
+                    ? request.getTargetBattery().doubleValue()
+                    : 100.0;
+            view.setBatteryLevel(Math.max(0.0, Math.min(100.0, target)));
+            return view;
+        }
+
+        @Override
+        public PrivacyConfigResponse getPrivacyConfig() {
+            maybeThrow();
+            PrivacyConfigResponse resp = new PrivacyConfigResponse();
+            resp.setEnabled(privacyEnabled);
+            resp.setEpsilon(privacyEpsilon);
+            resp.setSeed(privacySeed);
+            resp.setExpectedPerturbationDistance(2.0 / privacyEpsilon);
+            if (privacyEnabled) {
+                resp.setMeanPerturbationDistance(2.5);
+                resp.setMaxPerturbationDistance(3.1);
+                resp.setOverlays(Collections.singletonList(
+                        new ParticipantPrivacyOverlay("w-1", "Worker w-1", "HUMAN", 10.0, 20.0, 12.0, 21.5, 2.5)
+                ));
+            }
+            return resp;
+        }
+
+        @Override
+        public PrivacyConfigResponse updatePrivacyConfig(PrivacyConfigRequest request) {
+            maybeThrow();
+            this.lastPrivacyConfigRequest = request;
+            if (request != null) {
+                if (request.getEpsilon() != null) {
+                    if (request.getEpsilon().doubleValue() <= 0.0) {
+                        throw new IllegalArgumentException("epsilon must be > 0");
+                    }
+                    privacyEpsilon = request.getEpsilon().doubleValue();
+                }
+                if (request.getEnabled() != null) {
+                    privacyEnabled = request.getEnabled().booleanValue();
+                }
+                if (request.getSeed() != null) {
+                    privacySeed = request.getSeed().longValue();
+                }
+            }
+            return getPrivacyConfig();
+        }
+
+        @Override
+        public PrivacyTradeoffResponse evaluatePrivacyTradeoff(PrivacyTradeoffRequest request) {
+            maybeThrow();
+            this.lastPrivacyTradeoffRequest = request;
+            PrivacyTradeoffResponse resp = new PrivacyTradeoffResponse();
+            resp.setAlgorithm(request != null && request.getAlgorithm() != null ? request.getAlgorithm() : "HeteroCollab");
+            resp.setPreset(request != null && request.getPreset() != null ? request.getPreset() : "HETERO_COLLAB");
+            resp.setSeed(request != null && request.getSeed() != null ? request.getSeed().longValue() : 42L);
+            resp.setSeedsPerPoint(request != null && request.getSeedsPerPoint() != null ? request.getSeedsPerPoint().intValue() : 2);
+            resp.setPoints(Arrays.asList(
+                    new PrivacyTradeoffPoint(0.2, 10.0, 9.8, 0.85, 210.0, 0.12),
+                    new PrivacyTradeoffPoint(2.0, 1.0, 1.05, 0.92, 190.0, 0.01)
+            ));
+            resp.setSvg("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>");
+            return resp;
+        }
+
+        @Override
+        public IncentiveEvaluateResponse evaluateIncentives(IncentiveEvaluateRequest request) {
+            maybeThrow();
+            this.lastIncentiveEvaluateRequest = request;
+            double budget = (request != null && request.getBudgetLimit() != null)
+                    ? request.getBudgetLimit().doubleValue()
+                    : 60.0;
+            if (budget <= 0.0) {
+                throw new IllegalArgumentException("budgetLimit must be > 0");
+            }
+            IncentiveMechanismSummary s1 = new IncentiveMechanismSummary();
+            s1.setMechanismName("StackelbergIncentive");
+            s1.setWinnerCount(4);
+            s1.setTotalPayment(48.0);
+            s1.setTotalValue(4.2);
+            s1.setBudgetUtilization(0.8);
+            s1.setBudgetFeasible(true);
+            s1.setPlatformUtility(36.0);
+            s1.setTotalWorkerUtility(14.0);
+            s1.setAvgWorkerUtility(3.5);
+            s1.setIrSatisfactionRate(1.0);
+            s1.setMaxTruthfulnessRegret(0.0);
+            s1.setAvgTruthfulnessRegret(0.0);
+            s1.setTruthfulnessPassRate(1.0);
+            s1.setIncentiveCompatible(true);
+
+            IncentiveEvaluateResponse resp = new IncentiveEvaluateResponse();
+            resp.setBudgetLimit(budget);
+            resp.setBidderCount(12);
+            resp.setSource("SYNTHETIC_POOL");
+            resp.setMechanisms(Collections.singletonList(s1));
+            resp.setSvg("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>");
+            return resp;
         }
 
         @Override

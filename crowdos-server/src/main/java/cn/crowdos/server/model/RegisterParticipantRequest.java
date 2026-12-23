@@ -34,6 +34,13 @@ public class RegisterParticipantRequest {
     private Double bidCost;
     private String kind = "HUMAN";
     private Boolean malicious = Boolean.FALSE;
+    private String nodeType;
+    private Double batteryLevel;
+    private Double maxRange;
+    private Double speed;
+    private Double sensingRadius;
+    private Double energyPerDistance;
+    private Double payloadCapacity;
 
     public RegisterParticipantRequest() {
     }
@@ -110,5 +117,61 @@ public class RegisterParticipantRequest {
 
     public void setMalicious(Boolean malicious) {
         this.malicious = malicious;
+    }
+
+    public String getNodeType() {
+        return nodeType;
+    }
+
+    public void setNodeType(String nodeType) {
+        this.nodeType = nodeType;
+    }
+
+    public Double getBatteryLevel() {
+        return batteryLevel;
+    }
+
+    public void setBatteryLevel(Double batteryLevel) {
+        this.batteryLevel = batteryLevel;
+    }
+
+    public Double getMaxRange() {
+        return maxRange;
+    }
+
+    public void setMaxRange(Double maxRange) {
+        this.maxRange = maxRange;
+    }
+
+    public Double getSpeed() {
+        return speed;
+    }
+
+    public void setSpeed(Double speed) {
+        this.speed = speed;
+    }
+
+    public Double getSensingRadius() {
+        return sensingRadius;
+    }
+
+    public void setSensingRadius(Double sensingRadius) {
+        this.sensingRadius = sensingRadius;
+    }
+
+    public Double getEnergyPerDistance() {
+        return energyPerDistance;
+    }
+
+    public void setEnergyPerDistance(Double energyPerDistance) {
+        this.energyPerDistance = energyPerDistance;
+    }
+
+    public Double getPayloadCapacity() {
+        return payloadCapacity;
+    }
+
+    public void setPayloadCapacity(Double payloadCapacity) {
+        this.payloadCapacity = payloadCapacity;
     }
 }

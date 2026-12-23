@@ -20,6 +20,8 @@ import cn.crowdos.kernel.constraint.Condition;
 import cn.crowdos.kernel.constraint.Constraint;
 import cn.crowdos.kernel.constraint.Coordinate;
 import cn.crowdos.kernel.constraint.DependenceConstraint;
+import cn.crowdos.kernel.constraint.HeterogeneousNodeConstraint;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
 import cn.crowdos.kernel.constraint.POIConstraint;
 import cn.crowdos.kernel.constraint.PrivacyLocationConstraint;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
@@ -301,6 +303,38 @@ public final class AlgorithmSupport {
             return ((ReliabilityCondition) ability).getReliability();
         }
         return defaultReliability;
+    }
+
+    /**
+     * Extracts a participant's {@link NodeCapabilityCondition} ability if present.
+     *
+     * @param participant candidate participant
+     * @return node capability condition or {@code null}
+     */
+    public static NodeCapabilityCondition extractNodeCapability(Participant participant) {
+        if (participant == null) {
+            return null;
+        }
+        Condition ability = participant.getAbility(NodeCapabilityCondition.class);
+        return (ability instanceof NodeCapabilityCondition) ? (NodeCapabilityCondition) ability : null;
+    }
+
+    /**
+     * Extracts the first {@link HeterogeneousNodeConstraint} attached to the task, or {@code null}.
+     *
+     * @param task target task
+     * @return heterogeneous node constraint or {@code null}
+     */
+    public static HeterogeneousNodeConstraint extractHeterogeneousConstraint(Task task) {
+        if (task == null || task.constraints() == null) {
+            return null;
+        }
+        for (Constraint constraint : task.constraints()) {
+            if (constraint instanceof HeterogeneousNodeConstraint) {
+                return (HeterogeneousNodeConstraint) constraint;
+            }
+        }
+        return null;
     }
 
     /**

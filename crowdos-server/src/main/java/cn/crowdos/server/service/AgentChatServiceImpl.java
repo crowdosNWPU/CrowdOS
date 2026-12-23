@@ -236,11 +236,13 @@ public class AgentChatServiceImpl implements AgentChatService {
             return handleListAlgorithms(lower);
         }
 
-        // 6. Recommend algorithm with @PaperReference details
+        // 6. Recommend algorithm with @PaperReference or honest SPI extension details
         if (containsAny(lower, "recommend", "suggest", "which", "推荐", "适合", "用什么算法", "选什么算法",
                 "dag", "依赖", "工作流", "multi-skill", "multiskill", "多技能", "技能",
                 "robust", "鲁棒", "爽约", "可靠", "冗余", "auction", "拍卖", "隐私", "激励", "差分隐私",
-                "spatiotemporal", "时空", "预算", "热点", "trajectory", "轨迹", "顺路", "绕路", "taskme")) {
+                "spatiotemporal", "时空", "预算", "热点", "trajectory", "轨迹", "顺路", "绕路", "taskme",
+                "hetero", "uav", "drone", "vehicle", "battery", "energy", "异构", "无人机", "车载", "人机物", "电量", "能耗", "航程",
+                "stackelberg", "posted price", "posted-price", "博弈", "标价", "动态预算")) {
             return handleRecommendAlgorithm(prompt, recalled);
         }
 
@@ -321,6 +323,8 @@ public class AgentChatServiceImpl implements AgentChatService {
                 algos = Arrays.asList("CompactDAG", "STCorrelatedMTA", "T_Most");
             } else if ("MULTI_SKILL".equals(preset)) {
                 algos = Arrays.asList("OnlineMultiSkill", "STCorrelatedMTA", "T_Most");
+            } else if ("HETERO_COLLAB".equals(preset)) {
+                algos = Arrays.asList("HeteroCollab", "STCorrelatedMTA", "T_Most");
             } else {
                 algos = Arrays.asList("STCorrelatedMTA", "RobustTA", "TaskMe", "T_Most");
             }
@@ -390,8 +394,10 @@ public class AgentChatServiceImpl implements AgentChatService {
             if (e.hasPaperReference()) {
                 sb.append(" [").append(e.getVenue()).append(" ").append(e.getYear()).append("] ")
                         .append(e.getPaperTitle());
-            } else {
+            } else if (e.isBuiltIn()) {
                 sb.append(" [Built-in Baseline]");
+            } else {
+                sb.append(" [CrowdOS SPI Extension]");
             }
             sb.append('\n');
 
@@ -419,7 +425,17 @@ public class AgentChatServiceImpl implements AgentChatService {
         String preset;
         String rationale;
 
-        if (containsAny(lower, "dag", "depend", "workflow", "依赖", "工作流", "任务图", "前置")) {
+        if (containsAny(lower, "hetero", "uav", "drone", "vehicle", "battery", "energy",
+                "异构", "无人机", "车载", "人机物", "电量", "能耗", "航程")) {
+            recommended = "HeteroCollab";
+            preset = "HETERO_COLLAB";
+            rationale = "CrowdOS SPI extension for Human-Machine-Thing (HMT) heterogeneous scheduling across HUMAN/UAV/VEHICLE nodes, optimizing travel time, battery consumption, sensing coverage, and capability constraints.";
+        } else if (containsAny(lower, "stackelberg", "posted price", "posted-price", "dynamic budget",
+                "博弈", "标价", "动态预算")) {
+            recommended = "StackelbergIncentive";
+            preset = "CAMPUS_MCS";
+            rationale = "CrowdOS SPI extension inspired by Stackelberg posted-price game-theoretic incentives, providing budget-feasible selection and critical posted pricing with verified IR and DSIC truthfulness.";
+        } else if (containsAny(lower, "dag", "depend", "workflow", "依赖", "工作流", "任务图", "前置")) {
             recommended = "CompactDAG";
             preset = "DAG_WORKFLOW";
             rationale = "Topological layered scheduling for DAG task dependencies minimizing makespan and worker handoff overhead.";
@@ -471,6 +487,9 @@ public class AgentChatServiceImpl implements AgentChatService {
             metaMap.put("year", Integer.valueOf(entry.getYear()));
             metaMap.put("category", entry.getCategory());
             metaMap.put("summary", entry.getSummary());
+        } else if (entry != null && !entry.isBuiltIn()) {
+            sb.append("Classification: CrowdOS SPI Extension (non-paper extension)\n");
+            metaMap.put("extensionType", "CROWDOS_SPI_EXTENSION");
         }
         sb.append("Rationale: ").append(rationale).append('\n');
         sb.append("Suggested Preset: ").append(preset);
@@ -556,9 +575,9 @@ public class AgentChatServiceImpl implements AgentChatService {
         return "CrowdOS 2.0 AI Assistant (Active Algorithm: " + activeAlgo
                 + (meta != null && meta.hasPaperReference() ? (" [" + meta.getVenue() + " " + meta.getYear() + "]") : "")
                 + ")\nSupported commands (EN/CN):\n"
-                + "  - Recommend algorithm: \"推荐抗工人爽约的顶刊算法\" / \"recommend algorithm for DAG workflow\"\n"
-                + "  - Run benchmark: \"运行多算法基准对比\" / \"benchmark RobustTA and T_Most on ROBUST_STRESS\"\n"
-                + "  - Load preset: \"加载 ROBUST_STRESS 预设场景\" / \"load preset CAMPUS_MCS\"\n"
+                + "  - Recommend algorithm: \"推荐抗工人爽约的顶刊算法\" / \"推荐人机物异构无人机调度算法\" / \"recommend Stackelberg posted-price incentive\"\n"
+                + "  - Run benchmark: \"运行多算法基准对比\" / \"benchmark HeteroCollab and T_Most on HETERO_COLLAB\"\n"
+                + "  - Load preset: \"加载 HETERO_COLLAB 预设场景\" / \"load preset CAMPUS_MCS\"\n"
                 + "  - Dispatch tasks: \"一键派单\" / \"dispatch tasks using PrivacyTruthfulAuction\"\n"
                 + "  - System summary: \"总结当前系统状态\" / \"show system snapshot\"";
     }
@@ -596,6 +615,9 @@ public class AgentChatServiceImpl implements AgentChatService {
     }
 
     private static String recommendForPreset(String preset) {
+        if ("HETERO_COLLAB".equals(preset)) {
+            return "HeteroCollab";
+        }
         if ("ROBUST_STRESS".equals(preset)) {
             return "RobustTA";
         }
@@ -613,6 +635,9 @@ public class AgentChatServiceImpl implements AgentChatService {
 
     private static String detectPresetOrNull(String prompt) {
         String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "hetero_collab", "hetero-collab", "hetero", "异构", "无人机", "人机物")) {
+            return "HETERO_COLLAB";
+        }
         if (containsAny(lower, "robust_stress", "robust-stress", "robust", "鲁棒", "爽约")) {
             return "ROBUST_STRESS";
         }

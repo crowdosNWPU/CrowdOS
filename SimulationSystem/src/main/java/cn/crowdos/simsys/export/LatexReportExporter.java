@@ -358,6 +358,20 @@ public final class LatexReportExporter {
                 return "Gini $\\downarrow$";
             case TRUTH_MAE:
                 return "Truth MAE $\\downarrow$";
+            case MEAN_PERTURBATION_DISTANCE:
+                return "Perturb. Dist $\\downarrow$";
+            case TOTAL_ENERGY_CONSUMED:
+                return "Energy $\\downarrow$";
+            case AVG_WORKER_UTILITY:
+                return "Worker Util. $\\uparrow$";
+            case PLATFORM_UTILITY:
+                return "Platform Util. $\\uparrow$";
+            case BUDGET_UTILIZATION:
+                return "Budget Util. (\\%) $\\uparrow$";
+            case IR_SATISFACTION_RATE:
+                return "IR Rate (\\%) $\\uparrow$";
+            case MAX_TRUTHFULNESS_REGRET:
+                return "IC Regret $\\downarrow$";
             default:
                 return escapeLatex(key.getLabel());
         }
@@ -368,7 +382,10 @@ public final class LatexReportExporter {
         double mean = ms.getMean() * scale;
         double std = ms.getStdDev() * scale;
         String fmt;
-        if (key == MetricKey.WORKLOAD_GINI || key == MetricKey.WORKLOAD_STD_DEV || key == MetricKey.TRUTH_MAE) {
+        if (key == MetricKey.WORKLOAD_GINI
+                || key == MetricKey.WORKLOAD_STD_DEV
+                || key == MetricKey.TRUTH_MAE
+                || key == MetricKey.MAX_TRUTHFULNESS_REGRET) {
             fmt = "%.4f $\\pm$ %.4f";
         } else {
             fmt = "%.2f $\\pm$ %.2f";

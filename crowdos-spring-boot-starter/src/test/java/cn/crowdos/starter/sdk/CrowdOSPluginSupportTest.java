@@ -31,9 +31,12 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -200,12 +203,27 @@ class CrowdOSPluginSupportTest {
         List<String> names = CrowdOSPluginSupport.listDiscoveredSpiNames();
 
         assertEquals(discovered.size(), names.size());
-        assertTrue(names.contains("STCorrelatedMTA"));
-        assertTrue(names.contains("CompactDAG"));
-        assertTrue(names.contains("OnlineMultiSkill"));
-        assertTrue(names.contains("RobustTA"));
-        assertTrue(names.contains("TaskMe"));
-        assertTrue(names.contains("PrivacyTruthfulAuction"));
+        assertTrue(discovered.size() >= 8);
+
+        Set<String> expectedPaperPlugins = new HashSet<>(Arrays.asList(
+                "STCorrelatedMTA",
+                "CompactDAG",
+                "OnlineMultiSkill",
+                "RobustTA",
+                "TaskMe",
+                "PrivacyTruthfulAuction"
+        ));
+        Set<String> expectedExtensionPlugins = new HashSet<>(Arrays.asList(
+                "HeteroCollab",
+                "StackelbergIncentive"
+        ));
+
+        for (String paperName : expectedPaperPlugins) {
+            assertTrue(names.contains(paperName), "Missing paper SPI plugin: " + paperName);
+        }
+        for (String extName : expectedExtensionPlugins) {
+            assertTrue(names.contains(extName), "Missing non-paper SPI extension plugin: " + extName);
+        }
 
         Map<String, CrowdOSPluginSupport.DiscoveredPlugin> byName = new HashMap<>();
         for (CrowdOSPluginSupport.DiscoveredPlugin plugin : discovered) {
@@ -222,10 +240,20 @@ class CrowdOSPluginSupportTest {
         CrowdKernel kernel = context.getBean(CrowdKernel.class);
         List<CrowdOSPluginSupport.DiscoveredPlugin> fromKernel = CrowdOSPluginSupport.discoverSpiPlugins(kernel);
         assertEquals(discovered.size(), fromKernel.size());
+
+        int paperPluginCount = 0;
         for (CrowdOSPluginSupport.DiscoveredPlugin plugin : fromKernel) {
             assertTrue(kernel.getRegisteredAlgorithms().contains(plugin.getName()));
-            assertTrue(plugin.hasPaperReference());
+            if (expectedPaperPlugins.contains(plugin.getName())) {
+                assertTrue(plugin.hasPaperReference(),
+                        "NWPU paper plugin must carry @PaperReference: " + plugin.getName());
+                paperPluginCount++;
+            } else if (expectedExtensionPlugins.contains(plugin.getName())) {
+                assertFalse(plugin.hasPaperReference(),
+                        "Non-paper SPI extension must NOT carry fabricated @PaperReference: " + plugin.getName());
+            }
         }
+        assertEquals(6, paperPluginCount);
     }
 
     @Configuration

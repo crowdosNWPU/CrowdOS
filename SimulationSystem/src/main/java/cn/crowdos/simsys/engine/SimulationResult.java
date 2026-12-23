@@ -19,7 +19,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.Objects;
 
 /**
- * Quantitative evaluation metrics collected from a single algorithm simulation run.
+ * Quantitative evaluation metrics collected from a single algorithm simulation run,
+ * including optional Milestone 5 Geo-DP perturbation, heterogeneous energy, and
+ * game-theoretic incentive audit metrics.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class SimulationResult {
@@ -38,6 +40,14 @@ public class SimulationResult {
     private double workloadStdDev;
     private double workloadGini;
     private Double truthMae;
+    private Double meanPerturbationDistance;
+    private Double totalEnergyConsumed;
+    private Integer energyDepletionCount;
+    private Double avgWorkerUtility;
+    private Double platformUtility;
+    private Double budgetUtilization;
+    private Double irSatisfactionRate;
+    private Double maxTruthfulnessRegret;
 
     /**
      * Default no-arg constructor for Jackson deserialization.
@@ -60,6 +70,37 @@ public class SimulationResult {
             double workloadStdDev,
             double workloadGini,
             Double truthMae) {
+        this(
+                algorithmName, paperVenue, totalTasks, assignedTasks, completedTasks,
+                assignmentRate, completionRate, totalTravelDistance, avgTravelDistance,
+                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae,
+                null, null, null, null, null, null, null, null
+        );
+    }
+
+    public SimulationResult(
+            String algorithmName,
+            String paperVenue,
+            int totalTasks,
+            int assignedTasks,
+            int completedTasks,
+            double assignmentRate,
+            double completionRate,
+            double totalTravelDistance,
+            double avgTravelDistance,
+            double totalCost,
+            double runtimeMillis,
+            double workloadStdDev,
+            double workloadGini,
+            Double truthMae,
+            Double meanPerturbationDistance,
+            Double totalEnergyConsumed,
+            Integer energyDepletionCount,
+            Double avgWorkerUtility,
+            Double platformUtility,
+            Double budgetUtilization,
+            Double irSatisfactionRate,
+            Double maxTruthfulnessRegret) {
         this.algorithmName = algorithmName;
         this.paperVenue = paperVenue;
         this.totalTasks = totalTasks;
@@ -74,6 +115,14 @@ public class SimulationResult {
         this.workloadStdDev = workloadStdDev;
         this.workloadGini = workloadGini;
         this.truthMae = truthMae;
+        this.meanPerturbationDistance = meanPerturbationDistance;
+        this.totalEnergyConsumed = totalEnergyConsumed;
+        this.energyDepletionCount = energyDepletionCount;
+        this.avgWorkerUtility = avgWorkerUtility;
+        this.platformUtility = platformUtility;
+        this.budgetUtilization = budgetUtilization;
+        this.irSatisfactionRate = irSatisfactionRate;
+        this.maxTruthfulnessRegret = maxTruthfulnessRegret;
     }
 
     public String getAlgorithmName() {
@@ -188,6 +237,70 @@ public class SimulationResult {
         this.truthMae = truthMae;
     }
 
+    public Double getMeanPerturbationDistance() {
+        return meanPerturbationDistance;
+    }
+
+    public void setMeanPerturbationDistance(Double meanPerturbationDistance) {
+        this.meanPerturbationDistance = meanPerturbationDistance;
+    }
+
+    public Double getTotalEnergyConsumed() {
+        return totalEnergyConsumed;
+    }
+
+    public void setTotalEnergyConsumed(Double totalEnergyConsumed) {
+        this.totalEnergyConsumed = totalEnergyConsumed;
+    }
+
+    public Integer getEnergyDepletionCount() {
+        return energyDepletionCount;
+    }
+
+    public void setEnergyDepletionCount(Integer energyDepletionCount) {
+        this.energyDepletionCount = energyDepletionCount;
+    }
+
+    public Double getAvgWorkerUtility() {
+        return avgWorkerUtility;
+    }
+
+    public void setAvgWorkerUtility(Double avgWorkerUtility) {
+        this.avgWorkerUtility = avgWorkerUtility;
+    }
+
+    public Double getPlatformUtility() {
+        return platformUtility;
+    }
+
+    public void setPlatformUtility(Double platformUtility) {
+        this.platformUtility = platformUtility;
+    }
+
+    public Double getBudgetUtilization() {
+        return budgetUtilization;
+    }
+
+    public void setBudgetUtilization(Double budgetUtilization) {
+        this.budgetUtilization = budgetUtilization;
+    }
+
+    public Double getIrSatisfactionRate() {
+        return irSatisfactionRate;
+    }
+
+    public void setIrSatisfactionRate(Double irSatisfactionRate) {
+        this.irSatisfactionRate = irSatisfactionRate;
+    }
+
+    public Double getMaxTruthfulnessRegret() {
+        return maxTruthfulnessRegret;
+    }
+
+    public void setMaxTruthfulnessRegret(Double maxTruthfulnessRegret) {
+        this.maxTruthfulnessRegret = maxTruthfulnessRegret;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -206,7 +319,15 @@ public class SimulationResult {
                 && Double.compare(that.workloadGini, workloadGini) == 0
                 && Objects.equals(algorithmName, that.algorithmName)
                 && Objects.equals(paperVenue, that.paperVenue)
-                && Objects.equals(truthMae, that.truthMae);
+                && Objects.equals(truthMae, that.truthMae)
+                && Objects.equals(meanPerturbationDistance, that.meanPerturbationDistance)
+                && Objects.equals(totalEnergyConsumed, that.totalEnergyConsumed)
+                && Objects.equals(energyDepletionCount, that.energyDepletionCount)
+                && Objects.equals(avgWorkerUtility, that.avgWorkerUtility)
+                && Objects.equals(platformUtility, that.platformUtility)
+                && Objects.equals(budgetUtilization, that.budgetUtilization)
+                && Objects.equals(irSatisfactionRate, that.irSatisfactionRate)
+                && Objects.equals(maxTruthfulnessRegret, that.maxTruthfulnessRegret);
     }
 
     @Override
@@ -214,7 +335,10 @@ public class SimulationResult {
         return Objects.hash(
                 algorithmName, paperVenue, totalTasks, assignedTasks, completedTasks,
                 assignmentRate, completionRate, totalTravelDistance, avgTravelDistance,
-                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae
+                totalCost, runtimeMillis, workloadStdDev, workloadGini, truthMae,
+                meanPerturbationDistance, totalEnergyConsumed, energyDepletionCount,
+                avgWorkerUtility, platformUtility, budgetUtilization,
+                irSatisfactionRate, maxTruthfulnessRegret
         );
     }
 
@@ -235,6 +359,14 @@ public class SimulationResult {
                 + ", workloadStdDev=" + workloadStdDev
                 + ", workloadGini=" + workloadGini
                 + ", truthMae=" + truthMae
+                + ", meanPerturbationDistance=" + meanPerturbationDistance
+                + ", totalEnergyConsumed=" + totalEnergyConsumed
+                + ", energyDepletionCount=" + energyDepletionCount
+                + ", avgWorkerUtility=" + avgWorkerUtility
+                + ", platformUtility=" + platformUtility
+                + ", budgetUtilization=" + budgetUtilization
+                + ", irSatisfactionRate=" + irSatisfactionRate
+                + ", maxTruthfulnessRegret=" + maxTruthfulnessRegret
                 + '}';
     }
 }

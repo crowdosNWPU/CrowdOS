@@ -27,6 +27,7 @@ public class DispatchRequest {
 
     private List<String> taskIds;
     private String algorithm;
+    private Double privacyEpsilon;
 
     public DispatchRequest() {
     }
@@ -45,5 +46,13 @@ public class DispatchRequest {
 
     public void setAlgorithm(String algorithm) {
         this.algorithm = algorithm;
+    }
+
+    public Double getPrivacyEpsilon() {
+        return privacyEpsilon;
+    }
+
+    public void setPrivacyEpsilon(Double privacyEpsilon) {
+        this.privacyEpsilon = privacyEpsilon;
     }
 }

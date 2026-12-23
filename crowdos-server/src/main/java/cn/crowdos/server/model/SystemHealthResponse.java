@@ -16,6 +16,9 @@ package cn.crowdos.server.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Runtime health and live counter summary returned by {@code GET /api/v1/system/health}.
  */
@@ -37,6 +40,7 @@ public class SystemHealthResponse {
     private String storageDir;
     private int sseSubscribers;
     private long uptimeMillis;
+    private Map<String, Integer> nodeTypeCounts = new LinkedHashMap<>();
 
     public SystemHealthResponse() {
     }
@@ -159,5 +163,15 @@ public class SystemHealthResponse {
 
     public void setUptimeMillis(long uptimeMillis) {
         this.uptimeMillis = uptimeMillis;
+    }
+
+    public Map<String, Integer> getNodeTypeCounts() {
+        return nodeTypeCounts;
+    }
+
+    public void setNodeTypeCounts(Map<String, Integer> nodeTypeCounts) {
+        this.nodeTypeCounts = nodeTypeCounts == null
+                ? new LinkedHashMap<String, Integer>()
+                : new LinkedHashMap<>(nodeTypeCounts);
     }
 }

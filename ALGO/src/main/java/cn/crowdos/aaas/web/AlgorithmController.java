@@ -17,7 +17,10 @@ package cn.crowdos.aaas.web;
 import cn.crowdos.aaas.ALGO;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionFactory;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider;
+import cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider;
 import cn.crowdos.aaas.algorithms.TruthfulAuctionMechanism;
+import cn.crowdos.aaas.algorithms.incentive.IncentiveEvaluator;
+import cn.crowdos.aaas.algorithms.incentive.StackelbergIncentiveMechanism;
 import cn.crowdos.aaas.registry.AlgorithmCatalog;
 import cn.crowdos.kernel.CrowdKernel;
 import cn.crowdos.kernel.Kernel;
@@ -27,6 +30,9 @@ import cn.crowdos.kernel.constraint.BudgetConstraint;
 import cn.crowdos.kernel.constraint.Constraint;
 import cn.crowdos.kernel.constraint.Coordinate;
 import cn.crowdos.kernel.constraint.DependenceConstraint;
+import cn.crowdos.kernel.constraint.HeterogeneousNodeConstraint;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.kernel.constraint.POIConstraint;
 import cn.crowdos.kernel.constraint.PrivacyLocationConstraint;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
@@ -52,6 +58,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -66,13 +73,28 @@ public class AlgorithmController {
     private static final double DEFAULT_POI_RADIUS = 10.0;
 
     private final TruthfulAuctionMechanism auctionMechanism;
+    private final StackelbergIncentiveMechanism stackelbergMechanism;
+    private final IncentiveEvaluator incentiveEvaluator;
 
     public AlgorithmController() {
-        this(new TruthfulAuctionMechanism());
+        this(new TruthfulAuctionMechanism(), new StackelbergIncentiveMechanism(), null);
     }
 
     public AlgorithmController(TruthfulAuctionMechanism auctionMechanism) {
+        this(auctionMechanism, new StackelbergIncentiveMechanism(), null);
+    }
+
+    public AlgorithmController(
+            TruthfulAuctionMechanism auctionMechanism,
+            StackelbergIncentiveMechanism stackelbergMechanism,
+            IncentiveEvaluator incentiveEvaluator) {
         this.auctionMechanism = (auctionMechanism != null) ? auctionMechanism : new TruthfulAuctionMechanism();
+        this.stackelbergMechanism = (stackelbergMechanism != null)
+                ? stackelbergMechanism
+                : new StackelbergIncentiveMechanism();
+        this.incentiveEvaluator = (incentiveEvaluator != null)
+                ? incentiveEvaluator
+                : new IncentiveEvaluator(this.stackelbergMechanism, this.auctionMechanism);
     }
 
     /**
@@ -300,6 +322,162 @@ public class AlgorithmController {
         return ResponseEntity.ok(response);
     }
 
+    /**
+     * Runs stateless {@code StackelbergIncentive} (or {@code ONLINE_DYNAMIC_BUDGET} /
+     * {@code FIRST_PRICE_BASELINE}) settlement and optional automated IR/IC game-theoretic auditing.
+     *
+     * @param request Stackelberg settlement request payload
+     * @return settlement metrics, winning payouts, and optional IR/IC truthfulness audit summary
+     */
+    @PostMapping("/auction/stackelberg")
+    public ResponseEntity<StackelbergSettleResponse> settleStackelberg(
+            @RequestBody StackelbergSettleRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Stackelberg settle request body must not be null");
+        }
+        StackelbergIncentiveMechanism.Mode mode = parseStackelbergMode(request.getMode());
+
+        StackelbergIncentiveMechanism.Config.Builder cfgBuilder =
+                StackelbergIncentiveMechanism.Config.builder().mode(mode);
+        if (request.getBudgetLimit() != null) {
+            cfgBuilder.budgetLimit(request.getBudgetLimit().doubleValue());
+        }
+        if (request.getMaxWinners() != null) {
+            cfgBuilder.maxWinners(request.getMaxWinners().intValue());
+        }
+        if (request.getReserveUnitPrice() != null) {
+            cfgBuilder.reserveUnitPrice(request.getReserveUnitPrice().doubleValue());
+        }
+        if (request.getPlatformUnitValuation() != null) {
+            cfgBuilder.platformUnitValuation(request.getPlatformUnitValuation().doubleValue());
+        }
+        if (request.getPacingMultiplier() != null) {
+            cfgBuilder.pacingMultiplier(request.getPacingMultiplier().doubleValue());
+        }
+        StackelbergIncentiveMechanism.Config cfg = cfgBuilder.build();
+
+        List<StackelbergIncentiveMechanism.Bidder> bidders = new ArrayList<>();
+        if (request.getBidders() != null) {
+            int idx = 1;
+            for (StackelbergSettleRequest.BidderDto dto : request.getBidders()) {
+                if (dto == null) {
+                    continue;
+                }
+                String bidderId = (dto.getId() == null || dto.getId().trim().isEmpty())
+                        ? ("bidder-" + idx)
+                        : dto.getId().trim();
+                idx++;
+                Double trueCostObj = dto.getTrueCost();
+                Double reportedBidObj = dto.getReportedBid();
+                if (trueCostObj == null && reportedBidObj == null) {
+                    throw new IllegalArgumentException(
+                            "Bidder '" + bidderId + "' must specify trueCost or reportedBid");
+                }
+                double trueCost = (trueCostObj != null) ? trueCostObj.doubleValue() : reportedBidObj.doubleValue();
+                double reportedBid = (reportedBidObj != null) ? reportedBidObj.doubleValue() : trueCostObj.doubleValue();
+                double qualityValue = (dto.getQualityValue() != null) ? dto.getQualityValue().doubleValue() : 1.0;
+                double reliability = (dto.getReliability() != null) ? dto.getReliability().doubleValue() : 1.0;
+                bidders.add(new StackelbergIncentiveMechanism.Bidder(
+                        bidderId, trueCost, reportedBid, qualityValue, reliability
+                ));
+            }
+        }
+
+        StackelbergIncentiveMechanism.SettlementResult result = stackelbergMechanism.settle(bidders, cfg);
+
+        List<StackelbergSettleResponse.WinnerDto> winnerDtos = new ArrayList<>(result.getWinnerCount());
+        for (StackelbergIncentiveMechanism.WinnerSettlement ws : result.getWinners()) {
+            StackelbergSettleResponse.WinnerDto dto = new StackelbergSettleResponse.WinnerDto();
+            dto.setBidderId(ws.getBidderId());
+            dto.setTrueCost(ws.getTrueCost());
+            dto.setReportedBid(ws.getReportedBid());
+            dto.setQualityValue(ws.getQualityValue());
+            dto.setPayment(ws.getPayment());
+            dto.setUtility(ws.getUtility());
+            dto.setPostedUnitPrice(ws.getPostedUnitPrice());
+            winnerDtos.add(dto);
+        }
+
+        StackelbergSettleResponse response = new StackelbergSettleResponse();
+        response.setTaskId(request.getTaskId());
+        response.setAlgorithm(StackelbergIncentiveProvider.ALGO_NAME);
+        response.setMode(result.getMode().name());
+        response.setWinnerCount(result.getWinnerCount());
+        response.setTotalPayment(result.getTotalPayment());
+        response.setTotalValue(result.getTotalValue());
+        response.setBudgetLimit(Double.isFinite(result.getBudgetLimit())
+                ? Double.valueOf(result.getBudgetLimit())
+                : null);
+        response.setBudgetUtilization(result.getBudgetUtilization());
+        response.setBudgetFeasible(result.isBudgetFeasible());
+        response.setPlatformUtility(result.getPlatformUtility());
+        response.setTotalWorkerUtility(result.getTotalWorkerUtility());
+        response.setAvgWorkerUtility(result.getAvgWorkerUtility());
+        response.setIrSatisfactionRate(result.getIrSatisfactionRate());
+        response.setPostedUnitPrice(result.getPostedUnitPrice());
+        response.setWinners(winnerDtos);
+
+        boolean runAudit = request.getIncludeAudit() == null || request.getIncludeAudit().booleanValue();
+        if (runAudit) {
+            IncentiveEvaluator.IncentiveEvaluationReport report =
+                    incentiveEvaluator.evaluateStackelberg(bidders, cfg);
+            response.setAudit(toAuditSummaryDto(report));
+        }
+
+        return ResponseEntity.ok(response);
+    }
+
+    private static StackelbergIncentiveMechanism.Mode parseStackelbergMode(String rawMode) {
+        if (rawMode == null || rawMode.trim().isEmpty()) {
+            return StackelbergIncentiveMechanism.Mode.STACKELBERG_POSTED_PRICE;
+        }
+        String normalized = rawMode.trim().toUpperCase(Locale.ROOT);
+        try {
+            return StackelbergIncentiveMechanism.Mode.valueOf(normalized);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(
+                    "Unknown Stackelberg mode '" + rawMode + "'. Supported modes: "
+                            + java.util.Arrays.toString(StackelbergIncentiveMechanism.Mode.values())
+            );
+        }
+    }
+
+    private static StackelbergSettleResponse.AuditSummaryDto toAuditSummaryDto(
+            IncentiveEvaluator.IncentiveEvaluationReport report) {
+        StackelbergSettleResponse.AuditSummaryDto summary = new StackelbergSettleResponse.AuditSummaryDto();
+        summary.setMechanismName(report.getMechanismName());
+        summary.setBidderCount(report.getBidderCount());
+        summary.setWinnerCount(report.getWinnerCount());
+        summary.setIrSatisfactionRate(report.getIrSatisfactionRate());
+        summary.setMaxTruthfulnessRegret(report.getMaxTruthfulnessRegret());
+        summary.setAvgTruthfulnessRegret(report.getAvgTruthfulnessRegret());
+        summary.setTruthfulnessPassRate(report.getTruthfulnessPassRate());
+        summary.setIncentiveCompatible(report.isIncentiveCompatible());
+        summary.setBudgetFeasible(report.isBudgetFeasible());
+        summary.setPlatformUtility(report.getPlatformUtility());
+        summary.setAvgWorkerUtility(report.getAvgWorkerUtility());
+
+        List<StackelbergSettleResponse.BidderAuditDto> bidderDtos =
+                new ArrayList<>(report.getPerBidderAudits().size());
+        for (IncentiveEvaluator.BidderAudit ba : report.getPerBidderAudits()) {
+            StackelbergSettleResponse.BidderAuditDto dto = new StackelbergSettleResponse.BidderAuditDto();
+            dto.setBidderId(ba.getBidderId());
+            dto.setTrueCost(ba.getTrueCost());
+            dto.setQualityValue(ba.getQualityValue());
+            dto.setWonWhenTruthful(ba.isWonWhenTruthful());
+            dto.setTruthfulPayment(ba.getTruthfulPayment());
+            dto.setTruthfulUtility(ba.getTruthfulUtility());
+            dto.setIrSatisfied(ba.isIrSatisfied());
+            dto.setBestDeviationMultiplier(ba.getBestDeviationMultiplier());
+            dto.setBestDeviationUtility(ba.getBestDeviationUtility());
+            dto.setMaxRegret(ba.getMaxRegret());
+            dto.setTruthful(ba.isTruthful());
+            bidderDtos.add(dto);
+        }
+        summary.setPerBidderAudits(bidderDtos);
+        return summary;
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException ex) {
         Map<String, String> error = new LinkedHashMap<>();
@@ -320,8 +498,37 @@ public class AlgorithmController {
         BudgetCondition budget = (dto.getBidCost() != null)
                 ? new BudgetCondition(dto.getBidCost().doubleValue())
                 : null;
+        NodeCapabilityCondition nodeCapability = buildNodeCapability(dto);
         boolean available = dto.getAvailable() == null || dto.getAvailable().booleanValue();
-        return new AaaSParticipant(id, coord, skills, reliability, budget, available);
+        return new AaaSParticipant(id, coord, skills, reliability, budget, nodeCapability, available);
+    }
+
+    private static NodeCapabilityCondition buildNodeCapability(AssignmentRequest.ParticipantDto dto) {
+        boolean hasAnyHeteroField = (dto.getNodeType() != null && !dto.getNodeType().trim().isEmpty())
+                || dto.getBatteryLevel() != null
+                || dto.getMaxRange() != null
+                || dto.getSpeed() != null
+                || dto.getSensingRadius() != null
+                || dto.getEnergyPerDistance() != null
+                || dto.getPayloadCapacity() != null;
+        if (!hasAnyHeteroField) {
+            return null;
+        }
+        NodeType nodeType = NodeType.fromString(dto.getNodeType());
+        NodeCapabilityCondition defaults = NodeCapabilityCondition.defaultFor(nodeType);
+        return new NodeCapabilityCondition(
+                nodeType,
+                dto.getBatteryLevel() != null ? dto.getBatteryLevel().doubleValue() : defaults.getBatteryLevel(),
+                dto.getMaxRange() != null ? dto.getMaxRange().doubleValue() : defaults.getMaxRange(),
+                dto.getSpeed() != null ? dto.getSpeed().doubleValue() : defaults.getSpeed(),
+                dto.getSensingRadius() != null ? dto.getSensingRadius().doubleValue() : defaults.getSensingRadius(),
+                dto.getEnergyPerDistance() != null
+                        ? dto.getEnergyPerDistance().doubleValue()
+                        : defaults.getEnergyPerDistance(),
+                dto.getPayloadCapacity() != null
+                        ? dto.getPayloadCapacity().doubleValue()
+                        : defaults.getPayloadCapacity()
+        );
     }
 
     private ArrayList<Task> buildKernelTasks(List<AssignmentRequest.TaskDto> taskDtos, List<String> taskIdsOut) {
@@ -371,6 +578,10 @@ public class AlgorithmController {
             if (dto.getMaxBudget() != null) {
                 constraints.add(new BudgetConstraint(dto.getMaxBudget().doubleValue()));
             }
+            HeterogeneousNodeConstraint heteroConstraint = buildHeterogeneousConstraint(dto);
+            if (heteroConstraint != null) {
+                constraints.add(heteroConstraint);
+            }
             SimpleTask task = new SimpleTask(constraints, Task.TaskDistributionType.ASSIGNMENT);
             taskIdsOut.add(tid);
             taskById.put(tid, task);
@@ -397,6 +608,32 @@ public class AlgorithmController {
         return tasks;
     }
 
+    private static HeterogeneousNodeConstraint buildHeterogeneousConstraint(AssignmentRequest.TaskDto dto) {
+        List<NodeType> allowedTypes = new ArrayList<>();
+        if (dto.getAllowedNodeTypes() != null) {
+            for (String rawType : dto.getAllowedNodeTypes()) {
+                if (rawType != null && !rawType.trim().isEmpty()) {
+                    allowedTypes.add(NodeType.fromString(rawType));
+                }
+            }
+        }
+        double minBattery = dto.getMinBatteryLevel() != null ? dto.getMinBatteryLevel().doubleValue() : 0.0;
+        double minSpeed = dto.getMinSpeed() != null ? dto.getMinSpeed().doubleValue() : 0.0;
+        double minSensingRadius = dto.getMinSensingRadius() != null ? dto.getMinSensingRadius().doubleValue() : 0.0;
+        double minPayload = dto.getMinPayloadCapacity() != null ? dto.getMinPayloadCapacity().doubleValue() : 0.0;
+        double requiredRange = dto.getRequiredRange() != null ? dto.getRequiredRange().doubleValue() : 0.0;
+
+        HeterogeneousNodeConstraint constraint = new HeterogeneousNodeConstraint(
+                allowedTypes,
+                minBattery,
+                minSpeed,
+                minSensingRadius,
+                minPayload,
+                requiredRange
+        );
+        return constraint.isRestricted() ? constraint : null;
+    }
+
     /**
      * Internal multi-ability participant used by the AaaS REST endpoint.
      */
@@ -415,6 +652,9 @@ public class AlgorithmController {
         @ability
         private final BudgetCondition budget;
 
+        @ability
+        private final NodeCapabilityCondition nodeCapability;
+
         AaaSParticipant(
                 String id,
                 Coordinate location,
@@ -422,11 +662,23 @@ public class AlgorithmController {
                 ReliabilityCondition reliability,
                 BudgetCondition budget,
                 boolean available) {
+            this(id, location, skills, reliability, budget, null, available);
+        }
+
+        AaaSParticipant(
+                String id,
+                Coordinate location,
+                SkillSetCondition skills,
+                ReliabilityCondition reliability,
+                BudgetCondition budget,
+                NodeCapabilityCondition nodeCapability,
+                boolean available) {
             this.id = id;
             this.location = location;
             this.skills = skills;
             this.reliability = reliability;
             this.budget = budget;
+            this.nodeCapability = nodeCapability;
             this.status = available ? ParticipantStatus.AVAILABLE : ParticipantStatus.DISABLED;
         }
 

@@ -14,6 +14,9 @@
  */
 package cn.crowdos.simsys.scenario;
 
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,8 +29,9 @@ import java.util.Set;
 
 /**
  * Deterministic seeded synthetic scenario generator supporting uniform and Gaussian hotspot
- * spatial distributions, heterogeneous skills, acyclic DAG task dependencies, reliability/budget
- * ranges, dynamic time-slot arrivals, and ready-to-use benchmark presets.
+ * spatial distributions, heterogeneous skills, Human-Machine-Thing (HMT) heterogeneous nodes,
+ * acyclic DAG task dependencies, reliability/budget ranges, dynamic time-slot arrivals,
+ * and ready-to-use benchmark presets.
  */
 public class SyntheticScenarioGenerator {
 
@@ -39,7 +43,8 @@ public class SyntheticScenarioGenerator {
         MULTI_SKILL,
         DAG_WORKFLOW,
         ROBUST_STRESS,
-        CLUSTERED_HOTSPOTS
+        CLUSTERED_HOTSPOTS,
+        HETERO_COLLAB
     }
 
     /**
@@ -87,6 +92,7 @@ public class SyntheticScenarioGenerator {
         private double trueValueMin = 10.0;
         private double trueValueMax = 90.0;
         private String presetName = "CUSTOM";
+        private boolean enableHeterogeneousNodes = false;
 
         public String getName() {
             return name;
@@ -385,6 +391,15 @@ public class SyntheticScenarioGenerator {
             return this;
         }
 
+        public boolean isEnableHeterogeneousNodes() {
+            return enableHeterogeneousNodes;
+        }
+
+        public GeneratorConfig enableHeterogeneousNodes(boolean enableHeterogeneousNodes) {
+            this.enableHeterogeneousNodes = enableHeterogeneousNodes;
+            return this;
+        }
+
         public void validate() {
             if (participantCount < 0) {
                 throw new IllegalArgumentException("participantCount must be >= 0");
@@ -593,6 +608,35 @@ public class SyntheticScenarioGenerator {
                         .enableDynamicArrivals(true)
                         .taskLifetimeSlots(2);
 
+            case HETERO_COLLAB:
+                return config
+                        .name("hetero-collab")
+                        .description("Human-Machine-Thing heterogeneous collaborative crowdsensing scenario mixing pedestrians, UAVs, and vehicles with aerial, heavy-payload, high-speed, wide-coverage, and ground tasks")
+                        .participantCount(24)
+                        .taskCount(18)
+                        .areaWidth(100.0)
+                        .areaHeight(100.0)
+                        .spatialDistribution(SpatialDistribution.UNIFORM)
+                        .taskRadius(90.0)
+                        .skillPool(Arrays.asList("camera", "gps", "thermal", "lidar", "air_quality"))
+                        .minParticipantSkills(2)
+                        .maxParticipantSkills(4)
+                        .minTaskSkills(1)
+                        .maxTaskSkills(2)
+                        .minReliability(0.78)
+                        .maxReliability(0.98)
+                        .taskMinReliability(null)
+                        .minBidCost(6.0)
+                        .maxBidCost(22.0)
+                        .enableBudgetConstraint(true)
+                        .minTaskBudget(24.0)
+                        .maxTaskBudget(42.0)
+                        .enableDagDependencies(false)
+                        .timeSlots(3)
+                        .enableDynamicArrivals(true)
+                        .taskLifetimeSlots(2)
+                        .enableHeterogeneousNodes(true);
+
             default:
                 throw new IllegalArgumentException("Unsupported preset: " + preset);
         }
@@ -644,6 +688,7 @@ public class SyntheticScenarioGenerator {
             hotspots = generateHotspots(rng, config.getHotspotCount(), config.getAreaWidth(), config.getAreaHeight());
         }
 
+        boolean heteroEnabled = config.isEnableHeterogeneousNodes();
         List<SimulatedParticipantSpec> participants = new ArrayList<>(config.getParticipantCount());
         for (int i = 0; i < config.getParticipantCount(); i++) {
             double[] coord = sampleCoordinate(rng, config, hotspots);
@@ -659,16 +704,40 @@ public class SyntheticScenarioGenerator {
                         ? 0
                         : rng.nextInt(config.getTimeSlots());
             }
-            participants.add(new SimulatedParticipantSpec(
-                    "W" + (i + 1),
-                    round4(coord[0]),
-                    round4(coord[1]),
-                    skills,
-                    reliability,
-                    bidCost,
-                    arrivalSlot,
-                    true
-            ));
+            if (heteroEnabled) {
+                NodeType nodeType = resolveHeteroNodeType(i);
+                NodeCapabilityCondition defaults = NodeCapabilityCondition.defaultFor(nodeType);
+                double battery = round4(sampleUniform(rng, 72.0, 100.0));
+                List<String> enrichedSkills = enrichHeteroSkills(skills, nodeType);
+                participants.add(new SimulatedParticipantSpec(
+                        "W" + (i + 1),
+                        round4(coord[0]),
+                        round4(coord[1]),
+                        enrichedSkills,
+                        reliability,
+                        bidCost,
+                        arrivalSlot,
+                        true,
+                        nodeType,
+                        Double.valueOf(battery),
+                        Double.valueOf(defaults.getMaxRange()),
+                        Double.valueOf(defaults.getSpeed()),
+                        Double.valueOf(defaults.getSensingRadius()),
+                        Double.valueOf(defaults.getEnergyPerDistance()),
+                        Double.valueOf(defaults.getPayloadCapacity())
+                ));
+            } else {
+                participants.add(new SimulatedParticipantSpec(
+                        "W" + (i + 1),
+                        round4(coord[0]),
+                        round4(coord[1]),
+                        skills,
+                        reliability,
+                        bidCost,
+                        arrivalSlot,
+                        true
+                ));
+            }
         }
 
         List<SimulatedTaskSpec> tasks = new ArrayList<>(config.getTaskCount());
@@ -719,19 +788,35 @@ public class SyntheticScenarioGenerator {
             }
             double trueValue = round4(sampleUniform(rng, config.getTrueValueMin(), config.getTrueValueMax()));
 
-            tasks.add(new SimulatedTaskSpec(
-                    "T" + (i + 1),
-                    round4(coord[0]),
-                    round4(coord[1]),
-                    round4(config.getTaskRadius()),
-                    requiredSkills,
-                    config.getTaskMinReliability(),
-                    maxBudget,
-                    deps,
-                    arrivalSlot,
-                    deadlineSlot,
-                    Double.valueOf(trueValue)
-            ));
+            if (heteroEnabled) {
+                tasks.add(buildHeteroTaskSpec(
+                        i,
+                        "T" + (i + 1),
+                        round4(coord[0]),
+                        round4(coord[1]),
+                        round4(config.getTaskRadius()),
+                        config.getTaskMinReliability(),
+                        maxBudget,
+                        deps,
+                        arrivalSlot,
+                        deadlineSlot,
+                        Double.valueOf(trueValue)
+                ));
+            } else {
+                tasks.add(new SimulatedTaskSpec(
+                        "T" + (i + 1),
+                        round4(coord[0]),
+                        round4(coord[1]),
+                        round4(config.getTaskRadius()),
+                        requiredSkills,
+                        config.getTaskMinReliability(),
+                        maxBudget,
+                        deps,
+                        arrivalSlot,
+                        deadlineSlot,
+                        Double.valueOf(trueValue)
+                ));
+            }
         }
 
         Map<String, Object> metadata = new LinkedHashMap<>();
@@ -739,6 +824,10 @@ public class SyntheticScenarioGenerator {
         metadata.put("spatialDistribution", config.getSpatialDistribution().name());
         metadata.put("dagEnabled", Boolean.valueOf(config.isEnableDagDependencies()));
         metadata.put("dynamicArrivals", Boolean.valueOf(config.isEnableDynamicArrivals()));
+        if (heteroEnabled) {
+            metadata.put("heterogeneousEnabled", Boolean.TRUE);
+            metadata.put("energyTrackingEnabled", Boolean.TRUE);
+        }
 
         return new ScenarioSpec(
                 config.getName(),
@@ -816,5 +905,133 @@ public class SyntheticScenarioGenerator {
 
     private static double round4(double value) {
         return Math.round(value * 10000.0) / 10000.0;
+    }
+
+    private static NodeType resolveHeteroNodeType(int index) {
+        int mod = index % 4;
+        if (mod == 1) {
+            return NodeType.UAV;
+        }
+        if (mod == 3) {
+            return NodeType.VEHICLE;
+        }
+        return NodeType.HUMAN;
+    }
+
+    private static List<String> enrichHeteroSkills(List<String> sampledSkills, NodeType nodeType) {
+        Set<String> merged = new LinkedHashSet<>();
+        if (sampledSkills != null) {
+            merged.addAll(sampledSkills);
+        }
+        switch (nodeType) {
+            case UAV:
+                merged.add("camera");
+                merged.add("gps");
+                merged.add("thermal");
+                break;
+            case VEHICLE:
+                merged.add("camera");
+                merged.add("gps");
+                merged.add("lidar");
+                break;
+            case HUMAN:
+            default:
+                merged.add("camera");
+                merged.add("gps");
+                break;
+        }
+        List<String> result = new ArrayList<>(merged);
+        Collections.sort(result);
+        return result;
+    }
+
+    private static SimulatedTaskSpec buildHeteroTaskSpec(
+            int index,
+            String id,
+            double x,
+            double y,
+            double radius,
+            Double minReliability,
+            Double maxBudget,
+            List<String> deps,
+            int arrivalSlot,
+            int deadlineSlot,
+            Double trueValue) {
+        int profile = index % 6;
+        switch (profile) {
+            case 0:
+                // Aerial inspection task: UAV-only, high speed, wide sensing
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Arrays.asList("camera", "thermal"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue,
+                        Collections.singletonList(NodeType.UAV),
+                        Double.valueOf(25.0),
+                        Double.valueOf(30.0),
+                        Double.valueOf(22.0),
+                        null,
+                        Double.valueOf(30.0)
+                );
+            case 1:
+                // Heavy-payload mobile sensing task: VEHICLE-only, high payload capacity
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Arrays.asList("gps", "lidar"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue,
+                        Collections.singletonList(NodeType.VEHICLE),
+                        Double.valueOf(20.0),
+                        Double.valueOf(20.0),
+                        null,
+                        Double.valueOf(20.0),
+                        Double.valueOf(40.0)
+                );
+            case 2:
+                // High-speed rapid-response task: UAV or VEHICLE
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Collections.singletonList("gps"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue,
+                        Arrays.asList(NodeType.UAV, NodeType.VEHICLE),
+                        Double.valueOf(20.0),
+                        Double.valueOf(25.0),
+                        null,
+                        null,
+                        Double.valueOf(30.0)
+                );
+            case 3:
+                // Wide-coverage sensing task: any platform meeting sensing radius >= 18
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Collections.singletonList("gps"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue,
+                        Collections.<NodeType>emptyList(),
+                        Double.valueOf(20.0),
+                        null,
+                        Double.valueOf(18.0),
+                        null,
+                        null
+                );
+            case 4:
+                // Ground pedestrian indoor/street task: HUMAN-only
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Collections.singletonList("camera"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue,
+                        Collections.singletonList(NodeType.HUMAN),
+                        Double.valueOf(15.0),
+                        null,
+                        null,
+                        Double.valueOf(1.0),
+                        null
+                );
+            case 5:
+            default:
+                // Unrestricted general ground task (no HeterogeneousNodeConstraint attached)
+                return new SimulatedTaskSpec(
+                        id, x, y, radius,
+                        Collections.singletonList("gps"),
+                        minReliability, maxBudget, deps, arrivalSlot, deadlineSlot, trueValue
+                );
+        }
     }
 }

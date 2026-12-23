@@ -25,9 +25,12 @@ import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.HybridStepResponse;
+import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.ParameterSweepResponse;
+import cn.crowdos.server.model.PrivacyConfigResponse;
+import cn.crowdos.server.model.PrivacyTradeoffResponse;
 import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
@@ -149,8 +152,9 @@ class StandaloneControllersHttpTest {
         assertFalse(routes.contains("GET /api/v1/algorithms"));
         assertFalse(routes.contains("POST /api/v1/assign"));
         assertFalse(routes.contains("POST /api/v1/auction/settle"));
+        assertFalse(routes.contains("POST /api/v1/auction/stackelberg"));
 
-        // Verify all 26 required crowdos-server routes are registered
+        // Verify all required crowdos-server routes are registered (M3 + M4 + M5)
         List<String> expectedRoutes = Arrays.asList(
                 "GET /api/v1/system/health",
                 "GET /api/v1/system/snapshot",
@@ -167,11 +171,16 @@ class StandaloneControllersHttpTest {
                 "GET /api/v1/participants/{id}",
                 "POST /api/v1/participants",
                 "PUT /api/v1/participants/{id}",
+                "POST /api/v1/participants/{id}/recharge",
                 "GET /api/v1/participants/{id}/assignments",
                 "POST /api/v1/sensors/ingest",
                 "GET /api/v1/sensors/{deviceId}/summary",
                 "GET /api/v1/algorithms/active",
                 "PUT /api/v1/algorithms/active",
+                "GET /api/v1/privacy/config",
+                "PUT /api/v1/privacy/config",
+                "POST /api/v1/privacy/tradeoff",
+                "POST /api/v1/incentives/evaluate",
                 "POST /api/v1/hybrid/preset",
                 "POST /api/v1/hybrid/spawn",
                 "POST /api/v1/hybrid/step",
@@ -266,6 +275,7 @@ class StandaloneControllersHttpTest {
         expectedOperations.put("/api/v1/tasks/{taskId}/submissions", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/participants", Arrays.asList("get", "post"));
         expectedOperations.put("/api/v1/participants/{id}", Arrays.asList("get", "put"));
+        expectedOperations.put("/api/v1/participants/{id}/recharge", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/participants/{id}/assignments", Collections.singletonList("get"));
         expectedOperations.put("/api/v1/sensors/ingest", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/sensors/{deviceId}/summary", Collections.singletonList("get"));
@@ -273,6 +283,10 @@ class StandaloneControllersHttpTest {
         expectedOperations.put("/api/v1/algorithms/active", Arrays.asList("get", "put"));
         expectedOperations.put("/api/v1/assign", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/auction/settle", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/auction/stackelberg", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/privacy/config", Arrays.asList("get", "put"));
+        expectedOperations.put("/api/v1/privacy/tradeoff", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/incentives/evaluate", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/hybrid/preset", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/hybrid/spawn", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/hybrid/step", Collections.singletonList("post"));
@@ -769,6 +783,73 @@ class StandaloneControllersHttpTest {
     }
 
     @Test
+    void privacyIncentiveAndRechargeEndpoints() throws Exception {
+        // POST /api/v1/participants/{id}/recharge
+        HttpResult rechargeResp = request("POST", "/api/v1/participants/w-1/recharge", "{\"targetBattery\":85.0}", null);
+        assertEquals(200, rechargeResp.status);
+        LiveParticipantView recharged = objectMapper.readValue(rechargeResp.body, LiveParticipantView.class);
+        assertEquals(85.0, recharged.getBatteryLevel(), 1e-6);
+        assertEquals("w-1", liveService.lastRechargedParticipantId);
+
+        HttpResult rechargeMissing = request("POST", "/api/v1/participants/missing/recharge", null, null);
+        assertErrorJson(rechargeMissing, 404, "Not Found", "missing");
+
+        // GET /api/v1/privacy/config
+        HttpResult getPrivacyResp = request("GET", "/api/v1/privacy/config", null, null);
+        assertEquals(200, getPrivacyResp.status);
+        PrivacyConfigResponse cfg = objectMapper.readValue(getPrivacyResp.body, PrivacyConfigResponse.class);
+        assertFalse(cfg.isEnabled());
+        assertEquals(0.5, cfg.getEpsilon(), 1e-6);
+
+        // PUT /api/v1/privacy/config
+        HttpResult putPrivacyResp = request(
+                "PUT", "/api/v1/privacy/config", "{\"enabled\":true,\"epsilon\":0.25,\"seed\":99}", null
+        );
+        assertEquals(200, putPrivacyResp.status);
+        PrivacyConfigResponse updatedCfg = objectMapper.readValue(putPrivacyResp.body, PrivacyConfigResponse.class);
+        assertTrue(updatedCfg.isEnabled());
+        assertEquals(0.25, updatedCfg.getEpsilon(), 1e-6);
+        assertEquals(99L, updatedCfg.getSeed());
+        assertEquals(8.0, updatedCfg.getExpectedPerturbationDistance(), 1e-6);
+        assertEquals(1, updatedCfg.getOverlays().size());
+
+        // Invalid epsilon -> 400
+        HttpResult badEpsResp = request("PUT", "/api/v1/privacy/config", "{\"epsilon\":-1.0}", null);
+        assertErrorJson(badEpsResp, 400, "Bad Request", "epsilon");
+
+        // POST /api/v1/privacy/tradeoff
+        HttpResult tradeoffResp = request(
+                "POST", "/api/v1/privacy/tradeoff",
+                "{\"epsilons\":[0.2,2.0],\"algorithm\":\"HeteroCollab\",\"preset\":\"HETERO_COLLAB\",\"seedsPerPoint\":2}",
+                null
+        );
+        assertEquals(200, tradeoffResp.status);
+        PrivacyTradeoffResponse tradeoff = objectMapper.readValue(tradeoffResp.body, PrivacyTradeoffResponse.class);
+        assertEquals("HeteroCollab", tradeoff.getAlgorithm());
+        assertEquals(2, tradeoff.getPoints().size());
+        assertTrue(tradeoff.getSvg().contains("<svg"));
+
+        // POST /api/v1/incentives/evaluate
+        HttpResult incResp = request(
+                "POST", "/api/v1/incentives/evaluate",
+                "{\"budgetLimit\":60.0,\"useCurrentParticipants\":false,\"participantCount\":12,\"seed\":42}",
+                null
+        );
+        assertEquals(200, incResp.status);
+        IncentiveEvaluateResponse inc = objectMapper.readValue(incResp.body, IncentiveEvaluateResponse.class);
+        assertEquals(60.0, inc.getBudgetLimit(), 1e-6);
+        assertEquals(12, inc.getBidderCount());
+        assertEquals("SYNTHETIC_POOL", inc.getSource());
+        assertEquals(1, inc.getMechanisms().size());
+        assertTrue(inc.getMechanisms().get(0).isIncentiveCompatible());
+        assertTrue(inc.getSvg().contains("<svg"));
+
+        // Invalid budget -> 400
+        HttpResult badBudgetResp = request("POST", "/api/v1/incentives/evaluate", "{\"budgetLimit\":0}", null);
+        assertErrorJson(badBudgetResp, 400, "Bad Request", "budgetLimit");
+    }
+
+    @Test
     void globalExceptionHandlerMaps400404409And500ToConsistentJson() throws Exception {
         // 400: Malformed JSON -> HttpMessageNotReadableException
         HttpResult malformedResp = request("POST", "/api/v1/tasks", "{not-valid-json", null);
@@ -912,6 +993,11 @@ class StandaloneControllersHttpTest {
         HybridAndBenchmarkController hybridAndBenchmarkController(
                 HybridCrowdService hybrid, LiveCrowdService live, AgentChatService agent) {
             return new HybridAndBenchmarkController(hybrid, live, agent);
+        }
+
+        @Bean
+        PrivacyAndIncentiveController privacyAndIncentiveController(LiveCrowdService live) {
+            return new PrivacyAndIncentiveController(live);
         }
 
         @Bean

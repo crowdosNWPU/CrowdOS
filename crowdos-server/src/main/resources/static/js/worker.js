@@ -30,15 +30,43 @@
         'TRO_EVALUATED',
         'REWARDS_SETTLED',
         'PARTICIPANT_UPDATED',
+        'PARTICIPANT_RECHARGED',
+        'PRIVACY_CONFIG_UPDATED',
         'HYBRID_STEP',
         'PRESET_LOADED',
         'SYSTEM_RESET'
     ];
 
+    const NODE_TYPE_META = {
+        HUMAN: {
+            label: '行人',
+            icon: '🚶',
+            badgeCls: 'badge-info',
+            hint: '行人：默认续航 60 · 速度 15 · 感知半径 12 · 载重 2 kg',
+            defaults: { maxRange: 60, speed: 15, sensingRadius: 12 }
+        },
+        UAV: {
+            label: '无人机',
+            icon: '🚁',
+            badgeCls: 'badge-uav',
+            hint: '无人机：默认续航 140 · 速度 40 · 广域感知 28 · 载重 5 kg',
+            defaults: { maxRange: 140, speed: 40, sensingRadius: 28 }
+        },
+        VEHICLE: {
+            label: '车载终端',
+            icon: '🚗',
+            badgeCls: 'badge-vehicle',
+            hint: '车载终端：默认续航 250 · 速度 30 · 感知半径 20 · 大载重 50 kg',
+            defaults: { maxRange: 250, speed: 30, sensingRadius: 20 }
+        }
+    };
+
     const state = {
         theme: 'dark',
         workerId: null,
         participant: null,
+        nodeType: 'HUMAN',
+        privacyConfig: null,
         assignedTasks: [],
         recentSubmissions: [],
         editingProfile: true,
@@ -49,6 +77,58 @@
         sseRetryDelay: 1500,
         refreshTimer: null
     };
+
+    function normalizeNodeType(nt) {
+        const s = String(nt || 'HUMAN').trim().toUpperCase();
+        if (s === 'UAV' || s === 'DRONE') return 'UAV';
+        if (s === 'VEHICLE' || s === 'CAR' || s === 'UGV') return 'VEHICLE';
+        return 'HUMAN';
+    }
+
+    function getNodeTypeMeta(nt) {
+        return NODE_TYPE_META[normalizeNodeType(nt)] || NODE_TYPE_META.HUMAN;
+    }
+
+    function getMyBattery() {
+        const p = state.participant;
+        if (!p || p.batteryLevel == null || Number.isNaN(Number(p.batteryLevel))) {
+            return 100;
+        }
+        return Math.max(0, Math.min(100, Number(p.batteryLevel)));
+    }
+
+    function getBatteryClass(pct) {
+        if (pct > 50) return 'batt-high';
+        if (pct >= 20) return 'batt-mid';
+        return 'batt-low';
+    }
+
+    function getMyPerturbedCoords() {
+        if (!state.privacyConfig || !state.privacyConfig.enabled) {
+            return null;
+        }
+        const p = state.participant;
+        if (p && p.perturbedX != null && p.perturbedY != null && Number.isFinite(Number(p.perturbedX)) && Number.isFinite(Number(p.perturbedY))) {
+            const px = Number(p.perturbedX);
+            const py = Number(p.perturbedY);
+            const dist = p.perturbationDistance != null && Number.isFinite(Number(p.perturbationDistance))
+                ? Number(p.perturbationDistance)
+                : Math.hypot(px - Number(p.x || state.posX), py - Number(p.y || state.posY));
+            return { px, py, dist };
+        }
+        if (state.workerId && Array.isArray(state.privacyConfig.overlays)) {
+            const ov = state.privacyConfig.overlays.find((o) => o && o.participantId === state.workerId);
+            if (ov && ov.perturbedX != null && ov.perturbedY != null) {
+                const px = Number(ov.perturbedX);
+                const py = Number(ov.perturbedY);
+                const dist = ov.perturbationDistance != null && Number.isFinite(Number(ov.perturbationDistance))
+                    ? Number(ov.perturbationDistance)
+                    : Math.hypot(px - Number(ov.trueX != null ? ov.trueX : state.posX), py - Number(ov.trueY != null ? ov.trueY : state.posY));
+                return { px, py, dist };
+            }
+        }
+        return null;
+    }
 
     const $ = (id) => document.getElementById(id);
 
@@ -181,8 +261,40 @@
             ctx.fillText(lm.name, pt.sx + 5, pt.sy + 3);
         });
 
-        // Worker pin
+        // Worker pin (and Geo-DP perturbed preview if enabled)
         const pin = toPx(state.posX, state.posY);
+        const pert = getMyPerturbedCoords();
+        if (pert) {
+            const ppt = toPx(pert.px, pert.py);
+            ctx.save();
+            ctx.strokeStyle = '#a855f7';
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(pin.sx, pin.sy);
+            ctx.lineTo(ppt.sx, ppt.sy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.beginPath();
+            ctx.arc(ppt.sx, ppt.sy, 11, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
+            ctx.fill();
+            ctx.strokeStyle = '#c084fc';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(ppt.sx, ppt.sy, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#a855f7';
+            ctx.fill();
+
+            ctx.fillStyle = isDark ? '#d8b4fe' : '#6b21a8';
+            ctx.font = '600 10px Consolas, monospace';
+            ctx.fillText('Δd=' + fmtNum(pert.dist, 1), Math.min(w - 64, ppt.sx + 10), Math.max(15, ppt.sy - 6));
+            ctx.restore();
+        }
+
         ctx.beginPath();
         ctx.arc(pin.sx, pin.sy, 12, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
@@ -211,6 +323,7 @@
         state.posY = Math.max(0, Math.min(100, Math.round(y * 10) / 10));
         if ($('wPosX')) $('wPosX').value = state.posX.toFixed(1);
         if ($('wPosY')) $('wPosY').value = state.posY.toFixed(1);
+        renderPrivacyPreview();
         drawMiniMap();
     }
 
@@ -361,11 +474,78 @@
         });
     }
 
+    function selectNodeType(nt) {
+        const norm = normalizeNodeType(nt);
+        state.nodeType = norm;
+        const picker = $('wNodeTypePicker');
+        if (picker) {
+            picker.querySelectorAll('.nodetype-btn').forEach((btn) => {
+                const active = btn.dataset.nodeType === norm;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+        }
+        if ($('wNodeTypeHint')) {
+            $('wNodeTypeHint').textContent = getNodeTypeMeta(norm).hint;
+        }
+    }
+
+    async function loadPrivacyConfig() {
+        try {
+            const cfg = await apiFetch('/api/v1/privacy/config');
+            state.privacyConfig = cfg;
+        } catch (_err) {
+            state.privacyConfig = null;
+        }
+        renderPrivacyPreview();
+        drawMiniMap();
+    }
+
+    function renderPrivacyPreview() {
+        const card = $('workerPrivacyCard');
+        if (!card) return;
+        const cfg = state.privacyConfig;
+        if (!cfg || !cfg.enabled) {
+            card.classList.add('hidden');
+            return;
+        }
+        card.classList.remove('hidden');
+
+        const eps = Number(cfg.epsilon || 0.5);
+        const er = cfg.expectedPerturbationDistance != null ? Number(cfg.expectedPerturbationDistance) : (2.0 / eps);
+        if ($('wPrivacyEpsBadge')) $('wPrivacyEpsBadge').textContent = 'ε = ' + eps.toFixed(2);
+        if ($('wPrivacyErBadge')) $('wPrivacyErBadge').textContent = 'E[r] = ' + er.toFixed(2);
+
+        const tx = state.participant && state.participant.x != null ? Number(state.participant.x) : state.posX;
+        const ty = state.participant && state.participant.y != null ? Number(state.participant.y) : state.posY;
+        if ($('wPrivacyTrueCoords')) {
+            $('wPrivacyTrueCoords').textContent = '(' + fmtNum(tx, 1) + ', ' + fmtNum(ty, 1) + ')';
+        }
+
+        const pert = getMyPerturbedCoords();
+        if (pert) {
+            if ($('wPrivacyPerturbedCoords')) {
+                $('wPrivacyPerturbedCoords').textContent = '(' + fmtNum(pert.px, 1) + ', ' + fmtNum(pert.py, 1) + ')';
+            }
+            if ($('wPrivacyDisplacement')) {
+                $('wPrivacyDisplacement').textContent = 'Δd = ' + fmtNum(pert.dist, 2);
+            }
+        } else {
+            if ($('wPrivacyPerturbedCoords')) {
+                $('wPrivacyPerturbedCoords').textContent = state.participant ? '等待服务端更新' : '上线后自动生成';
+            }
+            if ($('wPrivacyDisplacement')) {
+                $('wPrivacyDisplacement').textContent = '—';
+            }
+        }
+    }
+
     async function loadWorkerAssignments(silent) {
         if (!state.workerId) {
             renderProfileView();
             renderInbox();
             renderCredibility();
+            renderPrivacyPreview();
             return;
         }
         try {
@@ -376,6 +556,7 @@
             if (state.participant) {
                 state.posX = Number(state.participant.x || 50);
                 state.posY = Number(state.participant.y || 50);
+                selectNodeType(state.participant.nodeType || 'HUMAN');
                 $('wNickname').value = state.participant.name || '';
                 $('wBidCost').value = String(state.participant.bidCost != null ? state.participant.bidCost : 12);
                 $('wPosX').value = state.posX.toFixed(1);
@@ -386,6 +567,7 @@
             renderProfileView();
             renderInbox();
             renderCredibility();
+            renderPrivacyPreview();
         } catch (err) {
             if (err.status === 404) {
                 localStorage.removeItem(STORAGE_KEY_ID);
@@ -397,6 +579,7 @@
                 renderProfileView();
                 renderInbox();
                 renderCredibility();
+                renderPrivacyPreview();
                 if (!silent) {
                     showToast('服务端已重置或原工人记录不存在，请重新上线接单', 'warn');
                 }
@@ -408,7 +591,10 @@
 
     function scheduleRefresh() {
         if (state.refreshTimer) clearTimeout(state.refreshTimer);
-        state.refreshTimer = setTimeout(() => loadWorkerAssignments(true), 220);
+        state.refreshTimer = setTimeout(() => {
+            loadWorkerAssignments(true);
+            loadPrivacyConfig();
+        }, 220);
     }
 
     function updateWorkerStepper() {
@@ -440,18 +626,39 @@
         const submitBtn = $('btnSubmitProfile');
 
         if (state.participant) {
+            const ntMeta = getNodeTypeMeta(state.participant.nodeType);
+            const batt = getMyBattery();
+            const maxRange = state.participant.maxRange != null ? state.participant.maxRange : ntMeta.defaults.maxRange;
+            const speed = state.participant.speed != null ? state.participant.speed : ntMeta.defaults.speed;
+            const sensing = state.participant.sensingRadius != null ? state.participant.sensingRadius : ntMeta.defaults.sensingRadius;
+
             badge.className = 'badge badge-success';
-            badge.textContent = '已上线 · 真人';
+            badge.textContent = '已上线 · ' + ntMeta.label;
             connectedBox.classList.remove('hidden');
             form.classList.toggle('hidden', !state.editingProfile);
 
             $('profName').textContent = state.participant.name || state.participant.id;
+            if ($('profNodeTypeBadge')) {
+                $('profNodeTypeBadge').className = 'badge ' + ntMeta.badgeCls;
+                $('profNodeTypeBadge').textContent = ntMeta.icon + ' ' + ntMeta.label;
+            }
             $('profId').textContent = state.participant.id;
             $('profCoords').textContent = '📍 (' + fmtNum(state.participant.x, 1) + ', ' + fmtNum(state.participant.y, 1) + ')';
             $('profBid').textContent = '💰 期望报酬 ¥' + fmtNum(state.participant.bidCost, 1);
             $('profSkillsWrap').innerHTML = (state.participant.skills || []).map((s) =>
                 '<span class="badge badge-info">#' + escapeHtml(s) + '</span>'
             ).join('');
+
+            if ($('profBatteryText')) {
+                $('profBatteryText').textContent = fmtNum(batt, 0) + '%';
+            }
+            if ($('profCapabilityText')) {
+                $('profCapabilityText').textContent = '续航 ' + fmtNum(maxRange, 0) + ' · 速度 ' + fmtNum(speed, 0) + ' · 感知 ' + fmtNum(sensing, 0);
+            }
+            if ($('profBatteryBar')) {
+                $('profBatteryBar').style.width = Math.round(batt) + '%';
+                $('profBatteryBar').className = 'progress-fill ' + getBatteryClass(batt);
+            }
 
             const st = String(state.participant.status || 'AVAILABLE').toUpperCase();
             $('btnStatusAvailable').classList.toggle('active', st === 'AVAILABLE');
@@ -465,6 +672,7 @@
             submitBtn.textContent = '🚀 确认上线，开始接单';
         }
         updateWorkerStepper();
+        renderPrivacyPreview();
         drawMiniMap();
     }
 
@@ -632,6 +840,9 @@
                     if (txt) txt.textContent = '实时在线';
                     return;
                 }
+                if (ev.type === 'PRIVACY_CONFIG_UPDATED') {
+                    loadPrivacyConfig();
+                }
                 if (state.workerId) {
                     scheduleRefresh();
                 }
@@ -666,6 +877,35 @@
             if (!chip) return;
             chip.classList.toggle('selected');
         });
+
+        if ($('wNodeTypePicker')) {
+            $('wNodeTypePicker').addEventListener('click', (e) => {
+                const btn = e.target.closest('.nodetype-btn');
+                if (!btn) return;
+                selectNodeType(btn.dataset.nodeType);
+            });
+        }
+
+        if ($('btnWorkerRecharge')) {
+            $('btnWorkerRecharge').addEventListener('click', async () => {
+                if (!state.workerId) return;
+                const btn = $('btnWorkerRecharge');
+                btn.disabled = true;
+                try {
+                    const updated = await apiFetch('/api/v1/participants/' + encodeURIComponent(state.workerId) + '/recharge', {
+                        method: 'POST',
+                        body: { targetBattery: 100.0 }
+                    });
+                    state.participant = updated;
+                    renderProfileView();
+                    showToast('⚡ 充电完成，当前电量 ' + fmtNum(updated.batteryLevel != null ? updated.batteryLevel : 100, 0) + '%', 'success');
+                } catch (err) {
+                    showToast('充电失败: ' + err.message, 'error');
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        }
 
         $('wPosX').addEventListener('input', () => setSelectedCoords(Number($('wPosX').value || 0), state.posY));
         $('wPosY').addEventListener('input', () => setSelectedCoords(state.posX, Number($('wPosY').value || 0)));
@@ -721,11 +961,12 @@
                 if (state.workerId && state.participant) {
                     const updated = await apiFetch('/api/v1/participants/' + encodeURIComponent(state.workerId), {
                         method: 'PUT',
-                        body: { name: name, x: x, y: y, bidCost: bidCost, skills: skills }
+                        body: { name: name, x: x, y: y, bidCost: bidCost, skills: skills, nodeType: state.nodeType }
                     });
                     state.participant = updated;
                     state.editingProfile = false;
                     renderProfileView();
+                    await loadPrivacyConfig();
                     showToast('位置与档案已更新', 'success');
                 } else {
                     const created = await apiFetch('/api/v1/participants', {
@@ -738,6 +979,7 @@
                             reliability: 0.95,
                             bidCost: bidCost,
                             kind: 'HUMAN',
+                            nodeType: state.nodeType,
                             malicious: false
                         }
                     });
@@ -745,8 +987,8 @@
                     state.participant = created;
                     state.editingProfile = false;
                     localStorage.setItem(STORAGE_KEY_ID, created.id);
-                    showToast('上线成功！工人 ID: ' + created.id, 'success');
-                    await loadWorkerAssignments(true);
+                    showToast('上线成功！工人 ID: ' + created.id + ' (' + getNodeTypeMeta(created.nodeType).label + ')', 'success');
+                    await Promise.all([loadWorkerAssignments(true), loadPrivacyConfig()]);
                 }
             } catch (err) {
                 showToast('保存失败: ' + err.message, 'error');
@@ -915,13 +1157,15 @@
         bindEvents();
 
         const savedId = localStorage.getItem(STORAGE_KEY_ID);
+        selectNodeType('HUMAN');
         if (savedId) {
             state.workerId = savedId;
-            await loadWorkerAssignments(true);
+            await Promise.all([loadWorkerAssignments(true), loadPrivacyConfig()]);
         } else {
             renderProfileView();
             renderInbox();
             renderCredibility();
+            await loadPrivacyConfig();
         }
         connectSse();
     }

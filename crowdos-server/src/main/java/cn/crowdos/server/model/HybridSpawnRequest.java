@@ -27,6 +27,7 @@ public class HybridSpawnRequest {
     private Double maliciousRatio = Double.valueOf(0.15);
     private Double minReliability = Double.valueOf(0.7);
     private Double maxReliability = Double.valueOf(0.98);
+    private String nodeType;
 
     public HybridSpawnRequest() {
     }
@@ -69,5 +70,13 @@ public class HybridSpawnRequest {
 
     public void setMaxReliability(Double maxReliability) {
         this.maxReliability = maxReliability;
+    }
+
+    public String getNodeType() {
+        return nodeType;
+    }
+
+    public void setNodeType(String nodeType) {
+        this.nodeType = nodeType;
     }
 }

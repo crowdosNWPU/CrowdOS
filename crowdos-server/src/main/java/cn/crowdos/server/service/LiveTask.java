@@ -19,7 +19,9 @@ import cn.crowdos.kernel.constraint.BudgetConstraint;
 import cn.crowdos.kernel.constraint.Constraint;
 import cn.crowdos.kernel.constraint.Coordinate;
 import cn.crowdos.kernel.constraint.DependenceConstraint;
+import cn.crowdos.kernel.constraint.HeterogeneousNodeConstraint;
 import cn.crowdos.kernel.constraint.InvalidConstraintException;
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.kernel.constraint.POIConstraint;
 import cn.crowdos.kernel.constraint.PrivacyLocationConstraint;
 import cn.crowdos.kernel.constraint.ReliabilityThresholdConstraint;
@@ -66,6 +68,12 @@ public class LiveTask extends SimpleTask {
     private final int minSubmissions;
     private final Double trueValue;
     private final long createdAt;
+    private final List<String> allowedNodeTypes;
+    private final Double minBatteryLevel;
+    private final Double minSpeed;
+    private final Double minSensingRadius;
+    private final Double minPayloadCapacity;
+    private final Double requiredRange;
 
     private String liveStatus;
     private final List<String> assignedParticipantIds = new ArrayList<>();
@@ -91,8 +99,62 @@ public class LiveTask extends SimpleTask {
             int minSubmissions,
             Double trueValue,
             long createdAt) {
+        this(
+                id,
+                title,
+                description,
+                x,
+                y,
+                radius,
+                taskType,
+                liveStatus,
+                requiredSkills,
+                minReliability,
+                maxBudget,
+                rewardPool,
+                dependencyTaskIds,
+                predecessorTasks,
+                minSubmissions,
+                trueValue,
+                createdAt,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
+    public LiveTask(
+            String id,
+            String title,
+            String description,
+            double x,
+            double y,
+            double radius,
+            String taskType,
+            String liveStatus,
+            List<String> requiredSkills,
+            Double minReliability,
+            Double maxBudget,
+            double rewardPool,
+            List<String> dependencyTaskIds,
+            List<Task> predecessorTasks,
+            int minSubmissions,
+            Double trueValue,
+            long createdAt,
+            List<String> allowedNodeTypes,
+            Double minBatteryLevel,
+            Double minSpeed,
+            Double minSensingRadius,
+            Double minPayloadCapacity,
+            Double requiredRange) {
         super(
-                buildConstraints(x, y, radius, requiredSkills, minReliability, maxBudget, predecessorTasks, createdAt),
+                buildConstraints(
+                        x, y, radius, requiredSkills, minReliability, maxBudget, predecessorTasks, createdAt,
+                        allowedNodeTypes, minBatteryLevel, minSpeed, minSensingRadius, minPayloadCapacity, requiredRange
+                ),
                 TaskDistributionType.ASSIGNMENT
         );
         if (id == null || id.trim().isEmpty()) {
@@ -112,6 +174,17 @@ public class LiveTask extends SimpleTask {
         this.minSubmissions = Math.max(1, minSubmissions);
         this.trueValue = trueValue;
         this.createdAt = createdAt > 0L ? createdAt : System.currentTimeMillis();
+        List<NodeType> parsedTypes = parseAllowedNodeTypes(allowedNodeTypes);
+        List<String> normalizedTypes = new ArrayList<>(parsedTypes.size());
+        for (NodeType nt : parsedTypes) {
+            normalizedTypes.add(nt.name());
+        }
+        this.allowedNodeTypes = Collections.unmodifiableList(normalizedTypes);
+        this.minBatteryLevel = minBatteryLevel;
+        this.minSpeed = minSpeed;
+        this.minSensingRadius = minSensingRadius;
+        this.minPayloadCapacity = minPayloadCapacity;
+        this.requiredRange = requiredRange;
         setLiveStatus(liveStatus);
     }
 
@@ -123,7 +196,13 @@ public class LiveTask extends SimpleTask {
             Double minReliability,
             Double maxBudget,
             List<Task> predecessorTasks,
-            long createdAt) {
+            long createdAt,
+            List<String> allowedNodeTypes,
+            Double minBatteryLevel,
+            Double minSpeed,
+            Double minSensingRadius,
+            Double minPayloadCapacity,
+            Double requiredRange) {
         if (!Double.isFinite(x) || !Double.isFinite(y)) {
             throw new IllegalArgumentException("Task coordinates must be finite");
         }
@@ -136,6 +215,25 @@ public class LiveTask extends SimpleTask {
         }
         if (maxBudget != null && (!Double.isFinite(maxBudget.doubleValue()) || maxBudget.doubleValue() < 0.0)) {
             throw new IllegalArgumentException("Task maxBudget must be finite and >= 0");
+        }
+        if (minBatteryLevel != null && (!Double.isFinite(minBatteryLevel.doubleValue())
+                || minBatteryLevel.doubleValue() < 0.0 || minBatteryLevel.doubleValue() > 100.0)) {
+            throw new IllegalArgumentException("Task minBatteryLevel must be within [0.0, 100.0]");
+        }
+        if (minSpeed != null && (!Double.isFinite(minSpeed.doubleValue()) || minSpeed.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException("Task minSpeed must be finite and >= 0");
+        }
+        if (minSensingRadius != null
+                && (!Double.isFinite(minSensingRadius.doubleValue()) || minSensingRadius.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException("Task minSensingRadius must be finite and >= 0");
+        }
+        if (minPayloadCapacity != null
+                && (!Double.isFinite(minPayloadCapacity.doubleValue()) || minPayloadCapacity.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException("Task minPayloadCapacity must be finite and >= 0");
+        }
+        if (requiredRange != null
+                && (!Double.isFinite(requiredRange.doubleValue()) || requiredRange.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException("Task requiredRange must be finite and >= 0");
         }
 
         List<Constraint> list = new ArrayList<>();
@@ -162,7 +260,37 @@ public class LiveTask extends SimpleTask {
         if (predecessorTasks != null && !predecessorTasks.isEmpty()) {
             list.add(new DependenceConstraint(new ArrayList<>(predecessorTasks)));
         }
+
+        List<NodeType> parsedNodeTypes = parseAllowedNodeTypes(allowedNodeTypes);
+        double minBatt = minBatteryLevel != null ? minBatteryLevel.doubleValue() : 0.0;
+        double minSpd = minSpeed != null ? minSpeed.doubleValue() : 0.0;
+        double minSens = minSensingRadius != null ? minSensingRadius.doubleValue() : 0.0;
+        double minPay = minPayloadCapacity != null ? minPayloadCapacity.doubleValue() : 0.0;
+        double reqRng = requiredRange != null ? requiredRange.doubleValue() : 0.0;
+        if (!parsedNodeTypes.isEmpty()
+                || minBatt > 0.0
+                || minSpd > 0.0
+                || minSens > 0.0
+                || minPay > 0.0
+                || reqRng > 0.0) {
+            list.add(new HeterogeneousNodeConstraint(
+                    parsedNodeTypes, minBatt, minSpd, minSens, minPay, reqRng
+            ));
+        }
         return list;
+    }
+
+    private static List<NodeType> parseAllowedNodeTypes(List<String> rawTypes) {
+        if (rawTypes == null || rawTypes.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<NodeType> unique = new LinkedHashSet<>();
+        for (String raw : rawTypes) {
+            if (raw != null && !raw.trim().isEmpty()) {
+                unique.add(NodeType.fromString(raw.trim()));
+            }
+        }
+        return new ArrayList<>(unique);
     }
 
     /**
@@ -201,6 +329,12 @@ public class LiveTask extends SimpleTask {
         view.setRewardAllocations(new LinkedHashMap<>(rewardAllocations));
         view.setTrueValue(trueValue);
         view.setCreatedAt(createdAt);
+        view.setAllowedNodeTypes(new ArrayList<>(allowedNodeTypes));
+        view.setMinBatteryLevel(minBatteryLevel);
+        view.setMinSpeed(minSpeed);
+        view.setMinSensingRadius(minSensingRadius);
+        view.setMinPayloadCapacity(minPayloadCapacity);
+        view.setRequiredRange(requiredRange);
         return view;
     }
 
@@ -282,6 +416,30 @@ public class LiveTask extends SimpleTask {
 
     public long getCreatedAt() {
         return createdAt;
+    }
+
+    public List<String> getAllowedNodeTypes() {
+        return allowedNodeTypes;
+    }
+
+    public Double getMinBatteryLevel() {
+        return minBatteryLevel;
+    }
+
+    public Double getMinSpeed() {
+        return minSpeed;
+    }
+
+    public Double getMinSensingRadius() {
+        return minSensingRadius;
+    }
+
+    public Double getMinPayloadCapacity() {
+        return minPayloadCapacity;
+    }
+
+    public Double getRequiredRange() {
+        return requiredRange;
     }
 
     public List<String> getAssignedParticipantIds() {

@@ -116,6 +116,11 @@ public class SweepConfig {
                         throw new IllegalArgumentException("BUDGET_SCALE value must be > 0, got: " + v);
                     }
                     break;
+                case PRIVACY_EPSILON:
+                    if (v <= 0.0) {
+                        throw new IllegalArgumentException("PRIVACY_EPSILON value must be > 0, got: " + v);
+                    }
+                    break;
                 default:
                     break;
             }
