@@ -50,7 +50,10 @@
         'HYBRID_STEP',
         'SYSTEM_RESET',
         'BENCHMARK_COMPLETED',
-        'PARAMETER_SWEEP_COMPLETED'
+        'PARAMETER_SWEEP_COMPLETED',
+        'PRIVACY_CONFIG_UPDATED',
+        'PARTICIPANT_RECHARGED',
+        'INCENTIVE_EVALUATED'
     ];
 
     const BENCHMARK_METRICS = {
@@ -149,7 +152,45 @@
         TIME_SLOTS: {
             values: '1, 2, 3, 4, 5',
             hint: '动态到达时间片数（扫描时覆盖基准时间片设置）'
+        },
+        PRIVACY_EPSILON: {
+            values: '0.1, 0.25, 0.5, 1.0, 2.0, 5.0',
+            hint: '地理差分隐私预算 ε（越小保护越强、扰动距离越大，理论 E[r] = 2/ε）'
         }
+    };
+
+    const NODE_TYPE_META = {
+        HUMAN: {
+            label: '行人',
+            icon: '🚶',
+            badgeCls: 'badge-info',
+            accent: '#34d399',
+            defaults: { maxRange: 60, speed: 15, sensingRadius: 12, energyPerDistance: 0.20, payloadCapacity: 2.0 }
+        },
+        UAV: {
+            label: '无人机',
+            icon: '🚁',
+            badgeCls: 'badge-uav',
+            accent: '#06b6d4',
+            defaults: { maxRange: 140, speed: 40, sensingRadius: 28, energyPerDistance: 0.85, payloadCapacity: 5.0 }
+        },
+        VEHICLE: {
+            label: '车载',
+            icon: '🚗',
+            badgeCls: 'badge-vehicle',
+            accent: '#f59e0b',
+            defaults: { maxRange: 250, speed: 30, sensingRadius: 20, energyPerDistance: 0.35, payloadCapacity: 50.0 }
+        }
+    };
+
+    const INCENTIVE_MECHANISM_ZH = {
+        StackelbergIncentive: 'Stackelberg 标价机制',
+        STACKELBERG_POSTED_PRICE: 'Stackelberg 标价机制',
+        OnlineDynamicBudget: '在线动态预算激励',
+        ONLINE_DYNAMIC_BUDGET: '在线动态预算激励',
+        PrivacyTruthfulAuction: '隐私真实拍卖 (Myerson)',
+        FirstPriceBaseline: '第一价格基线（非真实对照）',
+        FIRST_PRICE_BASELINE: '第一价格基线（非真实对照）'
     };
 
     const DEFAULT_SWEEP_ALGOS = [
@@ -183,6 +224,7 @@
         taskFilter: 'ALL',
         taskSearch: '',
         workerFilter: 'ALL',
+        workerNodeTypeFilter: 'ALL',
         selectedBenchAlgos: new Set(),
         benchmarkResponse: null,
         benchMetric: 'completionRate',
@@ -194,6 +236,20 @@
         selectedSweepAlgos: new Set(),
         sweepResponse: null,
         sweepMetric: 'completionRate',
+        incentiveResponse: null,
+        privacy: {
+            enabled: false,
+            epsilon: 0.5,
+            seed: 42,
+            expectedPerturbationDistance: 4.0,
+            meanPerturbationDistance: null,
+            maxPerturbationDistance: null,
+            overlays: [],
+            overlayMap: new Map(),
+            viewMode: 'both',
+            debounceTimer: null,
+            tradeoffResponse: null
+        },
         autoStepTimer: null,
         sse: null,
         sseConnected: false,
@@ -213,6 +269,7 @@
             pickedPoint: null,
             hoveredItem: null,
             showRadius: true,
+            showSensingRange: false,
             showDag: true,
             showEdges: true
         },
@@ -237,7 +294,9 @@
         OnlineMultiSkill: '在线多技能匹配',
         RobustTA: '抗爽约鲁棒调度',
         TaskMe: '移动轨迹感知',
-        PrivacyTruthfulAuction: '隐私保护拍卖'
+        PrivacyTruthfulAuction: '隐私保护拍卖',
+        HeteroCollab: '人-机-物异构协同',
+        StackelbergIncentive: 'Stackelberg博弈激励'
     };
 
     const EVENT_ZH_LABELS = {
@@ -261,8 +320,82 @@
         HYBRID_STEP: '模拟采集推进',
         SYSTEM_RESET: '清空重置',
         BENCHMARK_COMPLETED: '算法对比完成',
-        PARAMETER_SWEEP_COMPLETED: '参数敏感性扫描完成'
+        PARAMETER_SWEEP_COMPLETED: '参数敏感性扫描完成',
+        PRIVACY_CONFIG_UPDATED: '地理隐私配置更新',
+        PARTICIPANT_RECHARGED: '节点充电恢复',
+        INCENTIVE_EVALUATED: '博弈激励审计完成'
     };
+
+    function normalizeNodeType(nt) {
+        const s = String(nt || 'HUMAN').trim().toUpperCase();
+        if (s === 'UAV' || s === 'DRONE') return 'UAV';
+        if (s === 'VEHICLE' || s === 'CAR' || s === 'UGV') return 'VEHICLE';
+        return 'HUMAN';
+    }
+
+    function getNodeTypeMeta(nt) {
+        return NODE_TYPE_META[normalizeNodeType(nt)] || NODE_TYPE_META.HUMAN;
+    }
+
+    function getWorkerBattery(w) {
+        if (!w || w.batteryLevel == null || Number.isNaN(Number(w.batteryLevel))) {
+            return 100;
+        }
+        return Math.max(0, Math.min(100, Number(w.batteryLevel)));
+    }
+
+    function getBatteryColor(pct) {
+        if (pct > 50) return '#10b981';
+        if (pct >= 20) return '#f59e0b';
+        return '#ef4444';
+    }
+
+    function getBatteryClass(pct) {
+        if (pct > 50) return 'batt-high';
+        if (pct >= 20) return 'batt-mid';
+        return 'batt-low';
+    }
+
+    function getWorkerSensingRadius(w) {
+        const meta = getNodeTypeMeta(w && w.nodeType);
+        if (w && w.sensingRadius != null && Number.isFinite(Number(w.sensingRadius)) && Number(w.sensingRadius) > 0) {
+            return Number(w.sensingRadius);
+        }
+        return meta.defaults.sensingRadius;
+    }
+
+    function getWorkerEffectiveRange(w) {
+        const meta = getNodeTypeMeta(w && w.nodeType);
+        const maxRange = (w && w.maxRange != null && Number(w.maxRange) > 0) ? Number(w.maxRange) : meta.defaults.maxRange;
+        const epd = (w && w.energyPerDistance != null && Number(w.energyPerDistance) >= 0) ? Number(w.energyPerDistance) : meta.defaults.energyPerDistance;
+        const batt = getWorkerBattery(w);
+        if (epd <= 0) return maxRange;
+        return Math.min(maxRange, batt / epd);
+    }
+
+    function getWorkerPerturbed(w) {
+        if (!state.privacy.enabled || !w) {
+            return null;
+        }
+        if (w.perturbedX != null && w.perturbedY != null && Number.isFinite(Number(w.perturbedX)) && Number.isFinite(Number(w.perturbedY))) {
+            const px = Number(w.perturbedX);
+            const py = Number(w.perturbedY);
+            const dist = w.perturbationDistance != null && Number.isFinite(Number(w.perturbationDistance))
+                ? Number(w.perturbationDistance)
+                : Math.hypot(px - Number(w.x || 0), py - Number(w.y || 0));
+            return { px, py, dist };
+        }
+        const ov = state.privacy.overlayMap.get(w.id);
+        if (ov && ov.perturbedX != null && ov.perturbedY != null && Number.isFinite(Number(ov.perturbedX)) && Number.isFinite(Number(ov.perturbedY))) {
+            const px = Number(ov.perturbedX);
+            const py = Number(ov.perturbedY);
+            const dist = ov.perturbationDistance != null && Number.isFinite(Number(ov.perturbationDistance))
+                ? Number(ov.perturbationDistance)
+                : Math.hypot(px - Number(w.x || 0), py - Number(w.y || 0));
+            return { px, py, dist };
+        }
+        return null;
+    }
 
     function formatTaskStatusZh(status) {
         const s = String(status || 'READY').toUpperCase();
@@ -639,12 +772,16 @@
     function renderAlgorithmSelect() {
         const builtInGroup = $('algoGroupBuiltin');
         const paperGroup = $('algoGroupPaper');
+        const extGroup = $('algoGroupExt');
         const select = $('algoSelect');
         if (!builtInGroup || !paperGroup || !select) {
             return;
         }
         builtInGroup.innerHTML = '';
         paperGroup.innerHTML = '';
+        if (extGroup) {
+            extGroup.innerHTML = '';
+        }
 
         state.algorithms.forEach((entry) => {
             const opt = document.createElement('option');
@@ -654,15 +791,42 @@
                 ? ' [' + entry.venue + (entry.year ? ' ' + entry.year : '') + ']'
                 : '';
             opt.textContent = entry.name + zhHint + tag;
-            if (entry.builtIn && !entry.hasPaperReference) {
-                builtInGroup.appendChild(opt);
-            } else {
+            if (entry.hasPaperReference) {
                 paperGroup.appendChild(opt);
+            } else if (!entry.builtIn && extGroup) {
+                extGroup.appendChild(opt);
+            } else {
+                builtInGroup.appendChild(opt);
             }
         });
 
+        if (extGroup) {
+            extGroup.hidden = extGroup.children.length === 0;
+        }
+
         if (state.activeAlgorithm) {
             select.value = state.activeAlgorithm;
+        }
+
+        // Sync tradeoff modal algorithm selector
+        const tradeoffSel = $('tradeoffAlgorithmSelect');
+        if (tradeoffSel && state.algorithms.length > 0) {
+            const prev = tradeoffSel.value;
+            tradeoffSel.innerHTML = '';
+            state.algorithms.forEach((entry) => {
+                const opt = document.createElement('option');
+                opt.value = entry.name;
+                const zhHint = ALGO_ZH_HINTS[entry.name] ? (' · ' + ALGO_ZH_HINTS[entry.name]) : '';
+                opt.textContent = entry.name + zhHint;
+                tradeoffSel.appendChild(opt);
+            });
+            if (prev && state.algorithmMap.has(prev)) {
+                tradeoffSel.value = prev;
+            } else if (state.algorithmMap.has('HeteroCollab')) {
+                tradeoffSel.value = 'HeteroCollab';
+            } else {
+                tradeoffSel.value = state.activeAlgorithm || state.algorithms[0].name;
+            }
         }
     }
 
@@ -673,9 +837,10 @@
             : null;
 
         const hasPaper = Boolean((entry && entry.hasPaperReference) || (meta && meta.hasPaperReference));
+        const isSpiExtension = !hasPaper && Boolean(entry && !entry.builtIn);
         const venue = (entry && entry.venue) || (meta && meta.venue) || '';
         const year = (entry && entry.year) || (meta && meta.year) || 0;
-        const category = (entry && entry.category) || (meta && meta.category) || (hasPaper ? 'NWPU Paper' : 'Built-in Baseline');
+        const category = (entry && entry.category) || (meta && meta.category) || (hasPaper ? 'NWPU Paper' : (isSpiExtension ? 'SPI Extension' : 'Built-in Baseline'));
         const paperTitle = (entry && entry.paperTitle) || (meta && meta.paperTitle) || '';
         const authors = (entry && entry.authors) || (meta && meta.authors) || '';
         const summary = (entry && entry.summary) || (meta && meta.summary) || '';
@@ -684,10 +849,10 @@
         const pill = $('paperVenuePill');
         const catTag = $('paperCategoryTag');
         if (pill) {
-            pill.className = 'paper-pill ' + (hasPaper ? 'paper' : 'baseline');
+            pill.className = 'paper-pill ' + (hasPaper ? 'paper' : (isSpiExtension ? 'extension' : 'baseline'));
             pill.textContent = hasPaper
                 ? ('📄 ' + (venue || '顶刊论文') + (year > 0 ? ' ' + year : ''))
-                : '内置基准';
+                : (isSpiExtension ? '🧩 SPI 扩展' : '内置基准');
         }
         if (catTag) {
             catTag.textContent = category;
@@ -701,19 +866,21 @@
         const popConstraints = $('popConstraints');
 
         if (popVenue) {
-            popVenue.textContent = hasPaper ? (venue || 'NWPU Top-Venue') : 'Built-in Baseline';
+            popVenue.textContent = hasPaper ? (venue || 'NWPU Top-Venue') : (isSpiExtension ? 'CrowdOS SPI Extension' : 'Built-in Baseline');
         }
         if (popYear) {
             popYear.textContent = year > 0 ? (year + ' · ' + category) : category;
         }
         if (popTitle) {
-            popTitle.textContent = paperTitle || (state.activeAlgorithm + ' — CrowdOS 内置调度算法');
+            popTitle.textContent = paperTitle || (state.activeAlgorithm + (isSpiExtension ? ' — CrowdOS M5 扩展算法' : ' — CrowdOS 内置调度算法'));
         }
         if (popAuthors) {
-            popAuthors.textContent = authors ? ('Authors: ' + authors) : 'CrowdOS Kernel Built-in Scheduler';
+            popAuthors.textContent = authors ? ('Authors: ' + authors) : (isSpiExtension ? 'CrowdOS SPI Heterogeneous / Incentive Extension' : 'CrowdOS Kernel Built-in Scheduler');
         }
         if (popSummary) {
-            popSummary.textContent = summary || '内置经典群智感知任务分配基线算法，适用于通用对照评测。';
+            popSummary.textContent = summary || (isSpiExtension
+                ? 'CrowdOS Milestone 5 扩展算法，支持人-机-物异构能耗约束与博弈论激励机制。'
+                : '内置经典群智感知任务分配基线算法，适用于通用对照评测。');
         }
         if (popConstraints) {
             popConstraints.innerHTML = constraints.map((c) =>
@@ -800,6 +967,23 @@
             const sorted = state.snapshot.recentEvents.slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
             sorted.forEach((ev) => ingestEvent(ev, false));
             renderEvents();
+        }
+
+        // Keep Geo-DP measured stats synced with latest snapshot participants
+        if (state.privacy.enabled) {
+            if (state.snapshot.participants.length === 0) {
+                state.privacy.overlayMap.clear();
+                state.privacy.meanPerturbationDistance = null;
+            } else {
+                const dists = state.snapshot.participants
+                    .map((w) => getWorkerPerturbed(w))
+                    .filter(Boolean)
+                    .map((p) => p.dist);
+                if (dists.length > 0) {
+                    state.privacy.meanPerturbationDistance = dists.reduce((a, b) => a + b, 0) / dists.length;
+                }
+            }
+            renderPrivacyToolbarUi();
         }
 
         renderHealthKpis();
@@ -1074,6 +1258,9 @@
                 const added = ingestEvent(payload, true);
                 if (added && payload.type !== 'connected' && payload.type !== 'CONNECTED') {
                     scheduleSnapshotRefresh();
+                    if (String(payload.type || '').toUpperCase() === 'PRIVACY_CONFIG_UPDATED') {
+                        loadPrivacyConfig();
+                    }
                 }
             };
 
@@ -1136,10 +1323,10 @@
 
     function eventCardAccentClass(type) {
         const t = String(type || '').toUpperCase();
-        if (t.includes('TRO') || t.includes('QUALITY') || t.includes('REWARD')) return 'ev-tro';
-        if (t.includes('STEP') || t.includes('DISPATCH') || t.includes('ASSIGN')) return 'ev-purple';
+        if (t.includes('TRO') || t.includes('QUALITY') || t.includes('REWARD') || t.includes('RECHARG')) return 'ev-tro';
+        if (t.includes('STEP') || t.includes('DISPATCH') || t.includes('ASSIGN') || t.includes('PRIVACY')) return 'ev-purple';
         if (t.includes('DELETE') || t.includes('RESET')) return 'ev-danger';
-        if (t.includes('ALGO') || t.includes('SENSOR')) return 'ev-warn';
+        if (t.includes('ALGO') || t.includes('SENSOR') || t.includes('INCENTIVE')) return 'ev-warn';
         return '';
     }
 
@@ -1175,6 +1362,297 @@
                 '</div>'
             );
         }).join('');
+    }
+
+    /* ================= Geo-Indistinguishability (Geo-DP) Config & Tradeoff ================= */
+    function renderPrivacyToolbarUi() {
+        const chk = $('chkPrivacyEnabled');
+        const slider = $('privacyEpsilonSlider');
+        const epsBadge = $('privacyEpsilonBadge');
+        const erBadge = $('privacyExpectedDistBadge');
+        const meanBadge = $('privacyMeasuredDistBadge');
+        const bar = $('geoDpToolbar');
+
+        const eps = Math.max(0.05, Math.min(5.0, Number(state.privacy.epsilon || 0.5)));
+        const er = state.privacy.expectedPerturbationDistance != null && Number.isFinite(Number(state.privacy.expectedPerturbationDistance))
+            ? Number(state.privacy.expectedPerturbationDistance)
+            : (2.0 / eps);
+
+        if (chk) chk.checked = Boolean(state.privacy.enabled);
+        if (slider && document.activeElement !== slider) {
+            slider.value = eps.toFixed(2);
+        }
+        if (epsBadge) epsBadge.textContent = 'ε = ' + eps.toFixed(2);
+        if (erBadge) erBadge.textContent = 'E[r] = ' + er.toFixed(2);
+        if (bar) bar.classList.toggle('is-active', Boolean(state.privacy.enabled));
+
+        if (meanBadge) {
+            let meanDist = state.privacy.meanPerturbationDistance;
+            if ((meanDist == null || !Number.isFinite(Number(meanDist))) && state.privacy.enabled) {
+                const dists = state.snapshot.participants
+                    .map((w) => getWorkerPerturbed(w))
+                    .filter(Boolean)
+                    .map((p) => p.dist);
+                if (dists.length > 0) {
+                    meanDist = dists.reduce((a, b) => a + b, 0) / dists.length;
+                }
+            }
+            if (state.privacy.enabled && meanDist != null && Number.isFinite(Number(meanDist)) && meanDist > 0) {
+                meanBadge.textContent = '实测 Δd̄ = ' + Number(meanDist).toFixed(2);
+                meanBadge.classList.remove('hidden');
+            } else {
+                meanBadge.classList.add('hidden');
+            }
+        }
+    }
+
+    function applyPrivacyConfig(cfg) {
+        if (!cfg || typeof cfg !== 'object') return;
+        state.privacy.enabled = Boolean(cfg.enabled);
+        if (cfg.epsilon != null && Number.isFinite(Number(cfg.epsilon)) && Number(cfg.epsilon) > 0) {
+            state.privacy.epsilon = Number(cfg.epsilon);
+        }
+        if (cfg.seed != null && Number.isFinite(Number(cfg.seed))) {
+            state.privacy.seed = Number(cfg.seed);
+        }
+        state.privacy.expectedPerturbationDistance = cfg.expectedPerturbationDistance != null
+            ? Number(cfg.expectedPerturbationDistance)
+            : (2.0 / state.privacy.epsilon);
+        state.privacy.meanPerturbationDistance = cfg.meanPerturbationDistance != null
+            ? Number(cfg.meanPerturbationDistance)
+            : null;
+        state.privacy.maxPerturbationDistance = cfg.maxPerturbationDistance != null
+            ? Number(cfg.maxPerturbationDistance)
+            : null;
+        state.privacy.overlays = Array.isArray(cfg.overlays) ? cfg.overlays : [];
+        state.privacy.overlayMap.clear();
+        state.privacy.overlays.forEach((ov) => {
+            if (ov && ov.participantId) {
+                state.privacy.overlayMap.set(ov.participantId, ov);
+            }
+        });
+
+        // Patch snapshot participants in place so map & cards respond without flicker
+        state.snapshot.participants.forEach((w) => {
+            if (!state.privacy.enabled) {
+                w.perturbedX = null;
+                w.perturbedY = null;
+                w.perturbationDistance = null;
+            } else {
+                const ov = state.privacy.overlayMap.get(w.id);
+                if (ov) {
+                    w.perturbedX = ov.perturbedX;
+                    w.perturbedY = ov.perturbedY;
+                    w.perturbationDistance = ov.perturbationDistance;
+                }
+            }
+        });
+
+        renderPrivacyToolbarUi();
+        renderWorkersAndLeaderboard();
+        renderCanvas();
+        if (state.viewMode === 'map' && state.leaflet.loaded) {
+            renderLeafletMarkers();
+        }
+    }
+
+    async function loadPrivacyConfig() {
+        try {
+            const cfg = await apiFetch('/api/v1/privacy/config');
+            applyPrivacyConfig(cfg);
+        } catch (_err) {
+            renderPrivacyToolbarUi();
+        }
+    }
+
+    async function updatePrivacyConfig(enabled, epsilon, notify) {
+        const eps = Math.max(0.05, Math.min(5.0, Number(epsilon || 0.5)));
+        try {
+            const resp = await apiFetch('/api/v1/privacy/config', {
+                method: 'PUT',
+                body: {
+                    enabled: Boolean(enabled),
+                    epsilon: Number(eps.toFixed(2)),
+                    seed: state.privacy.seed
+                }
+            });
+            applyPrivacyConfig(resp);
+            scheduleSnapshotRefresh();
+            if (notify) {
+                showToast(
+                    resp.enabled
+                        ? ('已开启 Geo-DP 位置隐私保护（ε=' + Number(resp.epsilon).toFixed(2) + '，理论 E[r]=' + fmtNum(resp.expectedPerturbationDistance, 2) + '）')
+                        : '已关闭 Geo-DP 位置隐私保护',
+                    resp.enabled ? 'success' : 'info'
+                );
+            }
+        } catch (err) {
+            showToast('更新 Geo-DP 隐私配置失败: ' + err.message, 'error');
+            renderPrivacyToolbarUi();
+        }
+    }
+
+    function schedulePrivacyEpsilonSave() {
+        if (state.privacy.debounceTimer) {
+            clearTimeout(state.privacy.debounceTimer);
+        }
+        state.privacy.debounceTimer = setTimeout(() => {
+            state.privacy.debounceTimer = null;
+            updatePrivacyConfig(state.privacy.enabled, state.privacy.epsilon, false);
+        }, 220);
+    }
+
+    function openPrivacyTradeoffModal() {
+        const modal = $('privacyTradeoffModalBackdrop');
+        if (modal) modal.classList.remove('hidden');
+    }
+
+    function closePrivacyTradeoffModal() {
+        const modal = $('privacyTradeoffModalBackdrop');
+        if (modal) modal.classList.add('hidden');
+    }
+
+    function formatTravelOverheadCell(val, isMultiplierRatio) {
+        if (val == null || Number.isNaN(Number(val))) return '—';
+        const num = Number(val);
+        if (isMultiplierRatio) {
+            const deltaPct = (num - 1) * 100;
+            return num.toFixed(2) + '× (' + (deltaPct >= 0 ? '+' : '') + deltaPct.toFixed(1) + '%)';
+        }
+        const pct = num * 100;
+        return (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+    }
+
+    function buildFallbackTradeoffSvg(points) {
+        if (!Array.isArray(points) || points.length === 0) return '';
+        const w = 640;
+        const h = 240;
+        const padL = 56;
+        const padR = 56;
+        const padT = 28;
+        const padB = 38;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const maxPert = Math.max(...points.map((p) => Number(p.meanPerturbationDistance || 0)), 1);
+        const maxDist = Math.max(...points.map((p) => Number(p.totalTravelDistance || 0)), 1);
+
+        const xPos = (i) => padL + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+        const yPert = (v) => padT + plotH - (Number(v || 0) / maxPert) * plotH;
+        const yDist = (v) => padT + plotH - (Number(v || 0) / maxDist) * plotH;
+
+        const pertLine = points.map((p, i) => xPos(i).toFixed(1) + ',' + yPert(p.meanPerturbationDistance).toFixed(1)).join(' ');
+        const distLine = points.map((p, i) => xPos(i).toFixed(1) + ',' + yDist(p.totalTravelDistance).toFixed(1)).join(' ');
+
+        let body = '<rect x="0" y="0" width="' + w + '" height="' + h + '" fill="#ffffff"/>' +
+            '<text x="' + padL + '" y="18" font-size="12" font-weight="700" fill="#0f172a">Geo-DP Privacy-Utility Tradeoff (Perturbation vs Travel Distance)</text>' +
+            '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="#94a3b8"/>' +
+            '<polyline fill="none" stroke="#9333ea" stroke-width="2.4" points="' + pertLine + '"/>' +
+            '<polyline fill="none" stroke="#0284c7" stroke-width="2.4" stroke-dasharray="5 3" points="' + distLine + '"/>';
+
+        points.forEach((p, i) => {
+            const x = xPos(i);
+            body += '<circle cx="' + x.toFixed(1) + '" cy="' + yPert(p.meanPerturbationDistance).toFixed(1) + '" r="4" fill="#9333ea"/>';
+            body += '<rect x="' + (x - 3.5).toFixed(1) + '" y="' + (yDist(p.totalTravelDistance) - 3.5).toFixed(1) + '" width="7" height="7" fill="#0284c7"/>';
+            body += '<text x="' + x.toFixed(1) + '" y="' + (h - 14) + '" text-anchor="middle" font-size="11" fill="#334155">ε=' + escapeHtml(p.epsilon) + '</text>';
+        });
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '">' + body + '</svg>';
+    }
+
+    function renderPrivacyTradeoffResults(resp) {
+        const meta = $('tradeoffMetaInfo');
+        const chartBox = $('tradeoffSvgChart');
+        const tbody = $('tradeoffTableBody');
+        if (!resp) return;
+
+        const points = Array.isArray(resp.points) ? resp.points : [];
+        if (meta) {
+            meta.textContent = '算法: ' + (resp.algorithm || 'HeteroCollab') +
+                ' · 场景: ' + (resp.preset || 'HETERO_COLLAB') +
+                ' · 种子: ' + (resp.seed != null ? resp.seed : 42) +
+                ' (' + (resp.seedsPerPoint || 2) + ' 种子/点) · 共 ' + points.length + ' 梯度';
+        }
+
+        const svgStr = (resp.svg && String(resp.svg).trim()) ? resp.svg : buildFallbackTradeoffSvg(points);
+        mountSvgSafely(chartBox, svgStr, '暂无隐私-效用权衡曲线 SVG。');
+
+        if (!tbody) return;
+        if (points.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:14px">未返回采样点数据</td></tr>';
+            return;
+        }
+
+        // Detect whether travelOverheadRatio is ratio (d/d0 ~ 1.0 at large epsilon) or relative delta ((d-d0)/d0 ~ 0.0)
+        const ratios = points.map((p) => Number(p.travelOverheadRatio)).filter((n) => Number.isFinite(n));
+        const maxEpsPoint = points.reduce((best, p) => (!best || Number(p.epsilon) > Number(best.epsilon) ? p : best), null);
+        const maxEpsRatio = maxEpsPoint ? Number(maxEpsPoint.travelOverheadRatio) : NaN;
+        const isMultiplierRatio = ratios.length > 0 && Math.min(...ratios) >= 0.8 && Number.isFinite(maxEpsRatio) && Math.abs(maxEpsRatio - 1.0) < 0.25;
+
+        tbody.innerHTML = points.map((pt) => {
+            const eps = Number(pt.epsilon);
+            const theo = pt.theoreticalMeanPerturbation != null ? Number(pt.theoreticalMeanPerturbation) : (eps > 0 ? 2.0 / eps : null);
+            const compPct = pt.completionRate != null ? (Number(pt.completionRate) * 100).toFixed(1) + '%' : '—';
+            return (
+                '<tr>' +
+                '  <td class="mono"><strong>' + fmtNum(eps, 2) + '</strong></td>' +
+                '  <td class="mono">' + fmtNum(theo, 2) + '</td>' +
+                '  <td class="mono">' + fmtNum(pt.meanPerturbationDistance, 2) + '</td>' +
+                '  <td class="mono">' + escapeHtml(compPct) + '</td>' +
+                '  <td class="mono">' + fmtNum(pt.totalTravelDistance, 2) + '</td>' +
+                '  <td class="mono">' + escapeHtml(formatTravelOverheadCell(pt.travelOverheadRatio, isMultiplierRatio)) + '</td>' +
+                '</tr>'
+            );
+        }).join('');
+    }
+
+    async function runPrivacyTradeoff() {
+        openPrivacyTradeoffModal();
+        const btn = $('btnRerunPrivacyTradeoff');
+        const chartBox = $('tradeoffSvgChart');
+        const tbody = $('tradeoffTableBody');
+        const origText = btn ? btn.textContent : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = '⏳ 计算中...';
+        }
+        if (chartBox) {
+            chartBox.innerHTML = '<div class="empty-state">⏳ 正在扫描 6 组 ε 梯度并计算隐私-效用权衡曲线...</div>';
+        }
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:14px">计算中，请稍候...</td></tr>';
+        }
+
+        const algorithm = ($('tradeoffAlgorithmSelect') && $('tradeoffAlgorithmSelect').value) || 'HeteroCollab';
+        const preset = ($('tradeoffPresetSelect') && $('tradeoffPresetSelect').value) || 'HETERO_COLLAB';
+        const seedsPerPoint = Math.max(1, Math.min(5, Number(($('tradeoffSeedsInput') && $('tradeoffSeedsInput').value) || 2)));
+
+        try {
+            const resp = await apiFetch('/api/v1/privacy/tradeoff', {
+                method: 'POST',
+                body: {
+                    epsilons: [0.1, 0.25, 0.5, 1.0, 2.0, 5.0],
+                    algorithm: algorithm,
+                    preset: preset,
+                    seed: 42,
+                    seedsPerPoint: seedsPerPoint
+                }
+            });
+            state.privacy.tradeoffResponse = resp;
+            renderPrivacyTradeoffResults(resp);
+            showToast('Geo-DP 隐私-效用权衡曲线计算完成', 'success');
+        } catch (err) {
+            if (chartBox) {
+                chartBox.innerHTML = '<div class="empty-state">运行失败: ' + escapeHtml(err.message) + '</div>';
+            }
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:14px">' + escapeHtml(err.message) + '</td></tr>';
+            }
+            showToast('计算隐私-效用曲线失败: ' + err.message, 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = origText;
+            }
+        }
     }
 
     /* ================= 2D High-DPI Spatial Canvas ================= */
@@ -1262,6 +1740,206 @@
         ctx.lineTo(endX - headLen * Math.cos(angle + Math.PI / 6), endY - headLen * Math.sin(angle + Math.PI / 6));
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
+    }
+
+    function drawWorkerBatteryBar(ctx, cx, topY, batteryPct, isDark) {
+        const barW = 22;
+        const barH = 4;
+        const bx = cx - barW / 2;
+        const ratio = Math.max(0, Math.min(1, batteryPct / 100));
+        ctx.save();
+        ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+        ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.55)' : 'rgba(15, 23, 42, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.fillRect(bx, topY, barW, barH);
+        ctx.fillStyle = getBatteryColor(batteryPct);
+        ctx.fillRect(bx + 0.5, topY + 0.5, Math.max(0, (barW - 1) * ratio), barH - 1);
+        ctx.strokeRect(bx, topY, barW, barH);
+        ctx.restore();
+    }
+
+    function drawNodeTypeIcon(ctx, cx, cy, w, isHover, isGhost, isDark) {
+        const nt = normalizeNodeType(w.nodeType);
+        const isHumanKind = String(w.kind || '').toUpperCase() === 'HUMAN';
+        const outlineCol = isDark ? '#0f172a' : '#ffffff';
+
+        ctx.save();
+        if (isGhost) {
+            ctx.globalAlpha = 0.62;
+        } else if (getWorkerBattery(w) <= 0.1 || String(w.status || '').toUpperCase() === 'DISABLED') {
+            ctx.globalAlpha = 0.55;
+        }
+
+        // Real human worker outer golden ring
+        if (isHumanKind && !isGhost) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, isHover ? 15 : 13, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.20)';
+            ctx.fill();
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+        }
+
+        // Malicious outer dashed warning ring
+        if (w.malicious && !isGhost) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, isHover ? 14 : 12, 0, Math.PI * 2);
+            ctx.strokeStyle = '#fb7185';
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([3, 2]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        if (nt === 'UAV') {
+            // 4-rotor quadcopter diamond (cyan/sky accent)
+            const fillCol = isGhost ? '#c084fc' : (w.malicious ? '#fb7185' : '#06b6d4');
+            const rotorCol = isGhost ? '#c084fc' : (w.malicious ? '#fda4af' : '#38bdf8');
+            const arm = isHover ? 9.5 : 8;
+            const rotorR = isHover ? 3.4 : 2.9;
+            const bodyR = isHover ? 6.5 : 5.4;
+
+            ctx.strokeStyle = rotorCol;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(cx - arm, cy - arm);
+            ctx.lineTo(cx + arm, cy + arm);
+            ctx.moveTo(cx + arm, cy - arm);
+            ctx.lineTo(cx - arm, cy + arm);
+            ctx.stroke();
+
+            const corners = [
+                [cx - arm, cy - arm],
+                [cx + arm, cy - arm],
+                [cx - arm, cy + arm],
+                [cx + arm, cy + arm]
+            ];
+            corners.forEach(([rx, ry]) => {
+                ctx.beginPath();
+                ctx.arc(rx, ry, rotorR, 0, Math.PI * 2);
+                ctx.fillStyle = isDark ? 'rgba(6, 182, 212, 0.28)' : 'rgba(6, 182, 212, 0.20)';
+                ctx.fill();
+                ctx.strokeStyle = rotorCol;
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+            });
+
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - bodyR);
+            ctx.lineTo(cx + bodyR, cy);
+            ctx.lineTo(cx, cy + bodyR);
+            ctx.lineTo(cx - bodyR, cy);
+            ctx.closePath();
+            ctx.fillStyle = fillCol;
+            ctx.fill();
+            ctx.strokeStyle = outlineCol;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+        } else if (nt === 'VEHICLE') {
+            // Rounded vehicle chassis (amber/orange accent)
+            const fillCol = isGhost ? '#c084fc' : (w.malicious ? '#fb7185' : '#f59e0b');
+            const bw = isHover ? 19 : 16;
+            const bh = isHover ? 11.5 : 9.8;
+            const x0 = cx - bw / 2;
+            const y0 = cy - bh / 2;
+
+            // Wheels
+            ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
+            ctx.fillRect(x0 + 2, y0 - 1.8, 4, 2);
+            ctx.fillRect(x0 + bw - 6, y0 - 1.8, 4, 2);
+            ctx.fillRect(x0 + 2, y0 + bh - 0.2, 4, 2);
+            ctx.fillRect(x0 + bw - 6, y0 + bh - 0.2, 4, 2);
+
+            // Chassis body
+            ctx.beginPath();
+            if (ctx.roundRect) {
+                ctx.roundRect(x0, y0, bw, bh, 3.2);
+            } else {
+                ctx.rect(x0, y0, bw, bh);
+            }
+            ctx.fillStyle = fillCol;
+            ctx.fill();
+            ctx.strokeStyle = outlineCol;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Windshield highlight
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.fillRect(cx + 1.5, y0 + 2.2, 3.2, bh - 4.4);
+        } else if (isHumanKind && !isGhost) {
+            drawStar(ctx, cx, cy, 5, isHover ? 10 : 8.5, 4);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+        } else {
+            const col = isGhost ? '#c084fc' : (w.malicious ? '#fb7185' : getReliabilityColor(w.reliability || 0.8));
+            ctx.beginPath();
+            ctx.arc(cx, cy, isHover ? 8.5 : 7, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.strokeStyle = outlineCol;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+        }
+
+        if (w.malicious && !isGhost) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 9.5px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('!', cx, cy + 0.5);
+        }
+
+        ctx.restore();
+    }
+
+    function drawGeoDpVectorAndGhost(ctx, truePt, pertPt, dist, w, isHover, isDark) {
+        // Dashed displacement vector
+        ctx.save();
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(truePt.sx, truePt.sy);
+        ctx.lineTo(pertPt.sx, pertPt.sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Translucent privacy ring at perturbed location
+        ctx.beginPath();
+        ctx.arc(pertPt.sx, pertPt.sy, isHover ? 14 : 11.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Ghost marker at perturbed location
+        drawNodeTypeIcon(ctx, pertPt.sx, pertPt.sy, w, isHover, true, isDark);
+
+        // Δd annotation pill
+        const mx = (truePt.sx + pertPt.sx) / 2;
+        const my = (truePt.sy + pertPt.sy) / 2;
+        const label = 'Δd=' + fmtNum(dist, 1);
+        ctx.save();
+        ctx.font = '600 9.5px "JetBrains Mono", Consolas, monospace';
+        const tw = ctx.measureText(label).width + 7;
+        ctx.fillStyle = isDark ? 'rgba(30, 20, 56, 0.88)' : 'rgba(245, 243, 255, 0.94)';
+        ctx.fillRect(mx - tw / 2, my - 7.5, tw, 13.5);
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(mx - tw / 2, my - 7.5, tw, 13.5);
+        ctx.fillStyle = isDark ? '#d8b4fe' : '#6b21a8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, mx, my - 0.5);
         ctx.restore();
     }
 
@@ -1376,6 +2054,39 @@
             });
         }
 
+        // Layer 1b: Worker Sensing & Remaining Endurance Range Circles
+        if (state.canvas.showSensingRange) {
+            const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
+            state.snapshot.participants.forEach((w) => {
+                const pert = getWorkerPerturbed(w);
+                const rx = (pMode === 'perturbed' && pert) ? pert.px : w.x;
+                const ry = (pMode === 'perturbed' && pert) ? pert.py : w.y;
+                const pt = worldToScreen(rx, ry, tf);
+                const meta = getNodeTypeMeta(w.nodeType);
+                const sensingR = Math.max(6, getWorkerSensingRadius(w) * tf.scale);
+                const effRange = Math.min(120, getWorkerEffectiveRange(w)) * tf.scale;
+
+                ctx.save();
+                ctx.strokeStyle = meta.accent;
+                ctx.globalAlpha = 0.42;
+                ctx.lineWidth = 1.2;
+                ctx.setLineDash([5, 3]);
+                ctx.beginPath();
+                ctx.arc(pt.sx, pt.sy, sensingR, 0, Math.PI * 2);
+                ctx.stroke();
+
+                if (effRange > sensingR + 4) {
+                    ctx.globalAlpha = 0.16;
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([2, 5]);
+                    ctx.beginPath();
+                    ctx.arc(pt.sx, pt.sy, effRange, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            });
+        }
+
         // Layer 2: DAG Dependency Arrows
         if (state.canvas.showDag) {
             state.snapshot.tasks.forEach((t) => {
@@ -1392,11 +2103,15 @@
 
         // Layer 3: Assignment Edges (distance + auction payment)
         if (state.canvas.showEdges) {
+            const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
             state.snapshot.assignments.forEach((edge) => {
                 const t = tasksById.get(edge.taskId);
                 const w = workersById.get(edge.participantId);
                 if (!t || !w) return;
-                const pW = worldToScreen(w.x, w.y, tf);
+                const pert = getWorkerPerturbed(w);
+                const wx = (pMode === 'perturbed' && pert) ? pert.px : w.x;
+                const wy = (pMode === 'perturbed' && pert) ? pert.py : w.y;
+                const pW = worldToScreen(wx, wy, tf);
                 const pT = worldToScreen(t.x, t.y, tf);
 
                 ctx.save();
@@ -1456,7 +2171,8 @@
             ctx.restore();
         });
 
-        // Layer 5: Workers (Virtual first, Human on top)
+        // Layer 5: Heterogeneous Workers + Battery Bars + Geo-DP Overlay
+        const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
         const sortedWorkers = state.snapshot.participants.slice().sort((a, b) => {
             const ah = String(a.kind).toUpperCase() === 'HUMAN' ? 1 : 0;
             const bh = String(b.kind).toUpperCase() === 'HUMAN' ? 1 : 0;
@@ -1464,62 +2180,59 @@
         });
 
         sortedWorkers.forEach((w) => {
-            const pt = worldToScreen(w.x, w.y, tf);
+            const truePt = worldToScreen(w.x, w.y, tf);
             const isHuman = String(w.kind || '').toUpperCase() === 'HUMAN';
             const isHover = state.canvas.hoveredItem && state.canvas.hoveredItem.kind === 'worker' && state.canvas.hoveredItem.item.id === w.id;
+            const battPct = getWorkerBattery(w);
+            const pert = getWorkerPerturbed(w);
 
-            ctx.save();
-            if (isHuman) {
-                // Bright golden ring + star for real human workers
+            if (pMode === 'perturbed' && pert) {
+                const pertPt = worldToScreen(pert.px, pert.py, tf);
+                ctx.save();
                 ctx.beginPath();
-                ctx.arc(pt.sx, pt.sy, isHover ? 15 : 13, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+                ctx.arc(pertPt.sx, pertPt.sy, isHover ? 15 : 13, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
                 ctx.fill();
-                ctx.strokeStyle = '#fbbf24';
-                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#c084fc';
+                ctx.lineWidth = 1.4;
+                ctx.setLineDash([3, 2]);
                 ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
 
-                drawStar(ctx, pt.sx, pt.sy, 5, isHover ? 10 : 8.5, 4);
-                ctx.fillStyle = '#fbbf24';
-                ctx.fill();
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.2;
-                ctx.stroke();
+                drawNodeTypeIcon(ctx, pertPt.sx, pertPt.sy, w, isHover, false, isDark);
+                drawWorkerBatteryBar(ctx, pertPt.sx, pertPt.sy + 12, battPct, isDark);
 
-                ctx.font = '700 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+                ctx.save();
+                ctx.font = '600 9.5px "JetBrains Mono", Consolas, monospace';
+                ctx.fillStyle = isDark ? '#d8b4fe' : '#6b21a8';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillText('Δd=' + fmtNum(pert.dist, 1), pertPt.sx, pertPt.sy + 18);
+                ctx.restore();
+                return;
+            }
+
+            // In 'both' mode, draw Geo-DP displacement vector + perturbed ghost first
+            if (pMode === 'both' && pert) {
+                const pertPt = worldToScreen(pert.px, pert.py, tf);
+                drawGeoDpVectorAndGhost(ctx, truePt, pertPt, pert.dist, w, isHover, isDark);
+            }
+
+            // Real node icon + mini battery bar
+            drawNodeTypeIcon(ctx, truePt.sx, truePt.sy, w, isHover, false, isDark);
+            const battOffsetY = isHuman ? 14 : 11;
+            drawWorkerBatteryBar(ctx, truePt.sx, truePt.sy + battOffsetY, battPct, isDark);
+
+            if (isHuman) {
+                ctx.save();
+                ctx.font = '700 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
                 ctx.fillStyle = isDark ? '#fde68a' : '#b45309';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'top';
-                ctx.fillText('★ ' + (w.name || w.id), pt.sx, pt.sy + 14);
-            } else {
-                const col = getReliabilityColor(w.reliability || 0.8);
-                if (w.malicious) {
-                    ctx.beginPath();
-                    ctx.arc(pt.sx, pt.sy, isHover ? 13 : 11, 0, Math.PI * 2);
-                    ctx.strokeStyle = '#fb7185';
-                    ctx.lineWidth = 2;
-                    ctx.setLineDash([3, 2]);
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-                }
-
-                ctx.beginPath();
-                ctx.arc(pt.sx, pt.sy, isHover ? 8.5 : 7, 0, Math.PI * 2);
-                ctx.fillStyle = w.malicious ? '#fb7185' : col;
-                ctx.fill();
-                ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
-
-                if (w.malicious) {
-                    ctx.fillStyle = '#ffffff';
-                    ctx.font = 'bold 10px monospace';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText('!', pt.sx, pt.sy + 0.5);
-                }
+                ctx.fillText('★ ' + (w.name || w.id), truePt.sx, truePt.sy + battOffsetY + 6);
+                ctx.restore();
             }
-            ctx.restore();
         });
 
         // Picked target crosshair
@@ -1542,12 +2255,22 @@
     }
 
     function hitTestCanvas(sx, sy, tf) {
+        const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
         for (let i = state.snapshot.participants.length - 1; i >= 0; i--) {
             const w = state.snapshot.participants[i];
-            const pt = worldToScreen(w.x, w.y, tf);
-            const r = String(w.kind).toUpperCase() === 'HUMAN' ? 14 : 10;
-            if (Math.hypot(sx - pt.sx, sy - pt.sy) <= r) {
-                return { kind: 'worker', item: w };
+            const pert = getWorkerPerturbed(w);
+            const r = String(w.kind).toUpperCase() === 'HUMAN' ? 14 : 11;
+            if (pMode !== 'perturbed') {
+                const pt = worldToScreen(w.x, w.y, tf);
+                if (Math.hypot(sx - pt.sx, sy - pt.sy) <= r) {
+                    return { kind: 'worker', item: w };
+                }
+            }
+            if ((pMode === 'perturbed' || pMode === 'both') && pert) {
+                const ppt = worldToScreen(pert.px, pert.py, tf);
+                if (Math.hypot(sx - ppt.sx, sy - ppt.sy) <= r) {
+                    return { kind: 'worker', item: w };
+                }
             }
         }
         for (let i = state.snapshot.tasks.length - 1; i >= 0; i--) {
@@ -1572,17 +2295,31 @@
         let html = '';
         if (hit.kind === 'task') {
             const t = hit.item;
+            const allowedNts = Array.isArray(t.allowedNodeTypes) && t.allowedNodeTypes.length > 0
+                ? t.allowedNodeTypes.map((n) => getNodeTypeMeta(n).icon + getNodeTypeMeta(n).label).join(' / ')
+                : '不限';
             html = '<h5>📋 ' + escapeHtml(t.title || t.id) + '</h5>' +
                 '<div class="tt-row"><span>ID / 状态</span><span>' + escapeHtml(t.id) + ' · ' + escapeHtml(t.status) + '</span></div>' +
                 '<div class="tt-row"><span>坐标 / 半径</span><span>(' + fmtNum(t.x, 1) + ', ' + fmtNum(t.y, 1) + ') r=' + fmtNum(t.radius, 0) + '</span></div>' +
                 '<div class="tt-row"><span>类型 / 奖励池</span><span>' + escapeHtml(t.taskType) + ' · ¥' + fmtNum(t.rewardPool, 1) + '</span></div>' +
                 '<div class="tt-row"><span>提交进度</span><span>' + (t.submissionCount || 0) + ' / ' + (t.minSubmissions || 1) + '</span></div>' +
-                '<div class="tt-row"><span>所需技能</span><span>' + escapeHtml((t.requiredSkills || []).join(', ') || '不限') + '</span></div>';
+                '<div class="tt-row"><span>所需技能</span><span>' + escapeHtml((t.requiredSkills || []).join(', ') || '不限') + '</span></div>' +
+                ((Array.isArray(t.allowedNodeTypes) && t.allowedNodeTypes.length > 0) ? '<div class="tt-row"><span>允许节点</span><span>' + escapeHtml(allowedNts) + '</span></div>' : '') +
+                (t.minBatteryLevel != null ? '<div class="tt-row"><span>最低电量</span><span>' + fmtNum(t.minBatteryLevel, 0) + '%</span></div>' : '');
         } else {
             const w = hit.item;
-            html = '<h5>' + (String(w.kind).toUpperCase() === 'HUMAN' ? '★ 真人 ' : '🤖 虚拟 ') + escapeHtml(w.name || w.id) + '</h5>' +
-                '<div class="tt-row"><span>ID / 状态</span><span>' + escapeHtml(w.id) + ' · ' + escapeHtml(w.status) + '</span></div>' +
-                '<div class="tt-row"><span>坐标</span><span>(' + fmtNum(w.x, 1) + ', ' + fmtNum(w.y, 1) + ')</span></div>' +
+            const ntMeta = getNodeTypeMeta(w.nodeType);
+            const batt = getWorkerBattery(w);
+            const pert = getWorkerPerturbed(w);
+            const speed = w.speed != null ? w.speed : ntMeta.defaults.speed;
+            const sensing = getWorkerSensingRadius(w);
+            const effRange = getWorkerEffectiveRange(w);
+            html = '<h5>' + ntMeta.icon + ' ' + (String(w.kind).toUpperCase() === 'HUMAN' ? '★ 真人 ' : '') + escapeHtml(w.name || w.id) + '</h5>' +
+                '<div class="tt-row"><span>平台 / 状态</span><span>' + escapeHtml(ntMeta.label + ' (' + normalizeNodeType(w.nodeType) + ')') + ' · ' + escapeHtml(w.status) + '</span></div>' +
+                '<div class="tt-row"><span>实时电量 / 航程</span><span style="color:' + getBatteryColor(batt) + '">' + fmtNum(batt, 0) + '% · 剩余 ' + fmtNum(effRange, 0) + '</span></div>' +
+                '<div class="tt-row"><span>速度 / 感知半径</span><span>' + fmtNum(speed, 0) + ' · r=' + fmtNum(sensing, 0) + '</span></div>' +
+                '<div class="tt-row"><span>真实坐标</span><span>(' + fmtNum(w.x, 1) + ', ' + fmtNum(w.y, 1) + ')</span></div>' +
+                (pert ? '<div class="tt-row"><span style="color:#d8b4fe">Geo-DP 扰动</span><span style="color:#d8b4fe">(' + fmtNum(pert.px, 1) + ', ' + fmtNum(pert.py, 1) + ') Δd=' + fmtNum(pert.dist, 2) + '</span></div>' : '') +
                 '<div class="tt-row"><span>可靠度 / 报价</span><span>' + fmtNum((w.reliability || 0) * 100, 0) + '% · ¥' + fmtNum(w.bidCost, 1) + '</span></div>' +
                 '<div class="tt-row"><span>信誉 / 奖励</span><span>' + (w.credibility != null ? w.credibility : 50) + (w.trusted ? ' 🛡可信' : '') + ' · ¥' + fmtNum(w.totalRewards, 1) + '</span></div>' +
                 '<div class="tt-row"><span>技能</span><span>' + escapeHtml((w.skills || []).join(', ') || '无') + '</span></div>' +
@@ -1784,7 +2521,7 @@
         const canvasEl = $('spatialCanvas');
         const mapEl = $('leafletMap');
         const campusSel = $('campusSelect');
-        const canvasTools = $('canvasTools');
+        const zoomBtns = [$('btnZoomIn'), $('btnZoomOut'), $('btnZoomReset')];
 
         if (mode === 'canvas') {
             state.viewMode = 'canvas';
@@ -1793,7 +2530,7 @@
             canvasEl.classList.remove('hidden');
             mapEl.classList.add('hidden');
             campusSel.classList.add('hidden');
-            canvasTools.classList.remove('hidden');
+            zoomBtns.forEach((b) => { if (b) b.classList.remove('hidden'); });
             renderCanvas();
             return;
         }
@@ -1808,7 +2545,7 @@
             canvasEl.classList.add('hidden');
             mapEl.classList.remove('hidden');
             campusSel.classList.remove('hidden');
-            canvasTools.classList.add('hidden');
+            zoomBtns.forEach((b) => { if (b) b.classList.add('hidden'); });
             updateCanvasTooltip(null);
 
             const cfg = NWPU_CAMPUSES[state.campus] || NWPU_CAMPUSES.changan;
@@ -1837,11 +2574,64 @@
             canvasEl.classList.remove('hidden');
             mapEl.classList.add('hidden');
             campusSel.classList.add('hidden');
-            canvasTools.classList.remove('hidden');
+            zoomBtns.forEach((b) => { if (b) b.classList.remove('hidden'); });
             renderCanvas();
         } finally {
             btnMap.disabled = false;
         }
+    }
+
+    function buildLeafletWorkerIcon(L, w, isGhost) {
+        const nt = normalizeNodeType(w.nodeType);
+        const isHuman = String(w.kind || '').toUpperCase() === 'HUMAN';
+        const batt = getWorkerBattery(w);
+        const battCol = getBatteryColor(batt);
+        const opacityStyle = isGhost ? 'opacity:0.68;' : '';
+        let svg = '';
+        if (nt === 'UAV') {
+            const fill = isGhost ? '#a855f7' : (w.malicious ? '#fb7185' : '#06b6d4');
+            svg = '<svg width="24" height="24" viewBox="0 0 24 24">' +
+                '<line x1="4" y1="4" x2="20" y2="20" stroke="#38bdf8" stroke-width="2"/>' +
+                '<line x1="20" y1="4" x2="4" y2="20" stroke="#38bdf8" stroke-width="2"/>' +
+                '<circle cx="4.5" cy="4.5" r="3" fill="rgba(6,182,212,0.3)" stroke="#38bdf8" stroke-width="1.3"/>' +
+                '<circle cx="19.5" cy="4.5" r="3" fill="rgba(6,182,212,0.3)" stroke="#38bdf8" stroke-width="1.3"/>' +
+                '<circle cx="4.5" cy="19.5" r="3" fill="rgba(6,182,212,0.3)" stroke="#38bdf8" stroke-width="1.3"/>' +
+                '<circle cx="19.5" cy="19.5" r="3" fill="rgba(6,182,212,0.3)" stroke="#38bdf8" stroke-width="1.3"/>' +
+                '<polygon points="12,6 18,12 12,18 6,12" fill="' + fill + '" stroke="#ffffff" stroke-width="1.4"/>' +
+                '</svg>';
+        } else if (nt === 'VEHICLE') {
+            const fill = isGhost ? '#a855f7' : (w.malicious ? '#fb7185' : '#f59e0b');
+            svg = '<svg width="24" height="18" viewBox="0 0 24 18">' +
+                '<rect x="4" y="1" width="4" height="2.5" rx="1" fill="#0f172a"/>' +
+                '<rect x="16" y="1" width="4" height="2.5" rx="1" fill="#0f172a"/>' +
+                '<rect x="4" y="14.5" width="4" height="2.5" rx="1" fill="#0f172a"/>' +
+                '<rect x="16" y="14.5" width="4" height="2.5" rx="1" fill="#0f172a"/>' +
+                '<rect x="2.5" y="3" width="19" height="12" rx="3.5" fill="' + fill + '" stroke="#ffffff" stroke-width="1.5"/>' +
+                '<rect x="13" y="5.2" width="4" height="7.6" rx="1" fill="rgba(255,255,255,0.75)"/>' +
+                '</svg>';
+        } else if (isHuman && !isGhost) {
+            svg = '<svg width="24" height="24" viewBox="0 0 24 24">' +
+                '<circle cx="12" cy="12" r="10.5" fill="rgba(251,191,36,0.22)" stroke="#fbbf24" stroke-width="1.8"/>' +
+                '<polygon points="12,3.5 14.4,8.6 20,9.3 15.9,13.1 17,18.6 12,15.9 7,18.6 8.1,13.1 4,9.3 9.6,8.6" fill="#fbbf24" stroke="#ffffff" stroke-width="1.1"/>' +
+                '</svg>';
+        } else {
+            const fill = isGhost ? '#a855f7' : (w.malicious ? '#fb7185' : getReliabilityColor(w.reliability || 0.8));
+            svg = '<svg width="20" height="20" viewBox="0 0 20 20">' +
+                '<circle cx="10" cy="10" r="7.5" fill="' + fill + '" stroke="#ffffff" stroke-width="1.8"/>' +
+                (w.malicious && !isGhost ? '<text x="10" y="13.5" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="bold">!</text>' : '') +
+                '</svg>';
+        }
+
+        const battBarHtml = isGhost
+            ? ''
+            : '<div class="lf-batt-bar"><div class="lf-batt-fill" style="width:' + Math.round(batt) + '%;background:' + battCol + '"></div></div>';
+
+        return L.divIcon({
+            className: 'crowdos-leaflet-node',
+            html: '<div class="lf-node-wrap" style="' + opacityStyle + '">' + svg + battBarHtml + '</div>',
+            iconSize: [26, 30],
+            iconAnchor: [13, 13]
+        });
     }
 
     function renderLeafletMarkers() {
@@ -1856,45 +2646,55 @@
         state.snapshot.tasks.forEach((t) => tasksById.set(t.id, t));
         const workersById = new Map();
         state.snapshot.participants.forEach((p) => workersById.set(p.id, p));
+        const pMode = state.privacy.enabled ? state.privacy.viewMode : 'true';
 
         // DAG lines
-        state.snapshot.tasks.forEach((t) => {
-            if (!Array.isArray(t.dependencyTaskIds)) return;
-            t.dependencyTaskIds.forEach((depId) => {
-                const dep = tasksById.get(depId);
-                if (!dep) return;
-                L.polyline([worldToLatLng(dep.x, dep.y), worldToLatLng(t.x, t.y)], {
-                    color: '#a78bfa',
-                    weight: 2,
-                    dashArray: '5, 5'
-                }).addTo(group);
+        if (state.canvas.showDag) {
+            state.snapshot.tasks.forEach((t) => {
+                if (!Array.isArray(t.dependencyTaskIds)) return;
+                t.dependencyTaskIds.forEach((depId) => {
+                    const dep = tasksById.get(depId);
+                    if (!dep) return;
+                    L.polyline([worldToLatLng(dep.x, dep.y), worldToLatLng(t.x, t.y)], {
+                        color: '#a78bfa',
+                        weight: 2,
+                        dashArray: '5, 5'
+                    }).addTo(group);
+                });
             });
-        });
+        }
 
         // Assignment lines
-        state.snapshot.assignments.forEach((edge) => {
-            const t = tasksById.get(edge.taskId);
-            const w = workersById.get(edge.participantId);
-            if (!t || !w) return;
-            const line = L.polyline([worldToLatLng(w.x, w.y), worldToLatLng(t.x, t.y)], {
-                color: edge.payment != null ? '#f59e0b' : '#0284c7',
-                weight: 2.2
-            }).addTo(group);
-            line.bindTooltip('d=' + fmtNum(edge.distance, 1) + (edge.payment != null ? (' · ¥' + fmtNum(edge.payment, 1)) : ''));
-        });
+        if (state.canvas.showEdges) {
+            state.snapshot.assignments.forEach((edge) => {
+                const t = tasksById.get(edge.taskId);
+                const w = workersById.get(edge.participantId);
+                if (!t || !w) return;
+                const pert = getWorkerPerturbed(w);
+                const wx = (pMode === 'perturbed' && pert) ? pert.px : w.x;
+                const wy = (pMode === 'perturbed' && pert) ? pert.py : w.y;
+                const line = L.polyline([worldToLatLng(wx, wy), worldToLatLng(t.x, t.y)], {
+                    color: edge.payment != null ? '#f59e0b' : '#0284c7',
+                    weight: 2.2
+                }).addTo(group);
+                line.bindTooltip('d=' + fmtNum(edge.distance, 1) + (edge.payment != null ? (' · ¥' + fmtNum(edge.payment, 1)) : ''));
+            });
+        }
 
         // Tasks
         state.snapshot.tasks.forEach((t) => {
             const col = getTaskStatusColor(t.status);
             const latlng = worldToLatLng(t.x, t.y);
-            L.circle(latlng, {
-                radius: Math.max(25, (t.radius || 15) * 8),
-                color: col.stroke,
-                fillColor: col.solid,
-                fillOpacity: 0.14,
-                weight: 1.5,
-                dashArray: '4,4'
-            }).addTo(group);
+            if (state.canvas.showRadius) {
+                L.circle(latlng, {
+                    radius: Math.max(25, (t.radius || 15) * 8),
+                    color: col.stroke,
+                    fillColor: col.solid,
+                    fillOpacity: 0.14,
+                    weight: 1.5,
+                    dashArray: '4,4'
+                }).addTo(group);
+            }
             L.circleMarker(latlng, {
                 radius: 8,
                 color: '#ffffff',
@@ -1905,18 +2705,71 @@
               .addTo(group);
         });
 
-        // Workers
+        // Heterogeneous Workers + Sensing Circles + Geo-DP Overlay
         state.snapshot.participants.forEach((w) => {
-            const isHuman = String(w.kind || '').toUpperCase() === 'HUMAN';
-            const color = isHuman ? '#fbbf24' : (w.malicious ? '#fb7185' : getReliabilityColor(w.reliability || 0.8));
-            L.circleMarker(worldToLatLng(w.x, w.y), {
-                radius: isHuman ? 9 : 6.5,
-                color: isHuman ? '#ffffff' : (w.malicious ? '#e11d48' : '#0f172a'),
-                fillColor: color,
-                fillOpacity: 0.95,
-                weight: isHuman ? 2.5 : 1.5
-            }).bindPopup('<strong>' + escapeHtml(w.name || w.id) + '</strong> (' + escapeHtml(w.kind) + ')<br>可靠度: ' + fmtNum((w.reliability || 0) * 100, 0) + '% · 信誉: ' + (w.credibility != null ? w.credibility : 50))
-              .addTo(group);
+            const ntMeta = getNodeTypeMeta(w.nodeType);
+            const batt = getWorkerBattery(w);
+            const pert = getWorkerPerturbed(w);
+            const trueLL = worldToLatLng(w.x, w.y);
+            const pertLL = pert ? worldToLatLng(pert.px, pert.py) : null;
+
+            const popupHtml = '<strong>' + ntMeta.icon + ' ' + escapeHtml(w.name || w.id) + '</strong> (' + escapeHtml(ntMeta.label + '/' + w.kind) + ')' +
+                '<br>电量: ' + fmtNum(batt, 0) + '% · 可靠度: ' + fmtNum((w.reliability || 0) * 100, 0) + '% · 信誉: ' + (w.credibility != null ? w.credibility : 50) +
+                (pert ? ('<br>Geo-DP 偏移 Δd = ' + fmtNum(pert.dist, 2) + ' → (' + fmtNum(pert.px, 1) + ', ' + fmtNum(pert.py, 1) + ')') : '');
+
+            if (state.canvas.showSensingRange) {
+                const centerLL = (pMode === 'perturbed' && pertLL) ? pertLL : trueLL;
+                L.circle(centerLL, {
+                    radius: Math.max(20, getWorkerSensingRadius(w) * 7),
+                    color: ntMeta.accent,
+                    fillColor: ntMeta.accent,
+                    fillOpacity: 0.08,
+                    weight: 1.3,
+                    dashArray: '5, 4'
+                }).addTo(group);
+            }
+
+            if (pMode === 'perturbed' && pertLL) {
+                L.circleMarker(pertLL, {
+                    radius: 14,
+                    color: '#a855f7',
+                    fillColor: '#a855f7',
+                    fillOpacity: 0.16,
+                    weight: 1.5,
+                    dashArray: '3, 3'
+                }).addTo(group);
+                L.marker(pertLL, { icon: buildLeafletWorkerIcon(L, w, false) })
+                    .bindPopup(popupHtml)
+                    .bindTooltip('Δd=' + fmtNum(pert.dist, 1), { direction: 'top' })
+                    .addTo(group);
+                return;
+            }
+
+            if (pMode === 'both' && pertLL) {
+                const vec = L.polyline([trueLL, pertLL], {
+                    color: '#a855f7',
+                    weight: 2,
+                    dashArray: '5, 4'
+                }).addTo(group);
+                vec.bindTooltip('Geo-DP Δd=' + fmtNum(pert.dist, 2));
+
+                L.circleMarker(pertLL, {
+                    radius: 11,
+                    color: '#c084fc',
+                    fillColor: '#a855f7',
+                    fillOpacity: 0.18,
+                    weight: 1.4,
+                    dashArray: '3, 3'
+                }).addTo(group);
+
+                L.marker(pertLL, { icon: buildLeafletWorkerIcon(L, w, true) })
+                    .bindPopup(popupHtml)
+                    .addTo(group);
+            }
+
+            L.marker(trueLL, { icon: buildLeafletWorkerIcon(L, w, false) })
+                .bindPopup(popupHtml)
+                .addTo(group);
         });
     }
 
@@ -1951,6 +2804,7 @@
             const assigned = Array.isArray(t.assignedParticipantIds) ? t.assignedParticipantIds : [];
             const skills = Array.isArray(t.requiredSkills) ? t.requiredSkills : [];
             const deps = Array.isArray(t.dependencyTaskIds) ? t.dependencyTaskIds : [];
+            const allowedNts = Array.isArray(t.allowedNodeTypes) ? t.allowedNodeTypes : [];
 
             return (
                 '<article class="item-card" data-task-id="' + escapeHtml(t.id) + '">' +
@@ -1969,10 +2823,19 @@
                 '    <span class="mono">💰 奖励池 ¥' + fmtNum(t.rewardPool, 1) + '</span>' +
                 (t.minReliability != null ? '<span class="mono">🛡 可靠度≥' + fmtNum(t.minReliability * 100, 0) + '%</span>' : '') +
                 (t.maxBudget != null ? '<span class="mono">💳 预算≤¥' + fmtNum(t.maxBudget, 1) + '</span>' : '') +
+                (t.minBatteryLevel != null ? '<span class="mono">🔋 电量≥' + fmtNum(t.minBatteryLevel, 0) + '%</span>' : '') +
+                (t.requiredRange != null ? '<span class="mono">📡 续航≥' + fmtNum(t.requiredRange, 0) + '</span>' : '') +
+                (t.minSpeed != null ? '<span class="mono">⚡ 速度≥' + fmtNum(t.minSpeed, 0) + '</span>' : '') +
+                (t.minSensingRadius != null ? '<span class="mono">🔭 感知≥' + fmtNum(t.minSensingRadius, 0) + '</span>' : '') +
+                (t.minPayloadCapacity != null ? '<span class="mono">📦 载重≥' + fmtNum(t.minPayloadCapacity, 1) + 'kg</span>' : '') +
                 (t.trueValue != null ? '<span class="mono">🎯 参考值 ' + fmtNum(t.trueValue, 1) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="badge-row">' +
                 (skills.length ? skills.map((s) => '<span class="badge badge-info">#' + escapeHtml(s) + '</span>').join('') : '<span class="badge badge-neutral">技能不限</span>') +
+                (allowedNts.length ? allowedNts.map((nt) => {
+                    const m = getNodeTypeMeta(nt);
+                    return '<span class="badge ' + m.badgeCls + '">' + m.icon + ' 限' + escapeHtml(m.label) + '</span>';
+                }).join('') : '') +
                 (deps.length ? '<span class="badge badge-purple">需先完成: ' + escapeHtml(deps.join(', ')) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="progress-row">' +
@@ -2100,20 +2963,42 @@
 
         const list = $('workerListContainer');
         if (!list) return;
+
+        // NodeType summary counters
+        const ntCounts = { HUMAN: 0, UAV: 0, VEHICLE: 0 };
+        state.snapshot.participants.forEach((p) => {
+            const nt = normalizeNodeType(p.nodeType);
+            ntCounts[nt] = (ntCounts[nt] || 0) + 1;
+        });
+        if ($('workerNodeTypeSummary')) {
+            $('workerNodeTypeSummary').textContent = '🚶 ' + ntCounts.HUMAN + ' · 🚁 ' + ntCounts.UAV + ' · 🚗 ' + ntCounts.VEHICLE;
+        }
+
         const workers = state.snapshot.participants.filter((w) => {
-            if (state.workerFilter === 'HUMAN') return String(w.kind).toUpperCase() === 'HUMAN';
-            if (state.workerFilter === 'VIRTUAL') return String(w.kind).toUpperCase() !== 'HUMAN';
-            if (state.workerFilter === 'MALICIOUS') return Boolean(w.malicious);
+            if (state.workerFilter === 'HUMAN' && String(w.kind).toUpperCase() !== 'HUMAN') return false;
+            if (state.workerFilter === 'VIRTUAL' && String(w.kind).toUpperCase() === 'HUMAN') return false;
+            if (state.workerFilter === 'MALICIOUS' && !w.malicious) return false;
+            if (state.workerNodeTypeFilter !== 'ALL' && normalizeNodeType(w.nodeType) !== state.workerNodeTypeFilter) {
+                return false;
+            }
             return true;
         });
 
         if (workers.length === 0) {
-            list.innerHTML = '<div class="empty-state">暂无匹配的工人。可点击「注入虚拟工人 (+5)」或打开 /worker 模拟手机端上线。</div>';
+            list.innerHTML = '<div class="empty-state">暂无匹配的工人。可点击「+5工人」注入异构节点，或打开 /worker 模拟终端上线。</div>';
             return;
         }
 
         list.innerHTML = workers.map((w) => {
             const isHuman = String(w.kind || '').toUpperCase() === 'HUMAN';
+            const nt = normalizeNodeType(w.nodeType);
+            const ntMeta = getNodeTypeMeta(nt);
+            const batt = getWorkerBattery(w);
+            const battCls = getBatteryClass(batt);
+            const speed = w.speed != null ? w.speed : ntMeta.defaults.speed;
+            const sensing = getWorkerSensingRadius(w);
+            const effRange = getWorkerEffectiveRange(w);
+            const pert = getWorkerPerturbed(w);
             const status = String(w.status || 'AVAILABLE').toUpperCase();
             const statusCls = status === 'AVAILABLE' ? 'badge-success' : (status === 'BUSY' ? 'badge-warn' : 'badge-neutral');
             const skills = Array.isArray(w.skills) ? w.skills : [];
@@ -2123,56 +3008,69 @@
                 '<article class="item-card">' +
                 '  <div class="item-card-top">' +
                 '    <div>' +
-                '      <span class="item-title">' + (isHuman ? '★ ' : '🤖 ') + escapeHtml(w.name || w.id) + '</span>' +
+                '      <span class="item-title">' + ntMeta.icon + ' ' + (isHuman ? '★ ' : '') + escapeHtml(w.name || w.id) + '</span>' +
                 '      <span class="item-id">' + escapeHtml(w.id) + '</span>' +
                 '    </div>' +
                 '    <div class="badge-row">' +
-                '      <span class="badge ' + (isHuman ? 'badge-warn' : 'badge-info') + '">' + escapeHtml(formatWorkerKindZh(w.kind)) + '</span>' +
+                '      <span class="badge ' + ntMeta.badgeCls + '">' + ntMeta.icon + ' ' + escapeHtml(ntMeta.label) + '</span>' +
+                '      <span class="badge ' + (isHuman ? 'badge-warn' : 'badge-neutral') + '">' + escapeHtml(formatWorkerKindZh(w.kind)) + '</span>' +
                 '      <span class="badge ' + statusCls + '">' + escapeHtml(formatWorkerStatusZh(status)) + '</span>' +
                 (w.trusted ? '<span class="badge badge-success">🛡 可信认证</span>' : '') +
                 (w.malicious ? '<span class="badge badge-danger">⚠ 恶意节点</span>' : '') +
                 '    </div>' +
                 '  </div>' +
+                '  <div class="battery-row">' +
+                '    <span class="muted">🔋 电量</span>' +
+                '    <div class="battery-track"><div class="battery-fill ' + battCls + '" style="width:' + Math.round(batt) + '%"></div></div>' +
+                '    <span class="mono" style="color:' + getBatteryColor(batt) + ';font-weight:700">' + fmtNum(batt, 0) + '%</span>' +
+                '    <span class="muted mono small">剩余航程 ' + fmtNum(effRange, 0) + '</span>' +
+                '  </div>' +
                 '  <div class="item-meta-grid">' +
                 '    <span class="mono">📍 (' + fmtNum(w.x, 1) + ', ' + fmtNum(w.y, 1) + ')</span>' +
+                '    <span class="mono">⚡ 速度 ' + fmtNum(speed, 0) + ' · 感知 ' + fmtNum(sensing, 0) + '</span>' +
                 '    <span class="mono">可靠度 ' + fmtNum((w.reliability || 0) * 100, 0) + '%</span>' +
                 '    <span class="mono">报价 ¥' + fmtNum(w.bidCost, 1) + '</span>' +
-                '    <span class="mono">信誉 ' + (w.credibility != null ? w.credibility : 50) + '</span>' +
-                '    <span class="mono">奖励 ¥' + fmtNum(w.totalRewards, 2) + '</span>' +
+                '    <span class="mono">信誉 ' + (w.credibility != null ? w.credibility : 50) + ' · 奖励 ¥' + fmtNum(w.totalRewards, 2) + '</span>' +
+                (pert ? '<span class="mono" style="color:#c084fc">🛡 Geo-DP Δd=' + fmtNum(pert.dist, 2) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="badge-row">' +
                 (skills.length ? skills.map((s) => '<span class="badge badge-neutral">#' + escapeHtml(s) + '</span>').join('') : '<span class="muted small">无技能标签</span>') +
                 (assigned.length ? '<span class="badge badge-purple">已接任务: ' + escapeHtml(assigned.join(', ')) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="item-actions">' +
-                '    <span class="muted small">调整接单状态</span>' +
-                '    <button type="button" class="btn btn-secondary btn-sm js-toggle-worker-status" data-id="' + escapeHtml(w.id) + '" data-next="' + (status === 'AVAILABLE' ? 'BUSY' : 'AVAILABLE') + '">' +
+                '    <div class="item-actions-left">' +
+                '      <button type="button" class="btn btn-recharge btn-sm js-recharge-worker' + (batt < 30 ? ' batt-urgent' : '') + '" data-id="' + escapeHtml(w.id) + '" title="一键充满电量至 100% 并恢复可用">⚡ 充电</button>' +
+                '    </div>' +
+                '    <div class="item-actions-right">' +
+                '      <button type="button" class="btn btn-secondary btn-sm js-toggle-worker-status" data-id="' + escapeHtml(w.id) + '" data-next="' + (status === 'AVAILABLE' ? 'BUSY' : 'AVAILABLE') + '">' +
                 (status === 'AVAILABLE' ? '设为忙碌' : '恢复接单') +
-                '    </button>' +
+                '      </button>' +
+                '    </div>' +
                 '  </div>' +
                 '</article>'
             );
         }).join('');
     }
 
-    /* ================= Tab 3: Research Lab (Multi-Seed Benchmark + Parameter Sweep) ================= */
+    /* ================= Tab 3: Research Lab (Multi-Seed Benchmark + Parameter Sweep + Incentive Audit) ================= */
     function switchResearchMode(mode) {
-        state.researchMode = mode === 'sweep' ? 'sweep' : 'benchmark';
-        const isBench = state.researchMode === 'benchmark';
-        const btnBench = $('btnResearchModeBench');
-        const btnSweep = $('btnResearchModeSweep');
-        const paneBench = $('researchPaneBenchmark');
-        const paneSweep = $('researchPaneSweep');
-        if (btnBench) {
-            btnBench.classList.toggle('active', isBench);
-            btnBench.setAttribute('aria-selected', String(isBench));
-        }
-        if (btnSweep) {
-            btnSweep.classList.toggle('active', !isBench);
-            btnSweep.setAttribute('aria-selected', String(!isBench));
-        }
-        if (paneBench) paneBench.classList.toggle('hidden', !isBench);
-        if (paneSweep) paneSweep.classList.toggle('hidden', isBench);
+        const nextMode = (mode === 'sweep' || mode === 'incentive') ? mode : 'benchmark';
+        state.researchMode = nextMode;
+        const map = [
+            ['benchmark', $('btnResearchModeBench'), $('researchPaneBenchmark')],
+            ['sweep', $('btnResearchModeSweep'), $('researchPaneSweep')],
+            ['incentive', $('btnResearchModeIncentive'), $('researchPaneIncentive')]
+        ];
+        map.forEach(([key, btn, pane]) => {
+            const active = key === nextMode;
+            if (btn) {
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', String(active));
+            }
+            if (pane) {
+                pane.classList.toggle('hidden', !active);
+            }
+        });
     }
 
     function resetDefaultSweepAlgos() {
@@ -2547,6 +3445,98 @@
         }).join('');
     }
 
+    /* ================= Tab 3 Mode 3: Game-Theoretic Incentive & IR/IC Audit ================= */
+    function buildFallbackIncentiveSvg(mechanisms) {
+        if (!Array.isArray(mechanisms) || mechanisms.length === 0) return '';
+        const w = 620;
+        const padL = 175;
+        const padR = 75;
+        const top = 34;
+        const rowH = 50;
+        const h = Math.max(210, top + mechanisms.length * rowH + 16);
+        const barMaxW = w - padL - padR;
+        const maxVal = Math.max(
+            ...mechanisms.map((m) => Math.max(Number(m.platformUtility || 0), Number(m.totalWorkerUtility || 0), Number(m.totalPayment || 0))),
+            1
+        );
+        let content = '<rect x="0" y="0" width="' + w + '" height="' + h + '" fill="#ffffff"/>' +
+            '<text x="14" y="20" font-size="12" font-weight="700" fill="#0f172a">Incentive Mechanisms Comparison (Platform Utility vs Worker Utility)</text>';
+        mechanisms.forEach((m, idx) => {
+            const y = top + idx * rowH;
+            const pu = Math.max(0, Number(m.platformUtility || 0));
+            const wu = Math.max(0, Number(m.totalWorkerUtility || 0));
+            const puW = (pu / maxVal) * barMaxW;
+            const wuW = (wu / maxVal) * barMaxW;
+            const icColor = m.incentiveCompatible ? '#059669' : '#e11d48';
+            content += '<text x="' + (padL - 10) + '" y="' + (y + 14) + '" text-anchor="end" font-size="11.5" font-weight="700" fill="#0f172a">' + escapeHtml(m.mechanismName || 'Mechanism') + '</text>';
+            content += '<text x="' + (padL - 10) + '" y="' + (y + 30) + '" text-anchor="end" font-size="10" fill="' + icColor + '">' + (m.incentiveCompatible ? 'IC PASS' : 'IC VIOLATED') + '</text>';
+            content += '<rect x="' + padL + '" y="' + (y + 4) + '" width="' + puW.toFixed(1) + '" height="13" rx="3" fill="#0284c7"/>';
+            content += '<text x="' + (padL + puW + 5).toFixed(1) + '" y="' + (y + 14) + '" font-size="10" fill="#0369a1">U0=' + pu.toFixed(1) + '</text>';
+            content += '<rect x="' + padL + '" y="' + (y + 21) + '" width="' + wuW.toFixed(1) + '" height="13" rx="3" fill="#10b981"/>';
+            content += '<text x="' + (padL + wuW + 5).toFixed(1) + '" y="' + (y + 31) + '" font-size="10" fill="#047857">Uw=' + wu.toFixed(1) + '</text>';
+        });
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '">' + content + '</svg>';
+    }
+
+    function renderIncentiveResults() {
+        const sec = $('incentiveResultSection');
+        const resp = state.incentiveResponse;
+        if (!sec || !resp) return;
+        sec.classList.remove('hidden');
+
+        const mechs = Array.isArray(resp.mechanisms) ? resp.mechanisms : [];
+        if ($('incentiveSummaryTitle')) {
+            $('incentiveSummaryTitle').textContent = 'IR / IC 博弈激励机制审计结果';
+        }
+        if ($('incentiveMetaInfo')) {
+            $('incentiveMetaInfo').textContent = ' · 预算上限 ¥' + fmtNum(resp.budgetLimit, 1) +
+                ' · 投标人 ' + (resp.bidderCount != null ? resp.bidderCount : 0) + ' 名' +
+                (resp.source ? (' · 来源: ' + resp.source) : '');
+        }
+
+        const svgStr = (resp.svg && String(resp.svg).trim()) ? resp.svg : buildFallbackIncentiveSvg(mechs);
+        mountSvgSafely($('incentiveSvgChart'), svgStr, '暂无博弈激励机制对比图表。');
+
+        const tbody = $('incentiveTableBody');
+        if (!tbody) return;
+        if (mechs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="muted" style="text-align:center;padding:14px">未返回博弈机制评估数据</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = mechs.map((m) => {
+            const name = m.mechanismName || 'Unknown';
+            const zh = INCENTIVE_MECHANISM_ZH[name] || '';
+            const utilPct = m.budgetUtilization != null ? (Number(m.budgetUtilization) * 100).toFixed(1) + '%' : '—';
+            const irRate = m.irSatisfactionRate != null ? Number(m.irSatisfactionRate) : null;
+            const irPct = irRate != null ? (irRate * 100).toFixed(1) + '%' : '—';
+            const irCls = irRate != null && irRate >= 0.999 ? 'badge-success' : 'badge-danger';
+            const maxRegret = m.maxTruthfulnessRegret != null ? Number(m.maxTruthfulnessRegret) : null;
+            const avgRegret = m.avgTruthfulnessRegret != null ? Number(m.avgTruthfulnessRegret) : null;
+            const isIc = Boolean(m.incentiveCompatible);
+            const icBadge = isIc
+                ? '<span class="badge badge-success">✅ 满足 IC</span>'
+                : '<span class="badge badge-danger">❌ 存在抬价套利</span>';
+
+            return (
+                '<tr class="' + (isIc ? 'best-row' : '') + '">' +
+                '  <td><strong>' + escapeHtml(name) + '</strong>' + (zh ? ('<div class="std-muted">' + escapeHtml(zh) + '</div>') : '') + '</td>' +
+                '  <td class="mono">' + escapeHtml(m.winnerCount != null ? m.winnerCount : 0) + '</td>' +
+                '  <td class="mono">¥' + fmtNum(m.totalPayment, 2) + ' <span class="std-muted">(' + escapeHtml(utilPct) + ')</span>' +
+                (m.budgetFeasible === false ? ' <span class="badge badge-danger">超预算</span>' : '') + '</td>' +
+                '  <td class="mono">' + fmtNum(m.platformUtility, 2) + '</td>' +
+                '  <td class="mono" title="总工人效用: ' + fmtNum(m.totalWorkerUtility, 2) + '">' + fmtNum(m.avgWorkerUtility, 2) +
+                ' <span class="std-muted">(总 ' + fmtNum(m.totalWorkerUtility, 1) + ')</span></td>' +
+                '  <td class="mono"><span class="badge ' + irCls + '">' + escapeHtml(irPct) + '</span></td>' +
+                '  <td class="mono" style="color:' + (isIc ? 'var(--emerald)' : 'var(--rose)') + ';font-weight:700">' +
+                fmtNum(maxRegret, 4) +
+                (avgRegret != null ? (' <span class="std-muted">(均 ' + fmtNum(avgRegret, 3) + ')</span>') : '') + '</td>' +
+                '  <td>' + icBadge + '</td>' +
+                '</tr>'
+            );
+        }).join('');
+    }
+
     /* ================= Tab 5: Web AI Agent ================= */
     function appendChatMessage(role, contentHtml) {
         const timeline = $('chatTimeline');
@@ -2706,8 +3696,73 @@
             });
         }
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') closeHelpModal();
+            if (e.key === 'Escape') {
+                closeHelpModal();
+                closePrivacyTradeoffModal();
+            }
         });
+
+        // Geo-DP Interactive Toolbar & Tradeoff Modal
+        if ($('chkPrivacyEnabled')) {
+            $('chkPrivacyEnabled').addEventListener('change', (e) => {
+                updatePrivacyConfig(e.target.checked, state.privacy.epsilon, true);
+            });
+        }
+        if ($('privacyEpsilonSlider')) {
+            $('privacyEpsilonSlider').addEventListener('input', (e) => {
+                const eps = Math.max(0.05, Math.min(5.0, Number(e.target.value || 0.5)));
+                state.privacy.epsilon = eps;
+                state.privacy.expectedPerturbationDistance = 2.0 / eps;
+                renderPrivacyToolbarUi();
+                schedulePrivacyEpsilonSave();
+            });
+            $('privacyEpsilonSlider').addEventListener('change', (e) => {
+                if (state.privacy.debounceTimer) {
+                    clearTimeout(state.privacy.debounceTimer);
+                    state.privacy.debounceTimer = null;
+                }
+                const eps = Math.max(0.05, Math.min(5.0, Number(e.target.value || 0.5)));
+                state.privacy.epsilon = eps;
+                updatePrivacyConfig(state.privacy.enabled, eps, false);
+            });
+        }
+        if ($('privacyViewMode')) {
+            $('privacyViewMode').addEventListener('change', (e) => {
+                state.privacy.viewMode = e.target.value || 'both';
+                renderCanvas();
+                if (state.viewMode === 'map' && state.leaflet.loaded) {
+                    renderLeafletMarkers();
+                }
+            });
+        }
+        if ($('btnRunPrivacyTradeoff')) {
+            $('btnRunPrivacyTradeoff').addEventListener('click', runPrivacyTradeoff);
+        }
+        if ($('btnRerunPrivacyTradeoff')) {
+            $('btnRerunPrivacyTradeoff').addEventListener('click', runPrivacyTradeoff);
+        }
+        if ($('btnClosePrivacyTradeoff')) {
+            $('btnClosePrivacyTradeoff').addEventListener('click', closePrivacyTradeoffModal);
+        }
+        if ($('btnPrivacyTradeoffDone')) {
+            $('btnPrivacyTradeoffDone').addEventListener('click', closePrivacyTradeoffModal);
+        }
+        if ($('privacyTradeoffModalBackdrop')) {
+            $('privacyTradeoffModalBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('privacyTradeoffModalBackdrop')) closePrivacyTradeoffModal();
+            });
+        }
+        if ($('btnDownloadTradeoffSvg')) {
+            $('btnDownloadTradeoffSvg').addEventListener('click', () => {
+                const resp = state.privacy.tradeoffResponse;
+                const svgStr = (resp && resp.svg) || buildFallbackTradeoffSvg((resp && resp.points) || []);
+                downloadTextFile(
+                    svgStr,
+                    'crowdos-geodp-tradeoff-' + sanitizeFilenamePart(resp && resp.algorithm) + '.svg',
+                    'image/svg+xml;charset=utf-8'
+                );
+            });
+        }
 
         // Algorithm selector
         $('algoSelect').addEventListener('change', (e) => {
@@ -2744,12 +3799,13 @@
         });
 
         $('btnSpawnVirtual').addEventListener('click', async () => {
+            const nodeType = ($('spawnNodeTypeSelect') && $('spawnNodeTypeSelect').value) || 'MIXED';
             try {
                 const created = await apiFetch('/api/v1/hybrid/spawn', {
                     method: 'POST',
-                    body: { count: 5, maliciousRatio: 0.15, minReliability: 0.7, maxReliability: 0.98 }
+                    body: { count: 5, maliciousRatio: 0.15, minReliability: 0.7, maxReliability: 0.98, nodeType: nodeType }
                 });
-                showToast('已注入 ' + (Array.isArray(created) ? created.length : 5) + ' 名虚拟工人', 'success');
+                showToast('已注入 ' + (Array.isArray(created) ? created.length : 5) + ' 名虚拟工人 (' + nodeType + ')', 'success');
                 await refreshSnapshot();
             } catch (err) {
                 showToast('注入虚拟工人失败: ' + err.message, 'error');
@@ -2798,9 +3854,21 @@
             }
         });
 
-        $('chkLayerRadius').addEventListener('change', (e) => { state.canvas.showRadius = e.target.checked; renderCanvas(); });
-        $('chkLayerDag').addEventListener('change', (e) => { state.canvas.showDag = e.target.checked; renderCanvas(); });
-        $('chkLayerEdges').addEventListener('change', (e) => { state.canvas.showEdges = e.target.checked; renderCanvas(); });
+        const rerenderSpatial = () => {
+            renderCanvas();
+            if (state.viewMode === 'map' && state.leaflet.loaded) {
+                renderLeafletMarkers();
+            }
+        };
+        $('chkLayerRadius').addEventListener('change', (e) => { state.canvas.showRadius = e.target.checked; rerenderSpatial(); });
+        if ($('chkLayerSensingRange')) {
+            $('chkLayerSensingRange').addEventListener('change', (e) => {
+                state.canvas.showSensingRange = e.target.checked;
+                rerenderSpatial();
+            });
+        }
+        $('chkLayerDag').addEventListener('change', (e) => { state.canvas.showDag = e.target.checked; rerenderSpatial(); });
+        $('chkLayerEdges').addEventListener('change', (e) => { state.canvas.showEdges = e.target.checked; rerenderSpatial(); });
         $('btnZoomIn').addEventListener('click', () => { state.canvas.zoom = Math.min(3.5, state.canvas.zoom * 1.2); renderCanvas(); });
         $('btnZoomOut').addEventListener('click', () => { state.canvas.zoom = Math.max(0.6, state.canvas.zoom / 1.2); renderCanvas(); });
         $('btnZoomReset').addEventListener('click', () => { state.canvas.zoom = 1; state.canvas.panX = 0; state.canvas.panY = 0; renderCanvas(); });
@@ -2822,6 +3890,7 @@
         // Publish Task Form
         $('createTaskForm').addEventListener('submit', async (e) => {
             e.preventDefault();
+            const allowedNodeTypes = Array.from(document.querySelectorAll('#taskAllowedNodeTypes .js-task-node-type:checked')).map((el) => el.value);
             const body = {
                 title: $('taskTitle').value.trim(),
                 x: Number($('taskX').value),
@@ -2836,6 +3905,20 @@
                 dependencyTaskIds: parseCsvList($('taskDeps').value),
                 trueValue: parseOptionalNumber($('taskTrueValue').value)
             };
+            if (allowedNodeTypes.length > 0) {
+                body.allowedNodeTypes = allowedNodeTypes;
+            }
+            const minBattery = parseOptionalNumber($('taskMinBattery') && $('taskMinBattery').value);
+            const minSpeed = parseOptionalNumber($('taskMinSpeed') && $('taskMinSpeed').value);
+            const minSensing = parseOptionalNumber($('taskMinSensingRadius') && $('taskMinSensingRadius').value);
+            const minPayload = parseOptionalNumber($('taskMinPayload') && $('taskMinPayload').value);
+            const reqRange = parseOptionalNumber($('taskRequiredRange') && $('taskRequiredRange').value);
+            if (minBattery != null) body.minBatteryLevel = minBattery;
+            if (minSpeed != null) body.minSpeed = minSpeed;
+            if (minSensing != null) body.minSensingRadius = minSensing;
+            if (minPayload != null) body.minPayloadCapacity = minPayload;
+            if (reqRange != null) body.requiredRange = reqRange;
+
             try {
                 const created = await apiFetch('/api/v1/tasks', { method: 'POST', body: body });
                 showToast('任务发布成功: ' + (created.title || created.id), 'success');
@@ -2910,12 +3993,26 @@
             }
         });
 
-        // Register Worker Form
+        // Register Worker Form (with Heterogeneous NodeType Defaults)
+        if ($('workerNodeType')) {
+            const syncWorkerPlaceholders = () => {
+                const d = getNodeTypeMeta($('workerNodeType').value).defaults;
+                if ($('workerMaxRange')) $('workerMaxRange').placeholder = '默认 ' + d.maxRange;
+                if ($('workerSpeed')) $('workerSpeed').placeholder = '默认 ' + d.speed;
+                if ($('workerSensingRadius')) $('workerSensingRadius').placeholder = '默认 ' + d.sensingRadius;
+                if ($('workerEnergyPerDist')) $('workerEnergyPerDist').placeholder = '默认 ' + d.energyPerDistance.toFixed(2);
+                if ($('workerPayloadCapacity')) $('workerPayloadCapacity').placeholder = '默认 ' + d.payloadCapacity.toFixed(1);
+            };
+            $('workerNodeType').addEventListener('change', syncWorkerPlaceholders);
+            syncWorkerPlaceholders();
+        }
+
         $('registerWorkerForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             const body = {
                 name: $('workerName').value.trim(),
                 kind: $('workerKind').value,
+                nodeType: ($('workerNodeType') && $('workerNodeType').value) || 'HUMAN',
                 x: Number($('workerX').value),
                 y: Number($('workerY').value),
                 reliability: Number($('workerRel').value),
@@ -2923,9 +4020,22 @@
                 skills: parseCsvList($('workerSkills').value),
                 malicious: $('workerMalicious').checked
             };
+            const batteryVal = parseOptionalNumber($('workerBattery') && $('workerBattery').value);
+            const maxRangeVal = parseOptionalNumber($('workerMaxRange') && $('workerMaxRange').value);
+            const speedVal = parseOptionalNumber($('workerSpeed') && $('workerSpeed').value);
+            const sensingVal = parseOptionalNumber($('workerSensingRadius') && $('workerSensingRadius').value);
+            const epdVal = parseOptionalNumber($('workerEnergyPerDist') && $('workerEnergyPerDist').value);
+            const payloadVal = parseOptionalNumber($('workerPayloadCapacity') && $('workerPayloadCapacity').value);
+            if (batteryVal != null) body.batteryLevel = batteryVal;
+            if (maxRangeVal != null) body.maxRange = maxRangeVal;
+            if (speedVal != null) body.speed = speedVal;
+            if (sensingVal != null) body.sensingRadius = sensingVal;
+            if (epdVal != null) body.energyPerDistance = epdVal;
+            if (payloadVal != null) body.payloadCapacity = payloadVal;
+
             try {
                 const created = await apiFetch('/api/v1/participants', { method: 'POST', body: body });
-                showToast('已注册工人 ' + (created.name || created.id), 'success');
+                showToast('已注册工人 ' + (created.name || created.id) + ' (' + normalizeNodeType(created.nodeType) + ')', 'success');
                 $('workerName').value = '';
                 await refreshSnapshot();
             } catch (err) {
@@ -2933,7 +4043,7 @@
             }
         });
 
-        // Worker filters & status toggle
+        // Worker filters, nodeType filters, recharge & status toggle
         $('workerFilterPills').addEventListener('click', (e) => {
             const pill = e.target.closest('.filter-pill');
             if (!pill) return;
@@ -2942,7 +4052,36 @@
             renderWorkersAndLeaderboard();
         });
 
+        if ($('workerNodeTypeFilterPills')) {
+            $('workerNodeTypeFilterPills').addEventListener('click', (e) => {
+                const pill = e.target.closest('.filter-pill');
+                if (!pill) return;
+                state.workerNodeTypeFilter = pill.dataset.nodetype || 'ALL';
+                $('workerNodeTypeFilterPills').querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
+                renderWorkersAndLeaderboard();
+            });
+        }
+
         $('workerListContainer').addEventListener('click', async (e) => {
+            const rechargeBtn = e.target.closest('.js-recharge-worker');
+            if (rechargeBtn) {
+                const id = rechargeBtn.dataset.id;
+                rechargeBtn.disabled = true;
+                try {
+                    const updated = await apiFetch('/api/v1/participants/' + encodeURIComponent(id) + '/recharge', {
+                        method: 'POST',
+                        body: { targetBattery: 100.0 }
+                    });
+                    showToast('⚡ 已为 ' + (updated.name || id) + ' 充电至 ' + fmtNum(updated.batteryLevel != null ? updated.batteryLevel : 100, 0) + '%', 'success');
+                    await refreshSnapshot();
+                } catch (err) {
+                    showToast('充电失败: ' + err.message, 'error');
+                } finally {
+                    rechargeBtn.disabled = false;
+                }
+                return;
+            }
+
             const btn = e.target.closest('.js-toggle-worker-status');
             if (!btn) return;
             const id = btn.dataset.id;
@@ -2983,6 +4122,53 @@
         }
         if ($('btnResearchModeSweep')) {
             $('btnResearchModeSweep').addEventListener('click', () => switchResearchMode('sweep'));
+        }
+        if ($('btnResearchModeIncentive')) {
+            $('btnResearchModeIncentive').addEventListener('click', () => switchResearchMode('incentive'));
+        }
+
+        // Mode 3: Game-Theoretic Incentive Audit Form
+        if ($('incentiveForm')) {
+            $('incentiveForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = $('btnRunIncentiveAudit');
+                const origHtml = btn ? btn.innerHTML : '';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = '⏳ 正在执行 IR/IC 博弈偏离审计...';
+                }
+                const source = ($('incentiveSourceSelect') && $('incentiveSourceSelect').value) || 'current';
+                const body = {
+                    budgetLimit: Number(($('incentiveBudgetInput') && $('incentiveBudgetInput').value) || 60.0),
+                    useCurrentParticipants: source === 'current',
+                    seed: Number(($('incentiveSeed') && $('incentiveSeed').value) || 42),
+                    participantCount: Number(($('incentiveParticipantCount') && $('incentiveParticipantCount').value) || 12)
+                };
+                try {
+                    const resp = await apiFetch('/api/v1/incentives/evaluate', { method: 'POST', body: body });
+                    state.incentiveResponse = resp;
+                    renderIncentiveResults();
+                    showToast('IR/IC 博弈激励审计完成：共评估 ' + ((resp.mechanisms && resp.mechanisms.length) || 0) + ' 种机制', 'success');
+                } catch (err) {
+                    showToast('运行博弈激励审计失败: ' + err.message, 'error');
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                }
+            });
+        }
+        if ($('btnIncentiveDownloadSvg')) {
+            $('btnIncentiveDownloadSvg').addEventListener('click', () => {
+                const resp = state.incentiveResponse;
+                const svgStr = (resp && resp.svg) || buildFallbackIncentiveSvg((resp && resp.mechanisms) || []);
+                downloadTextFile(
+                    svgStr,
+                    'crowdos-incentive-audit-B' + sanitizeFilenamePart(resp && resp.budgetLimit) + '.svg',
+                    'image/svg+xml;charset=utf-8'
+                );
+            });
         }
 
         // Real-World Dataset Custom Import Drawer
@@ -3458,7 +4644,7 @@
         initTheme();
         initCanvasInteractions();
         bindEvents();
-        await Promise.all([loadAlgorithms(), loadDatasets(), refreshSnapshot()]);
+        await Promise.all([loadAlgorithms(), loadDatasets(), refreshSnapshot(), loadPrivacyConfig()]);
         connectSse();
     }
 

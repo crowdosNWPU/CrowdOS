@@ -2143,3 +2143,273 @@ html, body {
     font-size: 11px;
 }
 
+/* ================= Milestone 5: Heterogeneous Nodes, Geo-DP & Game-Theoretic Incentives ================= */
+.spawn-type-select {
+    max-width: 82px;
+    padding: 3px 5px;
+    font-size: 11.5px;
+}
+
+.paper-pill.extension {
+    background: rgba(6, 182, 212, 0.18);
+    color: #06b6d4;
+}
+
+/* Geo-DP Interactive Spatial Toolbar */
+.geodp-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-surface-2);
+    flex-wrap: wrap;
+}
+
+.geodp-toolbar.is-active {
+    background: rgba(168, 85, 247, 0.10);
+    border-bottom-color: rgba(168, 85, 247, 0.32);
+}
+
+.geodp-toggle {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.geodp-slider-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1;
+    min-width: 200px;
+    flex-wrap: wrap;
+}
+
+.geodp-slider {
+    width: 115px;
+    min-width: 85px;
+    accent-color: #a855f7;
+    cursor: pointer;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+.geodp-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.geodp-badge.geodp-er {
+    background: rgba(168, 85, 247, 0.15);
+    border-color: rgba(168, 85, 247, 0.35);
+    color: #c084fc;
+}
+
+[data-theme="light"] .geodp-badge.geodp-er {
+    color: #7e22ce;
+}
+
+.geodp-badge.geodp-measured {
+    background: var(--accent-soft);
+    border-color: rgba(56, 189, 248, 0.35);
+    color: var(--accent);
+}
+
+.geodp-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.geodp-view-select {
+    max-width: 132px;
+}
+
+/* Spatial Legend Swatches for M5 */
+.swatch.worker-uav {
+    background: #06b6d4;
+    transform: rotate(45deg);
+    border-radius: 2px;
+}
+
+.swatch.worker-vehicle {
+    background: #f59e0b;
+    width: 13px;
+    height: 8px;
+    border-radius: 3px;
+}
+
+.swatch.geodp-line {
+    width: 14px;
+    height: 0;
+    border-top: 2px dashed #a855f7;
+}
+
+/* Heterogeneous Node Badges & Battery Bar */
+.badge-uav {
+    background: rgba(6, 182, 212, 0.18);
+    color: #22d3ee;
+}
+
+[data-theme="light"] .badge-uav {
+    color: #0e7490;
+}
+
+.badge-vehicle {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+}
+
+[data-theme="light"] .badge-vehicle {
+    color: #b45309;
+}
+
+.hetero-check-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+}
+
+.worker-filter-bar {
+    gap: 6px;
+}
+
+.battery-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+}
+
+.battery-track {
+    flex: 1;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    overflow: hidden;
+    min-width: 68px;
+}
+
+.battery-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 220ms ease;
+}
+
+.battery-fill.batt-high { background: #10b981; }
+.battery-fill.batt-mid { background: #f59e0b; }
+.battery-fill.batt-low { background: #ef4444; }
+
+.btn-recharge {
+    background: var(--amber-soft);
+    color: var(--amber);
+    border-color: rgba(251, 191, 36, 0.4);
+}
+
+.btn-recharge:hover:not(:disabled) {
+    background: rgba(251, 191, 36, 0.28);
+    border-color: var(--amber);
+}
+
+.btn-recharge.batt-urgent {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border-color: rgba(251, 113, 133, 0.5);
+}
+
+/* Custom Leaflet DivIcons for Heterogeneous Nodes */
+.crowdos-leaflet-node {
+    background: transparent !important;
+    border: none !important;
+}
+
+.lf-node-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: auto;
+}
+
+.lf-batt-bar {
+    width: 22px;
+    height: 4px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 1px;
+}
+
+.lf-batt-fill {
+    height: 100%;
+}
+
+/* Tradeoff Modal & Incentive Audit Notes */
+.modal-card-wide {
+    max-width: 780px;
+}
+
+.tradeoff-controls-bar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 11px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+}
+
+.tradeoff-control-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tradeoff-control-item label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.tradeoff-control-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.incentive-guide-note {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.incentive-guide-note strong {
+    color: var(--text-primary);
+}
+
+.help-icon.cyan { background: #0891b2; }
+
+

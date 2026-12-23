@@ -46,8 +46,9 @@
             <!-- Connected Summary Bar (visible when registered) -->
             <div id="connectedProfileView" class="connected-profile hidden">
                 <div class="profile-identity">
-                    <div>
+                    <div class="profile-title-wrap">
                         <strong class="profile-name" id="profName">—</strong>
+                        <span class="badge badge-info" id="profNodeTypeBadge">🚶 行人</span>
                         <span class="mono muted small" id="profId"></span>
                     </div>
                     <div class="status-switch-group">
@@ -60,10 +61,48 @@
                     <span class="mono" id="profBid">💰 期望报酬 ¥12.0</span>
                     <span id="profSkillsWrap" class="chip-inline"></span>
                 </div>
+                <div class="worker-battery-box" id="profBatterySection">
+                    <div class="worker-battery-head">
+                        <span>🔋 设备电量 <strong class="mono" id="profBatteryText">100%</strong></span>
+                        <span class="muted small mono" id="profCapabilityText">续航 60 · 速度 15</span>
+                    </div>
+                    <div class="worker-battery-row">
+                        <div class="progress-track">
+                            <div class="progress-fill batt-high" id="profBatteryBar" style="width:100%"></div>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnWorkerRecharge">⚡ 充电</button>
+                    </div>
+                </div>
                 <div class="profile-actions-row">
                     <button type="button" class="btn btn-secondary btn-sm" id="btnToggleEditProfile">📍 修改位置或技能</button>
                     <button type="button" class="btn btn-ghost btn-sm" id="btnSwitchAccount">🔄 换个身份</button>
                 </div>
+            </div>
+
+            <!-- Geo-DP Privacy Preview Card (visible whenever server Geo-DP is enabled) -->
+            <div id="workerPrivacyCard" class="privacy-preview-card hidden">
+                <div class="privacy-card-head">
+                    <strong>🛡 Geo-DP 位置隐私保护已开启</strong>
+                    <div class="privacy-badges">
+                        <span class="badge badge-purple mono" id="wPrivacyEpsBadge">ε = 0.50</span>
+                        <span class="badge badge-info mono" id="wPrivacyErBadge">E[r] = 4.00</span>
+                    </div>
+                </div>
+                <div class="privacy-coords-grid">
+                    <div class="privacy-cell">
+                        <span>本地真实坐标</span>
+                        <strong class="mono" id="wPrivacyTrueCoords">(48.0, 50.0)</strong>
+                    </div>
+                    <div class="privacy-cell">
+                        <span>上报扰动坐标</span>
+                        <strong class="mono accent-purple" id="wPrivacyPerturbedCoords">待上线计算</strong>
+                    </div>
+                    <div class="privacy-cell">
+                        <span>隐私偏移 Δd</span>
+                        <strong class="mono" id="wPrivacyDisplacement">—</strong>
+                    </div>
+                </div>
+                <p class="privacy-note">平面拉普拉斯地理不可区分性机制已生效：调度器仅使用加噪坐标派单，保护您的真实位置。</p>
             </div>
 
             <!-- Onboarding / Edit Form -->
@@ -77,6 +116,16 @@
                         <label for="wBidCost">单次期望报酬（元）</label>
                         <input type="number" id="wBidCost" step="0.5" min="0" value="12.0" required>
                     </div>
+                </div>
+
+                <div class="field">
+                    <label>终端平台类型（可选，默认行人）</label>
+                    <div class="nodetype-picker" id="wNodeTypePicker" role="radiogroup" aria-label="选择终端平台类型">
+                        <button type="button" class="nodetype-btn active" data-node-type="HUMAN" aria-pressed="true">🚶 行人</button>
+                        <button type="button" class="nodetype-btn" data-node-type="UAV" aria-pressed="false">🚁 无人机</button>
+                        <button type="button" class="nodetype-btn" data-node-type="VEHICLE" aria-pressed="false">🚗 车载终端</button>
+                    </div>
+                    <span class="muted small" id="wNodeTypeHint">行人：默认续航 60 · 速度 15 · 感知半径 12 · 载重 2 kg</span>
                 </div>
 
                 <div class="field">
