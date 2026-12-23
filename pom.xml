@@ -21,6 +21,7 @@
         <module>SimulationSystem</module>
         <module>crowdos-spring-boot-starter</module>
         <module>crowdos-cli</module>
+        <module>crowdos-server</module>
     </modules>
 
     <name>crowdos</name>
