@@ -17,87 +17,51 @@ package cn.crowdos.kernel.constraint;
 import cn.crowdos.kernel.DecomposeException;
 import cn.crowdos.kernel.Decomposer;
 import cn.crowdos.kernel.wrapper.DateCondition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class DateIntervalTest {
 
-    DateInterval dateInterval;
+    private DateInterval dateInterval;
 
-    public DateIntervalTest() {
-        try {
-            dateInterval = new DateInterval("2023-04-01", "2023-05-06");
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+    @BeforeEach
+    void setUp() throws InvalidConstraintException {
+        dateInterval = new DateInterval("2023-04-01", "2023-05-06");
     }
 
-    public void testException() {
-        try {
-            new DateInterval("2023-04-08", "2023-04-01");
-            System.out.println("testException failed: Expected InvalidConstraintException was not thrown.");
-        } catch (InvalidConstraintException e) {
-            // Expected exception, test passes
-        }
-
-        try {
-            new DateInterval(LocalDate.of(2023, 4, 18), LocalDate.of(2023, 4, 8));
-            System.out.println("testException failed: Expected InvalidConstraintException was not thrown.");
-        } catch (InvalidConstraintException e) {
-            // Expected exception, test passes
-        }
+    @Test
+    void testInvalidRangeThrowsException() {
+        assertThrows(InvalidConstraintException.class, () -> new DateInterval("2023-04-08", "2023-04-01"));
+        assertThrows(InvalidConstraintException.class,
+                () -> new DateInterval(LocalDate.of(2023, 4, 18), LocalDate.of(2023, 4, 8)));
     }
 
-    public void decomposer() {
+    @Test
+    void testDecomposer() throws DecomposeException {
         Decomposer<Constraint> decomposer = dateInterval.decomposer();
-        try {
-            for (Constraint subconstraint : decomposer.scaleDecompose(10)) {
-                System.out.println(subconstraint);
-            }
-        } catch (DecomposeException e) {
-            throw new RuntimeException(e);
-        }
+        List<Constraint> subConstraints = decomposer.scaleDecompose(10);
+        assertEquals(10, subConstraints.size());
     }
 
-    public void satisfy() {
+    @Test
+    void testSatisfy() throws ParseException {
         SimpleDateFormat df = new SimpleDateFormat("yyyy.MM.dd");
-        DateCondition condition1 = null;
-        DateCondition condition2 = null;
-        try {
-            condition1 = new DateCondition(df.parse("2023.04.03").getTime());
-            condition2 = new DateCondition(df.parse("2023.06.04").getTime());
-        } catch (ParseException e) {
-            throw new RuntimeException(e);
-        }
+        DateCondition inside = new DateCondition(df.parse("2023.04.03").getTime());
+        DateCondition outside = new DateCondition(df.parse("2023.06.04").getTime());
 
-        if (dateInterval.satisfy(condition1)) {
-            System.out.println("satisfy test passed for condition1.");
-        } else {
-            System.out.println("satisfy test failed for condition1.");
-        }
-
-        if (!dateInterval.satisfy(condition2)) {
-            System.out.println("satisfy test passed for condition2.");
-        } else {
-            System.out.println("satisfy test failed for condition2.");
-        }
+        assertTrue(dateInterval.satisfy(inside));
+        assertFalse(dateInterval.satisfy(outside));
     }
 
-    public void getConditionClass() {
-        if (dateInterval.getConditionClass() == DateCondition.class) {
-            System.out.println("getConditionClass test passed.");
-        } else {
-            System.out.println("getConditionClass test failed.");
-        }
-    }
-
-    public static void main(String[] args) {
-        DateIntervalTest test = new DateIntervalTest();
-        test.testException();
-        test.decomposer();
-        test.satisfy();
-        test.getConditionClass();
+    @Test
+    void testGetConditionClass() {
+        assertEquals(DateCondition.class, dateInterval.getConditionClass());
     }
 }

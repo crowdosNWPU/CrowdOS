@@ -14,10 +14,9 @@
  */
 package cn.crowdos.kernel.resource;
 
-import cn.crowdos.kernel.constraint.Condition;
 import cn.crowdos.kernel.constraint.Coordinate;
 
-public class SimpleParticipant extends AbstractParticipant{
+public class SimpleParticipant extends AbstractParticipant {
 
     @ability
     Coordinate location;
@@ -25,13 +24,20 @@ public class SimpleParticipant extends AbstractParticipant{
     @ability
     int something;
 
-    @Override
-    public boolean hasAbility(Class<? extends Condition> conditionClass) {
-        return false;
+    public SimpleParticipant() {
+        this.status = ParticipantStatus.AVAILABLE;
     }
 
-    @Override
-    public Condition getAbility(Class<? extends Condition> conditionClass) {
-        return null;
+    public SimpleParticipant(Coordinate location) {
+        this.location = location;
+        this.status = ParticipantStatus.AVAILABLE;
+    }
+
+    public Coordinate getLocation() {
+        return location;
+    }
+
+    public void setLocation(Coordinate location) {
+        this.location = location;
     }
 }

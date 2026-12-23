@@ -16,9 +16,18 @@ CrowdOS可在Maven中心获得。
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.0.3</version>
+        <version>1.0.4</version>
     </dependency>
 </dependencies>
+```
+
+### 从源码构建与运行测试
+
+需要 **JDK 8+** 与 **Maven 3.6+**：
+
+```bash
+mvn clean test
+mvn clean package
 ```
 你可以以任何方式使用CrowdOS提供的功能，但如果你想开发一个springboot应用程序。你只需要完成以下几个简单的步骤。
 1. 你需要一个像这样的 _CrowdKernelComponent.java_，它是由Spring框架使用的。
@@ -40,7 +49,7 @@ public class CrowdKernelComponent {
 2. 你需要按照你的要求创建参与者类，你应该实现_Participant_接口。或者直接继承自 _AbstractParticipant_ 类。
 ```java
 import cn.crowdos.kernel.constraint.Condition;
-import cn.crowdos.kernel.constraint.wrapper.*;
+import cn.crowdos.kernel.wrapper.*;
 import cn.crowdos.kernel.resource.*;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
@@ -148,7 +157,13 @@ algorithms包的UML类图如下：
 algorithms包中提供了四种经典的任务分配算法，分别为T_Most、PT_Most、T_Random、GGA_I。四种算法对应的算法工厂均继承自算法适配器AlgoFactoryAdapter，每种算法都可支持但任务分配和多任务分配。
 接口AlgoFactory定义了内核中使用的所有算法的接口，目前定义了三个功能：  
 ![img8-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img8-1.png)
-算法适配器AlgoFactoryAdapter实现接口AlgoFactory，为系统提供了默认任务分配、任务推荐和参与者选择算法，若不进行算法选择，则系统提供其中的默认算法实现，具体算法的接入可通过继承算法适配器AlgoFactoryAdapter实现。
+算法适配器AlgoFactoryAdapter实现接口AlgoFactory，为系统提供了默认任务分配、任务推荐和参与者选择算法，若不进行算法选择，则系统提供其中的默认算法实现，具体算法的接入可通过继承算法适配器AlgoFactoryAdapter或空间距离矩阵工厂基类AbstractDistanceMatrixAlgoFactory实现。
+
+##### 4、插件化扩展（动态注册与 Java SPI）
+- **运行时动态注册**：调用 `kernel.registerAlgoFactory(name, factory)` 注册自定义算法，通过 `kernel.getRegisteredAlgorithms()` 查询全部可用算法并调用 `kernel.algoSelect(name)` 热切换；
+- **Java SPI 自动发现**：外部模块只需实现 `cn.crowdos.kernel.algorithms.AlgoFactoryProvider` 并在 `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` 中声明，内核初始化时将自动加载；
+- **`@ability` 注解自动反射**：继承 `AbstractParticipant` 并在 `Condition` 字段标注 `@ability` 即可自动支持能力查询。
+- 详细扩展示例请参阅 [插件与扩展开发指南](docs/PLUGIN_GUIDE.md)。
 #### CrowdKernel系统接口与实现
 ##### 1、1.CrowdKernel接口
 接口CrowdKernel定义了程序员与内核功能交互的接口。目前CrowdKernel定义了如下功能：  

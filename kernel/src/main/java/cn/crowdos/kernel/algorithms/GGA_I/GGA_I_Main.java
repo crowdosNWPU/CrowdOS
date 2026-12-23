@@ -205,13 +205,18 @@ public class GGA_I_Main {
         for (int i = 0; i < (populationNum - cloneNumOfBestIndividual); i++) {
             double p = random.nextDouble();
             double sumP = 0;
+            boolean selected = false;
             for (Individual individual : population) {
                 sumP += individual.getSurvivalRate();
                 if (sumP >= p) {
                     //Selecting individuals
                     newPopulation.add((Individual) deepClone(individual));
+                    selected = true;
                     break;
                 }
+            }
+            if (!selected && !population.isEmpty()) {
+                newPopulation.add((Individual) deepClone(population.get(population.size() - 1)));
             }
         }
 
@@ -359,6 +364,9 @@ public class GGA_I_Main {
      * @return Object
      */
     public Object deepClone(Object srcObject) {
+        if (srcObject instanceof Individual) {
+            return new Individual((Individual) srcObject);
+        }
         ByteArrayOutputStream bos = null;
         ObjectOutputStream oos = null;
         ByteArrayInputStream bis = null;

@@ -16,80 +16,47 @@ package cn.crowdos.kernel.constraint;
 
 import cn.crowdos.kernel.DecomposeException;
 import cn.crowdos.kernel.Decomposer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class SpatioLineTest {
 
-    SpatioLine spatioLine;
+    private SpatioLine spatioLine;
 
-    // 初始化 spatioLine 对象
-    {
+    @BeforeEach
+    void setUp() throws InvalidConstraintException {
         Coordinate startPoint = new Coordinate(2, 3);
-        // Coordinate endPoint = new Coordinate(15,3);
-        // Coordinate endPoint = new Coordinate(2,15);
         Coordinate endPoint = new Coordinate(15, 15);
-        double width = 8;
-        try {
-            spatioLine = new SpatioLine(startPoint, endPoint, width);
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+        spatioLine = new SpatioLine(startPoint, endPoint, 8);
     }
 
-    public static void main(String[] args) {
-        SpatioLineTest test = new SpatioLineTest();
-        test.testException();
-        test.decomposer();
-        test.satisfy();
-        test.getConditionClass();
+    @Test
+    void testNegativeWidthThrowsException() {
+        assertThrows(InvalidConstraintException.class,
+                () -> new SpatioLine(new Coordinate(0, 0), new Coordinate(10, 10), -12));
     }
 
-    // 测试异常抛出
-    public void testException() {
-        try {
-            new SpatioLine(new Coordinate(0, 0), new Coordinate(10, 10), -12);
-            System.out.println("testException failed: Expected InvalidConstraintException was not thrown.");
-        } catch (InvalidConstraintException e) {
-            System.out.println("testException passed: InvalidConstraintException was thrown as expected.");
-        } catch (Exception e) {
-            System.out.println("testException failed: Unexpected exception was thrown: " + e.getMessage());
-        }
-    }
-
-    // 测试分解器
-    public void decomposer() {
+    @Test
+    void testDecomposer() throws DecomposeException {
         Decomposer<Constraint> decomposer = spatioLine.decomposer();
-        try {
-            for (Constraint subconstraint : decomposer.scaleDecompose(5)) {
-                System.out.println(subconstraint);
-            }
-            System.out.println("decomposer passed.");
-        } catch (DecomposeException e) {
-            System.out.println("decomposer failed: " + e.getMessage());
-        } catch (Exception e) {
-            System.out.println("decomposer failed: Unexpected exception was thrown: " + e.getMessage());
-        }
+        List<Constraint> subConstraints = decomposer.scaleDecompose(5);
+        assertEquals(5, subConstraints.size());
     }
 
-    // 测试满足条件
-    public void satisfy() {
-        Coordinate coordinate1 = new Coordinate(13, 17);
-        Coordinate coordinate2 = new Coordinate(10, 1);
-        boolean result1 = spatioLine.satisfy(coordinate1);
-        boolean result2 = spatioLine.satisfy(coordinate2);
-        if (result1 && !result2) {
-            System.out.println("satisfy passed.");
-        } else {
-            System.out.println("satisfy failed.");
-        }
+    @Test
+    void testSatisfy() {
+        Coordinate inside = new Coordinate(13, 17);
+        Coordinate outside = new Coordinate(10, 1);
+        assertTrue(spatioLine.satisfy(inside));
+        assertFalse(spatioLine.satisfy(outside));
     }
 
-    // 测试获取条件类
-    public void getConditionClass() {
-        String name = spatioLine.getConditionClass().getName();
-        if (name.equals(Coordinate.class.getName())) {
-            System.out.println("getConditionClass passed.");
-        } else {
-            System.out.println("getConditionClass failed.");
-        }
+    @Test
+    void testGetConditionClass() {
+        assertEquals(Coordinate.class, spatioLine.getConditionClass());
     }
 }

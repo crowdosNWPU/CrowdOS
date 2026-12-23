@@ -121,6 +121,27 @@ public class Individual implements Serializable {
     }
 
     /**
+     * Fast copy constructor avoiding expensive Java serialization during GA selection.
+     *
+     * @param other source individual to copy
+     */
+    public Individual(Individual other) {
+        this.workerNum = other.workerNum;
+        this.taskNum = other.taskNum;
+        this.distanceMatrix = other.distanceMatrix;
+        this.taskDistanceMatrix = other.taskDistanceMatrix;
+        this.p = other.p;
+        this.q = other.q;
+        this.distance = other.distance;
+        this.fitness = other.fitness;
+        this.survivalRate = other.survivalRate;
+        this.assignMap = new HashMap<>(other.assignMap.size());
+        for (Map.Entry<Integer, List<Integer>> entry : other.assignMap.entrySet()) {
+            this.assignMap.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+    }
+
+    /**
      * Initialize the genes randomly
      */
     public void initGenesByRandom() {
@@ -207,8 +228,8 @@ public class Individual implements Serializable {
             distance += distanceMatrix[i][taskList.get(taskList.size()-1)];
         }
 
-        //Calculating fitness
-        fitness = 1.0 / distance;
+        //Calculating fitness (guard against zero distance producing Infinity/NaN)
+        fitness = 1.0 / (distance + 1e-9);
     }
 
     /**

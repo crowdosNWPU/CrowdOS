@@ -90,42 +90,60 @@ public class CredibilityBasedIncentiveImpl implements CredibilityBasedIncentive 
      */
     @Override
     public void allocateRewards(double rewards, Task task, Participant firstParticipant, List<Participant> participants) {
-        // 假设奖励分配规则为：任务完成者获得80%的奖励，信任链中的参与者共享20%的奖励
-        //该第一个完成的工作者得到的报酬
+        rewardValues.clear();
+        if (firstParticipant == null) {
+            return;
+        }
+        // 任务完成者获得80%的基础奖励及信誉加成，其余信任链参与者均分剩余奖励的20%
         double firstTrust = getCredibility(firstParticipant);
-        double firstReward = (rewards * 0.8) + ((firstTrust / 10) * 8);
-        rewardValues.put(firstParticipant,firstReward);
-        double trustReward = (rewards-firstReward)* 0.2 / participants.size();
+        double firstReward = (rewards * 0.8) + ((firstTrust / 10.0) * 8.0);
+        rewardValues.put(firstParticipant, firstReward);
+
+        if (participants == null || participants.isEmpty()) {
+            return;
+        }
+        long otherCount = participants.stream()
+                .filter(p -> p != null && !p.equals(firstParticipant))
+                .count();
+        if (otherCount == 0) {
+            return;
+        }
+        double remaining = Math.max(0.0, rewards - firstReward);
+        double trustReward = (remaining * 0.2) / otherCount;
         for (Participant participant : participants) {
-            if( participant.equals(firstParticipant) ){
-                break;
-            }else {
-                rewardValues.put(participant,isTrustedParticipant(participant) ? trustReward : 0);
+            if (participant == null || participant.equals(firstParticipant)) {
+                continue;
             }
+            rewardValues.put(participant, isTrustedParticipant(participant) ? trustReward : 0.0);
         }
     }
 
     /**
-     * The IncentiveAssignment function returns the incentive scheme assigned to the task.
+     * The IncentiveAssignment function returns a snapshot of the incentive scheme assigned to the task.
      *
      * @return An incentive scheme
      */
+    @Override
     public Map<Participant, Double> IncentiveAssignment() {
-        return rewardValues;
+        return new HashMap<>(rewardValues);
+    }
+
+    @Override
+    public void addTrustedParticipant(Participant participant) {
+        if (participant != null && !trustedParticipants.contains(participant)) {
+            trustedParticipants.add(participant);
+        }
     }
 
     /**
      * The removeTrustedParticipant function removes a participant from the trust chain.
      *
      * @param participant Determine which participant is being updated
-     *
      */
     @Override
     public void removeTrustedParticipant(Participant participant) {
-        for (Map.Entry<Participant, Integer> entry : trustValues.entrySet()) {
-            if (entry.getValue() < 0) {
-                trustedParticipants.remove(participant);
-            }
+        if (participant != null) {
+            trustedParticipants.remove(participant);
         }
     }
 

@@ -41,10 +41,35 @@ public class Coordinate implements Condition{
         return this.longitude == other.longitude || this.latitude == other.latitude;
     }
 
+    public double getLongitude() {
+        return longitude;
+    }
+
+    public double getLatitude() {
+        return latitude;
+    }
+
+    /**
+     * Returns the squared Euclidean distance between this coordinate and {@code other}.
+     * Kept unchanged for backward compatibility with existing constraints such as {@link POIConstraint}.
+     *
+     * @param other target coordinate
+     * @return squared Euclidean distance
+     */
     public double euclideanDistance(Coordinate other){
         double dLon = longitude - other.longitude;
         double dLat = latitude - other.latitude;
         return dLon * dLon + dLat * dLat;
+    }
+
+    /**
+     * Returns the Euclidean distance between this coordinate and {@code other}.
+     *
+     * @param other target coordinate
+     * @return Euclidean distance
+     */
+    public double distanceTo(Coordinate other){
+        return Math.sqrt(euclideanDistance(other));
     }
 
     @Override

@@ -14,12 +14,15 @@
  */
 package cn.crowdos.kernel;
 
+import cn.crowdos.kernel.algorithms.AlgoFactory;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.Task;
+import cn.crowdos.kernel.sensor.SensorManager;
 import cn.crowdos.kernel.system.SystemResourceCollection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * CrowdOS is a ubiquitous operating system for Crowdsoucring and Mobile Crowdsensing,
@@ -44,8 +47,31 @@ public interface CrowdKernel {
     void initial(Object...args);
 
 
-    //The system provides PTMost, T_Most, T_Random and GGA_I algorithms by default. If necessary, you can choose them by yourself
+    //The system provides DefaultAlgo, PTMost, T_Most, T_Random and GGA_I algorithms by default.
+    //Custom algorithms can also be registered dynamically via registerAlgoFactory or Java SPI.
     void algoSelect(String name);
+
+    /**
+     * Dynamically register a custom {@link AlgoFactory} under the given name.
+     *
+     * @param name    non-blank algorithm identifier
+     * @param factory algorithm factory instance
+     */
+    void registerAlgoFactory(String name, AlgoFactory factory);
+
+    /**
+     * Returns all currently registered algorithm names.
+     *
+     * @return unmodifiable set of algorithm names
+     */
+    Set<String> getRegisteredAlgorithms();
+
+    /**
+     * Returns the name of the currently active algorithm factory.
+     *
+     * @return active algorithm name
+     */
+    String getActiveAlgorithm();
 
     /**
      * It initializes the program.
@@ -114,4 +140,11 @@ public interface CrowdKernel {
     List<Participant> getParticipants();
 
     InterruptManager getInterruptManager();
+
+    /**
+     * Returns the kernel sensor manager instance.
+     *
+     * @return sensor manager instance
+     */
+    SensorManager getSensorManager();
 }

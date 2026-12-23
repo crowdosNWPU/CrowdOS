@@ -14,20 +14,20 @@
  */
 package cn.crowdos.kernel;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * InterruptManager Interrupt requests for managing tasks
  */
 public class InterruptManager {
-    private Map<String, Boolean> interruptFlags;
+    private final Map<String, Boolean> interruptFlags;
 
     /**
-     * Constructor to initialize the HashMap of the interrupt flag.
+     * Constructor to initialize the ConcurrentHashMap of the interrupt flag.
      */
     public InterruptManager() {
-        interruptFlags = new HashMap<>();
+        interruptFlags = new ConcurrentHashMap<>();
     }
 
     /**
