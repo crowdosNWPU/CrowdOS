@@ -75,6 +75,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Participants & Sensors", "Participant management, assignments, and sensor data ingestion"));
         tags.add(tag("Algorithms", "Algorithm catalog, active algorithm selection, AaaS assignment, and auctions"));
         tags.add(tag("Hybrid Simulation", "Hybrid human/virtual crowd presets, worker spawning, and stepping"));
+        tags.add(tag("Datasets & Experiments", "Real-world dataset samples/import and multi-seed parameter sensitivity sweeps"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded MeCo AI assistant"));
         return tags;
     }
@@ -310,11 +311,37 @@ final class OpenApiSpecBuilder {
         // Benchmark & Agent endpoints
         paths.put("/api/v1/benchmark/run", pathItem(
                 "post", operation("Benchmark & Agent", "runBenchmark",
-                        "Run a multi-algorithm benchmark against a preset or the current live canvas",
+                        "Run a single- or multi-seed multi-algorithm benchmark against a preset, dataset sample, or live canvas with LaTeX/BibTeX/SVG exports",
                         null, jsonRequestBody(schemaRef("BenchmarkRunRequest"), false),
                         responses(
-                                "200", jsonResponse("Benchmark metrics with Markdown and CSV exports", schemaRef("BenchmarkRunResponse")),
+                                "200", jsonResponse("Benchmark metrics with Markdown, CSV, LaTeX, BibTeX, and SVG exports", schemaRef("BenchmarkRunResponse")),
                                 "400", errorResponse("Invalid benchmark configuration")))
+        ));
+
+        // Real-World Datasets & Parameter Sweep Experiments
+        paths.put("/api/v1/datasets", pathItem(
+                "get", operation("Datasets & Experiments", "listDatasets",
+                        "List built-in anonymized real-world dataset samples",
+                        null, null,
+                        responses("200", jsonResponse("Built-in dataset summaries", arrayOfRef("DatasetSummary"))))
+        ));
+
+        paths.put("/api/v1/datasets/import", pathItem(
+                "post", operation("Datasets & Experiments", "importDataset",
+                        "Import a built-in real-world dataset sample or parse raw GeoLife/Foursquare/Taxi text, optionally loading to the live canvas",
+                        null, jsonRequestBody(schemaRef("DatasetImportRequest"), true),
+                        responses(
+                                "200", jsonResponse("Imported scenario and optional live canvas snapshot", schemaRef("DatasetImportResponse")),
+                                "400", errorResponse("Invalid dataset import payload or format")))
+        ));
+
+        paths.put("/api/v1/experiments/sweep", pathItem(
+                "post", operation("Datasets & Experiments", "runParameterSweep",
+                        "Execute a multi-seed 1D parameter sensitivity sweep with publication-grade Markdown, CSV, LaTeX, BibTeX, and SVG exports",
+                        null, jsonRequestBody(schemaRef("ParameterSweepRequest"), true),
+                        responses(
+                                "200", jsonResponse("Parameter sweep report and multi-format publication exports", schemaRef("ParameterSweepResponse")),
+                                "400", errorResponse("Invalid parameter sweep configuration")))
         ));
 
         paths.put("/api/v1/agent/chat", pathItem(
@@ -545,18 +572,82 @@ final class OpenApiSpecBuilder {
         schemas.put("BenchmarkRunRequest", objectWithProps(
                 propArray("algorithms", "string"),
                 prop("preset", "string"),
+                prop("dataset", "string"),
                 prop("useCurrentCanvas", "boolean"),
                 prop("seed", "integer"),
+                prop("seedCount", "integer"),
                 prop("timeSlots", "integer"),
                 prop("enableReliability", "boolean"),
-                prop("enableNoise", "boolean")
+                prop("enableNoise", "boolean"),
+                prop("metric", "string")
         ));
         schemas.put("BenchmarkRunResponse", objectWithProps(
                 prop("scenarioName", "string"),
                 prop("seed", "integer"),
+                propArray("seeds", "integer"),
                 propArray("results", "object"),
+                propArray("aggregatedResults", "object"),
                 prop("markdown", "string"),
-                prop("csv", "string")
+                prop("csv", "string"),
+                prop("latex", "string"),
+                prop("bibtex", "string"),
+                prop("svg", "string")
+        ));
+        schemas.put("DatasetSummary", objectWithProps(
+                prop("id", "string"),
+                prop("name", "string"),
+                prop("format", "string"),
+                prop("description", "string"),
+                prop("sampleResource", "string"),
+                prop("participantCount", "integer"),
+                prop("taskCount", "integer"),
+                prop("timeSlots", "integer"),
+                prop("recordCount", "integer")
+        ));
+        schemas.put("DatasetImportRequest", objectWithProps(
+                prop("sampleId", "string"),
+                prop("format", "string"),
+                prop("rawContent", "string"),
+                prop("scenarioName", "string"),
+                prop("maxTasks", "integer"),
+                prop("maxParticipants", "integer"),
+                prop("timeSlots", "integer"),
+                prop("taskRadius", "number"),
+                prop("seed", "integer"),
+                prop("loadToCanvas", "boolean"),
+                prop("clearExisting", "boolean")
+        ));
+        schemas.put("DatasetImportResponse", objectWithProps(
+                prop("datasetId", "string"),
+                prop("format", "string"),
+                prop("scenario", "object"),
+                prop("loadedToCanvas", "boolean"),
+                propRef("snapshot", "SystemSnapshotResponse")
+        ));
+        schemas.put("ParameterSweepRequest", objectWithProps(
+                prop("parameter", "string"),
+                propArray("values", "number"),
+                propArray("algorithms", "string"),
+                prop("preset", "string"),
+                prop("dataset", "string"),
+                prop("useCurrentCanvas", "boolean"),
+                prop("seed", "integer"),
+                prop("seedsPerPoint", "integer"),
+                prop("timeSlots", "integer"),
+                prop("enableReliability", "boolean"),
+                prop("enableNoise", "boolean"),
+                prop("metric", "string")
+        ));
+        schemas.put("ParameterSweepResponse", objectWithProps(
+                prop("report", "object"),
+                prop("metric", "string"),
+                prop("markdown", "string"),
+                prop("csv", "string"),
+                prop("latex", "string"),
+                prop("bibtex", "string"),
+                prop("svg", "string"),
+                prop("svgByMetric", "object"),
+                prop("latexByMetric", "object")
         ));
         schemas.put("AgentChatRequest", objectWithProps(
                 prop("prompt", "string"),

@@ -20,12 +20,16 @@ import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.DatasetImportRequest;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepRequest;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
@@ -34,6 +38,7 @@ import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 
 import java.util.List;
@@ -201,12 +206,40 @@ public interface LiveCrowdService {
     SystemSnapshotResponse resetAll();
 
     /**
-     * Executes a multi-algorithm benchmark either against a preset or the current live canvas.
+     * Executes a multi-algorithm benchmark either against a preset, a real-world dataset sample,
+     * or the current live canvas, including optional multi-seed statistical aggregation and
+     * LaTeX/BibTeX/SVG publication exports.
      *
      * @param request benchmark configuration (may be {@code null} for defaults)
-     * @return benchmark results with Markdown and CSV exports
+     * @return benchmark results with Markdown, CSV, LaTeX, BibTeX, and SVG exports
      */
     BenchmarkRunResponse runBenchmark(BenchmarkRunRequest request);
+
+    /**
+     * Lists all built-in anonymized real-world dataset samples available for one-click import.
+     *
+     * @return ordered list of built-in dataset summaries
+     */
+    List<DatasetSummary> listDatasets();
+
+    /**
+     * Imports a built-in real-world dataset sample or parses raw dataset text into a
+     * {@link ScenarioSpec}, optionally loading it directly into the live canvas.
+     *
+     * @param request dataset import configuration
+     * @return imported scenario metadata and optional updated live snapshot
+     */
+    DatasetImportResponse importDataset(DatasetImportRequest request);
+
+    /**
+     * Executes a multi-seed 1D parameter sensitivity sweep across synthetic presets, real-world
+     * datasets, or the current live canvas, returning publication-ready Markdown, CSV, LaTeX,
+     * BibTeX, and SVG exports.
+     *
+     * @param request parameter sweep configuration
+     * @return sweep report and multi-format publication exports
+     */
+    ParameterSweepResponse runParameterSweep(ParameterSweepRequest request);
 
     /**
      * Converts the current live canvas (tasks and participants) into a {@link ScenarioSpec}

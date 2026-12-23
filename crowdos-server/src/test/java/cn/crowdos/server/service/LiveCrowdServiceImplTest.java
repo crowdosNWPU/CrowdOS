@@ -29,6 +29,8 @@ import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.DatasetImportRequest;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -36,6 +38,8 @@ import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepRequest;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
@@ -45,6 +49,7 @@ import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 import cn.crowdos.starter.CrowdOSProperties;
 import org.junit.jupiter.api.Test;
@@ -61,6 +66,7 @@ import java.util.NoSuchElementException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -407,6 +413,167 @@ class LiveCrowdServiceImplTest {
         SystemSnapshotResponse resetSnap = service.resetAll();
         assertEquals(0, resetSnap.getHealth().getTotalTasks());
         assertEquals(0, resetSnap.getHealth().getTotalParticipants());
+    }
+
+    @Test
+    void datasetListImportAndCanvasLoadWorksForBuiltInAndRawText(@TempDir Path tempDir) {
+        LiveCrowdServiceImpl service = createService(tempDir);
+
+        // 1. List built-in samples
+        List<DatasetSummary> datasets = service.listDatasets();
+        assertEquals(2, datasets.size());
+        assertEquals("geolife_sample", datasets.get(0).getId());
+        assertEquals(16, datasets.get(0).getParticipantCount());
+        assertEquals(12, datasets.get(0).getTaskCount());
+        assertEquals("foursquare_sample", datasets.get(1).getId());
+        assertEquals(20, datasets.get(1).getParticipantCount());
+        assertEquals(14, datasets.get(1).getTaskCount());
+
+        // 2. Import built-in sample WITHOUT loading to canvas
+        DatasetImportRequest previewReq = new DatasetImportRequest();
+        previewReq.setSampleId("geolife_sample");
+        previewReq.setLoadToCanvas(Boolean.FALSE);
+        DatasetImportResponse previewResp = service.importDataset(previewReq);
+        assertEquals("geolife_sample", previewResp.getDatasetId());
+        assertEquals("GEOLIFE", previewResp.getFormat());
+        assertNotNull(previewResp.getScenario());
+        assertEquals(16, previewResp.getScenario().getParticipants().size());
+        assertEquals(12, previewResp.getScenario().getTasks().size());
+        assertFalse(previewResp.isLoadedToCanvas());
+        assertNull(previewResp.getSnapshot());
+        assertEquals(0, service.listTasks().size());
+
+        // 3. Import built-in Foursquare sample WITH loadToCanvas=true
+        DatasetImportRequest fsReq = new DatasetImportRequest();
+        fsReq.setSampleId("foursquare_sample");
+        fsReq.setLoadToCanvas(Boolean.TRUE);
+        fsReq.setClearExisting(Boolean.TRUE);
+        DatasetImportResponse fsResp = service.importDataset(fsReq);
+        assertEquals("foursquare_sample", fsResp.getDatasetId());
+        assertEquals("FOURSQUARE", fsResp.getFormat());
+        assertTrue(fsResp.isLoadedToCanvas());
+        assertNotNull(fsResp.getSnapshot());
+        assertEquals(14, fsResp.getSnapshot().getTasks().size());
+        assertEquals(20, fsResp.getSnapshot().getParticipants().size());
+        assertTrue(fsResp.getSnapshot().getRecentEvents().stream()
+                .anyMatch(e -> "DATASET_IMPORTED".equals(e.getType())));
+
+        // Verify dispatch runs cleanly on imported real dataset tasks
+        DispatchResponse dispatched = service.dispatch(new DispatchRequest());
+        assertTrue(dispatched.getDispatchedTaskCount() >= 1);
+
+        // 4. Import raw Urban Taxi CSV text + loadToCanvas=true
+        String taxiCsv = "taxi_id,lat,lon,timestamp\n"
+                + "tx1,41.8902,12.4922,2024-02-01 08:00:00\n"
+                + "tx1,41.8910,12.4930,2024-02-01 08:10:00\n"
+                + "tx2,41.9028,12.4964,2024-02-01 08:05:00\n"
+                + "tx2,41.9032,12.4968,2024-02-01 08:20:00\n"
+                + "tx3,41.8950,12.4820,2024-02-01 08:15:00\n"
+                + "tx4,41.8980,12.4880,2024-02-01 08:25:00\n";
+        DatasetImportRequest taxiReq = new DatasetImportRequest();
+        taxiReq.setFormat("taxi");
+        taxiReq.setRawContent(taxiCsv);
+        taxiReq.setScenarioName("rome-taxi-mini");
+        taxiReq.setMaxTasks(Integer.valueOf(3));
+        taxiReq.setMaxParticipants(Integer.valueOf(4));
+        taxiReq.setLoadToCanvas(Boolean.TRUE);
+        taxiReq.setClearExisting(Boolean.TRUE);
+        DatasetImportResponse taxiResp = service.importDataset(taxiReq);
+        assertEquals("rome-taxi-mini", taxiResp.getDatasetId());
+        assertEquals("TAXI", taxiResp.getFormat());
+        assertTrue(taxiResp.isLoadedToCanvas());
+        assertNotNull(taxiResp.getSnapshot());
+        assertEquals(4, taxiResp.getSnapshot().getParticipants().size());
+        assertTrue(taxiResp.getSnapshot().getTasks().size() >= 1);
+
+        // 5. Validation errors
+        assertThrows(IllegalArgumentException.class, () -> service.importDataset(new DatasetImportRequest()));
+        DatasetImportRequest badSample = new DatasetImportRequest();
+        badSample.setSampleId("unknown_sample_xyz");
+        assertThrows(IllegalArgumentException.class, () -> service.importDataset(badSample));
+    }
+
+    @Test
+    void multiSeedBenchmarkAndParameterSweepProduceFullPublicationArtifacts(@TempDir Path tempDir) {
+        LiveCrowdServiceImpl service = createService(tempDir);
+
+        // 1. Single-seed benchmark still populates aggregatedResults, seeds, latex, bibtex, svg
+        BenchmarkRunRequest singleReq = new BenchmarkRunRequest();
+        singleReq.setPreset("CAMPUS_MCS");
+        singleReq.setAlgorithms(Arrays.asList("STCorrelatedMTA", "RobustTA", "T_Most"));
+        singleReq.setSeed(Long.valueOf(42L));
+        singleReq.setSeedCount(Integer.valueOf(1));
+        BenchmarkRunResponse singleResp = service.runBenchmark(singleReq);
+        assertEquals(Collections.singletonList(Long.valueOf(42L)), singleResp.getSeeds());
+        assertEquals(3, singleResp.getResults().size());
+        assertEquals(3, singleResp.getAggregatedResults().size());
+        assertTrue(singleResp.getLatex().contains("\\toprule"));
+        assertTrue(singleResp.getLatex().contains("\\bottomrule"));
+        assertTrue(singleResp.getBibtex().contains("@misc{crowdos_nwpu"));
+        assertTrue(singleResp.getSvg().contains("<svg"));
+        assertTrue(singleResp.getSvg().contains("</svg>"));
+
+        // 2. Multi-seed benchmark on real dataset (geolife_sample, seedCount=3, enableNoise=true)
+        BenchmarkRunRequest multiReq = new BenchmarkRunRequest();
+        multiReq.setDataset("geolife_sample");
+        multiReq.setAlgorithms(Arrays.asList("STCorrelatedMTA", "RobustTA", "T_Most"));
+        multiReq.setSeed(Long.valueOf(100L));
+        multiReq.setSeedCount(Integer.valueOf(3));
+        multiReq.setEnableReliability(Boolean.TRUE);
+        multiReq.setEnableNoise(Boolean.TRUE);
+        multiReq.setMetric("completionRate");
+        BenchmarkRunResponse multiResp = service.runBenchmark(multiReq);
+        assertEquals("geolife_sample", multiResp.getScenarioName());
+        assertEquals(100L, multiResp.getSeed());
+        assertEquals(Arrays.asList(Long.valueOf(100L), Long.valueOf(101L), Long.valueOf(102L)), multiResp.getSeeds());
+        assertEquals(3, multiResp.getResults().size());
+        assertEquals(3, multiResp.getAggregatedResults().size());
+        assertEquals(3, multiResp.getAggregatedResults().get(0).getSeedCount());
+        assertTrue(multiResp.getMarkdown().contains("±"));
+        assertTrue(multiResp.getCsv().contains("completion_rate_mean"));
+        assertTrue(multiResp.getLatex().contains("\\begin{table*}"));
+        assertTrue(multiResp.getBibtex().contains("STCorrelatedMTA"));
+        assertTrue(multiResp.getSvg().contains("<svg"));
+
+        // 3. Parameter sweep over MALICIOUS_RATIO (truthMae enabled automatically)
+        ParameterSweepRequest sweepReq = new ParameterSweepRequest();
+        sweepReq.setParameter("MALICIOUS_RATIO");
+        sweepReq.setValues(Arrays.asList(Double.valueOf(0.0), Double.valueOf(0.2)));
+        sweepReq.setAlgorithms(Arrays.asList("RobustTA", "T_Most"));
+        sweepReq.setPreset("CAMPUS_MCS");
+        sweepReq.setSeed(Long.valueOf(42L));
+        sweepReq.setSeedsPerPoint(Integer.valueOf(2));
+        sweepReq.setMetric("truthMae");
+        ParameterSweepResponse sweepResp = service.runParameterSweep(sweepReq);
+        assertNotNull(sweepResp.getReport());
+        assertEquals(2, sweepResp.getReport().getPoints().size());
+        assertEquals(2, sweepResp.getReport().getSeeds().size());
+        assertEquals("truthMae", sweepResp.getMetric());
+        assertTrue(sweepResp.getMarkdown().contains("RobustTA"));
+        assertTrue(sweepResp.getCsv().contains("MALICIOUS_RATIO"));
+        assertTrue(sweepResp.getLatex().contains("\\toprule"));
+        assertTrue(sweepResp.getBibtex().contains("@misc{crowdos_nwpu"));
+        assertTrue(sweepResp.getSvg().contains("<svg"));
+        for (String key : Arrays.asList(
+                "completionRate", "totalTravelDistance", "totalCost",
+                "workloadGini", "truthMae", "runtimeMillis")) {
+            assertTrue(sweepResp.getSvgByMetric().containsKey(key), "Missing svgByMetric key: " + key);
+            assertTrue(sweepResp.getSvgByMetric().get(key).contains("<svg"), "Invalid SVG for key: " + key);
+            assertTrue(sweepResp.getLatexByMetric().containsKey(key), "Missing latexByMetric key: " + key);
+        }
+
+        // 4. Parameter sweep with default curated 5 algorithms on geolife_sample
+        ParameterSweepRequest defaultAlgoSweep = new ParameterSweepRequest();
+        defaultAlgoSweep.setParameter("RELIABILITY_FLOOR");
+        defaultAlgoSweep.setValues(Arrays.asList(Double.valueOf(0.5), Double.valueOf(0.8)));
+        defaultAlgoSweep.setDataset("geolife_sample");
+        defaultAlgoSweep.setSeedsPerPoint(Integer.valueOf(1));
+        ParameterSweepResponse defaultAlgoResp = service.runParameterSweep(defaultAlgoSweep);
+        assertEquals(5, defaultAlgoResp.getReport().getAlgorithms().size());
+        assertEquals("dataset:geolife_sample", defaultAlgoResp.getReport().getScenarioSource());
+
+        // 5. Validation check: missing sweep parameter throws IllegalArgumentException
+        assertThrows(IllegalArgumentException.class, () -> service.runParameterSweep(new ParameterSweepRequest()));
     }
 
     private static RegisterParticipantRequest workerReq(

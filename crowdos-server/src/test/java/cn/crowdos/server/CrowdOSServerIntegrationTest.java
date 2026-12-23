@@ -17,14 +17,17 @@ package cn.crowdos.server;
 import cn.crowdos.kernel.Kernel;
 import cn.crowdos.server.model.AgentChatResponse;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.HybridStepResponse;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -57,6 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -419,6 +423,119 @@ class CrowdOSServerIntegrationTest {
         assertTrue(chat2.isMemoHit(), "Second equivalent agent prompt should hit MeCo memoization");
         assertTrue(chat2.getMemoHits() >= 1);
         assertEquals("RobustTA", chat2.getRecommendedAlgorithm());
+    }
+
+    @Test
+    void datasetsMultiSeedBenchmarkAndParameterSweepEndToEnd(@TempDir Path tempDir) throws Exception {
+        RunningServer server = bootServer(tempDir.resolve("state"), tempDir.resolve("memo.json"));
+
+        // 1. OpenAPI documents new M4 endpoints
+        HttpResult openApiResp = request(server.port, "GET", "/api/v1/openapi.json", null, null);
+        assertEquals(200, openApiResp.status);
+        JsonNode openApiPaths = objectMapper.readTree(openApiResp.body).path("paths");
+        assertTrue(openApiPaths.has("/api/v1/datasets"));
+        assertTrue(openApiPaths.has("/api/v1/datasets/import"));
+        assertTrue(openApiPaths.has("/api/v1/experiments/sweep"));
+
+        // 2. GET /api/v1/datasets returns built-in real-world samples
+        HttpResult datasetsResp = request(server.port, "GET", "/api/v1/datasets", null, null);
+        assertEquals(200, datasetsResp.status);
+        List<DatasetSummary> datasets = objectMapper.readValue(
+                datasetsResp.body, new TypeReference<List<DatasetSummary>>() {}
+        );
+        assertEquals(2, datasets.size());
+        assertEquals("geolife_sample", datasets.get(0).getId());
+        assertEquals("foursquare_sample", datasets.get(1).getId());
+
+        // 3. POST /api/v1/datasets/import with built-in sample + loadToCanvas=true
+        HttpResult importGeoResp = request(server.port, "POST", "/api/v1/datasets/import",
+                "{\"sampleId\":\"geolife_sample\",\"loadToCanvas\":true,\"clearExisting\":true}", null);
+        assertEquals(200, importGeoResp.status);
+        DatasetImportResponse geoImported = objectMapper.readValue(importGeoResp.body, DatasetImportResponse.class);
+        assertEquals("geolife_sample", geoImported.getDatasetId());
+        assertEquals("GEOLIFE", geoImported.getFormat());
+        assertTrue(geoImported.isLoadedToCanvas());
+        assertNotNull(geoImported.getScenario());
+        assertNotNull(geoImported.getSnapshot());
+        assertEquals(12, geoImported.getSnapshot().getTasks().size());
+        assertEquals(16, geoImported.getSnapshot().getParticipants().size());
+
+        // Dispatch on the live canvas loaded from GeoLife
+        HttpResult geoDispatchResp = request(server.port, "POST", "/api/v1/tasks/dispatch", null, null);
+        assertEquals(200, geoDispatchResp.status);
+        DispatchResponse geoDispatch = objectMapper.readValue(geoDispatchResp.body, DispatchResponse.class);
+        assertTrue(geoDispatch.getDispatchedTaskCount() >= 1);
+
+        // 4. POST /api/v1/datasets/import with raw text (loadToCanvas=false)
+        String rawTaxiPayload = "{"
+                + "\"format\":\"taxi\","
+                + "\"scenarioName\":\"taxi-inline\","
+                + "\"loadToCanvas\":false,"
+                + "\"rawContent\":\"taxi_id,lat,lon,timestamp\\n"
+                + "tx1,41.890,12.492,2024-01-01 08:00:00\\n"
+                + "tx2,41.902,12.496,2024-01-01 08:10:00\\n"
+                + "tx3,41.895,12.482,2024-01-01 08:20:00\\n\""
+                + "}";
+        HttpResult rawImportResp = request(server.port, "POST", "/api/v1/datasets/import", rawTaxiPayload, null);
+        assertEquals(200, rawImportResp.status);
+        DatasetImportResponse taxiImported = objectMapper.readValue(rawImportResp.body, DatasetImportResponse.class);
+        assertEquals("taxi-inline", taxiImported.getDatasetId());
+        assertEquals("TAXI", taxiImported.getFormat());
+        assertFalse(taxiImported.isLoadedToCanvas());
+        assertNull(taxiImported.getSnapshot());
+        assertEquals(3, taxiImported.getScenario().getParticipants().size());
+
+        // 5. POST /api/v1/hybrid/preset seamlessly loads built-in foursquare_sample
+        HttpResult fsPresetResp = request(server.port, "POST", "/api/v1/hybrid/preset",
+                "{\"preset\":\"foursquare_sample\",\"seed\":42,\"clearExisting\":true}", null);
+        assertEquals(200, fsPresetResp.status);
+        SystemSnapshotResponse fsSnap = objectMapper.readValue(fsPresetResp.body, SystemSnapshotResponse.class);
+        assertEquals(14, fsSnap.getTasks().size());
+        assertEquals(20, fsSnap.getParticipants().size());
+
+        // 6. POST /api/v1/benchmark/run with dataset + multi-seed + LaTeX/BibTeX/SVG
+        HttpResult benchResp = request(server.port, "POST", "/api/v1/benchmark/run",
+                "{\"dataset\":\"geolife_sample\",\"algorithms\":[\"T_Most\",\"STCorrelatedMTA\",\"RobustTA\"],"
+                        + "\"seed\":42,\"seedCount\":2,\"enableReliability\":true,\"enableNoise\":true,"
+                        + "\"metric\":\"completionRate\"}",
+                null);
+        assertEquals(200, benchResp.status);
+        BenchmarkRunResponse bench = objectMapper.readValue(benchResp.body, BenchmarkRunResponse.class);
+        assertEquals("geolife_sample", bench.getScenarioName());
+        assertEquals(42L, bench.getSeed());
+        assertEquals(2, bench.getSeeds().size());
+        assertEquals(3, bench.getResults().size());
+        assertEquals(3, bench.getAggregatedResults().size());
+        assertTrue(bench.getMarkdown().contains("±"));
+        assertTrue(bench.getCsv().contains("completion_rate_mean"));
+        assertTrue(bench.getLatex().contains("\\toprule"));
+        assertTrue(bench.getBibtex().contains("@misc{crowdos_nwpu"));
+        assertTrue(bench.getSvg().contains("<svg"));
+
+        // 7. POST /api/v1/experiments/sweep with svgByMetric + latex + bibtex + markdown + csv
+        HttpResult sweepResp = request(server.port, "POST", "/api/v1/experiments/sweep",
+                "{\"parameter\":\"PARTICIPANT_COUNT\",\"values\":[10,20],"
+                        + "\"algorithms\":[\"T_Most\",\"RobustTA\"],\"preset\":\"CAMPUS_MCS\","
+                        + "\"seed\":42,\"seedsPerPoint\":2,\"enableNoise\":true,\"metric\":\"completionRate\"}",
+                null);
+        assertEquals(200, sweepResp.status);
+        ParameterSweepResponse sweep = objectMapper.readValue(sweepResp.body, ParameterSweepResponse.class);
+        assertNotNull(sweep.getReport());
+        assertEquals(2, sweep.getReport().getPoints().size());
+        assertEquals(2, sweep.getReport().getSeeds().size());
+        assertEquals("completionRate", sweep.getMetric());
+        assertTrue(sweep.getMarkdown().contains("RobustTA"));
+        assertTrue(sweep.getCsv().contains("PARTICIPANT_COUNT"));
+        assertTrue(sweep.getLatex().contains("\\begin{table*}"));
+        assertTrue(sweep.getBibtex().contains("@misc{crowdos_nwpu"));
+        assertTrue(sweep.getSvg().contains("<svg"));
+        assertTrue(sweep.getSvgByMetric().containsKey("completionRate"));
+        assertTrue(sweep.getSvgByMetric().containsKey("totalTravelDistance"));
+        assertTrue(sweep.getSvgByMetric().containsKey("totalCost"));
+        assertTrue(sweep.getSvgByMetric().containsKey("workloadGini"));
+        assertTrue(sweep.getSvgByMetric().containsKey("truthMae"));
+        assertTrue(sweep.getSvgByMetric().containsKey("runtimeMillis"));
+        assertTrue(sweep.getSvgByMetric().get("truthMae").contains("<svg"));
     }
 
     private void assertSnapshotAfterTro(

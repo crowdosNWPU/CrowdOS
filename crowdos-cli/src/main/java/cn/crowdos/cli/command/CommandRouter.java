@@ -24,7 +24,16 @@ import cn.crowdos.cli.service.BenchmarkRunOutput;
 import cn.crowdos.cli.service.CrowdOSFacade;
 import cn.crowdos.cli.service.PluginScaffolder;
 import cn.crowdos.cli.service.ScaffoldResult;
+import cn.crowdos.cli.service.SweepRunOutput;
 import cn.crowdos.dataservice.quality.QualityReport;
+import cn.crowdos.simsys.dataset.DatasetFormat;
+import cn.crowdos.simsys.dataset.DatasetImportOptions;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
+import cn.crowdos.simsys.dataset.DatasetSummary;
+import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.SweepConfig;
+import cn.crowdos.simsys.experiment.SweepParameter;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 
 import java.io.BufferedReader;
@@ -56,7 +65,13 @@ public class CommandRouter {
     private static final Set<String> ALGO_LIST_FLAGS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("papers", "help"))
     );
+    private static final Set<String> SIM_IMPORT_FLAGS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("sample", "list-samples", "help"))
+    );
     private static final Set<String> SIM_BENCHMARK_FLAGS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("reliability", "noise", "help"))
+    );
+    private static final Set<String> SIM_SWEEP_FLAGS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("reliability", "noise", "help"))
     );
     private static final Set<String> COMMON_HELP_FLAGS = Collections.unmodifiableSet(
@@ -171,17 +186,137 @@ public class CommandRouter {
         if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
             out.println("Usage:");
             out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
-            out.println("  crowdos sim benchmark --algos <a,b|all> --scenario <file.json> [--preset <name>] [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+            out.println("  crowdos sim import --format geolife|foursquare|taxi [--input <file> | --sample] [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]");
+            out.println("  crowdos sim import --list-samples [--format table|md|json]");
+            out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name> | --dataset geolife_sample|foursquare_sample] [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|bibtex|svg] [--out file]");
+            out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
             return 0;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
         if ("generate".equals(sub)) {
             return handleSimGenerate(args, out);
         }
+        if ("import".equals(sub)) {
+            return handleSimImport(args, out);
+        }
         if ("benchmark".equals(sub)) {
             return handleSimBenchmark(args, out);
         }
-        throw new CliParseException("Unknown subcommand 'sim " + args[1] + "'. Expected: generate or benchmark");
+        if ("sweep".equals(sub)) {
+            return handleSimSweep(args, out);
+        }
+        throw new CliParseException("Unknown subcommand 'sim " + args[1] + "'. Expected: generate, import, benchmark, or sweep");
+    }
+
+    private int handleSimImport(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, SIM_IMPORT_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage:");
+            out.println("  crowdos sim import --format geolife|foursquare|taxi [--input <file> | --sample] [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]");
+            out.println("  crowdos sim import --list-samples [--format table|md|json]");
+            return 0;
+        }
+        if (parsed.getFlag("list-samples", false)) {
+            String listFormat = parsed.getOption("format", "table");
+            List<DatasetSummary> samples = facade.listBuiltInDatasets();
+            String rendered = facade.formatDatasets(samples, listFormat);
+            out.print(rendered);
+            if (!rendered.endsWith("\n")) {
+                out.println();
+            }
+            return 0;
+        }
+
+        String rawSample = parsed.getOption("sample");
+        String inputStr = parsed.getOption("input");
+        String formatRaw = parsed.getOption("format");
+
+        boolean sampleRequested = rawSample != null
+                && !"false".equalsIgnoreCase(rawSample.trim())
+                && !"0".equals(rawSample.trim())
+                && !"no".equalsIgnoreCase(rawSample.trim());
+        boolean inputRequested = inputStr != null && !inputStr.trim().isEmpty();
+
+        if (sampleRequested && inputRequested) {
+            throw new CliParseException("Options '--input' and '--sample' are mutually exclusive");
+        }
+        if (!sampleRequested && !inputRequested) {
+            throw new CliParseException("Either '--input <file>' or '--sample' must be provided (or use '--list-samples')");
+        }
+
+        DatasetFormat format = null;
+        String sampleId = null;
+        Path inputPath = null;
+
+        if (sampleRequested) {
+            String trimmedSample = rawSample.trim();
+            boolean isBooleanTrue = "true".equalsIgnoreCase(trimmedSample)
+                    || "1".equals(trimmedSample)
+                    || "yes".equalsIgnoreCase(trimmedSample);
+            if (isBooleanTrue) {
+                if (formatRaw != null && !formatRaw.trim().isEmpty()) {
+                    format = DatasetFormat.fromString(formatRaw);
+                    if (format == DatasetFormat.GEOLIFE) {
+                        sampleId = DatasetRegistry.GEOLIFE_SAMPLE_ID;
+                    } else if (format == DatasetFormat.FOURSQUARE) {
+                        sampleId = DatasetRegistry.FOURSQUARE_SAMPLE_ID;
+                    } else {
+                        throw new IllegalArgumentException(
+                                "No built-in sample dataset is bundled for format " + format.name()
+                                        + ". Built-in samples: geolife_sample, foursquare_sample. Provide '--input <file>' for TAXI."
+                        );
+                    }
+                } else {
+                    format = DatasetFormat.GEOLIFE;
+                    sampleId = DatasetRegistry.GEOLIFE_SAMPLE_ID;
+                }
+            } else {
+                sampleId = trimmedSample;
+                if (formatRaw != null && !formatRaw.trim().isEmpty()) {
+                    format = DatasetFormat.fromString(formatRaw);
+                }
+            }
+        } else {
+            format = DatasetFormat.fromString(parsed.getRequiredOption("format"));
+            inputPath = Paths.get(inputStr.trim());
+        }
+
+        DatasetImportOptions.Builder optBuilder = DatasetImportOptions.builder();
+        Integer tasks = parsed.getOptionalIntOption("tasks");
+        Integer participants = parsed.getOptionalIntOption("participants");
+        Integer slots = parsed.getOptionalIntOption("slots");
+        if (tasks != null) {
+            optBuilder.maxTasks(tasks.intValue());
+        }
+        if (participants != null) {
+            optBuilder.maxParticipants(participants.intValue());
+        }
+        if (slots != null) {
+            optBuilder.timeSlots(slots.intValue());
+        }
+        if (parsed.hasOption("seed")) {
+            optBuilder.seed(parsed.getLongOption("seed", 42L));
+        }
+        String customName = parsed.getOption("name");
+        if (customName != null && !customName.trim().isEmpty()) {
+            optBuilder.scenarioName(customName.trim());
+        }
+        DatasetImportOptions options = optBuilder.build();
+
+        String outFile = parsed.getOption("out");
+        Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
+
+        ScenarioSpec spec = facade.importDataset(format, inputPath, sampleId, null, options, outPath);
+        if (outPath != null) {
+            out.println("Imported dataset scenario '" + spec.getName() + "' -> " + outPath.toAbsolutePath().normalize()
+                    + " (seed=" + spec.getSeed()
+                    + ", tasks=" + spec.getTasks().size()
+                    + ", participants=" + spec.getParticipants().size()
+                    + ", slots=" + spec.getTimeSlots() + ")");
+        } else {
+            out.println(facade.scenarioToJson(spec));
+        }
+        return 0;
     }
 
     private int handleSimGenerate(String[] args, PrintStream out) throws IOException {
@@ -213,34 +348,131 @@ public class CommandRouter {
     private int handleSimBenchmark(String[] args, PrintStream out) throws IOException {
         CliArgs parsed = CliArgs.parse(args, 2, SIM_BENCHMARK_FLAGS);
         if (parsed.getFlag("help", false)) {
-            out.println("Usage: crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name>] [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+            out.println("Usage: crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name> | --dataset geolife_sample|foursquare_sample] [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|bibtex|svg] [--out file]");
             return 0;
         }
         String algosRaw = parsed.getOption("algos", "all");
         List<String> algos = parseCommaList(algosRaw);
         String scenarioPathStr = parsed.getOption("scenario");
         String preset = parsed.getOption("preset");
+        String dataset = parsed.getOption("dataset");
         long seed = parsed.getLongOption("seed", 42L);
+        int seeds = parsed.getIntOption("seeds", 1);
+        if (seeds < 1) {
+            throw new CliParseException("Option '--seeds' must be >= 1, got: " + seeds);
+        }
         int slots = parsed.getIntOption("slots", 1);
         boolean reliability = parsed.getFlag("reliability", false);
         boolean noise = parsed.getFlag("noise", false);
+        String metricRaw = parsed.getOption("metric");
+        MetricKey metric = (metricRaw == null || metricRaw.trim().isEmpty())
+                ? MetricKey.COMPLETION_RATE
+                : MetricKey.fromString(metricRaw);
         String format = parsed.getOption("format", "md");
         String outFile = parsed.getOption("out");
         Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
 
-        ScenarioSpec scenario;
-        if (scenarioPathStr != null && !scenarioPathStr.trim().isEmpty()) {
-            scenario = facade.loadScenario(Paths.get(scenarioPathStr.trim()), null);
-        } else if (preset != null && !preset.trim().isEmpty()) {
-            scenario = facade.generateScenario(preset.trim(), seed, null, null, null);
-        } else {
-            throw new CliParseException("Either '--scenario <file.json>' or '--preset <name>' must be provided");
+        boolean hasScenario = scenarioPathStr != null && !scenarioPathStr.trim().isEmpty();
+        boolean hasPreset = preset != null && !preset.trim().isEmpty();
+        boolean hasDataset = dataset != null && !dataset.trim().isEmpty();
+        int sourceCount = (hasScenario ? 1 : 0) + (hasPreset ? 1 : 0) + (hasDataset ? 1 : 0);
+        if (sourceCount == 0) {
+            throw new CliParseException(
+                    "One of '--scenario <file.json>', '--preset <name>', or '--dataset <geolife_sample|foursquare_sample>' must be provided"
+            );
+        }
+        if (sourceCount > 1) {
+            throw new CliParseException("Options '--scenario', '--preset', and '--dataset' are mutually exclusive");
         }
 
-        BenchmarkRunOutput result = facade.runBenchmark(
-                algos, scenario, seed, slots, reliability, noise, format, outPath
-        );
-        String content = result.getFormattedContent();
+        String content;
+        if (seeds > 1) {
+            AggregatedBenchmarkReport report;
+            if (hasScenario) {
+                ScenarioSpec scenario = facade.loadScenario(Paths.get(scenarioPathStr.trim()), null);
+                report = facade.runMultiSeedBenchmark(algos, scenario, seed, seeds, slots, reliability, noise);
+            } else if (hasDataset) {
+                ScenarioSpec scenario = facade.importDataset(null, null, dataset.trim(), null, null);
+                report = facade.runMultiSeedBenchmark(algos, scenario, seed, seeds, slots, reliability, noise);
+            } else {
+                report = facade.runMultiSeedPresetBenchmark(algos, preset.trim(), seed, seeds, slots, reliability, noise);
+            }
+            content = facade.exportAggregatedBenchmark(report, format, metric, outPath);
+        } else {
+            ScenarioSpec scenario;
+            if (hasScenario) {
+                scenario = facade.loadScenario(Paths.get(scenarioPathStr.trim()), null);
+            } else if (hasDataset) {
+                scenario = facade.importDataset(null, null, dataset.trim(), null, null);
+            } else {
+                scenario = facade.generateScenario(preset.trim(), seed, null, null, null);
+            }
+            BenchmarkRunOutput result = facade.runBenchmark(
+                    algos, scenario, seed, slots, reliability, noise, format, metric, outPath
+            );
+            content = result.getFormattedContent();
+        }
+
+        out.print(content);
+        if (!content.endsWith("\n")) {
+            out.println();
+        }
+        return 0;
+    }
+
+    private int handleSimSweep(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, SIM_SWEEP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS> --values <v1,v2,...> --algos <a,b|all> [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
+            return 0;
+        }
+        SweepParameter param = SweepParameter.fromString(parsed.getRequiredOption("param"));
+        List<Double> values = parseDoubleList(parsed.getRequiredOption("values"), "values");
+        List<String> algos = parseCommaList(parsed.getOption("algos", "all"));
+        String preset = parsed.getOption("preset");
+        String dataset = parsed.getOption("dataset");
+        String scenarioPathStr = parsed.getOption("scenario");
+
+        boolean hasScenario = scenarioPathStr != null && !scenarioPathStr.trim().isEmpty();
+        boolean hasPreset = preset != null && !preset.trim().isEmpty();
+        boolean hasDataset = dataset != null && !dataset.trim().isEmpty();
+        int sourceCount = (hasScenario ? 1 : 0) + (hasPreset ? 1 : 0) + (hasDataset ? 1 : 0);
+        if (sourceCount > 1) {
+            throw new CliParseException("Options '--preset', '--dataset', and '--scenario' are mutually exclusive");
+        }
+
+        long seed = parsed.getLongOption("seed", 42L);
+        int seeds = parsed.getIntOption("seeds", 3);
+        int slots = parsed.getIntOption("slots", 1);
+        boolean reliability = parsed.getFlag("reliability", false);
+        boolean noise = parsed.getFlag("noise", false);
+        MetricKey metric = MetricKey.fromString(parsed.getOption("metric", "completionRate"));
+        String format = parsed.getOption("format", "md");
+        String outFile = parsed.getOption("out");
+        Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
+
+        SweepConfig.Builder builder = SweepConfig.builder()
+                .parameter(param)
+                .values(values)
+                .algorithms(algos)
+                .baseSeed(seed)
+                .seedsPerPoint(seeds)
+                .timeSlots(slots)
+                .enableReliability(reliability)
+                .enableNoise(noise);
+
+        if (hasScenario) {
+            builder.baseScenario(facade.loadScenario(Paths.get(scenarioPathStr.trim()), null));
+        } else if (hasDataset) {
+            builder.baseDataset(dataset.trim());
+        } else if (hasPreset) {
+            builder.basePreset(CrowdOSFacade.parsePreset(preset.trim()).name());
+        } else {
+            builder.basePreset("CAMPUS_MCS");
+        }
+
+        SweepRunOutput output = facade.runParameterSweep(builder.build(), metric, format, outPath);
+        String content = output.getFormattedText();
         out.print(content);
         if (!content.endsWith("\n")) {
             out.println();
@@ -402,6 +634,32 @@ public class CommandRouter {
         return items;
     }
 
+    private static List<Double> parseDoubleList(String raw, String optionName) {
+        if (raw == null || raw.trim().isEmpty()) {
+            throw new CliParseException("Option '--" + optionName + "' must contain at least one numeric value");
+        }
+        List<Double> values = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            try {
+                double val = Double.parseDouble(trimmed);
+                if (!Double.isFinite(val)) {
+                    throw new CliParseException("Non-finite number in '--" + optionName + "': " + trimmed);
+                }
+                values.add(Double.valueOf(val));
+            } catch (NumberFormatException e) {
+                throw new CliParseException("Invalid numeric value in '--" + optionName + "': " + trimmed, e);
+            }
+        }
+        if (values.isEmpty()) {
+            throw new CliParseException("Option '--" + optionName + "' must contain at least one numeric value");
+        }
+        return values;
+    }
+
     public static void printHelp(PrintStream out) {
         out.println(VERSION_TEXT + " - Ubiquitous Crowdsourcing & Mobile Crowdsensing Toolkit");
         out.println();
@@ -411,9 +669,18 @@ public class CommandRouter {
         out.println("  crowdos algo list [--papers] [--format table|md|json]");
         out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS>");
         out.println("                       [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+        out.println("  crowdos sim import --format geolife|foursquare|taxi [--input <file> | --sample]");
+        out.println("                     [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]");
+        out.println("  crowdos sim import --list-samples [--format table|md|json]");
         out.println("  crowdos task assign --algo <name> --scenario <file.json> [--out file.json]");
-        out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name>]");
-        out.println("                        [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+        out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name> | --dataset geolife_sample|foursquare_sample]");
+        out.println("                        [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise]");
+        out.println("                        [--metric completionRate] [--format md|csv|json|latex|bibtex|svg] [--out file]");
+        out.println("  crowdos sim sweep --param <PARTICIPANT_COUNT|TASK_COUNT|MALICIOUS_RATIO|RELIABILITY_FLOOR|BUDGET_SCALE|TIME_SLOTS>");
+        out.println("                    --values <v1,v2,...> --algos <a,b|all>");
+        out.println("                    [--preset <P> | --dataset geolife_sample|foursquare_sample | --scenario <file.json>]");
+        out.println("                    [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise]");
+        out.println("                    [--metric completionRate] [--format md|csv|json|latex|svg|bibtex] [--out <file>]");
         out.println("  crowdos data quality --input <submissions.json> [--method truth-discovery|majority|outlier-mean]");
         out.println("                       [--task-id t1] [--format json|text]");
         out.println("  crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>");

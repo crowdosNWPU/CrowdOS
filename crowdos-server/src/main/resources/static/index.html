@@ -87,11 +87,17 @@
                     </div>
                     <div class="step-card-body">
                         <select id="presetSelect" class="select-input select-sm step-select" aria-label="选择演示场景">
-                            <option value="CAMPUS_MCS">校园噪声监测（推荐）</option>
-                            <option value="MULTI_SKILL">多技能协同采集</option>
-                            <option value="DAG_WORKFLOW">带前后依赖任务流</option>
-                            <option value="ROBUST_STRESS">抗爽约与造假压测</option>
-                            <option value="CLUSTERED_HOTSPOTS">热点区域聚集任务</option>
+                            <optgroup label="合成演示场景" id="presetGroupSynthetic">
+                                <option value="CAMPUS_MCS">校园噪声监测（推荐）</option>
+                                <option value="MULTI_SKILL">多技能协同采集</option>
+                                <option value="DAG_WORKFLOW">带前后依赖任务流</option>
+                                <option value="ROBUST_STRESS">抗爽约与造假压测</option>
+                                <option value="CLUSTERED_HOTSPOTS">热点区域聚集任务</option>
+                            </optgroup>
+                            <optgroup label="真实公开数据集示范样本" id="presetGroupReal">
+                                <option value="geolife_sample">真实轨迹：北京 GeoLife 样本 (16人/12任务)</option>
+                                <option value="foursquare_sample">真实签到：城市 Foursquare POI 样本 (20人/14任务)</option>
+                            </optgroup>
                         </select>
                         <button type="button" class="btn btn-secondary btn-sm" id="btnLoadPreset">加载场景</button>
                         <button type="button" class="btn btn-ghost btn-xs" id="btnSpawnVirtual" title="向当前地图额外添加 5 名虚拟工人">+5工人</button>
@@ -274,7 +280,7 @@
                     工人与榜单 <span class="tab-count" id="tabCountWorkers">0</span>
                 </button>
                 <button type="button" class="tab-btn" data-tab="benchmark" role="tab" aria-selected="false">
-                    11算法对比
+                    科研实验
                 </button>
                 <button type="button" class="tab-btn" data-tab="agent" role="tab" aria-selected="false">
                     AI 助手
@@ -468,102 +474,336 @@
                 </div>
             </div>
 
-            <!-- TAB 3: 11-Algorithm Benchmark Lab -->
+            <!-- TAB 3: Research Lab (Multi-Algorithm Benchmark + Parameter Sensitivity Sweep + Real Dataset Import) -->
             <div class="tab-pane" id="pane-benchmark" role="tabpanel">
-                <form id="benchmarkForm" class="form-card benchmark-form">
-                    <div class="bench-header-row">
-                        <div>
-                            <h3>📊 11 种调度算法一键横向对比</h3>
-                            <p class="muted small bench-sub">用完全相同的场景公平比拼完成率、移动距离、成本与真值误差，支持直接导出论文表格。</p>
-                        </div>
-                    </div>
-
-                    <div class="form-grid-3">
-                        <div class="field">
-                            <label for="benchPreset">评测场景</label>
-                            <select id="benchPreset">
-                                <option value="CAMPUS_MCS">校园噪声监测</option>
-                                <option value="MULTI_SKILL">多技能协同</option>
-                                <option value="DAG_WORKFLOW">DAG 依赖任务流</option>
-                                <option value="ROBUST_STRESS">抗爽约鲁棒压测</option>
-                                <option value="CLUSTERED_HOTSPOTS">热点聚集场景</option>
-                            </select>
-                        </div>
-                        <div class="field">
-                            <label for="benchSeed">固定随机种子</label>
-                            <input type="number" id="benchSeed" value="42" step="1">
-                        </div>
-                        <div class="field">
-                            <label for="benchTimeSlots">仿真轮数</label>
-                            <input type="number" id="benchTimeSlots" value="1" min="1" max="10">
-                        </div>
-                    </div>
-
-                    <div class="bench-toggles-row">
-                        <label class="mini-check"><input type="checkbox" id="benchUseCanvas"><span>用左侧当前地图场景评测</span></label>
-                        <label class="mini-check"><input type="checkbox" id="benchEnableReliability" checked><span>模拟工人中途爽约</span></label>
-                        <label class="mini-check"><input type="checkbox" id="benchEnableNoise"><span>加入噪声并评测真值误差</span></label>
-                    </div>
-
-                    <div class="bench-algo-picker">
-                        <div class="bench-algo-head">
-                            <span class="control-label">选择参评算法（★ 为西工大顶刊论文算法）</span>
-                            <div class="mini-btn-group">
-                                <button type="button" class="link-btn" id="btnBenchSelAll">全选</button>
-                                <button type="button" class="link-btn" id="btnBenchSelPapers">仅顶刊论文</button>
-                                <button type="button" class="link-btn" id="btnBenchSelBaselines">仅经典基线</button>
-                                <button type="button" class="link-btn" id="btnBenchSelNone">清空</button>
-                            </div>
-                        </div>
-                        <div class="algo-chip-grid" id="benchAlgoChips"></div>
-                    </div>
-
-                    <div class="form-actions">
-                        <button type="submit" class="btn btn-primary" id="btnRunBenchmark">
-                            <span>🚀</span><span>开始多算法对比</span>
+                <!-- Sub-Mode Segmented Switch -->
+                <div class="research-mode-bar">
+                    <div class="view-mode-switch research-mode-switch" role="tablist" aria-label="科研实验模式切换">
+                        <button type="button" class="mode-btn active" id="btnResearchModeBench" data-research-mode="benchmark" role="tab" aria-selected="true">
+                            📊 多算法横评
+                        </button>
+                        <button type="button" class="mode-btn" id="btnResearchModeSweep" data-research-mode="sweep" role="tab" aria-selected="false">
+                            📈 参数敏感性扫描
                         </button>
                     </div>
-                </form>
+                    <span class="muted small research-mode-tag">真实数据集 · Mean ± SD · 论文级导出</span>
+                </div>
 
-                <div id="benchmarkResultSection" class="benchmark-results hidden">
-                    <div class="bench-result-bar">
-                        <div>
-                            <strong id="benchScenarioTitle">评测结果</strong>
-                            <span class="muted small" id="benchMetaInfo"></span>
+                <!-- Collapsible Real-World Dataset Importer -->
+                <details class="form-card dataset-import-card" id="datasetImportDetails">
+                    <summary class="form-card-summary">
+                        <span>📂 导入自定义真实数据 (.plt / .tsv / .csv)</span>
+                        <small class="muted">GeoLife / Foursquare / 出租车轨迹</small>
+                    </summary>
+                    <form id="datasetImportForm" class="compact-form">
+                        <div class="import-sample-bar">
+                            <span class="muted small">内置样本一键加载：</span>
+                            <button type="button" class="chip-toggle js-quick-sample" data-sample="geolife_sample">📍 北京 GeoLife (16人/12任务)</button>
+                            <button type="button" class="chip-toggle js-quick-sample" data-sample="foursquare_sample">🏙 Foursquare POI (20人/14任务)</button>
                         </div>
-                        <div class="bench-export-btns">
-                            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyMarkdown">📋 复制 Markdown 表</button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadCsv">⬇ 下载 CSV</button>
+                        <div class="form-grid-2">
+                            <div class="field">
+                                <label for="importFormat">数据集格式</label>
+                                <select id="importFormat">
+                                    <option value="GEOLIFE">GeoLife GPS 轨迹 (.plt / .csv)</option>
+                                    <option value="FOURSQUARE">Foursquare / Gowalla 签到 (.tsv / .csv)</option>
+                                    <option value="TAXI">Urban Taxi 出租车轨迹 (.csv)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="importScenarioName">自定义场景名（可选）</label>
+                                <input type="text" id="importScenarioName" placeholder="例如：beijing-haidian-exp">
+                            </div>
+                            <div class="field span-2">
+                                <label for="importFileInput">选择本地文件 (.plt / .tsv / .csv) 或直接粘贴原始文本</label>
+                                <div class="file-picker-row">
+                                    <input type="file" id="importFileInput" class="file-input" accept=".plt,.tsv,.csv,.txt">
+                                    <span class="muted small mono" id="importFileMeta">未选择文件</span>
+                                </div>
+                            </div>
+                            <div class="field span-2">
+                                <textarea id="importRawContent" class="code-textarea" rows="4" placeholder="选择本地文件自动读取，或直接粘贴 GeoLife (.plt)、Foursquare (.tsv) 或 Urban Taxi (.csv) 原始文本..."></textarea>
+                            </div>
+                        </div>
+                        <details class="advanced-subcard">
+                            <summary>▸ 导入抽样参数（最大工人数 / 任务数 / 时间片 / 覆盖半径 / 随机种子）</summary>
+                            <div class="form-grid-3 advanced-grid">
+                                <div class="field">
+                                    <label for="importMaxParticipants">最大工人数</label>
+                                    <input type="number" id="importMaxParticipants" value="25" min="2" max="200">
+                                </div>
+                                <div class="field">
+                                    <label for="importMaxTasks">最大任务数</label>
+                                    <input type="number" id="importMaxTasks" value="15" min="2" max="200">
+                                </div>
+                                <div class="field">
+                                    <label for="importTimeSlots">动态时间片</label>
+                                    <input type="number" id="importTimeSlots" value="3" min="1" max="10">
+                                </div>
+                                <div class="field">
+                                    <label for="importTaskRadius">覆盖半径</label>
+                                    <input type="number" id="importTaskRadius" value="22" min="5" max="80" step="1">
+                                </div>
+                                <div class="field">
+                                    <label for="importSeed">随机种子</label>
+                                    <input type="number" id="importSeed" value="42" step="1">
+                                </div>
+                            </div>
+                        </details>
+                        <div id="importResultBanner" class="import-result-banner hidden"></div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-ghost btn-sm" id="btnClearImport">清空</button>
+                            <button type="submit" class="btn btn-primary btn-sm" id="btnImportDataset">🗺 导入并加载到左侧地图</button>
+                        </div>
+                    </form>
+                </details>
+
+                <!-- Mode 1: Multi-Algorithm Benchmark -->
+                <div id="researchPaneBenchmark" class="research-subpane">
+                    <form id="benchmarkForm" class="form-card benchmark-form">
+                        <div class="bench-header-row">
+                            <div>
+                                <h3>📊 多算法横向评测（多种子 Mean ± Std）</h3>
+                                <p class="muted small bench-sub">在同一合成或真实数据集场景下公平评测全部算法，一键导出 LaTeX 三线表、BibTeX 与出版级 SVG。</p>
+                            </div>
+                        </div>
+
+                        <div class="form-grid-2">
+                            <div class="field">
+                                <label for="benchPreset">评测场景 / 数据集</label>
+                                <select id="benchPreset">
+                                    <optgroup label="合成演示场景" id="benchGroupSynthetic">
+                                        <option value="CAMPUS_MCS">校园噪声监测</option>
+                                        <option value="MULTI_SKILL">多技能协同</option>
+                                        <option value="DAG_WORKFLOW">DAG 依赖任务流</option>
+                                        <option value="ROBUST_STRESS">抗爽约鲁棒压测</option>
+                                        <option value="CLUSTERED_HOTSPOTS">热点聚集场景</option>
+                                    </optgroup>
+                                    <optgroup label="真实公开数据集示范样本" id="benchGroupReal">
+                                        <option value="geolife_sample">真实轨迹：北京 GeoLife 样本 (16人/12任务)</option>
+                                        <option value="foursquare_sample">真实签到：城市 Foursquare POI 样本 (20人/14任务)</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="benchSeedCount">随机种子次数 (Mean ± Std)</label>
+                                <select id="benchSeedCount">
+                                    <option value="1">1 次（快速）</option>
+                                    <option value="3" selected>3 次（推荐）</option>
+                                    <option value="5">5 次（论文级）</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="benchSeed">起始随机种子</label>
+                                <input type="number" id="benchSeed" value="42" step="1">
+                            </div>
+                            <div class="field">
+                                <label for="benchTimeSlots">仿真时间片数</label>
+                                <input type="number" id="benchTimeSlots" value="1" min="1" max="10">
+                            </div>
+                        </div>
+
+                        <div class="bench-toggles-row">
+                            <label class="mini-check"><input type="checkbox" id="benchUseCanvas"><span>用左侧当前地图场景评测</span></label>
+                            <label class="mini-check"><input type="checkbox" id="benchEnableReliability" checked><span>模拟工人中途爽约</span></label>
+                            <label class="mini-check"><input type="checkbox" id="benchEnableNoise"><span>加入噪声并评测真值误差</span></label>
+                        </div>
+
+                        <div class="bench-algo-picker">
+                            <div class="bench-algo-head">
+                                <span class="control-label">选择参评算法（★ 为西工大顶刊论文算法）</span>
+                                <div class="mini-btn-group">
+                                    <button type="button" class="link-btn" id="btnBenchSelAll">全选</button>
+                                    <button type="button" class="link-btn" id="btnBenchSelPapers">仅顶刊论文</button>
+                                    <button type="button" class="link-btn" id="btnBenchSelBaselines">仅经典基线</button>
+                                    <button type="button" class="link-btn" id="btnBenchSelNone">清空</button>
+                                </div>
+                            </div>
+                            <div class="algo-chip-grid" id="benchAlgoChips"></div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary" id="btnRunBenchmark">
+                                <span>🚀</span><span>开始多算法对比</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div id="benchmarkResultSection" class="benchmark-results hidden">
+                        <div class="bench-result-bar">
+                            <div>
+                                <strong id="benchScenarioTitle">评测结果</strong>
+                                <span class="muted small" id="benchMetaInfo"></span>
+                            </div>
+                        </div>
+
+                        <div class="pub-export-bar" aria-label="论文出版级导出工具栏">
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnCopyMarkdown">📋 复制 Markdown</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnDownloadCsv">⬇ 下载 CSV</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnCopyLatex">📄 复制 LaTeX 三线表</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnCopyBibtex">📚 复制 BibTeX 引用</button>
+                            <button type="button" class="btn btn-primary-soft btn-xs" id="btnDownloadBenchSvg">🖼 下载出版级 SVG</button>
+                        </div>
+
+                        <div class="chart-toolbar-row">
+                            <div class="metric-switcher" id="benchMetricSwitcher">
+                                <button type="button" class="filter-pill active" data-metric="completionRate">完成率 (%)</button>
+                                <button type="button" class="filter-pill" data-metric="totalTravelDistance">总移动距离</button>
+                                <button type="button" class="filter-pill" data-metric="totalCost">总成本</button>
+                                <button type="button" class="filter-pill" data-metric="workloadGini">负载均衡 Gini</button>
+                                <button type="button" class="filter-pill" data-metric="truthMae">真值误差 MAE</button>
+                                <button type="button" class="filter-pill" data-metric="runtimeMillis">耗时 (ms)</button>
+                            </div>
+                            <div class="chart-view-toggle" id="benchChartViewToggle">
+                                <button type="button" class="filter-pill active" id="btnBenchChartInteractive" data-view="interactive">交互图 (±SD)</button>
+                                <button type="button" class="filter-pill" id="btnBenchChartPubSvg" data-view="pubsvg">出版级原图</button>
+                            </div>
+                        </div>
+
+                        <div id="benchPubSvgNote" class="pub-svg-note hidden"></div>
+                        <div class="svg-chart-box" id="benchSvgChart"></div>
+
+                        <div class="table-wrap">
+                            <table class="data-table" id="benchResultTable">
+                                <thead>
+                                <tr>
+                                    <th>算法</th>
+                                    <th>来源</th>
+                                    <th>分配率</th>
+                                    <th>完成率</th>
+                                    <th>总距离</th>
+                                    <th>总成本</th>
+                                    <th>均衡度(Gini)</th>
+                                    <th>真值误差(MAE)</th>
+                                    <th>耗时(ms)</th>
+                                </tr>
+                                </thead>
+                                <tbody id="benchTableBody"></tbody>
+                            </table>
                         </div>
                     </div>
+                </div>
 
-                    <div class="metric-switcher" id="benchMetricSwitcher">
-                        <button type="button" class="filter-pill active" data-metric="completionRate">完成率 (%)</button>
-                        <button type="button" class="filter-pill" data-metric="totalTravelDistance">总移动距离</button>
-                        <button type="button" class="filter-pill" data-metric="totalCost">总成本</button>
-                        <button type="button" class="filter-pill" data-metric="truthMae">真值误差 MAE</button>
-                        <button type="button" class="filter-pill" data-metric="runtimeMillis">耗时 (ms)</button>
-                    </div>
+                <!-- Mode 2: Parameter Sensitivity Sweep -->
+                <div id="researchPaneSweep" class="research-subpane hidden">
+                    <form id="sweepForm" class="form-card benchmark-form">
+                        <div class="bench-header-row">
+                            <div>
+                                <h3>📈 参数敏感性扫描（自动绘制误差棒折线图）</h3>
+                                <p class="muted small bench-sub">考察关键实验变量变化对各算法性能的影响趋势（Mean ± SD），直接导出论文级矢量折线图与 LaTeX 表格。</p>
+                            </div>
+                        </div>
 
-                    <div class="svg-chart-box" id="benchSvgChart"></div>
+                        <div class="form-grid-2">
+                            <div class="field">
+                                <label for="sweepParamSelect">扫描维度</label>
+                                <select id="sweepParamSelect">
+                                    <option value="PARTICIPANT_COUNT">工人数 (PARTICIPANT_COUNT)</option>
+                                    <option value="TASK_COUNT">任务数 (TASK_COUNT)</option>
+                                    <option value="MALICIOUS_RATIO">恶意造假比例 (MALICIOUS_RATIO)</option>
+                                    <option value="RELIABILITY_FLOOR">工人最低可靠度 (RELIABILITY_FLOOR)</option>
+                                    <option value="BUDGET_SCALE">预算宽松倍率 (BUDGET_SCALE)</option>
+                                    <option value="TIME_SLOTS">动态时间片数 (TIME_SLOTS)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="sweepValuesInput">扫描取值序列（逗号分隔）</label>
+                                <input type="text" id="sweepValuesInput" value="10, 20, 30, 40" required placeholder="例如：10, 20, 30, 40">
+                                <small class="muted field-hint" id="sweepValuesHint">单位：名工人（建议 3~6 个梯度）</small>
+                            </div>
+                            <div class="field">
+                                <label for="sweepBaseSource">基础场景 / 数据集</label>
+                                <select id="sweepBaseSource">
+                                    <optgroup label="合成演示场景" id="sweepGroupSynthetic">
+                                        <option value="CAMPUS_MCS">校园噪声监测</option>
+                                        <option value="MULTI_SKILL">多技能协同</option>
+                                        <option value="DAG_WORKFLOW">DAG 依赖任务流</option>
+                                        <option value="ROBUST_STRESS">抗爽约鲁棒压测</option>
+                                        <option value="CLUSTERED_HOTSPOTS">热点聚集场景</option>
+                                    </optgroup>
+                                    <optgroup label="真实公开数据集示范样本" id="sweepGroupReal">
+                                        <option value="geolife_sample">真实轨迹：北京 GeoLife 样本 (16人/12任务)</option>
+                                        <option value="foursquare_sample">真实签到：城市 Foursquare POI 样本 (20人/14任务)</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="sweepSeedsPerPoint">每点随机种子数</label>
+                                <select id="sweepSeedsPerPoint">
+                                    <option value="1">1 次（快速）</option>
+                                    <option value="3" selected>3 次（推荐）</option>
+                                    <option value="5">5 次（论文级）</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="sweepSeed">起始随机种子</label>
+                                <input type="number" id="sweepSeed" value="42" step="1">
+                            </div>
+                            <div class="field">
+                                <label for="sweepTimeSlots">基准时间片数</label>
+                                <input type="number" id="sweepTimeSlots" value="1" min="1" max="10">
+                            </div>
+                        </div>
 
-                    <div class="table-wrap">
-                        <table class="data-table" id="benchResultTable">
-                            <thead>
-                            <tr>
-                                <th>算法</th>
-                                <th>来源</th>
-                                <th>分配/完成</th>
-                                <th>完成率</th>
-                                <th>总距离</th>
-                                <th>总成本</th>
-                                <th>均衡度</th>
-                                <th>真值误差</th>
-                                <th>耗时(ms)</th>
-                            </tr>
-                            </thead>
-                            <tbody id="benchTableBody"></tbody>
-                        </table>
+                        <div class="bench-toggles-row">
+                            <label class="mini-check"><input type="checkbox" id="sweepUseCanvas"><span>用左侧当前地图作为基准</span></label>
+                            <label class="mini-check"><input type="checkbox" id="sweepEnableReliability" checked><span>模拟工人中途爽约</span></label>
+                            <label class="mini-check"><input type="checkbox" id="sweepEnableNoise"><span>加入噪声并评测真值误差</span></label>
+                        </div>
+
+                        <div class="bench-algo-picker">
+                            <div class="bench-algo-head">
+                                <span class="control-label">选择对比曲线算法（默认精选 5 算法曲线更清晰）</span>
+                                <div class="mini-btn-group">
+                                    <button type="button" class="link-btn" id="btnSweepSelDefault">默认5算法</button>
+                                    <button type="button" class="link-btn" id="btnSweepSelAll">全选</button>
+                                    <button type="button" class="link-btn" id="btnSweepSelPapers">仅顶刊论文</button>
+                                    <button type="button" class="link-btn" id="btnSweepSelNone">清空</button>
+                                </div>
+                            </div>
+                            <div class="algo-chip-grid" id="sweepAlgoChips"></div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary" id="btnRunSweep">
+                                <span>🚀</span><span>运行参数敏感性扫描</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div id="sweepResultSection" class="benchmark-results hidden">
+                        <div class="bench-result-bar">
+                            <div>
+                                <strong id="sweepSummaryTitle">参数敏感性扫描结果</strong>
+                                <span class="muted small" id="sweepMetaInfo"></span>
+                            </div>
+                        </div>
+
+                        <div class="pub-export-bar" aria-label="参数扫描论文导出工具栏">
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnSweepCopyMarkdown">📋 复制 Markdown</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnSweepDownloadCsv">⬇ 下载 CSV</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnSweepCopyLatex">📄 复制 LaTeX 三线表</button>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnSweepCopyBibtex">📚 复制 BibTeX</button>
+                            <button type="button" class="btn btn-primary-soft btn-xs" id="btnSweepDownloadSvg">🖼 下载高清 SVG 折线图</button>
+                        </div>
+
+                        <div class="metric-switcher" id="sweepMetricSwitcher">
+                            <button type="button" class="filter-pill active" data-metric="completionRate">完成率</button>
+                            <button type="button" class="filter-pill" data-metric="totalTravelDistance">总移动距离</button>
+                            <button type="button" class="filter-pill" data-metric="totalCost">总成本</button>
+                            <button type="button" class="filter-pill" data-metric="workloadGini">负载均衡 Gini</button>
+                            <button type="button" class="filter-pill" data-metric="truthMae">真值误差 MAE</button>
+                            <button type="button" class="filter-pill" data-metric="runtimeMillis">运行耗时</button>
+                        </div>
+
+                        <div class="svg-chart-box pub-svg-paper" id="sweepSvgChart"></div>
+
+                        <div class="table-wrap">
+                            <table class="data-table" id="sweepResultTable">
+                                <thead id="sweepTableHead"></thead>
+                                <tbody id="sweepTableBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -623,6 +863,8 @@
                             <option value="ALGORITHM_CHANGED">切换算法</option>
                             <option value="HYBRID_STEP">模拟步进</option>
                             <option value="PRESET_LOADED">加载场景</option>
+                            <option value="DATASET_IMPORTED">导入真实数据</option>
+                            <option value="PARAMETER_SWEEP_COMPLETED">参数敏感性扫描</option>
                             <option value="SENSOR_INGESTED">传感器数据</option>
                         </select>
                         <button type="button" class="btn btn-secondary btn-sm" id="btnPauseEvents">暂停</button>
@@ -668,7 +910,7 @@
                     <li><strong>新手 3 秒体验</strong>：按顶部「① 加载场景 → ② 一键派单 → ③ 模拟上报 1 轮 → ④ 查看榜单」顺序点一遍即可看到完整闭环。</li>
                     <li><strong>亲自当工人接单</strong>：点右上角「📱 我来当工人」打开采集端，填个昵称上线；再回到大屏点「一键派单」，去采集端提交数据（支持麦克风测噪音 dB）。</li>
                     <li><strong>体验西工大顶刊算法</strong>：在顶部第 ② 步切换不同论文算法（如抗爽约 <code>RobustTA</code>、隐私拍卖 <code>PrivacyTruthfulAuction</code>），悬停旁边标签可看论文出处。</li>
-                    <li><strong>科研实验对比</strong>：切到右侧「11算法对比」页签，一键横评全部算法并复制 Markdown 表格或导出 CSV。</li>
+                    <li><strong>科研实验对比</strong>：切到右侧「科研实验」页签，可一键导入真实数据集（GeoLife / Foursquare / 出租车轨迹），运行多种子横评或参数敏感性折线图扫描，直接导出 LaTeX 三线表、BibTeX 与出版级 SVG。</li>
                 </ol>
             </div>
 

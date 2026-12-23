@@ -18,15 +18,21 @@ import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.DatasetImportRequest;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
 import cn.crowdos.server.model.HybridStepResponse;
 import cn.crowdos.server.model.LiveParticipantView;
+import cn.crowdos.server.model.ParameterSweepRequest;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.service.AgentChatService;
 import cn.crowdos.server.service.HybridCrowdService;
 import cn.crowdos.server.service.LiveCrowdService;
+import cn.crowdos.simsys.dataset.DatasetSummary;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -104,15 +110,52 @@ public class HybridAndBenchmarkController {
     }
 
     /**
-     * Executes a multi-algorithm benchmark against a preset or the current live canvas.
+     * Executes a multi-algorithm benchmark against a preset, a built-in dataset sample,
+     * or the current live canvas.
      *
      * @param request optional benchmark parameters (defaults to empty {@link BenchmarkRunRequest} when omitted)
-     * @return benchmark results with Markdown and CSV exports
+     * @return benchmark results with Markdown, CSV, LaTeX, BibTeX, and SVG exports
      */
     @PostMapping("/benchmark/run")
     public BenchmarkRunResponse runBenchmark(@RequestBody(required = false) BenchmarkRunRequest request) {
         BenchmarkRunRequest effective = (request != null) ? request : new BenchmarkRunRequest();
         return liveCrowdService.runBenchmark(effective);
+    }
+
+    /**
+     * Lists built-in anonymized real-world dataset samples bundled with CrowdOS.
+     *
+     * @return ordered list of built-in {@link DatasetSummary} descriptors
+     */
+    @GetMapping("/datasets")
+    public List<DatasetSummary> listDatasets() {
+        return liveCrowdService.listDatasets();
+    }
+
+    /**
+     * Imports a built-in real-world dataset sample or parses raw GeoLife/Foursquare/Taxi text
+     * into a {@link cn.crowdos.simsys.scenario.ScenarioSpec}, optionally loading it into the live canvas.
+     *
+     * @param request dataset import configuration
+     * @return imported scenario metadata and optional live system snapshot
+     */
+    @PostMapping("/datasets/import")
+    public DatasetImportResponse importDataset(@RequestBody(required = false) DatasetImportRequest request) {
+        DatasetImportRequest effective = (request != null) ? request : new DatasetImportRequest();
+        return liveCrowdService.importDataset(effective);
+    }
+
+    /**
+     * Runs a multi-seed 1D parameter sensitivity sweep across algorithms and returns
+     * publication-ready Markdown, CSV, LaTeX, BibTeX, and SVG artifacts.
+     *
+     * @param request parameter sweep configuration
+     * @return parameter sweep report and multi-format exports
+     */
+    @PostMapping("/experiments/sweep")
+    public ParameterSweepResponse runParameterSweep(@RequestBody(required = false) ParameterSweepRequest request) {
+        ParameterSweepRequest effective = (request != null) ? request : new ParameterSweepRequest();
+        return liveCrowdService.runParameterSweep(effective);
     }
 
     /**

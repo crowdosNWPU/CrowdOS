@@ -15,22 +15,29 @@
 package cn.crowdos.server.model;
 
 import cn.crowdos.simsys.engine.SimulationResult;
+import cn.crowdos.simsys.experiment.AggregatedAlgorithmMetrics;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Response DTO containing multi-algorithm benchmark metrics and exported Markdown/CSV tables.
+ * Response DTO containing multi-algorithm benchmark metrics and exported Markdown, CSV,
+ * LaTeX, BibTeX, and SVG publication artifacts.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class BenchmarkRunResponse {
 
     private String scenarioName;
     private long seed;
+    private List<Long> seeds = new ArrayList<>();
     private List<SimulationResult> results = new ArrayList<>();
+    private List<AggregatedAlgorithmMetrics> aggregatedResults = new ArrayList<>();
     private String markdown;
     private String csv;
+    private String latex;
+    private String bibtex;
+    private String svg;
 
     public BenchmarkRunResponse() {
     }
@@ -75,5 +82,49 @@ public class BenchmarkRunResponse {
 
     public void setCsv(String csv) {
         this.csv = csv;
+    }
+
+    public List<Long> getSeeds() {
+        return seeds;
+    }
+
+    public void setSeeds(List<Long> seeds) {
+        this.seeds = seeds == null
+                ? new ArrayList<Long>()
+                : new ArrayList<>(seeds);
+    }
+
+    public List<AggregatedAlgorithmMetrics> getAggregatedResults() {
+        return aggregatedResults;
+    }
+
+    public void setAggregatedResults(List<AggregatedAlgorithmMetrics> aggregatedResults) {
+        this.aggregatedResults = aggregatedResults == null
+                ? new ArrayList<AggregatedAlgorithmMetrics>()
+                : new ArrayList<>(aggregatedResults);
+    }
+
+    public String getLatex() {
+        return latex;
+    }
+
+    public void setLatex(String latex) {
+        this.latex = latex;
+    }
+
+    public String getBibtex() {
+        return bibtex;
+    }
+
+    public void setBibtex(String bibtex) {
+        this.bibtex = bibtex;
+    }
+
+    public String getSvg() {
+        return svg;
+    }
+
+    public void setSvg(String svg) {
+        this.svg = svg;
     }
 }

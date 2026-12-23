@@ -18,6 +18,7 @@ import cn.crowdos.dataservice.quality.QualityEvaluatorRegistry;
 import cn.crowdos.dataservice.quality.QualityReport;
 import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
 import cn.crowdos.simsys.engine.TruthEvaluationAdapter;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -87,5 +88,17 @@ public class CrowdOSServerConfig implements WebMvcConfigurer {
                 return fallback.evaluateTruth(taskId, submissions);
             }
         });
+    }
+
+    /**
+     * Provides a shared {@link DatasetRegistry} bean exposing built-in anonymized research
+     * dataset samples and adapters for GeoLife, Foursquare, and Urban Taxi traces.
+     *
+     * @return default {@link DatasetRegistry}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public DatasetRegistry datasetRegistry() {
+        return new DatasetRegistry();
     }
 }

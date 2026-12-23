@@ -61,21 +61,32 @@ public class HybridCrowdServiceImpl implements HybridCrowdService {
     @Override
     public SystemSnapshotResponse loadPreset(HybridPresetRequest request) {
         HybridPresetRequest req = request != null ? request : new HybridPresetRequest();
-        SyntheticScenarioGenerator.Preset preset = LiveCrowdServiceImpl.parsePreset(req.getPreset());
         long seed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
         boolean clearExisting = req.getClearExisting() == null || req.getClearExisting().booleanValue();
 
+        if (req.getTasks() != null && req.getTasks().intValue() < 0) {
+            throw new IllegalArgumentException("tasks must be >= 0");
+        }
+        if (req.getParticipants() != null && req.getParticipants().intValue() < 0) {
+            throw new IllegalArgumentException("participants must be >= 0");
+        }
+
+        if (liveCrowdService.hasBuiltInDataset(req.getPreset())) {
+            return liveCrowdService.loadBuiltInDatasetToCanvas(
+                    req.getPreset(),
+                    req.getTasks(),
+                    req.getParticipants(),
+                    seed,
+                    clearExisting
+            );
+        }
+
+        SyntheticScenarioGenerator.Preset preset = LiveCrowdServiceImpl.parsePreset(req.getPreset());
         SyntheticScenarioGenerator.GeneratorConfig cfg = SyntheticScenarioGenerator.presetConfig(preset, seed);
         if (req.getTasks() != null) {
-            if (req.getTasks().intValue() < 0) {
-                throw new IllegalArgumentException("tasks must be >= 0");
-            }
             cfg.taskCount(req.getTasks().intValue());
         }
         if (req.getParticipants() != null) {
-            if (req.getParticipants().intValue() < 0) {
-                throw new IllegalArgumentException("participants must be >= 0");
-            }
             cfg.participantCount(req.getParticipants().intValue());
         }
 

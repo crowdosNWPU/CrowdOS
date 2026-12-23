@@ -21,11 +21,13 @@ import cn.crowdos.server.controller.StubServerServices.StubSseEventHub;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatResponse;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.HybridStepResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
@@ -34,6 +36,7 @@ import cn.crowdos.server.service.AgentChatService;
 import cn.crowdos.server.service.HybridCrowdService;
 import cn.crowdos.server.service.LiveCrowdService;
 import cn.crowdos.server.service.SseEventHub;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -174,6 +177,9 @@ class StandaloneControllersHttpTest {
                 "POST /api/v1/hybrid/step",
                 "POST /api/v1/hybrid/reset",
                 "POST /api/v1/benchmark/run",
+                "GET /api/v1/datasets",
+                "POST /api/v1/datasets/import",
+                "POST /api/v1/experiments/sweep",
                 "POST /api/v1/agent/chat"
         );
         for (String expected : expectedRoutes) {
@@ -272,6 +278,9 @@ class StandaloneControllersHttpTest {
         expectedOperations.put("/api/v1/hybrid/step", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/hybrid/reset", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/benchmark/run", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/datasets", Collections.singletonList("get"));
+        expectedOperations.put("/api/v1/datasets/import", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/experiments/sweep", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/agent/chat", Collections.singletonList("post"));
 
         for (Map.Entry<String, List<String>> entry : expectedOperations.entrySet()) {
@@ -651,6 +660,112 @@ class StandaloneControllersHttpTest {
         assertEquals("recommend_algorithm", chatBody.getToolUsed());
         assertNotNull(chatBody.getActionResult());
         assertEquals("Recommend algorithm for correlated tasks", agentService.lastChatRequest.getPrompt());
+    }
+
+    @Test
+    void datasetsMultiSeedBenchmarkAndParameterSweepEndpoints() throws Exception {
+        // GET /api/v1/datasets
+        HttpResult listResp = request("GET", "/api/v1/datasets", null, null);
+        assertEquals(200, listResp.status);
+        List<DatasetSummary> datasets = objectMapper.readValue(
+                listResp.body, new TypeReference<List<DatasetSummary>>() {}
+        );
+        assertEquals(2, datasets.size());
+        assertEquals("geolife_sample", datasets.get(0).getId());
+        assertEquals("foursquare_sample", datasets.get(1).getId());
+
+        // POST /api/v1/datasets/import (built-in sample + loadToCanvas=true)
+        String sampleImportPayload = "{"
+                + "\"sampleId\":\"geolife_sample\","
+                + "\"maxTasks\":12,\"maxParticipants\":16,\"timeSlots\":3,"
+                + "\"loadToCanvas\":true,\"clearExisting\":true"
+                + "}";
+        HttpResult sampleImportResp = request("POST", "/api/v1/datasets/import", sampleImportPayload, null);
+        assertEquals(200, sampleImportResp.status);
+        DatasetImportResponse importedSample = objectMapper.readValue(
+                sampleImportResp.body, DatasetImportResponse.class
+        );
+        assertEquals("geolife_sample", importedSample.getDatasetId());
+        assertEquals("GEOLIFE", importedSample.getFormat());
+        assertNotNull(importedSample.getScenario());
+        assertTrue(importedSample.isLoadedToCanvas());
+        assertNotNull(importedSample.getSnapshot());
+        assertEquals("geolife_sample", liveService.lastDatasetImportRequest.getSampleId());
+
+        // POST /api/v1/datasets/import (raw text + loadToCanvas=false)
+        String rawImportPayload = "{"
+                + "\"format\":\"taxi\","
+                + "\"rawContent\":\"taxi_id,lat,lon,timestamp\\nt1,41.9,12.5,2024-01-01 08:00:00\\n\","
+                + "\"scenarioName\":\"rome-custom\","
+                + "\"loadToCanvas\":false"
+                + "}";
+        HttpResult rawImportResp = request("POST", "/api/v1/datasets/import", rawImportPayload, null);
+        assertEquals(200, rawImportResp.status);
+        DatasetImportResponse importedRaw = objectMapper.readValue(
+                rawImportResp.body, DatasetImportResponse.class
+        );
+        assertEquals("rome-custom", importedRaw.getDatasetId());
+        assertEquals("TAXI", importedRaw.getFormat());
+        assertFalse(importedRaw.isLoadedToCanvas());
+        assertNull(importedRaw.getSnapshot());
+
+        // POST /api/v1/datasets/import (empty body -> 400 Bad Request)
+        HttpResult invalidImportResp = request("POST", "/api/v1/datasets/import", "{}", null);
+        assertErrorJson(invalidImportResp, 400, "Bad Request", "sampleId");
+
+        // POST /api/v1/benchmark/run (multi-seed + dataset + metric + publication exports)
+        String multiSeedBenchPayload = "{"
+                + "\"dataset\":\"geolife_sample\","
+                + "\"algorithms\":[\"STCorrelatedMTA\"],"
+                + "\"seed\":100,\"seedCount\":3,\"metric\":\"completionRate\","
+                + "\"enableReliability\":true,\"enableNoise\":true"
+                + "}";
+        HttpResult benchResp = request("POST", "/api/v1/benchmark/run", multiSeedBenchPayload, null);
+        assertEquals(200, benchResp.status);
+        BenchmarkRunResponse benchBody = objectMapper.readValue(benchResp.body, BenchmarkRunResponse.class);
+        assertEquals("geolife_sample", benchBody.getScenarioName());
+        assertEquals(100L, benchBody.getSeed());
+        assertEquals(Arrays.asList(Long.valueOf(100L), Long.valueOf(101L), Long.valueOf(102L)), benchBody.getSeeds());
+        assertEquals(1, benchBody.getAggregatedResults().size());
+        assertTrue(benchBody.getLatex().contains("\\toprule"));
+        assertTrue(benchBody.getBibtex().contains("crowdos_nwpu"));
+        assertTrue(benchBody.getSvg().contains("<svg"));
+        assertEquals("geolife_sample", liveService.lastBenchmarkRunRequest.getDataset());
+        assertEquals(Integer.valueOf(3), liveService.lastBenchmarkRunRequest.getSeedCount());
+        assertEquals("completionRate", liveService.lastBenchmarkRunRequest.getMetric());
+
+        // POST /api/v1/experiments/sweep
+        String sweepPayload = "{"
+                + "\"parameter\":\"PARTICIPANT_COUNT\","
+                + "\"values\":[10,20,30],"
+                + "\"algorithms\":[\"RobustTA\",\"T_Most\"],"
+                + "\"preset\":\"CAMPUS_MCS\","
+                + "\"seed\":42,\"seedsPerPoint\":2,\"metric\":\"completionRate\""
+                + "}";
+        HttpResult sweepResp = request("POST", "/api/v1/experiments/sweep", sweepPayload, null);
+        assertEquals(200, sweepResp.status);
+        ParameterSweepResponse sweepBody = objectMapper.readValue(
+                sweepResp.body, ParameterSweepResponse.class
+        );
+        assertNotNull(sweepBody.getReport());
+        assertEquals("completionRate", sweepBody.getMetric());
+        assertTrue(sweepBody.getMarkdown().contains("Sweep Report"));
+        assertTrue(sweepBody.getCsv().contains("PARTICIPANT_COUNT"));
+        assertTrue(sweepBody.getLatex().contains("\\begin{table*}"));
+        assertTrue(sweepBody.getBibtex().contains("crowdos_nwpu"));
+        assertTrue(sweepBody.getSvg().contains("<svg"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("completionRate"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("totalTravelDistance"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("totalCost"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("workloadGini"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("truthMae"));
+        assertTrue(sweepBody.getSvgByMetric().containsKey("runtimeMillis"));
+        assertTrue(sweepBody.getLatexByMetric().containsKey("completionRate"));
+        assertEquals("PARTICIPANT_COUNT", liveService.lastParameterSweepRequest.getParameter());
+
+        // POST /api/v1/experiments/sweep (missing parameter -> 400 Bad Request)
+        HttpResult invalidSweepResp = request("POST", "/api/v1/experiments/sweep", "{}", null);
+        assertErrorJson(invalidSweepResp, 400, "Bad Request", "parameter");
     }
 
     @Test
