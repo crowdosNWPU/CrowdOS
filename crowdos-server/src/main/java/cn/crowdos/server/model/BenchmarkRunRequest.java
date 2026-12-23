@@ -27,11 +27,14 @@ public class BenchmarkRunRequest {
 
     private List<String> algorithms = new ArrayList<>();
     private String preset = "CAMPUS_MCS";
+    private String dataset;
     private Boolean useCurrentCanvas = Boolean.FALSE;
     private Long seed = Long.valueOf(42L);
+    private Integer seedCount = Integer.valueOf(1);
     private Integer timeSlots = Integer.valueOf(1);
     private Boolean enableReliability = Boolean.TRUE;
     private Boolean enableNoise = Boolean.FALSE;
+    private String metric = "completionRate";
 
     public BenchmarkRunRequest() {
     }
@@ -92,5 +95,29 @@ public class BenchmarkRunRequest {
 
     public void setEnableNoise(Boolean enableNoise) {
         this.enableNoise = enableNoise;
+    }
+
+    public String getDataset() {
+        return dataset;
+    }
+
+    public void setDataset(String dataset) {
+        this.dataset = dataset;
+    }
+
+    public Integer getSeedCount() {
+        return seedCount;
+    }
+
+    public void setSeedCount(Integer seedCount) {
+        this.seedCount = seedCount;
+    }
+
+    public String getMetric() {
+        return metric;
+    }
+
+    public void setMetric(String metric) {
+        this.metric = metric;
     }
 }

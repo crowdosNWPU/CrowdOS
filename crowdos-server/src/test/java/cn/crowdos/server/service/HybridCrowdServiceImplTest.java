@@ -151,4 +151,31 @@ class HybridCrowdServiceImplTest {
         assertEquals(0, resetSnap.getHealth().getTotalParticipants());
         assertEquals(0, liveService.getStepNumber());
     }
+
+    @Test
+    void loadPresetSeamlesslySupportsBuiltInRealDatasets(@TempDir Path tempDir) {
+        LiveCrowdServiceImpl liveService = createLiveService(tempDir);
+        HybridCrowdServiceImpl hybrid = new HybridCrowdServiceImpl(liveService);
+
+        HybridPresetRequest geoReq = new HybridPresetRequest();
+        geoReq.setPreset("geolife_sample");
+        geoReq.setSeed(Long.valueOf(42L));
+        geoReq.setClearExisting(Boolean.TRUE);
+        SystemSnapshotResponse geoSnap = hybrid.loadPreset(geoReq);
+        assertEquals(12, geoSnap.getTasks().size());
+        assertEquals(16, geoSnap.getParticipants().size());
+        assertEquals(16, geoSnap.getHealth().getVirtualParticipants());
+        assertTrue(geoSnap.getRecentEvents().stream().anyMatch(e -> "DATASET_IMPORTED".equals(e.getType())));
+
+        HybridPresetRequest fsReq = new HybridPresetRequest();
+        fsReq.setPreset("foursquare_sample");
+        fsReq.setSeed(Long.valueOf(42L));
+        fsReq.setTasks(Integer.valueOf(8));
+        fsReq.setParticipants(Integer.valueOf(10));
+        fsReq.setClearExisting(Boolean.TRUE);
+        SystemSnapshotResponse fsSnap = hybrid.loadPreset(fsReq);
+        assertEquals(8, fsSnap.getTasks().size());
+        assertEquals(10, fsSnap.getParticipants().size());
+        assertTrue(fsSnap.getRecentEvents().stream().anyMatch(e -> "DATASET_IMPORTED".equals(e.getType())));
+    }
 }

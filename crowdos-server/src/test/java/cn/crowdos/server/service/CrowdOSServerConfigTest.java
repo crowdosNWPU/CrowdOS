@@ -20,6 +20,7 @@ import cn.crowdos.kernel.CrowdKernel;
 import cn.crowdos.kernel.Kernel;
 import cn.crowdos.server.config.CrowdOSServerConfig;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,6 +71,7 @@ class CrowdOSServerConfigTest {
             assertNotNull(context.getBean(AlgorithmCatalog.class));
             assertNotNull(context.getBean(ObjectMapper.class));
             assertNotNull(context.getBean(BenchmarkRunner.class));
+            assertNotNull(context.getBean(DatasetRegistry.class));
 
             LiveCrowdService liveService = context.getBean(LiveCrowdService.class);
             HybridCrowdService hybridService = context.getBean(HybridCrowdService.class);

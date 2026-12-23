@@ -45,6 +45,8 @@ import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.DatasetImportRequest;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -52,6 +54,8 @@ import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepRequest;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
@@ -64,7 +68,24 @@ import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.simsys.benchmark.BenchmarkReport;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
 import cn.crowdos.simsys.benchmark.ReportExporter;
+import cn.crowdos.simsys.dataset.DatasetFormat;
+import cn.crowdos.simsys.dataset.DatasetImportOptions;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.engine.SimulationConfig;
+import cn.crowdos.simsys.engine.SimulationResult;
+import cn.crowdos.simsys.experiment.AggregatedAlgorithmMetrics;
+import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.MultiSeedBenchmarkRunner;
+import cn.crowdos.simsys.experiment.ParameterSweepReport;
+import cn.crowdos.simsys.experiment.ParameterSweepRunner;
+import cn.crowdos.simsys.experiment.SweepConfig;
+import cn.crowdos.simsys.experiment.SweepParameter;
+import cn.crowdos.simsys.export.BibTexExporter;
+import cn.crowdos.simsys.export.LatexReportExporter;
+import cn.crowdos.simsys.export.SvgChartExporter;
+import cn.crowdos.simsys.export.SweepReportExporter;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 import cn.crowdos.simsys.scenario.SimulatedParticipantSpec;
 import cn.crowdos.simsys.scenario.SimulatedTaskSpec;
@@ -77,6 +98,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -106,6 +128,23 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public static final int CREDIBILITY_INLIER_DELTA = 5;
     public static final int CREDIBILITY_OUTLIER_DELTA = -10;
 
+    private static final int MAX_SEED_COUNT = 10;
+    private static final List<String> DEFAULT_SWEEP_ALGORITHMS = Collections.unmodifiableList(Arrays.asList(
+            "T_Most",
+            "STCorrelatedMTA",
+            "RobustTA",
+            "OnlineMultiSkill",
+            "PrivacyTruthfulAuction"
+    ));
+    private static final List<MetricKey> SWEEP_CHART_METRICS = Collections.unmodifiableList(Arrays.asList(
+            MetricKey.COMPLETION_RATE,
+            MetricKey.TOTAL_TRAVEL_DISTANCE,
+            MetricKey.TOTAL_COST,
+            MetricKey.WORKLOAD_GINI,
+            MetricKey.TRUTH_MAE,
+            MetricKey.RUNTIME_MILLIS
+    ));
+
     private static final Logger LOGGER = LoggerFactory.getLogger(LiveCrowdServiceImpl.class);
 
     private final CrowdKernel kernel;
@@ -114,6 +153,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private final QualityFeedbackService qualityFeedbackService;
     private final SensorPipelineService sensorPipelineService;
     private final BenchmarkRunner benchmarkRunner;
+    private final DatasetRegistry datasetRegistry;
     private final SseEventHub sseEventHub;
     private final RuntimeStateStore stateStore;
     private final CrowdOSProperties properties;
@@ -139,6 +179,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             ObjectProvider<QualityFeedbackService> qualityFeedbackServiceProvider,
             SensorPipelineService sensorPipelineService,
             ObjectProvider<BenchmarkRunner> benchmarkRunnerProvider,
+            ObjectProvider<DatasetRegistry> datasetRegistryProvider,
             SseEventHub sseEventHub,
             RuntimeStateStore stateStore,
             ObjectProvider<CrowdOSProperties> propertiesProvider) {
@@ -149,6 +190,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 qualityFeedbackServiceProvider == null ? null : qualityFeedbackServiceProvider.getIfAvailable(),
                 sensorPipelineService,
                 benchmarkRunnerProvider == null ? null : benchmarkRunnerProvider.getIfAvailable(),
+                datasetRegistryProvider == null ? null : datasetRegistryProvider.getIfAvailable(),
                 sseEventHub,
                 stateStore,
                 propertiesProvider == null ? null : propertiesProvider.getIfAvailable()
@@ -165,6 +207,31 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             SseEventHub sseEventHub,
             RuntimeStateStore stateStore,
             CrowdOSProperties properties) {
+        this(
+                kernel,
+                algorithmCatalog,
+                evaluatorRegistry,
+                qualityFeedbackService,
+                sensorPipelineService,
+                benchmarkRunner,
+                null,
+                sseEventHub,
+                stateStore,
+                properties
+        );
+    }
+
+    public LiveCrowdServiceImpl(
+            CrowdKernel kernel,
+            AlgorithmCatalog algorithmCatalog,
+            QualityEvaluatorRegistry evaluatorRegistry,
+            QualityFeedbackService qualityFeedbackService,
+            SensorPipelineService sensorPipelineService,
+            BenchmarkRunner benchmarkRunner,
+            DatasetRegistry datasetRegistry,
+            SseEventHub sseEventHub,
+            RuntimeStateStore stateStore,
+            CrowdOSProperties properties) {
         if (kernel == null) {
             throw new IllegalArgumentException("CrowdKernel must not be null");
         }
@@ -177,6 +244,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         this.qualityFeedbackService = qualityFeedbackService;
         this.sensorPipelineService = sensorPipelineService != null ? sensorPipelineService : new SensorPipelineService();
         this.benchmarkRunner = benchmarkRunner != null ? benchmarkRunner : new BenchmarkRunner();
+        this.datasetRegistry = datasetRegistry != null ? datasetRegistry : new DatasetRegistry();
         this.sseEventHub = sseEventHub != null ? sseEventHub : new SseEventHubImpl();
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         this.properties = properties;
@@ -1135,19 +1203,34 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public BenchmarkRunResponse runBenchmark(BenchmarkRunRequest request) {
         BenchmarkRunRequest req = request != null ? request : new BenchmarkRunRequest();
         long seed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
+        int rawSeedCount = req.getSeedCount() != null ? req.getSeedCount().intValue() : 1;
+        int seedCount = Math.max(1, Math.min(MAX_SEED_COUNT, rawSeedCount));
         int timeSlots = (req.getTimeSlots() != null && req.getTimeSlots().intValue() > 0)
                 ? req.getTimeSlots().intValue()
                 : 1;
         boolean enableReliability = req.getEnableReliability() == null
                 || req.getEnableReliability().booleanValue();
         boolean enableNoise = Boolean.TRUE.equals(req.getEnableNoise());
+        MetricKey metricKey = (req.getMetric() == null || req.getMetric().trim().isEmpty())
+                ? MetricKey.COMPLETION_RATE
+                : MetricKey.fromString(req.getMetric());
 
-        ScenarioSpec scenario;
+        ScenarioSpec fixedScenario = null;
+        SyntheticScenarioGenerator.Preset preset = null;
         if (Boolean.TRUE.equals(req.getUseCurrentCanvas())) {
-            scenario = buildCurrentCanvasScenario("live-canvas");
+            fixedScenario = buildCurrentCanvasScenario("live-canvas");
+        } else if (req.getDataset() != null && !req.getDataset().trim().isEmpty()) {
+            fixedScenario = datasetRegistry.loadBuiltInSample(
+                    req.getDataset().trim(),
+                    DatasetImportOptions.defaultOptions()
+            );
+        } else if (req.getPreset() != null && datasetRegistry.hasBuiltInSample(req.getPreset())) {
+            fixedScenario = datasetRegistry.loadBuiltInSample(
+                    req.getPreset().trim(),
+                    DatasetImportOptions.defaultOptions()
+            );
         } else {
-            SyntheticScenarioGenerator.Preset preset = parsePreset(req.getPreset());
-            scenario = new SyntheticScenarioGenerator().generate(preset, seed);
+            preset = parsePreset(req.getPreset());
         }
 
         SimulationConfig config = SimulationConfig.builder()
@@ -1158,29 +1241,227 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 .maliciousWorkerRatio(enableNoise ? 0.2 : 0.0)
                 .build();
 
-        BenchmarkReport report;
-        List<String> requestedAlgos = req.getAlgorithms();
-        if (requestedAlgos == null || requestedAlgos.isEmpty()) {
-            report = benchmarkRunner.runAll(scenario, config);
+        List<String> requestedAlgos = sanitizeRequestedAlgorithms(req.getAlgorithms());
+        BenchmarkRunResponse response = new BenchmarkRunResponse();
+
+        if (seedCount == 1) {
+            ScenarioSpec scenario = fixedScenario != null
+                    ? fixedScenario
+                    : new SyntheticScenarioGenerator().generate(preset, seed);
+
+            BenchmarkReport report = requestedAlgos.isEmpty()
+                    ? benchmarkRunner.runAll(scenario, config)
+                    : benchmarkRunner.run(scenario, requestedAlgos, config);
+
+            AggregatedBenchmarkReport aggReport = wrapSingleSeedReport(report);
+            List<String> algoNames = extractAlgorithmNames(aggReport.getAggregatedResults());
+
+            response.setScenarioName(report.getScenarioName());
+            response.setSeed(report.getSeed());
+            response.setSeeds(aggReport.getSeeds());
+            response.setResults(report.getResults());
+            response.setAggregatedResults(aggReport.getAggregatedResults());
+            response.setMarkdown(ReportExporter.toMarkdown(report));
+            response.setCsv(ReportExporter.toCsv(report));
+            response.setLatex(LatexReportExporter.toLatexTable(aggReport));
+            response.setBibtex(BibTexExporter.toBibTex(algoNames, algorithmCatalog));
+            response.setSvg(SvgChartExporter.toBenchmarkBarChartSvg(aggReport, metricKey));
         } else {
-            report = benchmarkRunner.run(scenario, requestedAlgos, config);
+            MultiSeedBenchmarkRunner multiRunner = new MultiSeedBenchmarkRunner(benchmarkRunner);
+            List<Long> seeds = MultiSeedBenchmarkRunner.deriveSeeds(seed, seedCount);
+            List<String> algos = requestedAlgos.isEmpty()
+                    ? benchmarkRunner.discoverAlgorithms()
+                    : requestedAlgos;
+
+            AggregatedBenchmarkReport aggReport = fixedScenario != null
+                    ? multiRunner.run(fixedScenario, algos, config, seeds)
+                    : multiRunner.runPreset(preset, algos, config, seeds);
+
+            List<String> algoNames = extractAlgorithmNames(aggReport.getAggregatedResults());
+            List<SimulationResult> compatResults = toMeanSimulationResults(aggReport);
+
+            response.setScenarioName(aggReport.getScenarioName());
+            response.setSeed(seed);
+            response.setSeeds(aggReport.getSeeds());
+            response.setResults(compatResults);
+            response.setAggregatedResults(aggReport.getAggregatedResults());
+            response.setMarkdown(SweepReportExporter.toMarkdown(aggReport));
+            response.setCsv(SweepReportExporter.toCsv(aggReport));
+            response.setLatex(LatexReportExporter.toLatexTable(aggReport));
+            response.setBibtex(BibTexExporter.toBibTex(algoNames, algorithmCatalog));
+            response.setSvg(SvgChartExporter.toBenchmarkBarChartSvg(aggReport, metricKey));
         }
 
-        BenchmarkRunResponse response = new BenchmarkRunResponse();
-        response.setScenarioName(report.getScenarioName());
-        response.setSeed(report.getSeed());
-        response.setResults(report.getResults());
-        response.setMarkdown(ReportExporter.toMarkdown(report));
-        response.setCsv(ReportExporter.toCsv(report));
-
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("scenarioName", report.getScenarioName());
-        data.put("seed", Long.valueOf(report.getSeed()));
-        data.put("algorithmCount", Integer.valueOf(report.getResults().size()));
+        data.put("scenarioName", response.getScenarioName());
+        data.put("seed", Long.valueOf(response.getSeed()));
+        data.put("seedCount", Integer.valueOf(response.getSeeds().size()));
+        data.put("algorithmCount", Integer.valueOf(response.getResults().size()));
         sseEventHub.publish(buildEvent(
                 "BENCHMARK_COMPLETED",
-                "Completed benchmark on " + report.getScenarioName()
-                        + " (" + report.getResults().size() + " algorithm(s), seed=" + seed + ")",
+                "Completed benchmark on " + response.getScenarioName()
+                        + " (" + response.getResults().size() + " algorithm(s), seeds="
+                        + response.getSeeds().size() + ", baseSeed=" + seed + ")",
+                data
+        ));
+
+        return response;
+    }
+
+    @Override
+    public List<DatasetSummary> listDatasets() {
+        return datasetRegistry.listBuiltInSamples();
+    }
+
+    @Override
+    public DatasetImportResponse importDataset(DatasetImportRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("DatasetImportRequest must not be null");
+        }
+        int maxTasks = request.getMaxTasks() != null ? request.getMaxTasks().intValue() : 15;
+        int maxParticipants = request.getMaxParticipants() != null ? request.getMaxParticipants().intValue() : 25;
+        int timeSlots = request.getTimeSlots() != null ? request.getTimeSlots().intValue() : 3;
+        double taskRadius = request.getTaskRadius() != null ? request.getTaskRadius().doubleValue() : 22.0;
+        long seed = request.getSeed() != null ? request.getSeed().longValue() : 42L;
+        String scenarioName = (request.getScenarioName() != null && !request.getScenarioName().trim().isEmpty())
+                ? request.getScenarioName().trim()
+                : null;
+
+        DatasetImportOptions options = DatasetImportOptions.builder()
+                .scenarioName(scenarioName)
+                .maxTasks(maxTasks)
+                .maxParticipants(maxParticipants)
+                .timeSlots(timeSlots)
+                .taskRadius(taskRadius)
+                .seed(seed)
+                .build();
+
+        ScenarioSpec scenario;
+        DatasetFormat explicitFormat = null;
+        if (request.getSampleId() != null && !request.getSampleId().trim().isEmpty()) {
+            scenario = datasetRegistry.loadBuiltInSample(request.getSampleId().trim(), options);
+        } else {
+            if (request.getFormat() == null || request.getFormat().trim().isEmpty()
+                    || request.getRawContent() == null || request.getRawContent().trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Either sampleId or both format and rawContent must be provided"
+                );
+            }
+            explicitFormat = DatasetFormat.fromString(request.getFormat());
+            scenario = datasetRegistry.importFromText(explicitFormat, request.getRawContent(), options);
+        }
+
+        String datasetId = scenario.getName();
+        String formatStr = resolveDatasetFormatString(scenario, explicitFormat);
+        boolean loadToCanvas = Boolean.TRUE.equals(request.getLoadToCanvas());
+        boolean clearExisting = request.getClearExisting() == null || request.getClearExisting().booleanValue();
+
+        DatasetImportResponse response = new DatasetImportResponse();
+        response.setDatasetId(datasetId);
+        response.setFormat(formatStr);
+        response.setScenario(scenario);
+        response.setLoadedToCanvas(loadToCanvas);
+        if (loadToCanvas) {
+            response.setSnapshot(loadDatasetIntoCanvas(scenario, datasetId, formatStr, seed, clearExisting));
+        } else {
+            response.setSnapshot(null);
+        }
+        return response;
+    }
+
+    @Override
+    public ParameterSweepResponse runParameterSweep(ParameterSweepRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("ParameterSweepRequest must not be null");
+        }
+        if (request.getParameter() == null || request.getParameter().trim().isEmpty()) {
+            throw new IllegalArgumentException("Sweep parameter must not be null or blank");
+        }
+        SweepParameter param = SweepParameter.fromString(request.getParameter());
+
+        List<Double> values = (request.getValues() == null || request.getValues().isEmpty())
+                ? defaultSweepValues(param)
+                : new ArrayList<>(request.getValues());
+
+        List<String> algos = sanitizeRequestedAlgorithmsAllowAll(request.getAlgorithms());
+        if (algos.isEmpty()) {
+            algos = new ArrayList<>(DEFAULT_SWEEP_ALGORITHMS);
+        }
+
+        long seed = request.getSeed() != null ? request.getSeed().longValue() : 42L;
+        int rawSeedsPerPoint = request.getSeedsPerPoint() != null ? request.getSeedsPerPoint().intValue() : 3;
+        int seedsPerPoint = Math.max(1, Math.min(MAX_SEED_COUNT, rawSeedsPerPoint));
+        int timeSlots = request.getTimeSlots() != null ? request.getTimeSlots().intValue() : 1;
+        if (timeSlots < 0) {
+            throw new IllegalArgumentException("timeSlots must be >= 0, got: " + timeSlots);
+        }
+        boolean enableReliability = request.getEnableReliability() == null
+                || request.getEnableReliability().booleanValue();
+        boolean enableNoise = Boolean.TRUE.equals(request.getEnableNoise());
+        MetricKey primaryMetric = (request.getMetric() == null || request.getMetric().trim().isEmpty())
+                ? MetricKey.COMPLETION_RATE
+                : MetricKey.fromString(request.getMetric());
+
+        SweepConfig.Builder builder = SweepConfig.builder()
+                .parameter(param)
+                .values(values)
+                .algorithms(algos)
+                .baseSeed(seed)
+                .seedsPerPoint(seedsPerPoint)
+                .timeSlots(timeSlots)
+                .enableReliability(enableReliability)
+                .enableNoise(enableNoise);
+
+        if (Boolean.TRUE.equals(request.getUseCurrentCanvas())) {
+            builder.baseScenario(buildCurrentCanvasScenario("live-canvas"));
+        } else if (request.getDataset() != null && !request.getDataset().trim().isEmpty()) {
+            builder.baseDataset(request.getDataset().trim());
+        } else if (request.getPreset() != null && datasetRegistry.hasBuiltInSample(request.getPreset())) {
+            builder.baseDataset(request.getPreset().trim());
+        } else {
+            SyntheticScenarioGenerator.Preset parsedPreset = parsePreset(request.getPreset());
+            builder.basePreset(parsedPreset.name());
+        }
+
+        SweepConfig sweepConfig = builder.build();
+        ParameterSweepRunner sweepRunner = new ParameterSweepRunner(benchmarkRunner, datasetRegistry);
+        ParameterSweepReport report = sweepRunner.run(sweepConfig);
+
+        List<MetricKey> metricsToRender = new ArrayList<>(SWEEP_CHART_METRICS);
+        if (!metricsToRender.contains(primaryMetric)) {
+            metricsToRender.add(primaryMetric);
+        }
+
+        Map<String, String> svgByMetric = new LinkedHashMap<>();
+        Map<String, String> latexByMetric = new LinkedHashMap<>();
+        for (MetricKey key : metricsToRender) {
+            svgByMetric.put(key.getKey(), SvgChartExporter.toSweepLineChartSvg(report, key));
+            latexByMetric.put(key.getKey(), LatexReportExporter.toLatexTable(report, key));
+        }
+
+        ParameterSweepResponse response = new ParameterSweepResponse();
+        response.setReport(report);
+        response.setMetric(primaryMetric.getKey());
+        response.setMarkdown(SweepReportExporter.toMarkdown(report, primaryMetric));
+        response.setCsv(SweepReportExporter.toCsv(report));
+        response.setLatex(latexByMetric.get(primaryMetric.getKey()));
+        response.setBibtex(BibTexExporter.toBibTex(report.getAlgorithms(), algorithmCatalog));
+        response.setSvg(svgByMetric.get(primaryMetric.getKey()));
+        response.setSvgByMetric(svgByMetric);
+        response.setLatexByMetric(latexByMetric);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("parameter", param.name());
+        data.put("scenarioSource", report.getScenarioSource());
+        data.put("pointCount", Integer.valueOf(report.getPoints().size()));
+        data.put("algorithmCount", Integer.valueOf(report.getAlgorithms().size()));
+        data.put("seedsPerPoint", Integer.valueOf(report.getSeeds().size()));
+        data.put("metric", primaryMetric.getKey());
+        sseEventHub.publish(buildEvent(
+                "PARAMETER_SWEEP_COMPLETED",
+                "Completed parameter sweep over " + param.getLabel()
+                        + " (" + report.getPoints().size() + " points x " + report.getSeeds().size()
+                        + " seeds, " + report.getAlgorithms().size() + " algorithm(s))",
                 data
         ));
 
@@ -1286,9 +1567,72 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
     }
 
+    boolean hasBuiltInDataset(String sampleId) {
+        return datasetRegistry.hasBuiltInSample(sampleId);
+    }
+
+    SystemSnapshotResponse loadBuiltInDatasetToCanvas(
+            String sampleId,
+            Integer maxTasks,
+            Integer maxParticipants,
+            long seed,
+            boolean clearExisting) {
+        DatasetImportOptions.Builder optBuilder = DatasetImportOptions.builder().seed(seed);
+        if (maxTasks != null) {
+            optBuilder.maxTasks(maxTasks.intValue());
+        }
+        if (maxParticipants != null) {
+            optBuilder.maxParticipants(maxParticipants.intValue());
+        }
+        ScenarioSpec scenario = datasetRegistry.loadBuiltInSample(sampleId.trim(), optBuilder.build());
+        String formatStr = resolveDatasetFormatString(scenario, null);
+        return loadDatasetIntoCanvas(scenario, scenario.getName(), formatStr, seed, clearExisting);
+    }
+
     SystemSnapshotResponse loadScenarioPreset(
             ScenarioSpec scenario,
             SyntheticScenarioGenerator.Preset preset,
+            long seed,
+            boolean clearExisting) {
+        Map<String, Object> extraData = new LinkedHashMap<>();
+        extraData.put("preset", preset.name());
+        return loadScenarioIntoCanvas(
+                scenario,
+                preset.name(),
+                "PRESET_LOADED",
+                "Loaded preset " + preset.name(),
+                extraData,
+                seed,
+                clearExisting
+        );
+    }
+
+    private SystemSnapshotResponse loadDatasetIntoCanvas(
+            ScenarioSpec scenario,
+            String datasetId,
+            String format,
+            long seed,
+            boolean clearExisting) {
+        Map<String, Object> extraData = new LinkedHashMap<>();
+        extraData.put("datasetId", datasetId);
+        extraData.put("format", format);
+        return loadScenarioIntoCanvas(
+                scenario,
+                datasetId,
+                "DATASET_IMPORTED",
+                "Imported dataset " + datasetId + " [" + format + "]",
+                extraData,
+                seed,
+                clearExisting
+        );
+    }
+
+    private SystemSnapshotResponse loadScenarioIntoCanvas(
+            ScenarioSpec scenario,
+            String titlePrefix,
+            String eventType,
+            String summaryPrefix,
+            Map<String, Object> extraEventData,
             long seed,
             boolean clearExisting) {
         SystemSnapshotResponse snapshot;
@@ -1382,7 +1726,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 Double trueVal = spec.getTrueValue() != null ? spec.getTrueValue() : Double.valueOf(50.0);
                 LiveTask liveTask = new LiveTask(
                         liveId,
-                        preset.name() + " " + liveId,
+                        titlePrefix + " " + liveId,
                         scenario.getDescription(),
                         spec.getX(),
                         spec.getY(),
@@ -1414,14 +1758,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             snapshot = buildSnapshotLocked();
 
             Map<String, Object> data = new LinkedHashMap<>();
-            data.put("preset", preset.name());
+            if (extraEventData != null) {
+                data.putAll(extraEventData);
+            }
             data.put("seed", Long.valueOf(seed));
             data.put("tasksAdded", Integer.valueOf(addedTasks));
             data.put("participantsAdded", Integer.valueOf(addedParticipants));
             data.put("clearExisting", Boolean.valueOf(clearExisting));
             events.add(buildEvent(
-                    "PRESET_LOADED",
-                    "Loaded preset " + preset.name() + " (" + addedTasks + " tasks, "
+                    eventType,
+                    summaryPrefix + " (" + addedTasks + " tasks, "
                             + addedParticipants + " virtual workers, seed=" + seed + ")",
                     data
             ));
@@ -1430,6 +1776,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
 
         publishEvents(events);
+        snapshot.setRecentEvents(sseEventHub.getRecentEvents(50));
         return snapshot;
     }
 
@@ -2378,5 +2725,137 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             return 0.0;
         }
         return Math.round(value * 10000.0) / 10000.0;
+    }
+
+    private static List<String> sanitizeRequestedAlgorithms(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> cleaned = new LinkedHashSet<>();
+        for (String name : raw) {
+            if (name == null || name.trim().isEmpty()) {
+                continue;
+            }
+            String trimmed = name.trim();
+            if ("all".equalsIgnoreCase(trimmed)) {
+                return Collections.emptyList();
+            }
+            cleaned.add(trimmed);
+        }
+        return new ArrayList<>(cleaned);
+    }
+
+    private static List<String> sanitizeRequestedAlgorithmsAllowAll(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> cleaned = new LinkedHashSet<>();
+        for (String name : raw) {
+            if (name == null || name.trim().isEmpty()) {
+                continue;
+            }
+            cleaned.add(name.trim());
+        }
+        return new ArrayList<>(cleaned);
+    }
+
+    private static AggregatedBenchmarkReport wrapSingleSeedReport(BenchmarkReport report) {
+        List<Long> seeds = Collections.singletonList(Long.valueOf(report.getSeed()));
+        List<AggregatedAlgorithmMetrics> aggregated = new ArrayList<>(report.getResults().size());
+        for (SimulationResult res : report.getResults()) {
+            aggregated.add(AggregatedAlgorithmMetrics.fromRuns(
+                    res.getAlgorithmName(),
+                    res.getPaperVenue(),
+                    Collections.singletonList(res)
+            ));
+        }
+        return new AggregatedBenchmarkReport(
+                report.getScenarioName(),
+                report.getScenarioDescription(),
+                seeds,
+                report.getTimeSlots(),
+                report.getParticipantCount(),
+                report.getTaskCount(),
+                report.isReliabilitySimulationEnabled(),
+                report.isNoiseInjectionEnabled(),
+                report.getGeneratedAt(),
+                aggregated,
+                report.getResults()
+        );
+    }
+
+    private static List<SimulationResult> toMeanSimulationResults(AggregatedBenchmarkReport aggReport) {
+        List<AggregatedAlgorithmMetrics> rows = aggReport.getAggregatedResults();
+        List<SimulationResult> results = new ArrayList<>(rows.size());
+        int totalTasks = aggReport.getTaskCount();
+        for (AggregatedAlgorithmMetrics m : rows) {
+            double assignRate = m.getAssignmentRate() != null ? m.getAssignmentRate().getMean() : 0.0;
+            double completeRate = m.getCompletionRate() != null ? m.getCompletionRate().getMean() : 0.0;
+            int assignedTasks = (int) Math.round(assignRate * totalTasks);
+            int completedTasks = (int) Math.round(completeRate * totalTasks);
+            double totalDist = m.getTotalTravelDistance() != null ? m.getTotalTravelDistance().getMean() : 0.0;
+            double avgDist = m.getAvgTravelDistance() != null ? m.getAvgTravelDistance().getMean() : 0.0;
+            double totalCost = m.getTotalCost() != null ? m.getTotalCost().getMean() : 0.0;
+            double runtime = m.getRuntimeMillis() != null ? m.getRuntimeMillis().getMean() : 0.0;
+            double stdDev = m.getWorkloadStdDev() != null ? m.getWorkloadStdDev().getMean() : 0.0;
+            double gini = m.getWorkloadGini() != null ? m.getWorkloadGini().getMean() : 0.0;
+            Double truthMae = m.getTruthMae() != null ? Double.valueOf(m.getTruthMae().getMean()) : null;
+            results.add(new SimulationResult(
+                    m.getAlgorithmName(),
+                    m.getPaperVenue(),
+                    totalTasks,
+                    assignedTasks,
+                    completedTasks,
+                    assignRate,
+                    completeRate,
+                    totalDist,
+                    avgDist,
+                    totalCost,
+                    runtime,
+                    stdDev,
+                    gini,
+                    truthMae
+            ));
+        }
+        return results;
+    }
+
+    private static List<String> extractAlgorithmNames(List<AggregatedAlgorithmMetrics> rows) {
+        List<String> names = new ArrayList<>(rows.size());
+        for (AggregatedAlgorithmMetrics m : rows) {
+            if (m != null && m.getAlgorithmName() != null) {
+                names.add(m.getAlgorithmName());
+            }
+        }
+        return names;
+    }
+
+    private static String resolveDatasetFormatString(ScenarioSpec scenario, DatasetFormat fallback) {
+        if (scenario != null && scenario.getMetadata() != null) {
+            Object raw = scenario.getMetadata().get("datasetFormat");
+            if (raw != null && !raw.toString().trim().isEmpty()) {
+                return raw.toString().trim();
+            }
+        }
+        return fallback != null ? fallback.name() : "";
+    }
+
+    private static List<Double> defaultSweepValues(SweepParameter parameter) {
+        switch (parameter) {
+            case PARTICIPANT_COUNT:
+                return Arrays.asList(Double.valueOf(10.0), Double.valueOf(20.0), Double.valueOf(30.0), Double.valueOf(40.0));
+            case TASK_COUNT:
+                return Arrays.asList(Double.valueOf(8.0), Double.valueOf(14.0), Double.valueOf(20.0), Double.valueOf(26.0));
+            case MALICIOUS_RATIO:
+                return Arrays.asList(Double.valueOf(0.0), Double.valueOf(0.1), Double.valueOf(0.2), Double.valueOf(0.3), Double.valueOf(0.4));
+            case RELIABILITY_FLOOR:
+                return Arrays.asList(Double.valueOf(0.3), Double.valueOf(0.5), Double.valueOf(0.7), Double.valueOf(0.9));
+            case BUDGET_SCALE:
+                return Arrays.asList(Double.valueOf(0.6), Double.valueOf(0.8), Double.valueOf(1.0), Double.valueOf(1.3), Double.valueOf(1.6));
+            case TIME_SLOTS:
+                return Arrays.asList(Double.valueOf(1.0), Double.valueOf(2.0), Double.valueOf(3.0), Double.valueOf(4.0));
+            default:
+                return Arrays.asList(Double.valueOf(10.0), Double.valueOf(20.0), Double.valueOf(30.0));
+        }
     }
 }

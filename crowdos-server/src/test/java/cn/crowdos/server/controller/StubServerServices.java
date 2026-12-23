@@ -27,6 +27,8 @@ import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.DatasetImportRequest;
+import cn.crowdos.server.model.DatasetImportResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -38,6 +40,8 @@ import cn.crowdos.server.model.HybridStepResponse;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ParameterSweepRequest;
+import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
@@ -51,8 +55,17 @@ import cn.crowdos.server.service.AgentChatService;
 import cn.crowdos.server.service.HybridCrowdService;
 import cn.crowdos.server.service.LiveCrowdService;
 import cn.crowdos.server.service.SseEventHub;
+import cn.crowdos.simsys.dataset.DatasetFormat;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.engine.SimulationResult;
+import cn.crowdos.simsys.experiment.AggregatedAlgorithmMetrics;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.ParameterSweepReport;
+import cn.crowdos.simsys.experiment.SweepParameter;
+import cn.crowdos.simsys.experiment.SweepPointResult;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
+import cn.crowdos.simsys.scenario.SimulatedParticipantSpec;
+import cn.crowdos.simsys.scenario.SimulatedTaskSpec;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -192,6 +205,8 @@ final class StubServerServices {
         Long lastSensorFrom;
         Long lastSensorTo;
         BenchmarkRunRequest lastBenchmarkRunRequest;
+        DatasetImportRequest lastDatasetImportRequest;
+        ParameterSweepRequest lastParameterSweepRequest;
 
         void reset() {
             nextException = null;
@@ -212,6 +227,8 @@ final class StubServerServices {
             lastSensorFrom = null;
             lastSensorTo = null;
             lastBenchmarkRunRequest = null;
+            lastDatasetImportRequest = null;
+            lastParameterSweepRequest = null;
         }
 
         private void maybeThrow() {
@@ -533,18 +550,175 @@ final class StubServerServices {
             maybeThrow();
             this.lastBenchmarkRunRequest = request;
             BenchmarkRunResponse response = new BenchmarkRunResponse();
-            response.setScenarioName(
-                    request != null && Boolean.TRUE.equals(request.getUseCurrentCanvas())
-                            ? "CURRENT_CANVAS"
-                            : (request != null && request.getPreset() != null ? request.getPreset() : "CAMPUS_MCS")
-            );
-            response.setSeed(request != null && request.getSeed() != null ? request.getSeed().longValue() : 42L);
-            response.setResults(Collections.singletonList(new SimulationResult(
+            String scenarioName;
+            if (request != null && Boolean.TRUE.equals(request.getUseCurrentCanvas())) {
+                scenarioName = "CURRENT_CANVAS";
+            } else if (request != null && request.getDataset() != null && !request.getDataset().trim().isEmpty()) {
+                scenarioName = request.getDataset().trim();
+            } else if (request != null && request.getPreset() != null) {
+                scenarioName = request.getPreset();
+            } else {
+                scenarioName = "CAMPUS_MCS";
+            }
+            long baseSeed = request != null && request.getSeed() != null ? request.getSeed().longValue() : 42L;
+            int seedCount = request != null && request.getSeedCount() != null
+                    ? Math.max(1, Math.min(10, request.getSeedCount().intValue()))
+                    : 1;
+            List<Long> seeds = new ArrayList<>();
+            for (int i = 0; i < seedCount; i++) {
+                seeds.add(Long.valueOf(baseSeed + i));
+            }
+            SimulationResult simRes = new SimulationResult(
                     "STCorrelatedMTA", "IEEE TMC 2024", 10, 9, 8,
                     0.9, 0.8, 42.5, 4.72, 80.0, 12.3, 0.45, 0.12, Double.valueOf(0.35)
-            )));
+            );
+            response.setScenarioName(scenarioName);
+            response.setSeed(baseSeed);
+            response.setSeeds(seeds);
+            response.setResults(Collections.singletonList(simRes));
+            response.setAggregatedResults(Collections.singletonList(
+                    AggregatedAlgorithmMetrics.fromRuns(
+                            "STCorrelatedMTA", "IEEE TMC 2024", Collections.singletonList(simRes)
+                    )
+            ));
             response.setMarkdown("| Algorithm | Rate |\n|---|---|\n| STCorrelatedMTA | 0.90 |");
             response.setCsv("algorithm,assignmentRate\nSTCorrelatedMTA,0.90\n");
+            response.setLatex("\\begin{table*}[t]\n\\toprule\nSTCorrelatedMTA \\\\\n\\bottomrule\n\\end{table*}\n");
+            response.setBibtex("@misc{crowdos_nwpu,\n  title = {{CrowdOS}}\n}\n");
+            response.setSvg("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>");
+            return response;
+        }
+
+        @Override
+        public List<DatasetSummary> listDatasets() {
+            maybeThrow();
+            return Arrays.asList(
+                    new DatasetSummary(
+                            "geolife_sample",
+                            "GeoLife Beijing Haidian Sample",
+                            DatasetFormat.GEOLIFE,
+                            "Anonymized GeoLife GPS trajectory sample",
+                            "/datasets/geolife_sample.plt",
+                            16, 12, 3, 128
+                    ),
+                    new DatasetSummary(
+                            "foursquare_sample",
+                            "Foursquare Urban POI Check-in Sample",
+                            DatasetFormat.FOURSQUARE,
+                            "Anonymized Foursquare check-in sample",
+                            "/datasets/foursquare_sample.tsv",
+                            20, 14, 3, 150
+                    )
+            );
+        }
+
+        @Override
+        public DatasetImportResponse importDataset(DatasetImportRequest request) {
+            maybeThrow();
+            this.lastDatasetImportRequest = request;
+            if (request == null) {
+                throw new IllegalArgumentException("DatasetImportRequest must not be null");
+            }
+            boolean hasSample = request.getSampleId() != null && !request.getSampleId().trim().isEmpty();
+            boolean hasRaw = request.getFormat() != null && !request.getFormat().trim().isEmpty()
+                    && request.getRawContent() != null && !request.getRawContent().trim().isEmpty();
+            if (!hasSample && !hasRaw) {
+                throw new IllegalArgumentException(
+                        "Either sampleId or both format and rawContent must be provided"
+                );
+            }
+            String datasetId = hasSample
+                    ? request.getSampleId().trim()
+                    : (request.getScenarioName() != null && !request.getScenarioName().trim().isEmpty()
+                    ? request.getScenarioName().trim()
+                    : "imported-dataset");
+            String format = hasSample
+                    ? ("foursquare_sample".equalsIgnoreCase(datasetId) ? "FOURSQUARE" : "GEOLIFE")
+                    : DatasetFormat.fromString(request.getFormat()).name();
+
+            ScenarioSpec spec = new ScenarioSpec(
+                    datasetId,
+                    "Stub imported dataset",
+                    request.getSeed() != null ? request.getSeed().longValue() : 42L,
+                    request.getTimeSlots() != null ? request.getTimeSlots().intValue() : 3,
+                    100.0,
+                    100.0,
+                    Collections.singletonList(new SimulatedParticipantSpec(
+                            "P1", 10.0, 20.0, Arrays.asList("gps", "camera"), 0.9, 10.0, 0, true
+                    )),
+                    Collections.singletonList(new SimulatedTaskSpec(
+                            "T1", 15.0, 25.0, 22.0, Collections.singletonList("gps"),
+                            null, Double.valueOf(25.0), Collections.<String>emptyList(), 0, 2, Double.valueOf(50.0)
+                    )),
+                    Collections.<String, Object>singletonMap("datasetFormat", format)
+            );
+
+            boolean loadToCanvas = Boolean.TRUE.equals(request.getLoadToCanvas());
+            DatasetImportResponse response = new DatasetImportResponse();
+            response.setDatasetId(datasetId);
+            response.setFormat(format);
+            response.setScenario(spec);
+            response.setLoadedToCanvas(loadToCanvas);
+            response.setSnapshot(loadToCanvas ? sampleSnapshot() : null);
+            return response;
+        }
+
+        @Override
+        public ParameterSweepResponse runParameterSweep(ParameterSweepRequest request) {
+            maybeThrow();
+            this.lastParameterSweepRequest = request;
+            if (request == null || request.getParameter() == null || request.getParameter().trim().isEmpty()) {
+                throw new IllegalArgumentException("Sweep parameter must not be null or blank");
+            }
+            SweepParameter param = SweepParameter.fromString(request.getParameter());
+            MetricKey metric = (request.getMetric() == null || request.getMetric().trim().isEmpty())
+                    ? MetricKey.COMPLETION_RATE
+                    : MetricKey.fromString(request.getMetric());
+            SimulationResult simRes = new SimulationResult(
+                    "RobustTA", "IEEE TMC 2023", 10, 10, 9,
+                    1.0, 0.9, 30.0, 3.0, 50.0, 4.5, 0.3, 0.1, Double.valueOf(0.4)
+            );
+            AggregatedAlgorithmMetrics agg = AggregatedAlgorithmMetrics.fromRuns(
+                    "RobustTA", "IEEE TMC 2023", Collections.singletonList(simRes)
+            );
+            SweepPointResult pt = new SweepPointResult(
+                    10.0, param.formatValue(10.0), 10, 10, 1, Collections.singletonList(agg)
+            );
+            ParameterSweepReport report = new ParameterSweepReport(
+                    param,
+                    param.getLabel(),
+                    param.getUnit(),
+                    "preset:CAMPUS_MCS",
+                    Arrays.asList(Long.valueOf(42L), Long.valueOf(43L)),
+                    Collections.singletonList("RobustTA"),
+                    Collections.singletonList(pt),
+                    "2026-01-01T00:00:00Z"
+            );
+
+            Map<String, String> svgByMetric = new LinkedHashMap<>();
+            Map<String, String> latexByMetric = new LinkedHashMap<>();
+            for (String key : Arrays.asList(
+                    "completionRate", "totalTravelDistance", "totalCost",
+                    "workloadGini", "truthMae", "runtimeMillis")) {
+                svgByMetric.put(key, "<svg xmlns=\"http://www.w3.org/2000/svg\" data-metric=\"" + key + "\"/>");
+                latexByMetric.put(key, "\\begin{table*}[t]\n% " + key + "\n\\end{table*}\n");
+            }
+            if (!svgByMetric.containsKey(metric.getKey())) {
+                svgByMetric.put(metric.getKey(),
+                        "<svg xmlns=\"http://www.w3.org/2000/svg\" data-metric=\"" + metric.getKey() + "\"/>");
+                latexByMetric.put(metric.getKey(), "\\begin{table*}[t]\n% " + metric.getKey() + "\n\\end{table*}\n");
+            }
+
+            ParameterSweepResponse response = new ParameterSweepResponse();
+            response.setReport(report);
+            response.setMetric(metric.getKey());
+            response.setMarkdown("# Sweep Report\n| Algorithm | 10 |\n| --- | ---: |\n| RobustTA | 90.00 ± 0.00 |\n");
+            response.setCsv("parameter,parameter_value,algorithm_name\nPARTICIPANT_COUNT,10.0,RobustTA\n");
+            response.setLatex(latexByMetric.get(metric.getKey()));
+            response.setBibtex("@misc{crowdos_nwpu,\n  title = {{CrowdOS}}\n}\n");
+            response.setSvg(svgByMetric.get(metric.getKey()));
+            response.setSvgByMetric(svgByMetric);
+            response.setLatexByMetric(latexByMetric);
             return response;
         }
 
