@@ -19,9 +19,18 @@ If you use Maven or Gradle, add a dependency with following coordinates to your 
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.0.3</version>
+        <version>1.0.4</version>
     </dependency>
 </dependencies>
+```
+
+### Build and Test from Source
+
+Requires **JDK 8+** and **Maven 3.6+**:
+
+```bash
+mvn clean test
+mvn clean package
 ```
 You can use the features provided by CrowdOS in any way you want, but if you want to develop a springboot application, 
 you only need the following few simple steps:
@@ -45,7 +54,7 @@ public class CrowdKernelComponent {
 or inherit directly from the_AbstractParticipant_ class.
 ```java
 import cn.crowdos.kernel.constraint.Condition;
-import cn.crowdos.kernel.constraint.wrapper.*;
+import cn.crowdos.kernel.wrapper.*;
 import cn.crowdos.kernel.resource.*;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
@@ -192,7 +201,13 @@ The interface AlgoFactory defines the interfaces of all algorithms used in the k
 ![img8-1.png](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/img8-1.png)  
 The algorithm adapter AlgoFactoryAdapter implements the interface AlgoFactory and provides the system with default task allocation, 
 task recommendation and participant selection algorithms. 
-If no algorithm selection is performed, the system provides the default algorithm implementation. Access to specific algorithms can be achieved by inheriting the algorithm adapter AlgoFactoryAdapter.
+If no algorithm selection is performed, the system provides the default algorithm implementation. Access to specific algorithms can be achieved by inheriting AlgoFactoryAdapter or AbstractDistanceMatrixAlgoFactory.
+
+##### 4、Pluggable Extensions (Dynamic Registry & Java SPI)
+- **Runtime Registration**: Register custom algorithms dynamically via `kernel.registerAlgoFactory(name, factory)`, inspect available algorithms with `kernel.getRegisteredAlgorithms()`, and switch at runtime via `kernel.algoSelect(name)`.
+- **Java SPI Auto-Discovery**: Implement `cn.crowdos.kernel.algorithms.AlgoFactoryProvider` and declare it in `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` so `kernel.initial()` loads external algorithm jars automatically.
+- **`@ability` Annotation Reflection**: Subclasses of `AbstractParticipant` automatically expose `@ability`-annotated `Condition` fields without manual `hasAbility()`/`getAbility()` boilerplate.
+- See [Plugin & Extension Guide (Chinese)](docs/PLUGIN_GUIDE.md) for complete examples.
 #### CrowdKernel system interface and Implementation
 ##### 1、CrowdKernel Interface
 The interface CrowdKernel defines the interface for programmers to interact with kernel functions. Currently CrowdKernel defines the following functions:  

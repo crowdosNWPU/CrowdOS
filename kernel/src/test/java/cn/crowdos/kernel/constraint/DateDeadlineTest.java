@@ -17,93 +17,50 @@ package cn.crowdos.kernel.constraint;
 import cn.crowdos.kernel.DecomposeException;
 import cn.crowdos.kernel.Decomposer;
 import cn.crowdos.kernel.wrapper.DateCondition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class DateDeadlineTest {
 
-    DateDeadline dateDeadline;
+    private DateDeadline dateDeadline;
 
-    public DateDeadlineTest() {
-        try {
-            dateDeadline = new DateDeadline("4023-04-18");
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+    @BeforeEach
+    void setUp() throws InvalidConstraintException {
+        dateDeadline = new DateDeadline("4023-04-18");
     }
 
-    public void testException() {
-        boolean exceptionThrown1 = false;
-        boolean exceptionThrown2 = false;
-
-        try {
-            new DateDeadline("2022-04-07");
-        } catch (InvalidConstraintException e) {
-            exceptionThrown1 = true;
-        }
-
-        try {
-            new DateDeadline(LocalDate.of(2022, 4, 7));
-        } catch (InvalidConstraintException e) {
-            exceptionThrown2 = true;
-        }
-
-        if (exceptionThrown1 && exceptionThrown2) {
-            System.out.println("testException passed");
-        } else {
-            System.out.println("testException failed");
-        }
+    @Test
+    void testInvalidPastDeadlineThrowsException() {
+        assertThrows(InvalidConstraintException.class, () -> new DateDeadline("2022-04-07"));
+        assertThrows(InvalidConstraintException.class, () -> new DateDeadline(LocalDate.of(2022, 4, 7)));
     }
 
-    public void decompser() {
+    @Test
+    void testDecomposer() throws DecomposeException {
         Decomposer<Constraint> decomposer = dateDeadline.decomposer();
-        try {
-            for (Constraint subconstraint : decomposer.scaleDecompose(10)) {
-                System.out.println(subconstraint);
-            }
-            System.out.println("decompser passed");
-        } catch (DecomposeException e) {
-            System.out.println("decompser failed: " + e.getMessage());
-        }
+        List<Constraint> subConstraints = decomposer.scaleDecompose(10);
+        assertEquals(10, subConstraints.size());
     }
 
-    public void satisfy() {
+    @Test
+    void testSatisfy() throws ParseException {
         SimpleDateFormat df = new SimpleDateFormat("yyyy.MM.dd");
-        DateCondition condition1 = null;
-        DateCondition condition2 = null;
-        try {
-            condition1 = new DateCondition(df.parse("3023.04.10").getTime());
-            condition2 = new DateCondition(df.parse("7023.06.04").getTime());
-        } catch (ParseException e) {
-            System.out.println("satisfy failed: " + e.getMessage());
-            return;
-        }
+        DateCondition beforeDeadline = new DateCondition(df.parse("3023.04.10").getTime());
+        DateCondition afterDeadline = new DateCondition(df.parse("7023.06.04").getTime());
 
-        boolean result1 = dateDeadline.satisfy(condition1);
-        boolean result2 = dateDeadline.satisfy(condition2);
-
-        if (result1 && !result2) {
-            System.out.println("satisfy passed");
-        } else {
-            System.out.println("satisfy failed");
-        }
+        assertTrue(dateDeadline.satisfy(beforeDeadline));
+        assertFalse(dateDeadline.satisfy(afterDeadline));
     }
 
-    public void getConditionClass() {
-        if (dateDeadline.getConditionClass() == DateCondition.class) {
-            System.out.println("getConditionClass passed");
-        } else {
-            System.out.println("getConditionClass failed");
-        }
-    }
-
-    public static void main(String[] args) {
-        DateDeadlineTest test = new DateDeadlineTest();
-        test.testException();
-        test.decompser();
-        test.satisfy();
-        test.getConditionClass();
+    @Test
+    void testGetConditionClass() {
+        assertEquals(DateCondition.class, dateDeadline.getConditionClass());
     }
 }

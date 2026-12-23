@@ -17,89 +17,89 @@ package cn.crowdos.kernel;
 import cn.crowdos.kernel.common.TimeParticipant;
 import cn.crowdos.kernel.constraint.InvalidConstraintException;
 import cn.crowdos.kernel.constraint.SimpleTimeConstraint;
+import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.SimpleTask;
 import cn.crowdos.kernel.resource.Task;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class KernelTest {
 
     private CrowdKernel kernel;
+    private Task task1;
+    private Task task2;
 
-    // 初始化方法，原@BeforeEach注解的方法内容
-    private void init() {
+    @BeforeEach
+    void init() throws InvalidConstraintException {
+        Kernel.shutdown();
         kernel = Kernel.getKernel();
         kernel.initial();
-        TimeParticipant p1 = new TimeParticipant("2022.6.1");
-        TimeParticipant p2 = new TimeParticipant("2022.6.2");
-        TimeParticipant p3 = new TimeParticipant("2022.6.3");
-        TimeParticipant p4 = new TimeParticipant("2022.6.4");
-        TimeParticipant p5 = new TimeParticipant("2022.6.5");
-        TimeParticipant p6 = new TimeParticipant("2022.6.6");
-        kernel.registerParticipant(p1);
-        kernel.registerParticipant(p2);
-        kernel.registerParticipant(p3);
-        kernel.registerParticipant(p4);
-        kernel.registerParticipant(p5);
-        kernel.registerParticipant(p6);
-        try {
-            SimpleTimeConstraint timeConst = new SimpleTimeConstraint("2022.6.1", "2022.6.5");
-            SimpleTask t1 = new SimpleTask(Collections.singletonList(timeConst), Task.TaskDistributionType.RECOMMENDATION);
-            timeConst = new SimpleTimeConstraint("2022.6.2", "2022.6.4");
-            SimpleTask t2 = new SimpleTask(Collections.singletonList(timeConst), Task.TaskDistributionType.ASSIGNMENT );
-            kernel.submitTask(t1);
-            kernel.submitTask(t2);
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+        kernel.registerParticipant(new TimeParticipant("2022.6.1"));
+        kernel.registerParticipant(new TimeParticipant("2022.6.2"));
+        kernel.registerParticipant(new TimeParticipant("2022.6.3"));
+        kernel.registerParticipant(new TimeParticipant("2022.6.4"));
+        kernel.registerParticipant(new TimeParticipant("2022.6.5"));
+        kernel.registerParticipant(new TimeParticipant("2022.6.6"));
+
+        SimpleTimeConstraint c1 = new SimpleTimeConstraint("2022.6.1", "2022.6.5");
+        task1 = new SimpleTask(Collections.singletonList(c1), Task.TaskDistributionType.RECOMMENDATION);
+        SimpleTimeConstraint c2 = new SimpleTimeConstraint("2022.6.2", "2022.6.4");
+        task2 = new SimpleTask(Collections.singletonList(c2), Task.TaskDistributionType.ASSIGNMENT);
+        kernel.submitTask(task1);
+        kernel.submitTask(task2);
     }
 
-    // 清理方法，原@AfterEach注解的方法内容
-    private void cleanup() {
+    @AfterEach
+    void cleanup() {
         Kernel.shutdown();
     }
 
-    // 原getTasks测试方法内容
-    private void testGetTasks() {
-        System.out.println(kernel.getTasks());
+    @Test
+    void testGetTasks() {
+        List<Task> tasks = kernel.getTasks();
+        assertEquals(2, tasks.size());
+        assertTrue(tasks.contains(task1));
+        assertTrue(tasks.contains(task2));
     }
 
-    // 原getParticipants测试方法内容
-    private void testGetParticipants() {
-        System.out.println(kernel.getParticipants());
+    @Test
+    void testGetParticipants() {
+        assertEquals(6, kernel.getParticipants().size());
     }
 
-    // 原getTaskAssignmentScheme测试方法内容
-    private void testGetTaskAssignmentScheme() {
-        for (Task task : kernel.getTasks()) {
-            System.out.println(kernel.getTaskAssignmentScheme(task));
-        }
+    @Test
+    void testGetTaskAssignmentScheme() {
+        List<Participant> assigned1 = kernel.getTaskAssignmentScheme(task1);
+        List<Participant> assigned2 = kernel.getTaskAssignmentScheme(task2);
+        // SimpleTimeConstraint uses half-open [start, end) semantics:
+        // [6.1, 6.5) -> 6.1..6.4 (4); [6.2, 6.4) -> 6.2..6.3 (2)
+        assertEquals(4, assigned1.size());
+        assertEquals(2, assigned2.size());
     }
 
-    // 原getTaskRecommendationScheme测试方法内容
-    private void testGetTaskRecommendationScheme() {
-        for (Task task : kernel.getTasks()) {
-            System.out.println(kernel.getTaskRecommendationScheme(task));
-        }
+    @Test
+    void testGetTaskRecommendationScheme() {
+        assertEquals(4, kernel.getTaskRecommendationScheme(task1).size());
+        assertEquals(2, kernel.getTaskRecommendationScheme(task2).size());
     }
 
-    // 原getTaskParticipantSelectionResult测试方法内容
-    private void testGetTaskParticipantSelectionResult() {
-        for (Task task : kernel.getTasks()) {
-            System.out.println(kernel.getTaskParticipantSelectionResult(task));
-        }
+    @Test
+    void testGetTaskParticipantSelectionResult() {
+        assertEquals(4, kernel.getTaskParticipantSelectionResult(task1).size());
+        assertEquals(2, kernel.getTaskParticipantSelectionResult(task2).size());
     }
 
-    public static void main(String[] args) {
-        KernelTest test = new KernelTest();
-        test.init();
-
-        test.testGetTasks();
-        test.testGetParticipants();
-        test.testGetTaskAssignmentScheme();
-        test.testGetTaskRecommendationScheme();
-        test.testGetTaskParticipantSelectionResult();
-
-        test.cleanup();
+    @Test
+    void testUninitializedKernelThrowsException() {
+        Kernel.shutdown();
+        CrowdKernel uninitialized = Kernel.getKernel();
+        assertFalse(uninitialized.isInitialed());
+        assertThrows(UninitializedKernelException.class, uninitialized::getTasks);
     }
 }

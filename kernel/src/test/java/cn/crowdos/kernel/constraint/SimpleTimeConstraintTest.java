@@ -17,80 +17,49 @@ package cn.crowdos.kernel.constraint;
 import cn.crowdos.kernel.DecomposeException;
 import cn.crowdos.kernel.Decomposer;
 import cn.crowdos.kernel.wrapper.DateCondition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public class SimpleTimeConstraintTest {
 
-    SimpleTimeConstraint constraint;
+    private SimpleTimeConstraint constraint;
 
-    public SimpleTimeConstraintTest() {
-        try {
-            constraint = new SimpleTimeConstraint("2022.06.01", "2022.06.05");
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+    @BeforeEach
+    void setUp() throws InvalidConstraintException {
+        constraint = new SimpleTimeConstraint("2022.06.01", "2022.06.05");
     }
 
-    public void testException() {
-        try {
-            new SimpleTimeConstraint("2021", "2022");
-            System.out.println("testException failed: Expected InvalidConstraintException for '2021', '2022'");
-        } catch (InvalidConstraintException e) {
-            // Expected exception, test passed
-        }
-
-        try {
-            new SimpleTimeConstraint("2021.12.01", "2020.01.01");
-            System.out.println("testException failed: Expected InvalidConstraintException for '2021.12.01', '2020.01.01'");
-        } catch (InvalidConstraintException e) {
-            // Expected exception, test passed
-        }
+    @Test
+    void testInvalidDateFormatOrOrderThrowsException() {
+        assertThrows(InvalidConstraintException.class, () -> new SimpleTimeConstraint("2021", "2022"));
+        assertThrows(InvalidConstraintException.class, () -> new SimpleTimeConstraint("2021.12.01", "2020.01.01"));
     }
 
-    public void satisfy() {
+    @Test
+    void testSatisfy() throws ParseException {
         SimpleDateFormat df = new SimpleDateFormat("yyyy.MM.dd");
-        DateCondition c1 = null;
-        DateCondition c2 = null;
-        try {
-            c1 = new DateCondition(df.parse("2021.05.30").getTime());
-            c2 = new DateCondition(df.parse("2022.06.04").getTime());
-        } catch (ParseException e) {
-            throw new RuntimeException(e);
-        }
+        DateCondition outside = new DateCondition(df.parse("2021.05.30").getTime());
+        DateCondition inside = new DateCondition(df.parse("2022.06.04").getTime());
 
-        if (constraint.satisfy(c1)) {
-            System.out.println("satisfy failed: Expected false for '2021.05.30'");
-        }
-
-        if (!constraint.satisfy(c2)) {
-            System.out.println("satisfy failed: Expected true for '2022.06.04'");
-        }
+        assertFalse(constraint.satisfy(outside));
+        assertTrue(constraint.satisfy(inside));
     }
 
-    public void getConditionClass() {
-        if (constraint.getConditionClass() != DateCondition.class) {
-            System.out.println("getConditionClass failed: Expected DateCondition.class");
-        }
+    @Test
+    void testGetConditionClass() {
+        assertEquals(DateCondition.class, constraint.getConditionClass());
     }
 
-    public void decomposer() {
+    @Test
+    void testDecomposer() throws DecomposeException {
         Decomposer<Constraint> decomposer = constraint.decomposer();
-        try {
-            for (Constraint sub : decomposer.decompose(10)) {
-                System.out.println(sub);
-            }
-        } catch (DecomposeException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    public static void main(String[] args) {
-        SimpleTimeConstraintTest test = new SimpleTimeConstraintTest();
-        test.testException();
-        test.satisfy();
-        test.getConditionClass();
-        test.decomposer();
+        List<Constraint> subConstraints = decomposer.decompose(10);
+        assertEquals(10, subConstraints.size());
     }
 }

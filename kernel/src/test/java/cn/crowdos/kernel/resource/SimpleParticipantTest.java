@@ -14,36 +14,31 @@
  */
 package cn.crowdos.kernel.resource;
 
+import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.wrapper.DateCondition;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class SimpleParticipantTest {
 
-    void debug() {
-        // 这里可以添加调试相关的代码
-        System.out.println("Debugging...");
+    @Test
+    void testDefaultParticipantAvailabilityAndLocationAbility() {
+        SimpleParticipant participant = new SimpleParticipant(new Coordinate(10.0, 20.0));
+        assertTrue(participant.available());
+        assertEquals(Participant.ParticipantStatus.AVAILABLE, participant.getStatus());
+        assertTrue(participant.hasAbility(Coordinate.class));
+        assertEquals(new Coordinate(10.0, 20.0), participant.getAbility(Coordinate.class));
+        assertFalse(participant.hasAbility(DateCondition.class));
+        assertNull(participant.getAbility(DateCondition.class));
     }
 
-    boolean hasAbility() {
-        // 假设这里是判断是否有能力的逻辑，这里简单返回 true 作为示例
-        return true;
-    }
-
-    String getAbility() {
-        // 假设这里是获取能力的逻辑，这里简单返回一个字符串作为示例
-        return "Some ability";
-    }
-
-    public static void main(String[] args) {
-        SimpleParticipantTest test = new SimpleParticipantTest();
-
-        // 调用 debug 方法
-        test.debug();
-
-        // 调用 hasAbility 方法并输出结果
-        boolean hasAbility = test.hasAbility();
-        System.out.println("Has ability: " + hasAbility);
-
-        // 调用 getAbility 方法并输出结果
-        String ability = test.getAbility();
-        System.out.println("Ability: " + ability);
+    @Test
+    void testEmptyParticipantHasNoLocationAbilityUntilSet() {
+        SimpleParticipant participant = new SimpleParticipant();
+        assertFalse(participant.hasAbility(Coordinate.class));
+        participant.setLocation(new Coordinate(1.0, 2.0));
+        assertTrue(participant.hasAbility(Coordinate.class));
+        assertEquals(new Coordinate(1.0, 2.0), participant.getAbility(Coordinate.class));
     }
 }

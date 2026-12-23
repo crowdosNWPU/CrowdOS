@@ -17,19 +17,24 @@ package cn.crowdos.kernel.system.resource;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.SimpleParticipant;
 import cn.crowdos.kernel.resource.SimpleTask;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 class MissionTest {
 
-    Mission mission;
+    private Mission mission;
     private List<Participant> participants;
     private SimpleTask simpleTask;
 
-    public void setUp() {
+    @BeforeEach
+    void setUp() {
         simpleTask = new SimpleTask(null, null);
         participants = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
@@ -38,110 +43,47 @@ class MissionTest {
         mission = new Mission(simpleTask, participants);
     }
 
-    public boolean testGetFirstSubmitParticipant() {
-        try {
-            setUp();
-            if (mission.getFirstSubmitParticipant() != null) {
-                System.out.println("getFirstSubmitParticipant 初始状态不为 null，测试失败");
-                return false;
-            }
-            mission.updateSubmit(participants.get(1));
-            if (mission.getFirstSubmitParticipant() == null) {
-                System.out.println("getFirstSubmitParticipant 更新提交后仍为 null，测试失败");
-                return false;
-            }
-            if (!mission.getFirstSubmitParticipant().equals(participants.get(1))) {
-                System.out.println("getFirstSubmitParticipant 获取的参与者不正确，测试失败");
-                return false;
-            }
-            System.out.println("getFirstSubmitParticipant 测试通过");
-            return true;
-        } catch (MissionUpdateException e) {
-            System.out.println("getFirstSubmitParticipant 测试中出现异常：" + e.getMessage());
-            return false;
-        }
+    @Test
+    void testGetFirstSubmitParticipant() throws MissionUpdateException {
+        assertNull(mission.getFirstSubmitParticipant());
+        mission.updateSubmit(participants.get(1));
+        assertEquals(participants.get(1), mission.getFirstSubmitParticipant());
     }
 
-    public void testGetParticipants() {
-        setUp();
-        System.out.println(mission.getParticipants());
-        System.out.println("getParticipants 测试完成");
+    @Test
+    void testGetParticipants() {
+        assertEquals(4, mission.getParticipants().size());
+        assertEquals(participants, mission.getParticipants());
     }
 
-    public boolean testBelongTo() {
-        setUp();
+    @Test
+    void testBelongTo() {
         SimpleTask task2 = new SimpleTask(null, null);
-        if (!mission.belongTo(simpleTask)) {
-            System.out.println("belongTo 对自身任务判断错误，测试失败");
-            return false;
-        }
-        if (mission.belongTo(task2)) {
-            System.out.println("belongTo 对其他任务判断错误，测试失败");
-            return false;
-        }
-        System.out.println("belongTo 测试通过");
-        return true;
+        assertTrue(mission.belongTo(simpleTask));
+        assertFalse(mission.belongTo(task2));
     }
 
-    public boolean testUpdateSubmitError() {
-        try {
-            setUp();
-            SimpleParticipant p = new SimpleParticipant();
-            mission.updateSubmit(p);
-            System.out.println("updateSubmitError 未抛出异常，测试失败");
-            return false;
-        } catch (MissionUpdateException e) {
-            System.out.println("updateSubmitError 测试通过");
-            return true;
-        }
+    @Test
+    void testUpdateSubmitForUnrelatedParticipantThrowsException() {
+        SimpleParticipant outsider = new SimpleParticipant();
+        assertThrows(MissionUpdateException.class, () -> mission.updateSubmit(outsider));
     }
 
-    public boolean testUpdateSubmit() {
-        try {
-            setUp();
-            mission.updateSubmit(participants.get(0));
-            if (!mission.getFirstSubmitParticipant().equals(participants.get(0))) {
-                System.out.println("updateSubmit 第一次更新提交后获取的参与者不正确，测试失败");
-                return false;
-            }
-            SimpleDateFormat sf = new SimpleDateFormat("YY");
-            mission.updateSubmit(participants.get(1), sf.parse("1999"));
-            if (!mission.getFirstSubmitParticipant().equals(participants.get(1))) {
-                System.out.println("updateSubmit 第二次更新提交后获取的参与者不正确，测试失败");
-                return false;
-            }
-            System.out.println("updateSubmit 测试通过");
-            return true;
-        } catch (MissionUpdateException | ParseException e) {
-            System.out.println("updateSubmit 测试中出现异常：" + e.getMessage());
-            return false;
-        }
+    @Test
+    void testUpdateSubmitOrdersByTimestamp() throws MissionUpdateException, ParseException {
+        mission.updateSubmit(participants.get(0));
+        assertEquals(participants.get(0), mission.getFirstSubmitParticipant());
+
+        SimpleDateFormat sf = new SimpleDateFormat("yyyy");
+        mission.updateSubmit(participants.get(1), sf.parse("1999"));
+        assertEquals(participants.get(1), mission.getFirstSubmitParticipant());
     }
 
-    public boolean testInvolved() {
-        setUp();
+    @Test
+    void testInvolved() {
         for (Participant participant : participants) {
-            if (!mission.involved(participant)) {
-                System.out.println("involved 对参与的参与者判断错误，测试失败");
-                return false;
-            }
+            assertTrue(mission.involved(participant));
         }
-        SimpleParticipant p2 = new SimpleParticipant();
-        if (mission.involved(p2)) {
-            System.out.println("involved 对未参与的参与者判断错误，测试失败");
-            return false;
-        }
-        System.out.println("involved 测试通过");
-        return true;
-    }
-
-    public static void main(String[] args) {
-        MissionTest test = new MissionTest();
-        test.testGetFirstSubmitParticipant();
-        test.testGetParticipants();
-        test.testBelongTo();
-        test.testUpdateSubmitError();
-        test.testUpdateSubmit();
-        test.testInvolved();
+        assertFalse(mission.involved(new SimpleParticipant()));
     }
 }

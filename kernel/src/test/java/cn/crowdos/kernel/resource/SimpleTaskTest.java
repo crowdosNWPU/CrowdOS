@@ -17,81 +17,75 @@ package cn.crowdos.kernel.resource;
 import cn.crowdos.kernel.DecomposeException;
 import cn.crowdos.kernel.Decomposer;
 import cn.crowdos.kernel.common.TimeParticipant;
+import cn.crowdos.kernel.constraint.Coordinate;
 import cn.crowdos.kernel.constraint.InvalidConstraintException;
 import cn.crowdos.kernel.constraint.SimpleTimeConstraint;
+import cn.crowdos.kernel.constraint.SpatioLine;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class SimpleTaskTest {
-    Task task;
 
-    // 初始化任务的代码块
-    {
-        SimpleTimeConstraint timeConst;
-        try {
-            timeConst = new SimpleTimeConstraint("2022.6.1", "2022.6.5");
-        } catch (InvalidConstraintException e) {
-            throw new RuntimeException(e);
-        }
+    private SimpleTask task;
+
+    @BeforeEach
+    void setUp() throws InvalidConstraintException {
+        SimpleTimeConstraint timeConst = new SimpleTimeConstraint("2022.6.1", "2022.6.5");
         task = new SimpleTask(Collections.singletonList(timeConst), Task.TaskDistributionType.RECOMMENDATION);
     }
 
-    // 测试分解器的方法
-    void decomposer() {
+    @Test
+    void testDecomposerSingleConstraint() throws DecomposeException {
         Decomposer<Task> decomposer = task.decomposer();
-        try {
-            for (Task sub : decomposer.decompose(5)) {
-                System.out.println(sub);
-            }
-        } catch (DecomposeException e) {
-            throw new RuntimeException(e);
+        List<Task> subTasks = decomposer.decompose(5);
+        assertEquals(5, subTasks.size());
+        for (Task sub : subTasks) {
+            assertEquals(1, sub.constraints().size());
         }
     }
 
-    // 获取任务分配类型的方法
-    void getTaskDistributionType() {
-        System.out.println(task.getTaskDistributionType());
+    @Test
+    void testDecomposerMultipleConstraintsDoNotShareConstraintList() throws InvalidConstraintException, DecomposeException {
+        SimpleTimeConstraint timeConst = new SimpleTimeConstraint("2022.6.1", "2022.6.5");
+        SpatioLine lineConst = new SpatioLine(new Coordinate(0, 0), new Coordinate(10, 10), 4.0);
+        SimpleTask multiTask = new SimpleTask(Arrays.asList(timeConst, lineConst), Task.TaskDistributionType.ASSIGNMENT);
+
+        List<Task> subTasks = multiTask.decomposer().decompose(4);
+        assertEquals(16, subTasks.size());
+        for (Task sub : subTasks) {
+            assertEquals(2, sub.constraints().size(), "Each decomposed subtask must have exactly 2 independent constraints");
+        }
+        assertNotSame(subTasks.get(0).constraints(), subTasks.get(1).constraints());
     }
 
-    // 获取任务状态的方法
-    void getTaskStatus() {
-        System.out.println(task.getTaskStatus());
+    @Test
+    void testTaskMetadataAndStatus() {
+        assertEquals(Task.TaskDistributionType.RECOMMENDATION, task.getTaskDistributionType());
+        assertEquals(Task.TaskStatus.READY, task.getTaskStatus());
+        assertEquals(1, task.constraints().size());
+        assertTrue(task.assignable());
+        assertFalse(task.finished());
+
+        task.setTaskStatus(Task.TaskStatus.FINISHED);
+        assertFalse(task.assignable());
+        assertTrue(task.finished());
     }
 
-    // 获取任务约束的方法
-    void constraints() {
-        System.out.println(task.constraints());
-    }
+    @Test
+    void testCanAssignToChecksBothAbilityPresenceAndSatisfaction() {
+        TimeParticipant matching = new TimeParticipant("2022.6.3");
+        TimeParticipant outOfRange = new TimeParticipant("2022.6.10");
+        SimpleParticipant lackingTimeAbility = new SimpleParticipant(new Coordinate(1, 1));
 
-    // 测试任务是否可分配给参与者的方法
-    void canAssignTo() {
-        TimeParticipant p1 = new TimeParticipant("2022.6.3");
-        TimeParticipant p2 = new TimeParticipant("2022.6.10");
-        boolean canAssignToP1 = task.canAssignTo(p1);
-        boolean canAssignToP2 = task.canAssignTo(p2);
-        System.out.println("Can assign to p1: " + canAssignToP1);
-        System.out.println("Can assign to p2: " + canAssignToP2);
-    }
-
-    // 测试任务是否可分配的方法
-    void assignable() {
-        System.out.println(task.assignable());
-    }
-
-    // 测试任务是否已完成的方法
-    void finished() {
-        System.out.println(task.finished());
-    }
-
-    // 主方法，用于调用各个测试方法
-    public static void main(String[] args) {
-        SimpleTaskTest test = new SimpleTaskTest();
-        test.decomposer();
-        test.getTaskDistributionType();
-        test.getTaskStatus();
-        test.constraints();
-        test.canAssignTo();
-        test.assignable();
-        test.finished();
+        assertTrue(task.canAssignTo(matching));
+        assertFalse(task.canAssignTo(outOfRange));
+        assertFalse(task.canAssignTo(lackingTimeAbility));
+        assertFalse(task.canAssignTo(null));
     }
 }
