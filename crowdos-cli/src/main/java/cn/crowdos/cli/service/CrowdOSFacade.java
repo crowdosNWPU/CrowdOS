@@ -27,8 +27,24 @@ import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.simsys.benchmark.BenchmarkReport;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
 import cn.crowdos.simsys.benchmark.ReportExporter;
+import cn.crowdos.simsys.dataset.DatasetFormat;
+import cn.crowdos.simsys.dataset.DatasetImportOptions;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
+import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.engine.SimulationConfig;
 import cn.crowdos.simsys.engine.SimulationEngine;
+import cn.crowdos.simsys.engine.SimulationResult;
+import cn.crowdos.simsys.experiment.AggregatedAlgorithmMetrics;
+import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.MultiSeedBenchmarkRunner;
+import cn.crowdos.simsys.experiment.ParameterSweepReport;
+import cn.crowdos.simsys.experiment.ParameterSweepRunner;
+import cn.crowdos.simsys.experiment.SweepConfig;
+import cn.crowdos.simsys.export.BibTexExporter;
+import cn.crowdos.simsys.export.LatexReportExporter;
+import cn.crowdos.simsys.export.SvgChartExporter;
+import cn.crowdos.simsys.export.SweepReportExporter;
 import cn.crowdos.simsys.scenario.CsvScenarioLoader;
 import cn.crowdos.simsys.scenario.JsonScenarioIO;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
@@ -45,6 +61,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -69,6 +86,9 @@ public class CrowdOSFacade {
     private final SyntheticScenarioGenerator scenarioGenerator;
     private final SimulationEngine simulationEngine;
     private final BenchmarkRunner benchmarkRunner;
+    private final DatasetRegistry datasetRegistry;
+    private final MultiSeedBenchmarkRunner multiSeedBenchmarkRunner;
+    private final ParameterSweepRunner parameterSweepRunner;
     private final QualityEvaluatorRegistry qualityEvaluatorRegistry;
     private final PluginScaffolder pluginScaffolder;
     private final ObjectMapper objectMapper;
@@ -90,6 +110,11 @@ public class CrowdOSFacade {
         this.scenarioGenerator = scenarioGenerator == null ? new SyntheticScenarioGenerator() : scenarioGenerator;
         this.simulationEngine = simulationEngine == null ? new SimulationEngine() : simulationEngine;
         this.benchmarkRunner = new BenchmarkRunner(this.simulationEngine);
+        this.datasetRegistry = new DatasetRegistry();
+        this.multiSeedBenchmarkRunner = new MultiSeedBenchmarkRunner(this.benchmarkRunner, this.scenarioGenerator);
+        this.parameterSweepRunner = new ParameterSweepRunner(
+                this.benchmarkRunner, this.datasetRegistry, this.scenarioGenerator
+        );
         this.qualityEvaluatorRegistry = qualityEvaluatorRegistry == null
                 ? new QualityEvaluatorRegistry()
                 : qualityEvaluatorRegistry;
@@ -99,6 +124,10 @@ public class CrowdOSFacade {
 
     public ObjectMapper getObjectMapper() {
         return objectMapper;
+    }
+
+    public DatasetRegistry getDatasetRegistry() {
+        return datasetRegistry;
     }
 
     public QualityEvaluatorRegistry getQualityEvaluatorRegistry() {
@@ -215,6 +244,138 @@ public class CrowdOSFacade {
             return CsvScenarioLoader.load(participantsCsv, tasksCsv);
         }
         return CsvScenarioLoader.load(participantsCsv, tasksCsv, scenarioName);
+    }
+
+    /**
+     * Lists all built-in anonymized research sample datasets bundled in {@link DatasetRegistry}.
+     *
+     * @return immutable list of {@link DatasetSummary}
+     */
+    public List<DatasetSummary> listBuiltInDatasets() {
+        return datasetRegistry.listBuiltInSamples();
+    }
+
+    /**
+     * Formats built-in dataset summaries as an aligned ASCII table, Markdown table, or JSON string.
+     *
+     * @param datasets dataset summaries
+     * @param format   {@code table}, {@code md}, or {@code json}
+     * @return formatted string
+     * @throws IOException if JSON serialization fails
+     */
+    public String formatDatasets(List<DatasetSummary> datasets, String format) throws IOException {
+        String norm = (format == null || format.trim().isEmpty()) ? "table" : format.trim().toLowerCase(Locale.ROOT);
+        if ("json".equals(norm)) {
+            return objectMapper.writeValueAsString(datasets);
+        }
+        if ("md".equals(norm) || "markdown".equals(norm)) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("| Sample ID | Format | Participants | Tasks | Slots | Records | Description |\n");
+            sb.append("|---|---|---:|---:|---:|---:|---|\n");
+            for (DatasetSummary d : datasets) {
+                sb.append("| ").append(d.getId())
+                        .append(" | ").append(d.getFormat() == null ? "-" : d.getFormat().name())
+                        .append(" | ").append(d.getParticipantCount())
+                        .append(" | ").append(d.getTaskCount())
+                        .append(" | ").append(d.getTimeSlots())
+                        .append(" | ").append(d.getRecordCount())
+                        .append(" | ").append(d.getDescription() == null ? "-" : d.getDescription())
+                        .append(" |\n");
+            }
+            return sb.toString();
+        }
+        if (!"table".equals(norm)) {
+            throw new IllegalArgumentException("Unsupported format '" + format + "'. Expected: table, md, or json");
+        }
+        int idW = "Sample ID".length();
+        int fmtW = "Format".length();
+        for (DatasetSummary d : datasets) {
+            idW = Math.max(idW, d.getId().length());
+            fmtW = Math.max(fmtW, (d.getFormat() == null ? "-" : d.getFormat().name()).length());
+        }
+        String rowFmt = "%-" + idW + "s  %-" + fmtW + "s  %-12s  %-5s  %-5s  %-7s  %s%n";
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.US, rowFmt,
+                "Sample ID", "Format", "Participants", "Tasks", "Slots", "Records", "Description"));
+        sb.append(String.format(Locale.US, rowFmt,
+                repeat('-', idW), repeat('-', fmtW), repeat('-', 12),
+                repeat('-', 5), repeat('-', 5), repeat('-', 7), repeat('-', 11)));
+        for (DatasetSummary d : datasets) {
+            sb.append(String.format(Locale.US, rowFmt,
+                    d.getId(),
+                    d.getFormat() == null ? "-" : d.getFormat().name(),
+                    String.valueOf(d.getParticipantCount()),
+                    String.valueOf(d.getTaskCount()),
+                    String.valueOf(d.getTimeSlots()),
+                    String.valueOf(d.getRecordCount()),
+                    d.getDescription() == null ? "-" : d.getDescription()));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Imports a real-world dataset from a built-in sample, a local file/directory, or raw UTF-8 text
+     * into a validated {@link ScenarioSpec}.
+     *
+     * @param format     dataset format (required for {@code inputPath} or {@code rawContent}; optional for {@code sampleId})
+     * @param inputPath  optional local file or directory path
+     * @param sampleId   optional built-in sample identifier (e.g. {@code geolife_sample}, {@code foursquare_sample})
+     * @param rawContent optional inline raw dataset text content
+     * @param options    optional {@link DatasetImportOptions} (uses defaults when {@code null})
+     * @return validated {@link ScenarioSpec}
+     * @throws IOException if file reading fails
+     */
+    public ScenarioSpec importDataset(
+            DatasetFormat format,
+            Path inputPath,
+            String sampleId,
+            String rawContent,
+            DatasetImportOptions options) throws IOException {
+        return importDataset(format, inputPath, sampleId, rawContent, options, null);
+    }
+
+    /**
+     * Imports a real-world dataset and optionally persists the generated {@link ScenarioSpec} JSON to {@code outputPath}.
+     *
+     * @param format     dataset format (required for {@code inputPath} or {@code rawContent}; optional for {@code sampleId})
+     * @param inputPath  optional local file or directory path
+     * @param sampleId   optional built-in sample identifier
+     * @param rawContent optional inline raw dataset text content
+     * @param options    optional {@link DatasetImportOptions}
+     * @param outputPath optional output JSON file path
+     * @return validated {@link ScenarioSpec}
+     * @throws IOException if reading or writing fails
+     */
+    public ScenarioSpec importDataset(
+            DatasetFormat format,
+            Path inputPath,
+            String sampleId,
+            String rawContent,
+            DatasetImportOptions options,
+            Path outputPath) throws IOException {
+        ScenarioSpec spec;
+        if (sampleId != null && !sampleId.trim().isEmpty()) {
+            spec = datasetRegistry.loadBuiltInSample(sampleId.trim(), options);
+        } else if (inputPath != null) {
+            if (format == null) {
+                throw new IllegalArgumentException("DatasetFormat is required when importing from inputPath");
+            }
+            spec = datasetRegistry.importFromFile(format, inputPath, options);
+        } else if (rawContent != null && !rawContent.trim().isEmpty()) {
+            if (format == null) {
+                throw new IllegalArgumentException("DatasetFormat is required when importing from rawContent");
+            }
+            spec = datasetRegistry.importFromText(format, rawContent, options);
+        } else {
+            throw new IllegalArgumentException(
+                    "One of sampleId, inputPath, or rawContent must be provided to import a dataset"
+            );
+        }
+        spec.validate();
+        if (outputPath != null) {
+            JsonScenarioIO.writeToFile(spec, outputPath);
+        }
+        return spec;
     }
 
     /**
@@ -339,7 +500,8 @@ public class CrowdOSFacade {
     }
 
     /**
-     * Runs a multi-algorithm benchmark comparison on a scenario and renders it as Markdown, CSV, or JSON.
+     * Runs a multi-algorithm benchmark comparison on a scenario and renders it in Markdown, CSV,
+     * JSON, LaTeX, BibTeX, or SVG format.
      *
      * @param algorithms        algorithm names (empty or containing {@code "all"} runs all discovered algorithms)
      * @param scenario          validated scenario specification
@@ -347,7 +509,7 @@ public class CrowdOSFacade {
      * @param timeSlots         number of discrete simulation slots ({@code <= 0} uses scenario's timeSlots)
      * @param enableReliability whether to simulate stochastic worker reliability dropouts
      * @param enableNoise       whether to inject sensing noise &amp; malicious workers for TRO evaluation
-     * @param format            output format: {@code md} (default), {@code csv}, or {@code json}
+     * @param format            output format: {@code md} (default), {@code csv}, {@code json}, {@code latex}, {@code bibtex}, or {@code svg}
      * @param outputPath        optional file path to write the exported report
      * @return {@link BenchmarkRunOutput}
      * @throws IOException if writing {@code outputPath} fails
@@ -361,39 +523,50 @@ public class CrowdOSFacade {
             boolean enableNoise,
             String format,
             Path outputPath) throws IOException {
+        return runBenchmark(
+                algorithms, scenario, seed, timeSlots, enableReliability, enableNoise,
+                format, MetricKey.COMPLETION_RATE, outputPath
+        );
+    }
+
+    /**
+     * Runs a single-seed multi-algorithm benchmark comparison on a scenario and renders it in
+     * Markdown, CSV, JSON, LaTeX, BibTeX, or SVG format (selecting {@code metric} for SVG charts).
+     *
+     * @param algorithms        algorithm names (empty or containing {@code "all"} runs all discovered algorithms)
+     * @param scenario          validated scenario specification
+     * @param seed              simulation seed
+     * @param timeSlots         number of discrete simulation slots ({@code <= 0} uses scenario's timeSlots)
+     * @param enableReliability whether to simulate stochastic worker reliability dropouts
+     * @param enableNoise       whether to inject sensing noise &amp; malicious workers for TRO evaluation
+     * @param format            output format: {@code md}, {@code csv}, {@code json}, {@code latex}, {@code bibtex}, or {@code svg}
+     * @param metric            target metric for SVG chart rendering (defaults to {@link MetricKey#COMPLETION_RATE})
+     * @param outputPath        optional file path to write the exported report
+     * @return {@link BenchmarkRunOutput}
+     * @throws IOException if writing {@code outputPath} fails
+     */
+    public BenchmarkRunOutput runBenchmark(
+            List<String> algorithms,
+            ScenarioSpec scenario,
+            long seed,
+            int timeSlots,
+            boolean enableReliability,
+            boolean enableNoise,
+            String format,
+            MetricKey metric,
+            Path outputPath) throws IOException {
         if (scenario == null) {
             throw new IllegalArgumentException("ScenarioSpec must not be null");
         }
         scenario.validate();
-        String normalizedFormat = normalizeReportFormat(format);
-
-        SimulationConfig.Builder cfgBuilder = SimulationConfig.builder()
-                .seed(seed)
-                .timeSlots(Math.max(0, timeSlots))
-                .enableReliabilitySimulation(enableReliability)
-                .enableNoiseInjection(enableNoise);
-        if (enableNoise) {
-            cfgBuilder.maliciousWorkerRatio(0.20).noiseStdDev(1.0).maliciousBias(25.0);
-        }
-        SimulationConfig config = cfgBuilder.build();
+        String normalizedFormat = normalizePublicationFormat(format);
+        MetricKey effectiveMetric = metric == null ? MetricKey.COMPLETION_RATE : metric;
+        SimulationConfig config = buildSimulationConfig(seed, timeSlots, enableReliability, enableNoise);
 
         BenchmarkReport report;
         synchronized (KERNEL_EXEC_LOCK) {
-            if (isAllAlgorithms(algorithms)) {
-                report = benchmarkRunner.runAll(scenario, config);
-            } else {
-                List<String> cleaned = new ArrayList<>();
-                for (String algo : algorithms) {
-                    if (algo != null && !algo.trim().isEmpty()) {
-                        cleaned.add(algo.trim());
-                    }
-                }
-                if (cleaned.isEmpty()) {
-                    report = benchmarkRunner.runAll(scenario, config);
-                } else {
-                    report = benchmarkRunner.run(scenario, cleaned, config);
-                }
-            }
+            List<String> resolved = resolveAlgorithmsLocked(algorithms);
+            report = benchmarkRunner.run(scenario, resolved, config);
         }
 
         String formatted;
@@ -407,6 +580,23 @@ public class CrowdOSFacade {
             if (outputPath != null) {
                 ReportExporter.exportJson(report, outputPath);
             }
+        } else if ("latex".equals(normalizedFormat)) {
+            AggregatedBenchmarkReport aggregated = toSingleSeedAggregated(report);
+            formatted = LatexReportExporter.toLatexTable(aggregated);
+            if (outputPath != null) {
+                LatexReportExporter.exportLatex(aggregated, outputPath);
+            }
+        } else if ("bibtex".equals(normalizedFormat)) {
+            formatted = toBibTex(extractAlgorithmNames(report));
+            if (outputPath != null) {
+                writeUtf8(outputPath, formatted);
+            }
+        } else if ("svg".equals(normalizedFormat)) {
+            AggregatedBenchmarkReport aggregated = toSingleSeedAggregated(report);
+            formatted = SvgChartExporter.toBenchmarkBarChartSvg(aggregated, effectiveMetric);
+            if (outputPath != null) {
+                SvgChartExporter.exportBenchmarkBarChartSvg(aggregated, effectiveMetric, outputPath);
+            }
         } else {
             formatted = ReportExporter.toMarkdown(report);
             if (outputPath != null) {
@@ -419,6 +609,260 @@ public class CrowdOSFacade {
                 normalizedFormat,
                 formatted,
                 outputPath == null ? null : outputPath.toAbsolutePath().normalize().toString()
+        );
+    }
+
+    /**
+     * Runs a multi-seed benchmark on a fixed {@link ScenarioSpec} via {@link MultiSeedBenchmarkRunner}
+     * and returns an {@link AggregatedBenchmarkReport} with mean &plusmn; unbiased std statistics.
+     *
+     * @param algorithms        algorithm names (empty or containing {@code "all"} runs all discovered algorithms)
+     * @param scenario          fixed validated scenario specification
+     * @param baseSeed          starting deterministic random seed
+     * @param seedCount         number of seeds (&ge; 1)
+     * @param timeSlots         discrete simulation time slots ({@code <= 0} uses scenario's timeSlots)
+     * @param enableReliability whether to simulate stochastic worker reliability dropouts
+     * @param enableNoise       whether to inject sensing noise &amp; malicious workers for TRO evaluation
+     * @return {@link AggregatedBenchmarkReport}
+     */
+    public AggregatedBenchmarkReport runMultiSeedBenchmark(
+            List<String> algorithms,
+            ScenarioSpec scenario,
+            long baseSeed,
+            int seedCount,
+            int timeSlots,
+            boolean enableReliability,
+            boolean enableNoise) {
+        if (scenario == null) {
+            throw new IllegalArgumentException("ScenarioSpec must not be null");
+        }
+        if (seedCount < 1) {
+            throw new IllegalArgumentException("seedCount must be >= 1, got: " + seedCount);
+        }
+        scenario.validate();
+        SimulationConfig config = buildSimulationConfig(baseSeed, timeSlots, enableReliability, enableNoise);
+
+        synchronized (KERNEL_EXEC_LOCK) {
+            List<String> resolved = resolveAlgorithmsLocked(algorithms);
+            return multiSeedBenchmarkRunner.run(scenario, resolved, config, baseSeed, seedCount);
+        }
+    }
+
+    /**
+     * Runs a multi-seed benchmark regenerating a synthetic preset scenario independently for each seed.
+     *
+     * @param algorithms        algorithm names (empty or containing {@code "all"} runs all discovered algorithms)
+     * @param presetName        preset identifier
+     * @param baseSeed          starting deterministic random seed
+     * @param seedCount         number of seeds (&ge; 1)
+     * @param timeSlots         discrete simulation time slots ({@code <= 0} uses scenario's timeSlots)
+     * @param enableReliability whether to simulate stochastic worker reliability dropouts
+     * @param enableNoise       whether to inject sensing noise &amp; malicious workers for TRO evaluation
+     * @return {@link AggregatedBenchmarkReport}
+     */
+    public AggregatedBenchmarkReport runMultiSeedPresetBenchmark(
+            List<String> algorithms,
+            String presetName,
+            long baseSeed,
+            int seedCount,
+            int timeSlots,
+            boolean enableReliability,
+            boolean enableNoise) {
+        if (seedCount < 1) {
+            throw new IllegalArgumentException("seedCount must be >= 1, got: " + seedCount);
+        }
+        SyntheticScenarioGenerator.Preset preset = parsePreset(presetName);
+        SimulationConfig config = buildSimulationConfig(baseSeed, timeSlots, enableReliability, enableNoise);
+
+        synchronized (KERNEL_EXEC_LOCK) {
+            List<String> resolved = resolveAlgorithmsLocked(algorithms);
+            return multiSeedBenchmarkRunner.runPreset(preset, resolved, config, baseSeed, seedCount);
+        }
+    }
+
+    /**
+     * Formats a multi-seed {@link AggregatedBenchmarkReport} in {@code md}, {@code csv}, {@code json},
+     * {@code latex}, {@code bibtex}, or {@code svg} format.
+     *
+     * @param report aggregated benchmark report
+     * @param format target output format
+     * @param metric target metric for SVG bar chart (defaults to {@link MetricKey#COMPLETION_RATE})
+     * @return formatted report string
+     */
+    public String formatAggregatedBenchmark(
+            AggregatedBenchmarkReport report,
+            String format,
+            MetricKey metric) {
+        if (report == null) {
+            throw new IllegalArgumentException("AggregatedBenchmarkReport must not be null");
+        }
+        String normalizedFormat = normalizePublicationFormat(format);
+        MetricKey effectiveMetric = metric == null ? MetricKey.COMPLETION_RATE : metric;
+        switch (normalizedFormat) {
+            case "csv":
+                return SweepReportExporter.toCsv(report);
+            case "json":
+                return SweepReportExporter.toJson(report);
+            case "latex":
+                return LatexReportExporter.toLatexTable(report);
+            case "bibtex":
+                return toBibTex(extractAlgorithmNames(report));
+            case "svg":
+                return SvgChartExporter.toBenchmarkBarChartSvg(report, effectiveMetric);
+            case "md":
+            default:
+                return SweepReportExporter.toMarkdown(report);
+        }
+    }
+
+    /**
+     * Formats and optionally writes a multi-seed {@link AggregatedBenchmarkReport} to {@code outputPath}.
+     *
+     * @param report     aggregated benchmark report
+     * @param format     target output format ({@code md|csv|json|latex|bibtex|svg})
+     * @param metric     target metric for SVG bar chart
+     * @param outputPath optional file path to persist formatted content
+     * @return formatted report string
+     * @throws IOException if writing {@code outputPath} fails
+     */
+    public String exportAggregatedBenchmark(
+            AggregatedBenchmarkReport report,
+            String format,
+            MetricKey metric,
+            Path outputPath) throws IOException {
+        String content = formatAggregatedBenchmark(report, format, metric);
+        if (outputPath != null) {
+            writeUtf8(outputPath, content);
+        }
+        return content;
+    }
+
+    /**
+     * Generates verified BibTeX entries for the specified algorithms using runtime {@code @PaperReference} metadata.
+     *
+     * @param algorithmNames algorithm names (when {@code null}, cites all paper-backed algorithms)
+     * @return BibTeX bibliography string
+     */
+    public String toBibTex(Collection<String> algorithmNames) {
+        synchronized (KERNEL_EXEC_LOCK) {
+            try {
+                Kernel.shutdown();
+                CrowdKernel kernel = Kernel.getKernel();
+                kernel.initial();
+                AlgorithmCatalog catalog = AlgorithmCatalog.fromKernel(kernel);
+                return BibTexExporter.toBibTex(algorithmNames, catalog);
+            } finally {
+                Kernel.shutdown();
+            }
+        }
+    }
+
+    /**
+     * Runs a multi-seed 1D parameter sensitivity sweep via {@link ParameterSweepRunner} and builds
+     * all publication export formats (Markdown, CSV, LaTeX, BibTeX, SVG) plus the requested primary format.
+     *
+     * @param config sweep configuration
+     * @param metric primary metric for Markdown, LaTeX, and SVG exports (defaults to {@link MetricKey#COMPLETION_RATE})
+     * @param format primary output format ({@code md|csv|json|latex|bibtex|svg}, default {@code md})
+     * @return {@link SweepRunOutput}
+     */
+    public SweepRunOutput runParameterSweep(SweepConfig config, MetricKey metric, String format) {
+        if (config == null) {
+            throw new IllegalArgumentException("SweepConfig must not be null");
+        }
+        config.validate();
+        MetricKey effectiveMetric = metric == null ? MetricKey.COMPLETION_RATE : metric;
+        String normalizedFormat = normalizePublicationFormat(format);
+
+        ParameterSweepReport report;
+        String bibtex;
+        synchronized (KERNEL_EXEC_LOCK) {
+            report = parameterSweepRunner.run(config);
+            try {
+                Kernel.shutdown();
+                CrowdKernel kernel = Kernel.getKernel();
+                kernel.initial();
+                AlgorithmCatalog catalog = AlgorithmCatalog.fromKernel(kernel);
+                bibtex = BibTexExporter.toBibTex(report.getAlgorithms(), catalog);
+            } finally {
+                Kernel.shutdown();
+            }
+        }
+
+        String markdown = SweepReportExporter.toMarkdown(report, effectiveMetric);
+        String csv = SweepReportExporter.toCsv(report);
+        String json = SweepReportExporter.toJson(report);
+        String latex = LatexReportExporter.toLatexTable(report, effectiveMetric);
+        String svg = SvgChartExporter.toSweepLineChartSvg(report, effectiveMetric);
+
+        String formattedText;
+        switch (normalizedFormat) {
+            case "csv":
+                formattedText = csv;
+                break;
+            case "json":
+                formattedText = json;
+                break;
+            case "latex":
+                formattedText = latex;
+                break;
+            case "bibtex":
+                formattedText = bibtex;
+                break;
+            case "svg":
+                formattedText = svg;
+                break;
+            case "md":
+            default:
+                formattedText = markdown;
+                break;
+        }
+
+        return new SweepRunOutput(
+                report,
+                effectiveMetric,
+                normalizedFormat,
+                formattedText,
+                markdown,
+                csv,
+                latex,
+                bibtex,
+                svg,
+                null
+        );
+    }
+
+    /**
+     * Runs a multi-seed 1D parameter sensitivity sweep and optionally writes the formatted report to {@code outputPath}.
+     *
+     * @param config     sweep configuration
+     * @param metric     primary metric for Markdown, LaTeX, and SVG exports
+     * @param format     primary output format ({@code md|csv|json|latex|bibtex|svg})
+     * @param outputPath optional file path to write {@code formattedText}
+     * @return {@link SweepRunOutput}
+     * @throws IOException if writing {@code outputPath} fails
+     */
+    public SweepRunOutput runParameterSweep(
+            SweepConfig config,
+            MetricKey metric,
+            String format,
+            Path outputPath) throws IOException {
+        SweepRunOutput raw = runParameterSweep(config, metric, format);
+        if (outputPath == null) {
+            return raw;
+        }
+        writeUtf8(outputPath, raw.getFormattedText());
+        return new SweepRunOutput(
+                raw.getReport(),
+                raw.getMetric(),
+                raw.getFormat(),
+                raw.getFormattedText(),
+                raw.getMarkdown(),
+                raw.getCsv(),
+                raw.getLatex(),
+                raw.getBibtex(),
+                raw.getSvg(),
+                outputPath.toAbsolutePath().normalize().toString()
         );
     }
 
@@ -633,6 +1077,75 @@ public class CrowdOSFacade {
         return node.get(field).asText();
     }
 
+    private List<String> resolveAlgorithmsLocked(List<String> algorithms) {
+        if (isAllAlgorithms(algorithms)) {
+            return benchmarkRunner.discoverAlgorithms();
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (String algo : algorithms) {
+            if (algo != null && !algo.trim().isEmpty()) {
+                cleaned.add(algo.trim());
+            }
+        }
+        return cleaned.isEmpty() ? benchmarkRunner.discoverAlgorithms() : cleaned;
+    }
+
+    private static SimulationConfig buildSimulationConfig(
+            long seed,
+            int timeSlots,
+            boolean enableReliability,
+            boolean enableNoise) {
+        SimulationConfig.Builder cfgBuilder = SimulationConfig.builder()
+                .seed(seed)
+                .timeSlots(Math.max(0, timeSlots))
+                .enableReliabilitySimulation(enableReliability)
+                .enableNoiseInjection(enableNoise);
+        if (enableNoise) {
+            cfgBuilder.maliciousWorkerRatio(0.20).noiseStdDev(1.0).maliciousBias(25.0);
+        }
+        return cfgBuilder.build();
+    }
+
+    private static AggregatedBenchmarkReport toSingleSeedAggregated(BenchmarkReport report) {
+        List<AggregatedAlgorithmMetrics> aggregated = new ArrayList<>(report.getResults().size());
+        for (SimulationResult res : report.getResults()) {
+            aggregated.add(AggregatedAlgorithmMetrics.fromRuns(
+                    res.getAlgorithmName(),
+                    res.getPaperVenue(),
+                    Collections.singletonList(res)
+            ));
+        }
+        return new AggregatedBenchmarkReport(
+                report.getScenarioName(),
+                report.getScenarioDescription(),
+                Collections.singletonList(Long.valueOf(report.getSeed())),
+                report.getTimeSlots(),
+                report.getParticipantCount(),
+                report.getTaskCount(),
+                report.isReliabilitySimulationEnabled(),
+                report.isNoiseInjectionEnabled(),
+                report.getGeneratedAt(),
+                aggregated,
+                report.getResults()
+        );
+    }
+
+    private static List<String> extractAlgorithmNames(BenchmarkReport report) {
+        List<String> names = new ArrayList<>(report.getResults().size());
+        for (SimulationResult res : report.getResults()) {
+            names.add(res.getAlgorithmName());
+        }
+        return names;
+    }
+
+    private static List<String> extractAlgorithmNames(AggregatedBenchmarkReport report) {
+        List<String> names = new ArrayList<>(report.getAggregatedResults().size());
+        for (AggregatedAlgorithmMetrics row : report.getAggregatedResults()) {
+            names.add(row.getAlgorithmName());
+        }
+        return names;
+    }
+
     private static boolean isAllAlgorithms(List<String> algorithms) {
         if (algorithms == null || algorithms.isEmpty()) {
             return true;
@@ -645,7 +1158,7 @@ public class CrowdOSFacade {
         return false;
     }
 
-    private static String normalizeReportFormat(String format) {
+    public static String normalizePublicationFormat(String format) {
         if (format == null || format.trim().isEmpty()) {
             return "md";
         }
@@ -653,10 +1166,18 @@ public class CrowdOSFacade {
         if ("markdown".equals(norm) || "md".equals(norm)) {
             return "md";
         }
-        if ("csv".equals(norm) || "json".equals(norm)) {
+        if ("csv".equals(norm) || "json".equals(norm) || "svg".equals(norm)) {
             return norm;
         }
-        throw new IllegalArgumentException("Unsupported benchmark format '" + format + "'. Expected: md, csv, or json");
+        if ("latex".equals(norm) || "tex".equals(norm)) {
+            return "latex";
+        }
+        if ("bibtex".equals(norm) || "bib".equals(norm)) {
+            return "bibtex";
+        }
+        throw new IllegalArgumentException(
+                "Unsupported report format '" + format + "'. Expected: md, csv, json, latex, bibtex, or svg"
+        );
     }
 
     private static String resolveVenue(String algorithmName, AlgorithmMetadata metadata) {

@@ -20,7 +20,15 @@ import cn.crowdos.cli.service.BenchmarkRunOutput;
 import cn.crowdos.cli.service.CrowdOSFacade;
 import cn.crowdos.cli.service.PluginScaffolder;
 import cn.crowdos.cli.service.ScaffoldResult;
+import cn.crowdos.cli.service.SweepRunOutput;
 import cn.crowdos.dataservice.quality.QualityReport;
+import cn.crowdos.simsys.dataset.DatasetFormat;
+import cn.crowdos.simsys.dataset.DatasetImportOptions;
+import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.ParameterSweepReport;
+import cn.crowdos.simsys.experiment.SweepConfig;
+import cn.crowdos.simsys.experiment.SweepParameter;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,7 +48,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Defines the frozen 6 CrowdOS MCP tools, their JSON Schemas, OpenAI function-calling
+ * Defines the 8 CrowdOS MCP tools, their JSON Schemas, OpenAI function-calling
  * schemas, and in-process execution dispatch backed by {@link CrowdOSFacade}.
  */
 public class McpToolExecutor {
@@ -51,17 +59,37 @@ public class McpToolExecutor {
     public static final String TOOL_RUN_BENCHMARK = "crowdos_run_benchmark";
     public static final String TOOL_EVALUATE_QUALITY = "crowdos_evaluate_quality";
     public static final String TOOL_SCAFFOLD_PLUGIN = "crowdos_scaffold_plugin";
+    public static final String TOOL_IMPORT_DATASET = "crowdos_import_dataset";
+    public static final String TOOL_RUN_SWEEP = "crowdos_run_sweep";
 
     private static final List<String> PRESET_ENUM = Collections.unmodifiableList(Arrays.asList(
             "CAMPUS_MCS", "MULTI_SKILL", "DAG_WORKFLOW", "ROBUST_STRESS", "CLUSTERED_HOTSPOTS"
     ));
 
     private static final List<String> FORMAT_ENUM = Collections.unmodifiableList(Arrays.asList(
-            "md", "csv", "json"
+            "md", "csv", "json", "latex", "bibtex", "svg"
     ));
 
     private static final List<String> QUALITY_METHOD_ENUM = Collections.unmodifiableList(Arrays.asList(
             "truth-discovery", "majority", "outlier-mean"
+    ));
+
+    private static final List<String> DATASET_FORMAT_ENUM = Collections.unmodifiableList(Arrays.asList(
+            "GEOLIFE", "FOURSQUARE", "TAXI"
+    ));
+
+    private static final List<String> SAMPLE_DATASET_ENUM = Collections.unmodifiableList(Arrays.asList(
+            "geolife_sample", "foursquare_sample"
+    ));
+
+    private static final List<String> SWEEP_PARAMETER_ENUM = Collections.unmodifiableList(Arrays.asList(
+            "PARTICIPANT_COUNT", "TASK_COUNT", "MALICIOUS_RATIO",
+            "RELIABILITY_FLOOR", "BUDGET_SCALE", "TIME_SLOTS"
+    ));
+
+    private static final List<String> METRIC_ENUM = Collections.unmodifiableList(Arrays.asList(
+            "assignmentRate", "completionRate", "totalTravelDistance", "avgTravelDistance",
+            "totalCost", "runtimeMillis", "workloadStdDev", "workloadGini", "truthMae"
     ));
 
     private static final Set<String> KNOWN_TOOLS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
@@ -70,7 +98,9 @@ public class McpToolExecutor {
             TOOL_RUN_ASSIGNMENT,
             TOOL_RUN_BENCHMARK,
             TOOL_EVALUATE_QUALITY,
-            TOOL_SCAFFOLD_PLUGIN
+            TOOL_SCAFFOLD_PLUGIN,
+            TOOL_IMPORT_DATASET,
+            TOOL_RUN_SWEEP
     )));
 
     private final CrowdOSFacade facade;
@@ -93,7 +123,7 @@ public class McpToolExecutor {
     }
 
     /**
-     * Builds the MCP {@code tools/list} array containing all 6 CrowdOS tool definitions.
+     * Builds the MCP {@code tools/list} array containing all 8 CrowdOS tool definitions.
      *
      * @return Jackson {@link ArrayNode} of MCP tool descriptors
      */
@@ -116,7 +146,7 @@ public class McpToolExecutor {
         ));
         tools.add(buildToolDescriptor(
                 TOOL_RUN_BENCHMARK,
-                "Run a reproducible multi-algorithm CrowdOS benchmark comparison and export Markdown, CSV, or JSON results.",
+                "Run a reproducible single-seed or multi-seed multi-algorithm CrowdOS benchmark comparison on a preset, JSON scenario, or real dataset sample, exporting Markdown, CSV, JSON, LaTeX, BibTeX, or SVG.",
                 buildRunBenchmarkSchema()
         ));
         tools.add(buildToolDescriptor(
@@ -129,11 +159,21 @@ public class McpToolExecutor {
                 "Generate a standalone Java 8 Maven SPI algorithm plugin project with @PaperReference, SPI registration, and JUnit 5 tests.",
                 buildScaffoldPluginSchema()
         ));
+        tools.add(buildToolDescriptor(
+                TOOL_IMPORT_DATASET,
+                "Import a real-world spatiotemporal dataset (GeoLife, Foursquare/Gowalla, or Taxi trace) from a built-in sample, local file, or inline text into a validated CrowdOS ScenarioSpec JSON.",
+                buildImportDatasetSchema()
+        ));
+        tools.add(buildToolDescriptor(
+                TOOL_RUN_SWEEP,
+                "Run a multi-seed 1D parameter sensitivity sweep across CrowdOS algorithms on a preset, real dataset sample, or scenario, returning formatted Markdown/CSV/JSON/LaTeX/BibTeX/SVG output and structured summary.",
+                buildRunSweepSchema()
+        ));
         return tools;
     }
 
     /**
-     * Builds OpenAI Chat Completions {@code tools} array wrapping the exact same 6 tools.
+     * Builds OpenAI Chat Completions {@code tools} array wrapping the exact same 8 tools.
      *
      * @return Jackson {@link ArrayNode} in OpenAI function-calling schema
      */
@@ -156,7 +196,7 @@ public class McpToolExecutor {
     /**
      * Executes a named CrowdOS tool with JSON arguments and returns the text/JSON result payload.
      *
-     * @param toolName  one of the 6 canonical CrowdOS tool names
+     * @param toolName  one of the 8 canonical CrowdOS tool names
      * @param arguments JSON object node of tool arguments (may be null)
      * @return formatted text or JSON result
      * @throws IOException if file I/O fails
@@ -183,6 +223,10 @@ public class McpToolExecutor {
                 return executeEvaluateQuality(args);
             case TOOL_SCAFFOLD_PLUGIN:
                 return executeScaffoldPlugin(args);
+            case TOOL_IMPORT_DATASET:
+                return executeImportDataset(args);
+            case TOOL_RUN_SWEEP:
+                return executeRunSweep(args);
             default:
                 throw new IllegalArgumentException("Unknown tool: " + toolName);
         }
@@ -236,25 +280,60 @@ public class McpToolExecutor {
         List<String> algorithms = readOptionalStringList(args, "algorithms");
         String scenarioPathStr = readOptionalString(args, "scenarioPath");
         String preset = readOptionalString(args, "preset");
+        String dataset = readOptionalString(args, "dataset");
         long seed = readOptionalLong(args, "seed", 42L);
+        int seeds = readOptionalIntValue(args, "seeds", 1);
+        if (seeds < 1) {
+            throw new IllegalArgumentException("Parameter 'seeds' must be >= 1, got: " + seeds);
+        }
         int timeSlots = readOptionalIntValue(args, "timeSlots", 1);
         boolean enableReliability = readOptionalBoolean(args, "enableReliability", true);
         boolean enableNoise = readOptionalBoolean(args, "enableNoise", false);
+        String metricRaw = readOptionalString(args, "metric");
+        MetricKey metric = metricRaw == null ? MetricKey.COMPLETION_RATE : MetricKey.fromString(metricRaw);
         String format = readOptionalString(args, "format");
         if (format == null) {
             format = "md";
+        }
+        String outPathStr = readOptionalString(args, "outPath");
+        if (outPathStr == null) {
+            outPathStr = readOptionalString(args, "outputPath");
+        }
+        Path outPath = outPathStr == null ? null : Paths.get(outPathStr);
+
+        if (seeds > 1) {
+            AggregatedBenchmarkReport report;
+            if (scenarioPathStr != null) {
+                ScenarioSpec scenario = facade.loadScenario(Paths.get(scenarioPathStr), null);
+                report = facade.runMultiSeedBenchmark(
+                        algorithms, scenario, seed, seeds, timeSlots, enableReliability, enableNoise
+                );
+            } else if (dataset != null) {
+                ScenarioSpec scenario = facade.importDataset(null, null, dataset, null, null);
+                report = facade.runMultiSeedBenchmark(
+                        algorithms, scenario, seed, seeds, timeSlots, enableReliability, enableNoise
+                );
+            } else {
+                String effectivePreset = (preset != null) ? preset : "CAMPUS_MCS";
+                report = facade.runMultiSeedPresetBenchmark(
+                        algorithms, effectivePreset, seed, seeds, timeSlots, enableReliability, enableNoise
+                );
+            }
+            return facade.exportAggregatedBenchmark(report, format, metric, outPath);
         }
 
         ScenarioSpec scenario;
         if (scenarioPathStr != null) {
             scenario = facade.loadScenario(Paths.get(scenarioPathStr), null);
+        } else if (dataset != null) {
+            scenario = facade.importDataset(null, null, dataset, null, null);
         } else {
             String effectivePreset = (preset != null) ? preset : "CAMPUS_MCS";
             scenario = facade.generateScenario(effectivePreset, seed, null, null, null);
         }
 
         BenchmarkRunOutput output = facade.runBenchmark(
-                algorithms, scenario, seed, timeSlots, enableReliability, enableNoise, format, null
+                algorithms, scenario, seed, timeSlots, enableReliability, enableNoise, format, metric, outPath
         );
         return output.getFormattedContent();
     }
@@ -283,6 +362,151 @@ public class McpToolExecutor {
         String outputDir = readRequiredString(args, "outputDir");
         ScaffoldResult result = facade.scaffoldPlugin(name, packageName, Paths.get(outputDir));
         return mapper.writeValueAsString(result);
+    }
+
+    private String executeImportDataset(JsonNode args) throws IOException {
+        if (readOptionalBoolean(args, "listSamples", false)) {
+            return mapper.writeValueAsString(facade.listBuiltInDatasets());
+        }
+        String sampleId = readOptionalString(args, "sampleId");
+        String formatStr = readOptionalString(args, "format");
+        DatasetFormat format = formatStr == null ? null : DatasetFormat.fromString(formatStr);
+        String inputPathStr = readOptionalString(args, "inputPath");
+        Path inputPath = inputPathStr == null ? null : Paths.get(inputPathStr);
+        String rawContent = readOptionalString(args, "rawContent");
+
+        String outPathStr = readOptionalString(args, "outPath");
+        if (outPathStr == null) {
+            outPathStr = readOptionalString(args, "outputPath");
+        }
+        Path outPath = outPathStr == null ? null : Paths.get(outPathStr);
+
+        DatasetImportOptions.Builder optBuilder = DatasetImportOptions.builder();
+        String scenarioName = readOptionalString(args, "scenarioName");
+        if (scenarioName != null) {
+            optBuilder.scenarioName(scenarioName);
+        }
+        Integer maxTasks = readOptionalInt(args, "maxTasks");
+        if (maxTasks == null) {
+            maxTasks = readOptionalInt(args, "tasks");
+        }
+        if (maxTasks != null) {
+            optBuilder.maxTasks(maxTasks.intValue());
+        }
+        Integer maxParticipants = readOptionalInt(args, "maxParticipants");
+        if (maxParticipants == null) {
+            maxParticipants = readOptionalInt(args, "participants");
+        }
+        if (maxParticipants != null) {
+            optBuilder.maxParticipants(maxParticipants.intValue());
+        }
+        Integer timeSlots = readOptionalInt(args, "timeSlots");
+        if (timeSlots != null) {
+            optBuilder.timeSlots(timeSlots.intValue());
+        }
+        Double taskRadius = readOptionalDouble(args, "taskRadius");
+        if (taskRadius != null) {
+            optBuilder.taskRadius(taskRadius.doubleValue());
+        }
+        if (args.hasNonNull("seed")) {
+            optBuilder.seed(readOptionalLong(args, "seed", 42L));
+        }
+
+        ScenarioSpec spec = facade.importDataset(
+                format, inputPath, sampleId, rawContent, optBuilder.build(), outPath
+        );
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("scenarioName", spec.getName());
+        summary.put("description", spec.getDescription());
+        summary.put("seed", Long.valueOf(spec.getSeed()));
+        summary.put("participants", Integer.valueOf(spec.getParticipants().size()));
+        summary.put("tasks", Integer.valueOf(spec.getTasks().size()));
+        summary.put("timeSlots", Integer.valueOf(spec.getTimeSlots()));
+        summary.put("areaWidth", Double.valueOf(spec.getAreaWidth()));
+        summary.put("areaHeight", Double.valueOf(spec.getAreaHeight()));
+        if (outPath != null) {
+            summary.put("outPath", outPath.toAbsolutePath().normalize().toString());
+        }
+        summary.put("metadata", spec.getMetadata());
+        return mapper.writeValueAsString(summary);
+    }
+
+    private String executeRunSweep(JsonNode args) throws IOException {
+        SweepParameter parameter = SweepParameter.fromString(readRequiredString(args, "parameter"));
+        List<Double> values = readRequiredDoubleList(args, "values");
+        List<String> algorithms = readOptionalStringList(args, "algorithms");
+
+        String preset = readOptionalString(args, "preset");
+        if (preset == null) {
+            preset = readOptionalString(args, "basePreset");
+        }
+        String dataset = readOptionalString(args, "dataset");
+        if (dataset == null) {
+            dataset = readOptionalString(args, "baseDataset");
+        }
+        String scenarioPathStr = readOptionalString(args, "scenarioPath");
+
+        long baseSeed = args.hasNonNull("seed")
+                ? readOptionalLong(args, "seed", 42L)
+                : readOptionalLong(args, "baseSeed", 42L);
+        int seedsPerPoint = args.hasNonNull("seeds")
+                ? readOptionalIntValue(args, "seeds", 3)
+                : readOptionalIntValue(args, "seedsPerPoint", 3);
+        int timeSlots = readOptionalIntValue(args, "timeSlots", 1);
+        boolean enableReliability = readOptionalBoolean(args, "enableReliability", true);
+        boolean enableNoise = readOptionalBoolean(args, "enableNoise", false);
+
+        String metricRaw = readOptionalString(args, "metric");
+        MetricKey metric = metricRaw == null ? MetricKey.COMPLETION_RATE : MetricKey.fromString(metricRaw);
+        String format = readOptionalString(args, "format");
+        if (format == null) {
+            format = "md";
+        }
+        String outPathStr = readOptionalString(args, "outPath");
+        if (outPathStr == null) {
+            outPathStr = readOptionalString(args, "outputPath");
+        }
+        Path outPath = outPathStr == null ? null : Paths.get(outPathStr);
+
+        SweepConfig.Builder builder = SweepConfig.builder()
+                .parameter(parameter)
+                .values(values)
+                .algorithms(algorithms)
+                .baseSeed(baseSeed)
+                .seedsPerPoint(seedsPerPoint)
+                .timeSlots(timeSlots)
+                .enableReliability(enableReliability)
+                .enableNoise(enableNoise);
+
+        if (scenarioPathStr != null) {
+            builder.baseScenario(facade.loadScenario(Paths.get(scenarioPathStr), null));
+        } else if (dataset != null) {
+            builder.baseDataset(dataset);
+        } else if (preset != null) {
+            builder.basePreset(CrowdOSFacade.parsePreset(preset).name());
+        } else {
+            builder.basePreset("CAMPUS_MCS");
+        }
+
+        SweepRunOutput output = facade.runParameterSweep(builder.build(), metric, format, outPath);
+        ParameterSweepReport report = output.getReport();
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("parameter", report.getParameter().name());
+        payload.put("parameterLabel", report.getParameterLabel());
+        payload.put("parameterUnit", report.getParameterUnit());
+        payload.put("metric", output.getMetric().getKey());
+        payload.put("scenarioSource", report.getScenarioSource());
+        payload.put("seeds", report.getSeeds());
+        payload.put("algorithms", report.getAlgorithms());
+        payload.put("pointCount", Integer.valueOf(report.getPoints().size()));
+        payload.put("format", output.getFormat());
+        if (output.getOutputPath() != null) {
+            payload.put("outPath", output.getOutputPath());
+        }
+        payload.put("formattedReport", output.getFormattedText());
+        return mapper.writeValueAsString(payload);
     }
 
     private ObjectNode buildToolDescriptor(String name, String description, ObjectNode inputSchema) {
@@ -333,13 +557,17 @@ public class McpToolExecutor {
         items.put("type", "string");
         algosProp.set("items", items);
         props.set("algorithms", algosProp);
-        props.set("preset", enumProp("string", PRESET_ENUM, "Scenario preset fallback when scenarioPath is omitted."));
+        props.set("preset", enumProp("string", PRESET_ENUM, "Scenario preset fallback when scenarioPath and dataset are omitted."));
+        props.set("dataset", enumProp("string", SAMPLE_DATASET_ENUM, "Optional built-in real dataset sample (geolife_sample or foursquare_sample)."));
         props.set("scenarioPath", prop("string", "Path to an existing scenario JSON file."));
         props.set("seed", prop("integer", "Deterministic random seed (default 42)."));
+        props.set("seeds", prop("integer", "Number of deterministic seeds to aggregate (default 1; >1 runs MultiSeedBenchmarkRunner with mean +/- std)."));
         props.set("timeSlots", prop("integer", "Number of discrete simulation time slots (default 1)."));
         props.set("enableReliability", prop("boolean", "Enable stochastic worker reliability dropout simulation."));
         props.set("enableNoise", prop("boolean", "Enable noisy/malicious sensing submission injection and TRO truth evaluation."));
-        props.set("format", enumProp("string", FORMAT_ENUM, "Output report format: md, csv, or json (default md)."));
+        props.set("metric", enumProp("string", METRIC_ENUM, "Target evaluation metric for SVG bar chart export (default completionRate)."));
+        props.set("format", enumProp("string", FORMAT_ENUM, "Output report format: md, csv, json, latex, bibtex, or svg (default md)."));
+        props.set("outPath", prop("string", "Optional file path where the formatted report will be written."));
         return schema;
     }
 
@@ -360,6 +588,60 @@ public class McpToolExecutor {
         props.set("packageName", prop("string", "Java package name (default cn.example.crowdos)."));
         props.set("outputDir", prop("string", "Directory path where the standalone Maven SPI plugin project will be created."));
         addRequired(schema, "name", "outputDir");
+        return schema;
+    }
+
+    private ObjectNode buildImportDatasetSchema() {
+        ObjectNode schema = newObjectSchema();
+        ObjectNode props = (ObjectNode) schema.get("properties");
+        props.set("listSamples", prop("boolean", "If true, list built-in sample datasets instead of importing."));
+        props.set("sampleId", enumProp("string", SAMPLE_DATASET_ENUM,
+                "Built-in anonymized sample dataset ID (geolife_sample or foursquare_sample)."));
+        props.set("format", enumProp("string", DATASET_FORMAT_ENUM,
+                "Real-world dataset format (GEOLIFE, FOURSQUARE, or TAXI). Required for inputPath or rawContent."));
+        props.set("inputPath", prop("string", "Local file or directory path for raw trajectory/check-in data."));
+        props.set("rawContent", prop("string", "Inline UTF-8 dataset text content in the specified format."));
+        props.set("scenarioName", prop("string", "Optional custom name assigned to the imported scenario."));
+        props.set("maxTasks", prop("integer", "Maximum number of hotspot/POI tasks to extract (default 15)."));
+        props.set("maxParticipants", prop("integer", "Maximum number of participants to extract (default 25)."));
+        props.set("timeSlots", prop("integer", "Number of discrete simulation time slots (default 3)."));
+        props.set("taskRadius", prop("number", "Task spatial coverage radius in projected units (default 22.0)."));
+        props.set("seed", prop("integer", "Deterministic random seed for attribute synthesis (default 42)."));
+        props.set("outPath", prop("string", "Optional output file path where the imported ScenarioSpec JSON is saved."));
+        return schema;
+    }
+
+    private ObjectNode buildRunSweepSchema() {
+        ObjectNode schema = newObjectSchema();
+        ObjectNode props = (ObjectNode) schema.get("properties");
+        props.set("parameter", enumProp("string", SWEEP_PARAMETER_ENUM,
+                "Parameter dimension to sweep (PARTICIPANT_COUNT, TASK_COUNT, MALICIOUS_RATIO, RELIABILITY_FLOOR, BUDGET_SCALE, TIME_SLOTS)."));
+        ObjectNode valuesProp = mapper.createObjectNode();
+        valuesProp.put("type", "array");
+        valuesProp.put("description", "Ordered numeric values for the swept parameter (e.g. [10, 20, 30]).");
+        ObjectNode valItems = mapper.createObjectNode();
+        valItems.put("type", "number");
+        valuesProp.set("items", valItems);
+        props.set("values", valuesProp);
+        ObjectNode algosProp = mapper.createObjectNode();
+        algosProp.put("type", "array");
+        algosProp.put("description", "Registered algorithm names to evaluate (omit or pass ['all'] for all algorithms).");
+        ObjectNode algoItems = mapper.createObjectNode();
+        algoItems.put("type", "string");
+        algosProp.set("items", algoItems);
+        props.set("algorithms", algosProp);
+        props.set("preset", enumProp("string", PRESET_ENUM, "Synthetic preset used when dataset and scenarioPath are omitted (default CAMPUS_MCS)."));
+        props.set("dataset", enumProp("string", SAMPLE_DATASET_ENUM, "Optional built-in real dataset sample (geolife_sample or foursquare_sample)."));
+        props.set("scenarioPath", prop("string", "Optional path to a CrowdOS scenario JSON file."));
+        props.set("seed", prop("integer", "Base deterministic random seed (default 42)."));
+        props.set("seeds", prop("integer", "Number of deterministic seeds per sweep point (default 3)."));
+        props.set("timeSlots", prop("integer", "Simulation time slots per point (default 1; 0 uses scenario default)."));
+        props.set("enableReliability", prop("boolean", "Enable stochastic worker reliability dropout simulation (default true)."));
+        props.set("enableNoise", prop("boolean", "Enable noisy/malicious sensing injection and TRO evaluation (default false)."));
+        props.set("metric", enumProp("string", METRIC_ENUM, "Target metric for Markdown, LaTeX, and SVG line chart output (default completionRate)."));
+        props.set("format", enumProp("string", FORMAT_ENUM, "Output format: md, csv, json, latex, bibtex, or svg (default md)."));
+        props.set("outPath", prop("string", "Optional file path where the formatted sweep report is saved."));
+        addRequired(schema, "parameter", "values");
         return schema;
     }
 
@@ -474,6 +756,79 @@ public class McpToolExecutor {
     private static int readOptionalIntValue(JsonNode args, String field, int defaultValue) {
         Integer value = readOptionalInt(args, field);
         return value == null ? defaultValue : value.intValue();
+    }
+
+    private static Double readOptionalDouble(JsonNode args, String field) {
+        if (args == null || !args.has(field) || args.get(field).isNull()) {
+            return null;
+        }
+        JsonNode node = args.get(field);
+        double value;
+        if (node.isNumber()) {
+            value = node.asDouble();
+        } else if (node.isTextual()) {
+            try {
+                value = Double.parseDouble(node.asText().trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Parameter '" + field + "' must be a number", e);
+            }
+        } else {
+            throw new IllegalArgumentException("Parameter '" + field + "' must be a number");
+        }
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("Parameter '" + field + "' must be finite");
+        }
+        return Double.valueOf(value);
+    }
+
+    private static List<Double> readRequiredDoubleList(JsonNode args, String field) {
+        if (args == null || !args.has(field) || args.get(field).isNull()) {
+            throw new IllegalArgumentException("Missing required parameter: '" + field + "'");
+        }
+        JsonNode node = args.get(field);
+        List<Double> values = new ArrayList<>();
+        if (node.isTextual()) {
+            for (String part : node.asText().split(",")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                try {
+                    double v = Double.parseDouble(trimmed);
+                    if (!Double.isFinite(v)) {
+                        throw new IllegalArgumentException("Parameter '" + field + "' contains non-finite value: " + trimmed);
+                    }
+                    values.add(Double.valueOf(v));
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Parameter '" + field + "' contains invalid number: " + trimmed, e);
+                }
+            }
+        } else if (node.isArray()) {
+            for (JsonNode item : node) {
+                double v;
+                if (item.isNumber()) {
+                    v = item.asDouble();
+                } else if (item.isTextual()) {
+                    try {
+                        v = Double.parseDouble(item.asText().trim());
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("Parameter '" + field + "' elements must be numbers", e);
+                    }
+                } else {
+                    throw new IllegalArgumentException("Parameter '" + field + "' elements must be numbers");
+                }
+                if (!Double.isFinite(v)) {
+                    throw new IllegalArgumentException("Parameter '" + field + "' elements must be finite numbers");
+                }
+                values.add(Double.valueOf(v));
+            }
+        } else {
+            throw new IllegalArgumentException("Parameter '" + field + "' must be an array of numbers");
+        }
+        if (values.isEmpty()) {
+            throw new IllegalArgumentException("Parameter '" + field + "' must not be empty");
+        }
+        return values;
     }
 
     private static List<String> readOptionalStringList(JsonNode args, String field) {

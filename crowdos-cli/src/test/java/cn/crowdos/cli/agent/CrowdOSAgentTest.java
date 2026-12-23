@@ -83,6 +83,35 @@ class CrowdOSAgentTest {
     }
 
     @Test
+    void shouldHandleM4DatasetImportSweepAndPublicationExportsOffline(@TempDir Path tempDir) throws Exception {
+        CrowdOSFacade facade = new CrowdOSFacade();
+        TaskMemoStore memoStore = new TaskMemoStore(tempDir.resolve("m4-memo.json"));
+        CrowdOSAgent agent = new CrowdOSAgent(facade, memoStore, null);
+
+        String listDs = agent.handlePrompt("列出内置数据集");
+        assertTrue(listDs.contains("geolife_sample"));
+        assertTrue(listDs.contains("foursquare_sample"));
+
+        Path importedOut = tempDir.resolve("agent-geolife.json");
+        String importResp = agent.handlePrompt("import geolife sample dataset seed=42 " + importedOut);
+        assertTrue(importResp.contains("geolife_sample"));
+        assertTrue(Files.exists(importedOut));
+
+        String sweepResp = agent.handlePrompt("sweep reliability floor for RobustTA and T_Most format latex");
+        assertTrue(sweepResp.contains("\\begin{table*}"));
+        assertTrue(sweepResp.contains("RobustTA"));
+
+        String latexBench = agent.handlePrompt("benchmark RobustTA and T_Most on geolife_sample seeds=2 format latex");
+        assertTrue(latexBench.contains("\\begin{table*}"));
+        assertTrue(latexBench.contains("\\toprule"));
+
+        String bibResp = agent.handlePrompt("export bibtex for RobustTA and CompactDAG");
+        assertTrue(bibResp.contains("@misc{crowdos_nwpu"));
+        assertTrue(bibResp.contains("RobustTA"));
+        assertTrue(bibResp.contains("CompactDAG"));
+    }
+
+    @Test
     void shouldExecuteLlmToolCallingLoopAndPersistMemoWithMockHttpServer(@TempDir Path tempDir) throws Exception {
         final AtomicInteger callCounter = new AtomicInteger(0);
         final List<JsonNode> capturedRequests = new ArrayList<>();
@@ -167,10 +196,23 @@ class CrowdOSAgentTest {
             assertEquals(2, callCounter.get());
             assertEquals("Bearer test-api-key", capturedAuthHeaders.get(0));
 
-            // Request 1 must send all 6 tools
+            // Request 1 must send all 8 tools
             JsonNode req1 = capturedRequests.get(0);
             assertEquals("mock-gpt", req1.get("model").asText());
-            assertEquals(6, req1.get("tools").size());
+            assertEquals(8, req1.get("tools").size());
+            boolean hasImportTool = false;
+            boolean hasSweepTool = false;
+            for (JsonNode tool : req1.get("tools")) {
+                String name = tool.at("/function/name").asText();
+                if ("crowdos_import_dataset".equals(name)) {
+                    hasImportTool = true;
+                }
+                if ("crowdos_run_sweep".equals(name)) {
+                    hasSweepTool = true;
+                }
+            }
+            assertTrue(hasImportTool);
+            assertTrue(hasSweepTool);
 
             // Request 2 must carry the two real tool execution outputs
             JsonNode req2Messages = capturedRequests.get(1).get("messages");

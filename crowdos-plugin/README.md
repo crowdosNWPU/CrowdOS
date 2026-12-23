@@ -79,7 +79,7 @@ chmod +x ./crowdos-plugin/scripts/install-local.sh
 
 ## 4. 在 Claude Code / Cursor / 通用 MCP 客户端中配置 `crowdos-mcp`
 
-如果你使用 **Claude Code**、**Cursor** 或其他支持 **Model Context Protocol (Stdio JSON-RPC 2.0)** 的客户端，只需将下方配置中的 `<ABS_PATH_TO_CROWDOS_CLI_JAR>` 替换为本机 `crowdos-cli-1.0.4.jar` 的绝对路径即可直接接入 6 大工具。
+如果你使用 **Claude Code**、**Cursor** 或其他支持 **Model Context Protocol (Stdio JSON-RPC 2.0)** 的客户端，只需将下方配置中的 `<ABS_PATH_TO_CROWDOS_CLI_JAR>` 替换为本机 `crowdos-cli-1.0.4.jar` 的绝对路径即可直接接入 8 大工具。
 
 ### 通用 `mcpServers` 配置片段
 
@@ -105,14 +105,16 @@ chmod +x ./crowdos-plugin/scripts/install-local.sh
 
 ---
 
-## 5. 暴露的 6 大 MCP 工具与 CLI 对应命令
+## 5. 暴露的 8 大 MCP 工具与 CLI 对应命令
 
 | MCP 工具名（`crowdos-mcp`） | 参数 | 等价 CLI 命令（`java -jar crowdos-cli-1.0.4.jar ...`） |
 |---|---|---|
 | `crowdos_list_algorithms` | `papersOnly` | `crowdos algo list [--papers] [--format table\|md\|json]` |
 | `crowdos_generate_scenario` | `preset`, `seed`, `tasks`, `participants`, `outputPath` | `crowdos sim generate --preset <PRESET> [--seed 42] [--tasks N] [--participants N] [--out file.json]` |
+| `crowdos_import_dataset` | `listSamples`, `sampleId`, `format`, `inputPath`, `rawContent`, `maxTasks`, `maxParticipants`, `timeSlots`, `seed`, `outPath` | `crowdos sim import --format geolife\|foursquare\|taxi [--input <file> \| --sample] [--tasks N] [--participants N] [--slots S] [--seed 42] [--out scenario.json]` |
 | `crowdos_run_assignment` | `algorithm`, `scenarioPath`, `scenarioJson` | `crowdos task assign --algo <name> --scenario <file.json> [--out file.json]` |
-| `crowdos_run_benchmark` | `algorithms`, `preset`, `scenarioPath`, `seed`, `timeSlots`, `enableReliability`, `enableNoise`, `format` | `crowdos sim benchmark --algos <a,b\|all> --scenario <file.json> [--seed 42] [--slots 1] [--reliability] [--noise] [--format md\|csv\|json] [--out file]` |
+| `crowdos_run_benchmark` | `algorithms`, `preset`, `dataset`, `scenarioPath`, `seed`, `seeds`, `timeSlots`, `enableReliability`, `enableNoise`, `metric`, `format`, `outPath` | `crowdos sim benchmark --algos <a,b\|all> [--scenario <file.json> \| --preset <name> \| --dataset geolife_sample\|foursquare_sample] [--seed 42] [--seeds 1] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md\|csv\|json\|latex\|bibtex\|svg] [--out file]` |
+| `crowdos_run_sweep` | `parameter`, `values`, `algorithms`, `preset`, `dataset`, `scenarioPath`, `seed`, `seeds`, `timeSlots`, `enableReliability`, `enableNoise`, `metric`, `format`, `outPath` | `crowdos sim sweep --param <PARAM> --values <v1,v2,...> --algos <a,b\|all> [--preset <P> \| --dataset geolife_sample\|foursquare_sample \| --scenario <file.json>] [--seed 42] [--seeds 3] [--slots 1] [--reliability] [--noise] [--metric completionRate] [--format md\|csv\|json\|latex\|svg\|bibtex] [--out <file>]` |
 | `crowdos_evaluate_quality` | `taskId`, `method`, `submissionsJson`, `inputPath` | `crowdos data quality --input <submissions.json> [--method truth-discovery\|majority\|outlier-mean] [--task-id t1] [--format json\|text]` |
 | `crowdos_scaffold_plugin` | `name`, `packageName`, `outputDir` | `crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>` |
 

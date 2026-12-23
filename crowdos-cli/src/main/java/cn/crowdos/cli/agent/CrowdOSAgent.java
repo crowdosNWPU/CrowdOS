@@ -20,7 +20,15 @@ import cn.crowdos.cli.service.BenchmarkRunOutput;
 import cn.crowdos.cli.service.CrowdOSFacade;
 import cn.crowdos.cli.service.PluginScaffolder;
 import cn.crowdos.cli.service.ScaffoldResult;
+import cn.crowdos.cli.service.SweepRunOutput;
 import cn.crowdos.dataservice.quality.QualityReport;
+import cn.crowdos.simsys.dataset.DatasetImportOptions;
+import cn.crowdos.simsys.dataset.DatasetRegistry;
+import cn.crowdos.simsys.dataset.DatasetSummary;
+import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
+import cn.crowdos.simsys.experiment.MetricKey;
+import cn.crowdos.simsys.experiment.SweepConfig;
+import cn.crowdos.simsys.experiment.SweepParameter;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -55,6 +63,7 @@ public class CrowdOSAgent {
     private static final double MEMO_OFFLINE_RECALL_THRESHOLD = 0.50;
 
     private static final Pattern SEED_PATTERN = Pattern.compile("(?:seed|种子)[=:\\s]+(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SEEDS_COUNT_PATTERN = Pattern.compile("(?:seeds|种子数)[=:\\s]+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TASKS_PATTERN = Pattern.compile("(?:tasks|任务数?)[=:\\s]+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern WORKERS_PATTERN = Pattern.compile("(?:participants|workers|工人数?|参与者数?)[=:\\s]+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern PATH_JSON_PATTERN = Pattern.compile("([A-Za-z0-9_./\\\\:-]+\\.json)", Pattern.CASE_INSENSITIVE);
@@ -64,8 +73,9 @@ public class CrowdOSAgent {
 
     private static final String SYSTEM_PROMPT =
             "You are CrowdOS Agent, an expert assistant for Crowdsourcing and Mobile Crowdsensing (CrowdOS 2.0, NWPU). "
-                    + "Use the provided CrowdOS tools to list algorithms, generate scenarios, run assignments, "
-                    + "run reproducible multi-algorithm benchmarks, evaluate TRO data quality, or scaffold SPI plugins. "
+                    + "Use the provided CrowdOS tools to list algorithms, generate synthetic scenarios, import real-world datasets "
+                    + "(GeoLife, Foursquare, Taxi traces), run assignments, run single-seed or multi-seed benchmarks, run parameter "
+                    + "sensitivity sweeps, export publication-ready LaTeX/BibTeX/SVG artifacts, evaluate TRO data quality, or scaffold SPI plugins. "
                     + "Always cite accurate @PaperReference metadata and concrete benchmark metrics.";
 
     private final CrowdOSFacade facade;
@@ -280,22 +290,33 @@ public class CrowdOSAgent {
             return memoBanner + handleOfflineQuality(prompt, shouldRecord);
         }
 
-        // 3. Benchmark execution
-        if (containsAny(lower, "benchmark", "对比", "基准", "评测", "compare", "跑个实验", "仿真对比")) {
-            return memoBanner + handleOfflineBenchmark(prompt, shouldRecord);
+        // 3. Parameter sensitivity sweep
+        if (containsAny(lower, "sweep", "sensitivity", "敏感性", "参数扫描", "灵敏度", "参数变化")) {
+            return memoBanner + handleOfflineSweep(prompt, shouldRecord);
         }
 
-        // 4. Scenario generation
+        // 4. Publication export (LaTeX / BibTeX / SVG) or Benchmark execution
+        if (containsAny(lower, "benchmark", "对比", "基准", "评测", "compare", "跑个实验", "仿真对比",
+                "latex", "booktabs", "bibtex", "参考文献", "论文引用", "论文表格", "svg", "柱状图", "折线图", "矢量图")) {
+            return memoBanner + handleOfflineBenchmarkOrExport(prompt, shouldRecord);
+        }
+
+        // 5. Real-world dataset import or listing
+        if (containsAny(lower, "geolife", "foursquare", "gowalla", "taxi", "dataset", "数据集", "真实数据", "导入数据")) {
+            return memoBanner + handleOfflineDatasetImport(prompt, shouldRecord);
+        }
+
+        // 6. Scenario generation
         if (containsAny(lower, "generate", "合成", "生成") && containsAny(lower, "scenario", "preset", "场景", "campus", "dag", "skill", "robust", "hotspot")) {
             return memoBanner + handleOfflineGenerate(prompt, shouldRecord);
         }
 
-        // 5. List algorithms
+        // 7. List algorithms
         if (containsAny(lower, "list", "catalog", "列出", "算法列表", "论文列表", "有哪些算法", "查看算法", "show algorithm")) {
             return memoBanner + handleOfflineList(prompt, shouldRecord);
         }
 
-        // 6. Algorithm recommendation (explicit request or domain constraint keywords)
+        // 8. Algorithm recommendation (explicit request or domain constraint keywords)
         if (containsAny(lower, "recommend", "suggest", "which", "推荐", "适合", "用什么算法", "选什么算法",
                 "dag", "依赖", "工作流", "multi-skill", "multiskill", "多技能", "技能",
                 "robust", "鲁棒", "爽约", "可靠", "auction", "拍卖", "隐私", "激励", "差分隐私",
@@ -421,10 +442,35 @@ public class CrowdOSAgent {
         return summary;
     }
 
-    private String handleOfflineBenchmark(String prompt, boolean shouldRecord) throws IOException {
+    private String handleOfflineBenchmarkOrExport(String prompt, boolean shouldRecord) throws IOException {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        List<String> mentionedAlgos = detectAllMentionedAlgorithms(prompt);
+
+        // Standalone BibTeX request without explicit benchmark/comparison
+        if (containsAny(lower, "bibtex", "参考文献", "论文引用")
+                && !containsAny(lower, "benchmark", "对比", "基准", "评测", "compare", "latex", "svg")) {
+            String bibtex = facade.toBibTex(mentionedAlgos.isEmpty() ? null : mentionedAlgos);
+            if (shouldRecord) {
+                memoStore.record(
+                        prompt,
+                        "export_bibtex",
+                        Collections.singleton("bibtex"),
+                        null,
+                        mentionedAlgos.isEmpty() ? null : mentionedAlgos.get(0),
+                        Collections.singletonList(McpToolExecutor.TOOL_RUN_BENCHMARK),
+                        "Exported verified BibTeX citations for CrowdOS paper algorithms."
+                );
+            }
+            return bibtex;
+        }
+
+        String datasetId = detectDatasetOrNull(prompt);
         String preset = detectPresetOrDefault(prompt, "CAMPUS_MCS");
         long seed = extractLong(SEED_PATTERN, prompt, 42L);
-        List<String> mentionedAlgos = detectAllMentionedAlgorithms(prompt);
+        Integer seedsCount = extractOptionalInt(SEEDS_COUNT_PATTERN, prompt);
+        String format = detectPublicationFormat(prompt, "md");
+        MetricKey metric = detectMetricKey(prompt, MetricKey.COMPLETION_RATE);
+
         if (mentionedAlgos.isEmpty()) {
             if ("ROBUST_STRESS".equals(preset)) {
                 mentionedAlgos = Arrays.asList("RobustTA", "T_Most", "STCorrelatedMTA");
@@ -436,23 +482,178 @@ public class CrowdOSAgent {
                 mentionedAlgos = Arrays.asList("STCorrelatedMTA", "RobustTA", "TaskMe", "T_Most");
             }
         }
-        String lower = prompt.toLowerCase(Locale.ROOT);
         boolean noise = containsAny(lower, "noise", "tro", "malicious", "噪声", "恶意", "真值");
-        ScenarioSpec scenario = facade.generateScenario(preset, seed, null, null, null);
-        BenchmarkRunOutput output = facade.runBenchmark(mentionedAlgos, scenario, seed, 1, true, noise, "md", null);
+
+        int effectiveSeeds = seedsCount != null ? Math.max(1, seedsCount.intValue())
+                : (("latex".equals(format) || "svg".equals(format)) ? 2 : 1);
+
+        String formatted;
+        if (effectiveSeeds > 1) {
+            AggregatedBenchmarkReport report;
+            if (datasetId != null) {
+                ScenarioSpec scenario = facade.importDataset(null, null, datasetId, null, null);
+                report = facade.runMultiSeedBenchmark(
+                        mentionedAlgos, scenario, seed, effectiveSeeds, 1, true, noise
+                );
+            } else {
+                report = facade.runMultiSeedPresetBenchmark(
+                        mentionedAlgos, preset, seed, effectiveSeeds, 1, true, noise
+                );
+            }
+            formatted = facade.formatAggregatedBenchmark(report, format, metric);
+        } else {
+            ScenarioSpec scenario = datasetId != null
+                    ? facade.importDataset(null, null, datasetId, null, null)
+                    : facade.generateScenario(preset, seed, null, null, null);
+            BenchmarkRunOutput output = facade.runBenchmark(
+                    mentionedAlgos, scenario, seed, 1, true, noise, format, metric, null
+            );
+            formatted = output.getFormattedContent();
+        }
+
+        if (shouldRecord) {
+            Set<String> tags = new LinkedHashSet<>(Arrays.asList("benchmark", format));
+            tags.add(datasetId != null ? datasetId : preset.toLowerCase(Locale.ROOT));
+            memoStore.record(
+                    prompt,
+                    "run_benchmark",
+                    tags,
+                    datasetId != null ? datasetId : preset,
+                    mentionedAlgos.get(0),
+                    Arrays.asList(McpToolExecutor.TOOL_GENERATE_SCENARIO, McpToolExecutor.TOOL_RUN_BENCHMARK),
+                    "Benchmarked " + mentionedAlgos + " on " + (datasetId != null ? datasetId : preset)
+                            + " (seed=" + seed + ", seeds=" + effectiveSeeds + ", format=" + format + ")."
+            );
+        }
+        return formatted;
+    }
+
+    private String handleOfflineDatasetImport(String prompt, boolean shouldRecord) throws IOException {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "list", "列出", "有哪些", "查看", "show")) {
+            List<DatasetSummary> samples = facade.listBuiltInDatasets();
+            String md = facade.formatDatasets(samples, "md");
+            if (shouldRecord) {
+                memoStore.record(
+                        prompt,
+                        "list_datasets",
+                        Collections.singleton("dataset"),
+                        null,
+                        null,
+                        Collections.singletonList(McpToolExecutor.TOOL_IMPORT_DATASET),
+                        "Listed " + samples.size() + " built-in real-world sample datasets."
+                );
+            }
+            return "Built-in CrowdOS Real-World Sample Datasets (" + samples.size() + "):\n\n" + md;
+        }
+
+        if (containsAny(lower, "taxi", "出租车", "didi", "rome")) {
+            String guide = "Taxi GPS traces require a local CSV file (no bundled taxi sample):\n"
+                    + "  crowdos sim import --format taxi --input <taxi_trace.csv> --tasks 12 --participants 20 --slots 3 --out taxi_scenario.json\n"
+                    + "Built-in samples ready immediately: geolife_sample, foursquare_sample.";
+            if (shouldRecord) {
+                memoStore.record(
+                        prompt,
+                        "import_dataset",
+                        Collections.singleton("taxi"),
+                        null,
+                        null,
+                        Collections.singletonList(McpToolExecutor.TOOL_IMPORT_DATASET),
+                        "Provided TAXI dataset import CLI command."
+                );
+            }
+            return guide;
+        }
+
+        String sampleId = containsAny(lower, "foursquare", "gowalla", "签到", "poi")
+                ? DatasetRegistry.FOURSQUARE_SAMPLE_ID
+                : DatasetRegistry.GEOLIFE_SAMPLE_ID;
+        long seed = extractLong(SEED_PATTERN, prompt, 42L);
+        Integer tasks = extractOptionalInt(TASKS_PATTERN, prompt);
+        Integer participants = extractOptionalInt(WORKERS_PATTERN, prompt);
+        String jsonPath = extractFirstGroup(PATH_JSON_PATTERN, prompt);
+        Path outPath = jsonPath == null ? null : Paths.get(jsonPath);
+
+        DatasetImportOptions.Builder optBuilder = DatasetImportOptions.builder().seed(seed);
+        if (tasks != null) {
+            optBuilder.maxTasks(tasks.intValue());
+        }
+        if (participants != null) {
+            optBuilder.maxParticipants(participants.intValue());
+        }
+        ScenarioSpec spec = facade.importDataset(null, null, sampleId, null, optBuilder.build(), outPath);
+        String summary = "Imported real-world dataset sample '" + sampleId + "' as scenario '" + spec.getName()
+                + "' (participants=" + spec.getParticipants().size()
+                + ", tasks=" + spec.getTasks().size()
+                + ", slots=" + spec.getTimeSlots()
+                + ", seed=" + spec.getSeed()
+                + (outPath != null ? (", saved to " + outPath.toAbsolutePath().normalize()) : "")
+                + ").\nMetadata: " + spec.getMetadata()
+                + "\nQuick Command: crowdos sim benchmark --algos RobustTA,STCorrelatedMTA,T_Most --dataset "
+                + sampleId + " --seeds 3 --reliability --format latex";
 
         if (shouldRecord) {
             memoStore.record(
                     prompt,
-                    "run_benchmark",
-                    new LinkedHashSet<>(Arrays.asList("benchmark", preset.toLowerCase(Locale.ROOT))),
-                    preset,
-                    mentionedAlgos.get(0),
-                    Arrays.asList(McpToolExecutor.TOOL_GENERATE_SCENARIO, McpToolExecutor.TOOL_RUN_BENCHMARK),
-                    "Benchmarked " + mentionedAlgos + " on preset " + preset + " (seed=" + seed + ")."
+                    "import_dataset",
+                    new LinkedHashSet<>(Arrays.asList("dataset", sampleId)),
+                    sampleId,
+                    null,
+                    Collections.singletonList(McpToolExecutor.TOOL_IMPORT_DATASET),
+                    "Imported built-in dataset " + sampleId + " (" + spec.getParticipants().size()
+                            + " participants, " + spec.getTasks().size() + " tasks)."
             );
         }
-        return output.getFormattedContent();
+        return summary;
+    }
+
+    private String handleOfflineSweep(String prompt, boolean shouldRecord) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        SweepParameter parameter = detectSweepParameter(lower);
+        List<Double> values = defaultSweepValues(parameter);
+        MetricKey metric = detectMetricKey(prompt,
+                parameter == SweepParameter.MALICIOUS_RATIO ? MetricKey.TRUTH_MAE : MetricKey.COMPLETION_RATE);
+        String format = detectPublicationFormat(prompt, "md");
+        long seed = extractLong(SEED_PATTERN, prompt, 42L);
+        Integer seedsCount = extractOptionalInt(SEEDS_COUNT_PATTERN, prompt);
+        int seedsPerPoint = seedsCount != null ? Math.max(1, seedsCount.intValue()) : 2;
+        String datasetId = detectDatasetOrNull(prompt);
+        String preset = detectPresetOrDefault(prompt,
+                parameter == SweepParameter.RELIABILITY_FLOOR ? "ROBUST_STRESS" : "CAMPUS_MCS");
+        List<String> algos = detectAllMentionedAlgorithms(prompt);
+        if (algos.isEmpty()) {
+            algos = Arrays.asList("RobustTA", "T_Most");
+        }
+
+        SweepConfig.Builder builder = SweepConfig.builder()
+                .parameter(parameter)
+                .values(values)
+                .algorithms(algos)
+                .baseSeed(seed)
+                .seedsPerPoint(seedsPerPoint)
+                .timeSlots(1)
+                .enableReliability(true)
+                .enableNoise(parameter == SweepParameter.MALICIOUS_RATIO
+                        || containsAny(lower, "noise", "malicious", "噪声", "恶意"));
+        if (datasetId != null) {
+            builder.baseDataset(datasetId);
+        } else {
+            builder.basePreset(preset);
+        }
+
+        SweepRunOutput output = facade.runParameterSweep(builder.build(), metric, format);
+        if (shouldRecord) {
+            memoStore.record(
+                    prompt,
+                    "run_sweep",
+                    new LinkedHashSet<>(Arrays.asList("sweep", parameter.name().toLowerCase(Locale.ROOT), format)),
+                    datasetId != null ? datasetId : preset,
+                    algos.get(0),
+                    Collections.singletonList(McpToolExecutor.TOOL_RUN_SWEEP),
+                    "Ran " + parameter.name() + " sweep (" + values + ") for " + algos + " in " + format + " format."
+            );
+        }
+        return output.getFormattedText();
     }
 
     private String handleOfflineQuality(String prompt, boolean shouldRecord) throws IOException {
@@ -564,10 +765,109 @@ public class CrowdOSAgent {
                 + "  - List algorithms/papers: \"list paper algorithms\" / \"列出论文算法\"\n"
                 + "  - Recommend algorithm: \"推荐适合工人容易爽约场景的鲁棒算法\" / \"recommend algorithm for DAG workflow\"\n"
                 + "  - Generate scenario: \"generate ROBUST_STRESS scenario seed=42\"\n"
-                + "  - Run benchmark: \"benchmark RobustTA and T_Most on ROBUST_STRESS\" / \"对比多技能算法\"\n"
+                + "  - Import real dataset: \"import geolife sample dataset\" / \"列出内置数据集\"\n"
+                + "  - Run benchmark & LaTeX/BibTeX/SVG export: \"benchmark RobustTA and T_Most on ROBUST_STRESS format latex\"\n"
+                + "  - Run parameter sweep: \"sweep reliability floor for RobustTA and T_Most format latex\"\n"
                 + "  - Evaluate TRO quality: \"evaluate quality submissions.json using truth-discovery\"\n"
                 + "  - Scaffold SPI plugin: \"scaffold plugin name=MyAlgo out=./my-plugin\"\n"
                 + "Tip: Set CROWDOS_LLM_API_KEY (and optional CROWDOS_LLM_BASE_URL, CROWDOS_LLM_MODEL) to enable LLM tool-calling mode.";
+    }
+
+    private static String detectDatasetOrNull(String prompt) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "geolife_sample", "geolife")) {
+            return DatasetRegistry.GEOLIFE_SAMPLE_ID;
+        }
+        if (containsAny(lower, "foursquare_sample", "foursquare", "gowalla")) {
+            return DatasetRegistry.FOURSQUARE_SAMPLE_ID;
+        }
+        return null;
+    }
+
+    private static String detectPublicationFormat(String prompt, String defaultFormat) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "bibtex", "参考文献", "论文引用")) {
+            return "bibtex";
+        }
+        if (containsAny(lower, "latex", "booktabs", "论文表格")) {
+            return "latex";
+        }
+        if (containsAny(lower, "svg", "柱状图", "折线图", "矢量图")) {
+            return "svg";
+        }
+        if (lower.contains("csv")) {
+            return "csv";
+        }
+        if (lower.contains("json")) {
+            return "json";
+        }
+        return defaultFormat;
+    }
+
+    private static MetricKey detectMetricKey(String prompt, MetricKey defaultMetric) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "truthmae", "truth_mae", "mae", "真值误差")) {
+            return MetricKey.TRUTH_MAE;
+        }
+        if (containsAny(lower, "gini", "基尼")) {
+            return MetricKey.WORKLOAD_GINI;
+        }
+        if (containsAny(lower, "cost", "成本", "开销")) {
+            return MetricKey.TOTAL_COST;
+        }
+        if (containsAny(lower, "avgdistance", "avg_travel", "平均距离")) {
+            return MetricKey.AVG_TRAVEL_DISTANCE;
+        }
+        if (containsAny(lower, "distance", "距离")) {
+            return MetricKey.TOTAL_TRAVEL_DISTANCE;
+        }
+        if (containsAny(lower, "runtime", "latency", "耗时")) {
+            return MetricKey.RUNTIME_MILLIS;
+        }
+        if (containsAny(lower, "assignment", "分配率")) {
+            return MetricKey.ASSIGNMENT_RATE;
+        }
+        if (containsAny(lower, "completion", "完成率")) {
+            return MetricKey.COMPLETION_RATE;
+        }
+        return defaultMetric;
+    }
+
+    private static SweepParameter detectSweepParameter(String lower) {
+        if (containsAny(lower, "malicious", "恶意")) {
+            return SweepParameter.MALICIOUS_RATIO;
+        }
+        if (containsAny(lower, "reliability", "可靠", "爽约")) {
+            return SweepParameter.RELIABILITY_FLOOR;
+        }
+        if (containsAny(lower, "budget", "预算")) {
+            return SweepParameter.BUDGET_SCALE;
+        }
+        if (containsAny(lower, "slot", "时间片")) {
+            return SweepParameter.TIME_SLOTS;
+        }
+        if (containsAny(lower, "task_count", "tasks", "任务数")) {
+            return SweepParameter.TASK_COUNT;
+        }
+        return SweepParameter.PARTICIPANT_COUNT;
+    }
+
+    private static List<Double> defaultSweepValues(SweepParameter parameter) {
+        switch (parameter) {
+            case TASK_COUNT:
+                return Arrays.asList(Double.valueOf(8.0), Double.valueOf(14.0));
+            case MALICIOUS_RATIO:
+                return Arrays.asList(Double.valueOf(0.0), Double.valueOf(0.3));
+            case RELIABILITY_FLOOR:
+                return Arrays.asList(Double.valueOf(0.4), Double.valueOf(0.8));
+            case BUDGET_SCALE:
+                return Arrays.asList(Double.valueOf(0.8), Double.valueOf(1.4));
+            case TIME_SLOTS:
+                return Arrays.asList(Double.valueOf(1.0), Double.valueOf(3.0));
+            case PARTICIPANT_COUNT:
+            default:
+                return Arrays.asList(Double.valueOf(10.0), Double.valueOf(20.0));
+        }
     }
 
     private AlgorithmCatalog.AlgorithmEntry findEntry(List<AlgorithmCatalog.AlgorithmEntry> entries, String name) {
