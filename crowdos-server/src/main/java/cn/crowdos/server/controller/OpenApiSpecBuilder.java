@@ -76,6 +76,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Algorithms", "Algorithm catalog, active algorithm selection, AaaS assignment, and auctions"));
         tags.add(tag("Hybrid Simulation", "Hybrid human/virtual crowd presets, worker spawning, and stepping"));
         tags.add(tag("Datasets & Experiments", "Real-world dataset samples/import and multi-seed parameter sensitivity sweeps"));
+        tags.add(tag("Privacy & Incentives", "Geo-Indistinguishability location privacy controls, tradeoff curves, and IR/IC game-theoretic audits"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded MeCo AI assistant"));
         return tags;
     }
@@ -208,6 +209,17 @@ final class OpenApiSpecBuilder {
                                 "404", errorResponse("Participant not found")))
         ));
 
+        paths.put("/api/v1/participants/{id}/recharge", pathItem(
+                "post", operation("Participants & Sensors", "rechargeParticipant",
+                        "Recharge a heterogeneous participant's battery level to the target percentage",
+                        Collections.singletonList(pathParam("id", "Participant identifier")),
+                        jsonRequestBody(schemaRef("RechargeParticipantRequest"), false),
+                        responses(
+                                "200", jsonResponse("Recharged participant view", schemaRef("LiveParticipantView")),
+                                "400", errorResponse("Invalid targetBattery value"),
+                                "404", errorResponse("Participant not found")))
+        ));
+
         paths.put("/api/v1/sensors/ingest", pathItem(
                 "post", operation("Participants & Sensors", "ingestSensor",
                         "Ingest a raw sensor sample through SensorPipelineService",
@@ -271,6 +283,48 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Auction settlement result", objectSchema()),
                                 "400", errorResponse("Invalid auction payload")))
+        ));
+
+        paths.put("/api/v1/auction/stackelberg", pathItem(
+                "post", operation("Algorithms", "settleStackelbergAuction",
+                        "Run stateless Stackelberg posted-price or online dynamic-budget settlement with optional IR/IC audit (ALGO AaaS)",
+                        null, jsonRequestBody(objectSchema(), true),
+                        responses(
+                                "200", jsonResponse("Stackelberg settlement and optional audit result", objectSchema()),
+                                "400", errorResponse("Invalid Stackelberg settlement payload")))
+        ));
+
+        // Geo-DP Privacy & Game-Theoretic Incentive endpoints
+        Map<String, Object> privacyConfigItem = new LinkedHashMap<>();
+        privacyConfigItem.put("get", operation("Privacy & Incentives", "getPrivacyConfig",
+                "Get current Geo-Indistinguishability (Geo-DP) location privacy configuration and participant overlays",
+                null, null,
+                responses("200", jsonResponse("Geo-DP privacy configuration and overlays", schemaRef("PrivacyConfigResponse")))));
+        privacyConfigItem.put("put", operation("Privacy & Incentives", "updatePrivacyConfig",
+                "Update Geo-DP location privacy toggle, epsilon, and deterministic seed",
+                null, jsonRequestBody(schemaRef("PrivacyConfigRequest"), false),
+                responses(
+                        "200", jsonResponse("Updated Geo-DP privacy configuration and overlays", schemaRef("PrivacyConfigResponse")),
+                        "400", errorResponse("Invalid epsilon or privacy parameters"))));
+        paths.put("/api/v1/privacy/config", privacyConfigItem);
+
+        paths.put("/api/v1/privacy/tradeoff", pathItem(
+                "post", operation("Privacy & Incentives", "evaluatePrivacyTradeoff",
+                        "Evaluate Geo-DP privacy-utility tradeoff curve across epsilon values and render SVG chart",
+                        null, jsonRequestBody(schemaRef("PrivacyTradeoffRequest"), false),
+                        responses(
+                                "200", jsonResponse("Privacy-utility tradeoff points and SVG chart", schemaRef("PrivacyTradeoffResponse")),
+                                "400", errorResponse("Invalid epsilons, algorithm, or preset")))
+        ));
+
+        paths.put("/api/v1/incentives/evaluate", pathItem(
+                "post", operation("Privacy & Incentives", "evaluateIncentives",
+                        "Audit StackelbergIncentive, PrivacyTruthfulAuction, and FirstPriceBaseline for IR and DSIC truthfulness",
+                        null, jsonRequestBody(schemaRef("IncentiveEvaluateRequest"), false),
+                        responses(
+                                "200", jsonResponse("Incentive mechanism comparison summaries and SVG chart", schemaRef("IncentiveEvaluateResponse")),
+                                "400", errorResponse("Invalid budget or bidder parameters"),
+                                "404", errorResponse("Referenced task not found")))
         ));
 
         // Hybrid simulation endpoints
@@ -383,7 +437,8 @@ final class OpenApiSpecBuilder {
                 prop("storageType", "string"),
                 prop("storageDir", "string"),
                 prop("sseSubscribers", "integer"),
-                prop("uptimeMillis", "integer")
+                prop("uptimeMillis", "integer"),
+                prop("nodeTypeCounts", "object")
         ));
         schemas.put("SystemSnapshotResponse", objectWithProps(
                 propRef("health", "SystemHealthResponse"),
@@ -413,7 +468,13 @@ final class OpenApiSpecBuilder {
                 prop("qualityReport", "object"),
                 prop("rewardAllocations", "object"),
                 prop("trueValue", "number"),
-                prop("createdAt", "integer")
+                prop("createdAt", "integer"),
+                propArray("allowedNodeTypes", "string"),
+                prop("minBatteryLevel", "number"),
+                prop("minSpeed", "number"),
+                prop("minSensingRadius", "number"),
+                prop("minPayloadCapacity", "number"),
+                prop("requiredRange", "number")
         ));
         schemas.put("CreateTaskRequest", objectWithProps(
                 prop("title", "string"),
@@ -428,11 +489,18 @@ final class OpenApiSpecBuilder {
                 prop("rewardPool", "number"),
                 propArray("dependencyTaskIds", "string"),
                 prop("minSubmissions", "integer"),
-                prop("trueValue", "number")
+                prop("trueValue", "number"),
+                propArray("allowedNodeTypes", "string"),
+                prop("minBatteryLevel", "number"),
+                prop("minSpeed", "number"),
+                prop("minSensingRadius", "number"),
+                prop("minPayloadCapacity", "number"),
+                prop("requiredRange", "number")
         ));
         schemas.put("DispatchRequest", objectWithProps(
                 propArray("taskIds", "string"),
-                prop("algorithm", "string")
+                prop("algorithm", "string"),
+                prop("privacyEpsilon", "number")
         ));
         schemas.put("DispatchResponse", objectWithProps(
                 prop("algorithm", "string"),
@@ -441,7 +509,10 @@ final class OpenApiSpecBuilder {
                 prop("totalTravelDistance", "number"),
                 prop("totalEstimatedCost", "number"),
                 propArray("edges", "object"),
-                prop("auctionPayments", "object")
+                prop("auctionPayments", "object"),
+                prop("meanPerturbationDistance", "number"),
+                prop("travelOverheadRatio", "number"),
+                propRef("incentiveSummary", "IncentiveMechanismSummary")
         ));
         schemas.put("EvaluateTaskRequest", objectWithProps(
                 prop("method", "string")
@@ -482,7 +553,17 @@ final class OpenApiSpecBuilder {
                 prop("trusted", "boolean"),
                 prop("totalRewards", "number"),
                 propArray("assignedTaskIds", "string"),
-                prop("lastActiveAt", "integer")
+                prop("lastActiveAt", "integer"),
+                prop("nodeType", "string"),
+                prop("batteryLevel", "number"),
+                prop("maxRange", "number"),
+                prop("speed", "number"),
+                prop("sensingRadius", "number"),
+                prop("energyPerDistance", "number"),
+                prop("payloadCapacity", "number"),
+                prop("perturbedX", "number"),
+                prop("perturbedY", "number"),
+                prop("perturbationDistance", "number")
         ));
         schemas.put("RegisterParticipantRequest", objectWithProps(
                 prop("id", "string"),
@@ -493,7 +574,14 @@ final class OpenApiSpecBuilder {
                 prop("reliability", "number"),
                 prop("bidCost", "number"),
                 prop("kind", "string"),
-                prop("malicious", "boolean")
+                prop("malicious", "boolean"),
+                prop("nodeType", "string"),
+                prop("batteryLevel", "number"),
+                prop("maxRange", "number"),
+                prop("speed", "number"),
+                prop("sensingRadius", "number"),
+                prop("energyPerDistance", "number"),
+                prop("payloadCapacity", "number")
         ));
         schemas.put("UpdateParticipantRequest", objectWithProps(
                 prop("name", "string"),
@@ -502,7 +590,17 @@ final class OpenApiSpecBuilder {
                 prop("status", "string"),
                 propArray("skills", "string"),
                 prop("reliability", "number"),
-                prop("bidCost", "number")
+                prop("bidCost", "number"),
+                prop("nodeType", "string"),
+                prop("batteryLevel", "number"),
+                prop("maxRange", "number"),
+                prop("speed", "number"),
+                prop("sensingRadius", "number"),
+                prop("energyPerDistance", "number"),
+                prop("payloadCapacity", "number")
+        ));
+        schemas.put("RechargeParticipantRequest", objectWithProps(
+                prop("targetBattery", "number")
         ));
         schemas.put("WorkerAssignmentsResponse", objectWithProps(
                 propRef("participant", "LiveParticipantView"),
@@ -553,7 +651,8 @@ final class OpenApiSpecBuilder {
                 prop("seed", "integer"),
                 prop("maliciousRatio", "number"),
                 prop("minReliability", "number"),
-                prop("maxReliability", "number")
+                prop("maxReliability", "number"),
+                prop("nodeType", "string")
         ));
         schemas.put("HybridStepRequest", objectWithProps(
                 prop("seed", "integer"),
@@ -660,6 +759,83 @@ final class OpenApiSpecBuilder {
                 prop("memoHits", "integer"),
                 prop("toolUsed", "string"),
                 prop("actionResult", "object")
+        ));
+        schemas.put("PrivacyConfigRequest", objectWithProps(
+                prop("enabled", "boolean"),
+                prop("epsilon", "number"),
+                prop("seed", "integer")
+        ));
+        schemas.put("ParticipantPrivacyOverlay", objectWithProps(
+                prop("participantId", "string"),
+                prop("displayName", "string"),
+                prop("nodeType", "string"),
+                prop("trueX", "number"),
+                prop("trueY", "number"),
+                prop("perturbedX", "number"),
+                prop("perturbedY", "number"),
+                prop("perturbationDistance", "number")
+        ));
+        schemas.put("PrivacyConfigResponse", objectWithProps(
+                prop("enabled", "boolean"),
+                prop("epsilon", "number"),
+                prop("seed", "integer"),
+                prop("expectedPerturbationDistance", "number"),
+                prop("meanPerturbationDistance", "number"),
+                prop("maxPerturbationDistance", "number"),
+                propArrayRef("overlays", "ParticipantPrivacyOverlay")
+        ));
+        schemas.put("PrivacyTradeoffRequest", objectWithProps(
+                propArray("epsilons", "number"),
+                prop("algorithm", "string"),
+                prop("preset", "string"),
+                prop("seed", "integer"),
+                prop("seedsPerPoint", "integer")
+        ));
+        schemas.put("PrivacyTradeoffPoint", objectWithProps(
+                prop("epsilon", "number"),
+                prop("theoreticalMeanPerturbation", "number"),
+                prop("meanPerturbationDistance", "number"),
+                prop("completionRate", "number"),
+                prop("totalTravelDistance", "number"),
+                prop("travelOverheadRatio", "number")
+        ));
+        schemas.put("PrivacyTradeoffResponse", objectWithProps(
+                prop("algorithm", "string"),
+                prop("preset", "string"),
+                prop("seed", "integer"),
+                prop("seedsPerPoint", "integer"),
+                propArrayRef("points", "PrivacyTradeoffPoint"),
+                prop("svg", "string")
+        ));
+        schemas.put("IncentiveEvaluateRequest", objectWithProps(
+                prop("budgetLimit", "number"),
+                prop("taskId", "string"),
+                prop("useCurrentParticipants", "boolean"),
+                prop("seed", "integer"),
+                prop("participantCount", "integer")
+        ));
+        schemas.put("IncentiveMechanismSummary", objectWithProps(
+                prop("mechanismName", "string"),
+                prop("winnerCount", "integer"),
+                prop("totalPayment", "number"),
+                prop("totalValue", "number"),
+                prop("budgetUtilization", "number"),
+                prop("budgetFeasible", "boolean"),
+                prop("platformUtility", "number"),
+                prop("totalWorkerUtility", "number"),
+                prop("avgWorkerUtility", "number"),
+                prop("irSatisfactionRate", "number"),
+                prop("maxTruthfulnessRegret", "number"),
+                prop("avgTruthfulnessRegret", "number"),
+                prop("truthfulnessPassRate", "number"),
+                prop("incentiveCompatible", "boolean")
+        ));
+        schemas.put("IncentiveEvaluateResponse", objectWithProps(
+                prop("budgetLimit", "number"),
+                prop("bidderCount", "integer"),
+                prop("source", "string"),
+                propArrayRef("mechanisms", "IncentiveMechanismSummary"),
+                prop("svg", "string")
         ));
 
         Map<String, Object> components = new LinkedHashMap<>();

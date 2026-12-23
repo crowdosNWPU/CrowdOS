@@ -34,6 +34,9 @@ public class DispatchResponse {
     private double totalEstimatedCost;
     private List<AssignmentEdge> edges = new ArrayList<>();
     private Map<String, Double> auctionPayments = new LinkedHashMap<>();
+    private Double meanPerturbationDistance;
+    private Double travelOverheadRatio;
+    private IncentiveMechanismSummary incentiveSummary;
 
     public DispatchResponse() {
     }
@@ -96,5 +99,29 @@ public class DispatchResponse {
         this.auctionPayments = auctionPayments == null
                 ? new LinkedHashMap<String, Double>()
                 : new LinkedHashMap<>(auctionPayments);
+    }
+
+    public Double getMeanPerturbationDistance() {
+        return meanPerturbationDistance;
+    }
+
+    public void setMeanPerturbationDistance(Double meanPerturbationDistance) {
+        this.meanPerturbationDistance = meanPerturbationDistance;
+    }
+
+    public Double getTravelOverheadRatio() {
+        return travelOverheadRatio;
+    }
+
+    public void setTravelOverheadRatio(Double travelOverheadRatio) {
+        this.travelOverheadRatio = travelOverheadRatio;
+    }
+
+    public IncentiveMechanismSummary getIncentiveSummary() {
+        return incentiveSummary;
+    }
+
+    public void setIncentiveSummary(IncentiveMechanismSummary incentiveSummary) {
+        this.incentiveSummary = incentiveSummary;
     }
 }

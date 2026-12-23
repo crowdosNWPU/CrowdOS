@@ -14,6 +14,7 @@
  */
 package cn.crowdos.server.service;
 
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
@@ -31,6 +32,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -118,6 +120,12 @@ public class HybridCrowdServiceImpl implements HybridCrowdService {
             return Collections.emptyList();
         }
 
+        String rawNodeType = req.getNodeType();
+        boolean mixedNodeTypes = rawNodeType != null && "MIXED".equalsIgnoreCase(rawNodeType.trim());
+        NodeType fixedNodeType = (rawNodeType == null || rawNodeType.trim().isEmpty() || mixedNodeTypes)
+                ? NodeType.HUMAN
+                : NodeType.fromString(rawNodeType.trim());
+
         long seed = req.getSeed() != null
                 ? req.getSeed().longValue()
                 : (42L + spawnBatchCounter.incrementAndGet() * 1009L);
@@ -150,12 +158,14 @@ public class HybridCrowdServiceImpl implements HybridCrowdService {
             double rel = LiveCrowdServiceImpl.round4(minRel + rng.nextDouble() * (maxRel - minRel));
             double bid = LiveCrowdServiceImpl.round4(5.0 + rng.nextDouble() * 20.0);
             boolean malicious = maliciousIndices.contains(Integer.valueOf(i));
+            NodeType assignedNodeType = mixedNodeTypes ? resolveMixedNodeType(i) : fixedNodeType;
 
             workerReq.setX(Double.valueOf(x));
             workerReq.setY(Double.valueOf(y));
             workerReq.setReliability(Double.valueOf(rel));
             workerReq.setBidCost(Double.valueOf(bid));
             workerReq.setKind("VIRTUAL");
+            workerReq.setNodeType(assignedNodeType.name());
             workerReq.setMalicious(Boolean.valueOf(malicious));
             workerReq.setSkills(sampleSkills(rng, 2, 4));
             batch.add(workerReq);
@@ -195,6 +205,17 @@ public class HybridCrowdServiceImpl implements HybridCrowdService {
         spawnBatchCounter.set(0L);
         liveCrowdService.resetStepNumber();
         return liveCrowdService.resetAll();
+    }
+
+    private static NodeType resolveMixedNodeType(int index) {
+        int mod = Math.floorMod(index, 4);
+        if (mod == 2) {
+            return NodeType.UAV;
+        }
+        if (mod == 3) {
+            return NodeType.VEHICLE;
+        }
+        return NodeType.HUMAN;
     }
 
     private static List<String> sampleSkills(Random rng, int minSkills, int maxSkills) {

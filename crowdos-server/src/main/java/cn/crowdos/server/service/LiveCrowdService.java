@@ -26,10 +26,17 @@ import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.IncentiveEvaluateRequest;
+import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
+import cn.crowdos.server.model.PrivacyConfigRequest;
+import cn.crowdos.server.model.PrivacyConfigResponse;
+import cn.crowdos.server.model.PrivacyTradeoffRequest;
+import cn.crowdos.server.model.PrivacyTradeoffResponse;
+import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
@@ -240,6 +247,49 @@ public interface LiveCrowdService {
      * @return sweep report and multi-format publication exports
      */
     ParameterSweepResponse runParameterSweep(ParameterSweepRequest request);
+
+    /**
+     * Recharges a participant's battery to the requested target level (clamped to {@code [0, 100]},
+     * defaulting to {@code 100.0}), persists state, and publishes {@code PARTICIPANT_RECHARGED}.
+     *
+     * @param participantId participant identifier
+     * @param request       optional recharge request
+     * @return updated participant view
+     */
+    LiveParticipantView rechargeParticipant(String participantId, RechargeParticipantRequest request);
+
+    /**
+     * Returns current Geo-Indistinguishability (Geo-DP) privacy configuration and per-participant overlays.
+     *
+     * @return privacy configuration response
+     */
+    PrivacyConfigResponse getPrivacyConfig();
+
+    /**
+     * Updates live Geo-DP privacy settings, persists state, and publishes {@code PRIVACY_CONFIG_UPDATED}.
+     *
+     * @param request privacy config update parameters
+     * @return updated privacy configuration response with refreshed overlays
+     */
+    PrivacyConfigResponse updatePrivacyConfig(PrivacyConfigRequest request);
+
+    /**
+     * Evaluates the Geo-DP privacy-utility tradeoff curve across privacy budgets {@code epsilons}
+     * and renders a standalone XML SVG chart.
+     *
+     * @param request tradeoff evaluation configuration
+     * @return privacy-utility tradeoff points and SVG chart
+     */
+    PrivacyTradeoffResponse evaluatePrivacyTradeoff(PrivacyTradeoffRequest request);
+
+    /**
+     * Evaluates and compares {@code StackelbergIncentive}, {@code PrivacyTruthfulAuction},
+     * and {@code FirstPriceBaseline} on live or synthetic bidders, auditing IR and DSIC truthfulness.
+     *
+     * @param request incentive evaluation parameters
+     * @return incentive comparison summaries and SVG chart
+     */
+    IncentiveEvaluateResponse evaluateIncentives(IncentiveEvaluateRequest request);
 
     /**
      * Converts the current live canvas (tasks and participants) into a {@link ScenarioSpec}

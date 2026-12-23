@@ -84,7 +84,7 @@ class CrowdOSServerConfigTest {
             assertNotNull(agentService);
 
             assertEquals("UP", liveService.getHealth().getStatus());
-            assertEquals(11, liveService.getHealth().getRegisteredAlgorithmCount());
+            assertEquals(13, liveService.getHealth().getRegisteredAlgorithmCount());
         } finally {
             context.close();
         }
@@ -149,6 +149,6 @@ class CrowdOSServerConfigTest {
             }
         });
         assertNotNull(runner);
-        assertEquals(11, runner.discoverAlgorithms().size());
+        assertEquals(13, runner.discoverAlgorithms().size());
     }
 }

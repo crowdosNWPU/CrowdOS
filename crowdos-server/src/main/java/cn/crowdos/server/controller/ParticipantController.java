@@ -17,6 +17,7 @@ package cn.crowdos.server.controller;
 import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorSummary;
 import cn.crowdos.server.model.LiveParticipantView;
+import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.UpdateParticipantRequest;
@@ -101,6 +102,21 @@ public class ParticipantController {
             throw new IllegalArgumentException("Participant update request body must not be null");
         }
         return liveCrowdService.updateParticipant(id, request);
+    }
+
+    /**
+     * Recharges a participant's battery level (defaulting to {@code 100.0}, clamped to {@code [0, 100]}).
+     *
+     * @param id      participant identifier
+     * @param request optional recharge request payload
+     * @return updated participant view
+     */
+    @PostMapping("/participants/{id}/recharge")
+    public LiveParticipantView rechargeParticipant(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) RechargeParticipantRequest request) {
+        RechargeParticipantRequest effective = (request != null) ? request : new RechargeParticipantRequest();
+        return liveCrowdService.rechargeParticipant(id, effective);
     }
 
     /**

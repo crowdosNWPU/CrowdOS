@@ -40,6 +40,16 @@ public class LiveParticipantView {
     private double totalRewards;
     private List<String> assignedTaskIds = new ArrayList<>();
     private long lastActiveAt;
+    private String nodeType = "HUMAN";
+    private double batteryLevel = 100.0;
+    private double maxRange = 60.0;
+    private double speed = 15.0;
+    private double sensingRadius = 12.0;
+    private double energyPerDistance = 0.20;
+    private double payloadCapacity = 2.0;
+    private Double perturbedX;
+    private Double perturbedY;
+    private Double perturbationDistance;
 
     public LiveParticipantView() {
     }
@@ -166,5 +176,85 @@ public class LiveParticipantView {
 
     public void setLastActiveAt(long lastActiveAt) {
         this.lastActiveAt = lastActiveAt;
+    }
+
+    public String getNodeType() {
+        return nodeType;
+    }
+
+    public void setNodeType(String nodeType) {
+        this.nodeType = (nodeType == null || nodeType.trim().isEmpty()) ? "HUMAN" : nodeType.trim();
+    }
+
+    public double getBatteryLevel() {
+        return batteryLevel;
+    }
+
+    public void setBatteryLevel(double batteryLevel) {
+        this.batteryLevel = batteryLevel;
+    }
+
+    public double getMaxRange() {
+        return maxRange;
+    }
+
+    public void setMaxRange(double maxRange) {
+        this.maxRange = maxRange;
+    }
+
+    public double getSpeed() {
+        return speed;
+    }
+
+    public void setSpeed(double speed) {
+        this.speed = speed;
+    }
+
+    public double getSensingRadius() {
+        return sensingRadius;
+    }
+
+    public void setSensingRadius(double sensingRadius) {
+        this.sensingRadius = sensingRadius;
+    }
+
+    public double getEnergyPerDistance() {
+        return energyPerDistance;
+    }
+
+    public void setEnergyPerDistance(double energyPerDistance) {
+        this.energyPerDistance = energyPerDistance;
+    }
+
+    public double getPayloadCapacity() {
+        return payloadCapacity;
+    }
+
+    public void setPayloadCapacity(double payloadCapacity) {
+        this.payloadCapacity = payloadCapacity;
+    }
+
+    public Double getPerturbedX() {
+        return perturbedX;
+    }
+
+    public void setPerturbedX(Double perturbedX) {
+        this.perturbedX = perturbedX;
+    }
+
+    public Double getPerturbedY() {
+        return perturbedY;
+    }
+
+    public void setPerturbedY(Double perturbedY) {
+        this.perturbedY = perturbedY;
+    }
+
+    public Double getPerturbationDistance() {
+        return perturbationDistance;
+    }
+
+    public void setPerturbationDistance(Double perturbationDistance) {
+        this.perturbationDistance = perturbationDistance;
     }
 }

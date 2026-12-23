@@ -16,7 +16,10 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.aaas.algorithms.AlgorithmSupport;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionFactory;
+import cn.crowdos.aaas.algorithms.StackelbergIncentiveFactory;
 import cn.crowdos.aaas.algorithms.TruthfulAuctionMechanism;
+import cn.crowdos.aaas.algorithms.incentive.IncentiveEvaluator;
+import cn.crowdos.aaas.algorithms.incentive.StackelbergIncentiveMechanism;
 import cn.crowdos.aaas.registry.AlgorithmCatalog;
 import cn.crowdos.dataservice.feedback.QualityFeedbackService;
 import cn.crowdos.dataservice.quality.QualityEvaluatorRegistry;
@@ -31,6 +34,10 @@ import cn.crowdos.kernel.Incentive.CredibilityBasedIncentive;
 import cn.crowdos.kernel.Incentive.CredibilityBasedIncentiveImpl;
 import cn.crowdos.kernel.algorithms.AlgoFactory;
 import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
+import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
+import cn.crowdos.kernel.constraint.PrivacyLocationConstraint;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.Task;
 import cn.crowdos.kernel.resource.TaskSubmission;
@@ -51,11 +58,21 @@ import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.IncentiveEvaluateRequest;
+import cn.crowdos.server.model.IncentiveEvaluateResponse;
+import cn.crowdos.server.model.IncentiveMechanismSummary;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
+import cn.crowdos.server.model.ParticipantPrivacyOverlay;
+import cn.crowdos.server.model.PrivacyConfigRequest;
+import cn.crowdos.server.model.PrivacyConfigResponse;
+import cn.crowdos.server.model.PrivacyTradeoffPoint;
+import cn.crowdos.server.model.PrivacyTradeoffRequest;
+import cn.crowdos.server.model.PrivacyTradeoffResponse;
+import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
@@ -73,6 +90,7 @@ import cn.crowdos.simsys.dataset.DatasetImportOptions;
 import cn.crowdos.simsys.dataset.DatasetRegistry;
 import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.engine.SimulationConfig;
+import cn.crowdos.simsys.engine.SimulationEngine;
 import cn.crowdos.simsys.engine.SimulationResult;
 import cn.crowdos.simsys.experiment.AggregatedAlgorithmMetrics;
 import cn.crowdos.simsys.experiment.AggregatedBenchmarkReport;
@@ -109,6 +127,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -129,6 +148,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public static final int CREDIBILITY_OUTLIER_DELTA = -10;
 
     private static final int MAX_SEED_COUNT = 10;
+    private static final List<Double> DEFAULT_PRIVACY_EPSILONS = Collections.unmodifiableList(Arrays.asList(
+            Double.valueOf(0.1),
+            Double.valueOf(0.25),
+            Double.valueOf(0.5),
+            Double.valueOf(1.0),
+            Double.valueOf(2.0),
+            Double.valueOf(5.0)
+    ));
     private static final List<String> DEFAULT_SWEEP_ALGORITHMS = Collections.unmodifiableList(Arrays.asList(
             "T_Most",
             "STCorrelatedMTA",
@@ -170,6 +197,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private long taskSequence = 0L;
     private long participantSequence = 0L;
     private int stepNumber = 0;
+    private boolean privacyEnabled = false;
+    private double privacyEpsilon = 0.5;
+    private long privacySeed = 42L;
+    private final IncentiveEvaluator incentiveEvaluator = new IncentiveEvaluator();
 
     @Autowired
     public LiveCrowdServiceImpl(
@@ -347,7 +378,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     predecessors,
                     minSubmissions,
                     request.getTrueValue(),
-                    System.currentTimeMillis()
+                    System.currentTimeMillis(),
+                    request.getAllowedNodeTypes(),
+                    request.getMinBatteryLevel(),
+                    request.getMinSpeed(),
+                    request.getMinSensingRadius(),
+                    request.getMinPayloadCapacity(),
+                    request.getRequiredRange()
             );
 
             tasksById.put(taskId, task);
@@ -540,8 +577,22 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             return response;
         }
 
+        if (request != null && request.getPrivacyEpsilon() != null) {
+            double reqEps = request.getPrivacyEpsilon().doubleValue();
+            if (!Double.isFinite(reqEps) || reqEps <= 0.0) {
+                throw new IllegalArgumentException("privacyEpsilon must be finite and > 0, got: " + reqEps);
+            }
+        }
+        boolean usePrivacy = privacyEnabled || (request != null && request.getPrivacyEpsilon() != null);
+        double effectiveEpsilon = (request != null && request.getPrivacyEpsilon() != null)
+                ? request.getPrivacyEpsilon().doubleValue()
+                : privacyEpsilon;
+
         List<List<Participant>> scheme;
         Map<String, Map<String, Double>> auctionPaymentsByTask = new LinkedHashMap<>();
+        double baselineTrueDistance = 0.0;
+        double meanPerturbationDistance = 0.0;
+        IncentiveMechanismSummary incentiveSummary = null;
 
         if (temporarySwitch) {
             kernel.algoSelect(dispatchAlgo);
@@ -551,19 +602,147 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             AlgoFactory factory = getAlgoFactoryLocked(dispatchAlgo);
             boolean isAuctionAlgo = (factory instanceof PrivacyTruthfulAuctionFactory)
                     || "PrivacyTruthfulAuction".equalsIgnoreCase(dispatchAlgo);
+            boolean isStackelbergAlgo = (factory instanceof StackelbergIncentiveFactory)
+                    || "StackelbergIncentive".equalsIgnoreCase(dispatchAlgo);
+            boolean isIncentiveAlgo = isAuctionAlgo || isStackelbergAlgo;
 
-            List<Participant> availableSnapshot = isAuctionAlgo
-                    ? AlgorithmSupport.getAvailableParticipants(kernel.getSystemResourceCollection())
-                    : Collections.<Participant>emptyList();
+            if (usePrivacy) {
+                List<List<Participant>> baselineScheme = kernel.getTaskAssignmentScheme(kernelTasks);
+                baselineTrueDistance = computeTrueSchemeDistanceLocked(targetTasks, baselineScheme);
+            }
 
-            scheme = kernel.getTaskAssignmentScheme(kernelTasks);
+            Map<String, Coordinate> savedTrueCoordinates = new LinkedHashMap<>();
+            if (usePrivacy) {
+                double sumPert = 0.0;
+                int pertCount = 0;
+                for (LiveParticipant lp : participantsById.values()) {
+                    Coordinate trueCoord = lp.getLocation();
+                    savedTrueCoordinates.put(lp.getId(), trueCoord);
+                    Coordinate perturbed = computePerturbedCoordinate(
+                            trueCoord, lp.getId(), effectiveEpsilon, privacySeed
+                    );
+                    sumPert += trueCoord.distanceTo(perturbed);
+                    pertCount++;
+                    lp.setLocationInternal(perturbed);
+                }
+                meanPerturbationDistance = pertCount > 0 ? (sumPert / pertCount) : 0.0;
+            }
 
-            if (isAuctionAlgo && factory instanceof PrivacyTruthfulAuctionFactory) {
-                PrivacyTruthfulAuctionFactory auctionFactory = (PrivacyTruthfulAuctionFactory) factory;
-                for (LiveTask task : targetTasks) {
-                    TruthfulAuctionMechanism.AuctionResult auctionResult = auctionFactory.settleTask(task);
-                    Map<String, Double> perTaskPayments = mapAuctionPayments(auctionResult, availableSnapshot);
-                    auctionPaymentsByTask.put(task.getId(), perTaskPayments);
+            try {
+                List<Participant> availableSnapshot = isIncentiveAlgo
+                        ? AlgorithmSupport.getAvailableParticipants(kernel.getSystemResourceCollection())
+                        : Collections.<Participant>emptyList();
+
+                scheme = kernel.getTaskAssignmentScheme(kernelTasks);
+
+                if (isAuctionAlgo && factory instanceof PrivacyTruthfulAuctionFactory) {
+                    PrivacyTruthfulAuctionFactory auctionFactory = (PrivacyTruthfulAuctionFactory) factory;
+                    int totalWinners = 0;
+                    double sumPay = 0.0;
+                    double sumVal = 0.0;
+                    double sumWorkerUtil = 0.0;
+                    double sumBudget = 0.0;
+                    int finiteBudgetTasks = 0;
+                    int irSatisfied = 0;
+                    boolean budgetFeasible = true;
+                    for (LiveTask task : targetTasks) {
+                        TruthfulAuctionMechanism.AuctionResult auctionResult = auctionFactory.settleTask(task);
+                        Map<String, Double> perTaskPayments = mapAuctionPayments(auctionResult, availableSnapshot);
+                        auctionPaymentsByTask.put(task.getId(), perTaskPayments);
+                        if (auctionResult != null) {
+                            totalWinners += auctionResult.getWinners().size();
+                            sumPay += auctionResult.getTotalPayment();
+                            sumVal += auctionResult.getTotalValue();
+                            for (TruthfulAuctionMechanism.WinnerSettlement ws : auctionResult.getWinners()) {
+                                sumWorkerUtil += Math.max(0.0, ws.getPayment() - ws.getReportedBid());
+                                if (ws.getPayment() + 1e-9 >= ws.getReportedBid()) {
+                                    irSatisfied++;
+                                }
+                            }
+                            if (task.getMaxBudget() != null && Double.isFinite(task.getMaxBudget().doubleValue())
+                                    && task.getMaxBudget().doubleValue() > 0.0) {
+                                sumBudget += task.getMaxBudget().doubleValue();
+                                finiteBudgetTasks++;
+                                if (auctionResult.getTotalPayment() > task.getMaxBudget().doubleValue() + 1e-6) {
+                                    budgetFeasible = false;
+                                }
+                            }
+                        }
+                    }
+                    incentiveSummary = buildAuctionIncentiveSummary(
+                            "PrivacyTruthfulAuction",
+                            totalWinners,
+                            sumPay,
+                            sumVal,
+                            sumWorkerUtil,
+                            finiteBudgetTasks > 0 ? sumBudget : Double.POSITIVE_INFINITY,
+                            budgetFeasible,
+                            totalWinners == 0 ? 1.0 : ((double) irSatisfied / totalWinners)
+                    );
+                } else if (isStackelbergAlgo && factory instanceof StackelbergIncentiveFactory) {
+                    StackelbergIncentiveFactory stackelbergFactory = (StackelbergIncentiveFactory) factory;
+                    int totalWinners = 0;
+                    double sumPay = 0.0;
+                    double sumVal = 0.0;
+                    double sumPlatformUtil = 0.0;
+                    double sumWorkerUtil = 0.0;
+                    double sumBudget = 0.0;
+                    int finiteBudgetTasks = 0;
+                    int irSatisfied = 0;
+                    boolean budgetFeasible = true;
+                    for (LiveTask task : targetTasks) {
+                        StackelbergIncentiveMechanism.SettlementResult settleResult =
+                                stackelbergFactory.settleTask(task);
+                        Map<String, Double> perTaskPayments =
+                                mapStackelbergPayments(settleResult, availableSnapshot);
+                        auctionPaymentsByTask.put(task.getId(), perTaskPayments);
+                        if (settleResult != null) {
+                            totalWinners += settleResult.getWinnerCount();
+                            sumPay += settleResult.getTotalPayment();
+                            sumVal += settleResult.getTotalValue();
+                            sumPlatformUtil += settleResult.getPlatformUtility();
+                            sumWorkerUtil += settleResult.getTotalWorkerUtility();
+                            if (!settleResult.isBudgetFeasible()) {
+                                budgetFeasible = false;
+                            }
+                            for (StackelbergIncentiveMechanism.WinnerSettlement ws : settleResult.getWinners()) {
+                                if (ws.getPayment() + 1e-9 >= ws.getTrueCost()) {
+                                    irSatisfied++;
+                                }
+                            }
+                            if (Double.isFinite(settleResult.getBudgetLimit())
+                                    && settleResult.getBudgetLimit() > 0.0) {
+                                sumBudget += settleResult.getBudgetLimit();
+                                finiteBudgetTasks++;
+                            }
+                        }
+                    }
+                    IncentiveMechanismSummary summary = new IncentiveMechanismSummary();
+                    summary.setMechanismName("StackelbergIncentive");
+                    summary.setWinnerCount(totalWinners);
+                    summary.setTotalPayment(round4(sumPay));
+                    summary.setTotalValue(round4(sumVal));
+                    summary.setBudgetUtilization(finiteBudgetTasks > 0 && sumBudget > 0.0
+                            ? round4(sumPay / sumBudget) : 0.0);
+                    summary.setBudgetFeasible(budgetFeasible);
+                    summary.setPlatformUtility(round4(sumPlatformUtil));
+                    summary.setTotalWorkerUtility(round4(sumWorkerUtil));
+                    summary.setAvgWorkerUtility(totalWinners > 0 ? round4(sumWorkerUtil / totalWinners) : 0.0);
+                    summary.setIrSatisfactionRate(totalWinners > 0 ? round4((double) irSatisfied / totalWinners) : 1.0);
+                    summary.setMaxTruthfulnessRegret(0.0);
+                    summary.setAvgTruthfulnessRegret(0.0);
+                    summary.setTruthfulnessPassRate(1.0);
+                    summary.setIncentiveCompatible(true);
+                    incentiveSummary = summary;
+                }
+            } finally {
+                if (!savedTrueCoordinates.isEmpty()) {
+                    for (Map.Entry<String, Coordinate> entry : savedTrueCoordinates.entrySet()) {
+                        LiveParticipant lp = participantsById.get(entry.getKey());
+                        if (lp != null) {
+                            lp.setLocationInternal(entry.getValue());
+                        }
+                    }
                 }
             }
         } finally {
@@ -671,6 +850,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         response.setTotalEstimatedCost(round4(totalCost));
         response.setEdges(newEdges);
         response.setAuctionPayments(cumulativeAuctionPayments);
+        if (usePrivacy) {
+            response.setMeanPerturbationDistance(Double.valueOf(round4(meanPerturbationDistance)));
+            double overhead = (baselineTrueDistance <= 1e-6 && totalDistance <= 1e-6)
+                    ? 0.0
+                    : (totalDistance - baselineTrueDistance) / Math.max(baselineTrueDistance, 1e-6);
+            response.setTravelOverheadRatio(Double.valueOf(round4(overhead)));
+        }
+        response.setIncentiveSummary(incentiveSummary);
 
         persistLocked();
 
@@ -850,7 +1037,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         try {
             List<LiveParticipantView> result = new ArrayList<>(participantsById.size());
             for (LiveParticipant p : participantsById.values()) {
-                result.add(p.toView());
+                result.add(toParticipantViewLocked(p));
             }
             return result;
         } finally {
@@ -862,7 +1049,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public LiveParticipantView getParticipant(String id) {
         lock.readLock().lock();
         try {
-            return requireParticipantLocked(id).toView();
+            return toParticipantViewLocked(requireParticipantLocked(id));
         } finally {
             lock.readLock().unlock();
         }
@@ -897,6 +1084,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             String name = (request.getName() == null || request.getName().trim().isEmpty())
                     ? participantId
                     : request.getName().trim();
+            NodeCapabilityCondition capability = LiveParticipant.resolveCapability(
+                    request.getNodeType(),
+                    request.getBatteryLevel(),
+                    request.getMaxRange(),
+                    request.getSpeed(),
+                    request.getSensingRadius(),
+                    request.getEnergyPerDistance(),
+                    request.getPayloadCapacity()
+            );
 
             int initialCred = LiveParticipant.DEFAULT_INITIAL_CREDIBILITY;
             LiveParticipant participant = new LiveParticipant(
@@ -914,7 +1110,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     initialCred >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD,
                     0.0,
                     Collections.<String>emptyList(),
-                    System.currentTimeMillis()
+                    System.currentTimeMillis(),
+                    capability
             );
 
             participantsById.put(participantId, participant);
@@ -925,13 +1122,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             }
             persistLocked();
 
-            createdView = participant.toView();
+            createdView = toParticipantViewLocked(participant);
 
             if (!isHubSubscribedToKernelBus()) {
                 Map<String, Object> data = new LinkedHashMap<>();
                 data.put("participantId", participantId);
                 data.put("name", name);
                 data.put("kind", kind);
+                data.put("nodeType", participant.getNodeType().name());
                 data.put("x", Double.valueOf(x));
                 data.put("y", Double.valueOf(y));
                 events.add(buildEvent("PARTICIPANT_REGISTERED", "Participant registered: " + name + " (" + kind + ")", data));
@@ -975,14 +1173,46 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             if (request.getBidCost() != null) {
                 participant.updateBidCost(request.getBidCost().doubleValue());
             }
+            if (hasCapabilityUpdate(request)) {
+                NodeCapabilityCondition cur = participant.getNodeCapability();
+                NodeType nextType = (request.getNodeType() != null && !request.getNodeType().trim().isEmpty())
+                        ? NodeType.fromString(request.getNodeType())
+                        : cur.getNodeType();
+                NodeCapabilityCondition base = (nextType != cur.getNodeType())
+                        ? NodeCapabilityCondition.defaultFor(nextType)
+                        : cur;
+                double nextBatt = request.getBatteryLevel() != null
+                        ? request.getBatteryLevel().doubleValue()
+                        : cur.getBatteryLevel();
+                double nextRange = request.getMaxRange() != null
+                        ? request.getMaxRange().doubleValue()
+                        : base.getMaxRange();
+                double nextSpeed = request.getSpeed() != null
+                        ? request.getSpeed().doubleValue()
+                        : base.getSpeed();
+                double nextSensing = request.getSensingRadius() != null
+                        ? request.getSensingRadius().doubleValue()
+                        : base.getSensingRadius();
+                double nextEpd = request.getEnergyPerDistance() != null
+                        ? request.getEnergyPerDistance().doubleValue()
+                        : base.getEnergyPerDistance();
+                double nextPayload = request.getPayloadCapacity() != null
+                        ? request.getPayloadCapacity().doubleValue()
+                        : base.getPayloadCapacity();
+                participant.updateNodeCapability(new NodeCapabilityCondition(
+                        nextType, nextBatt, nextRange, nextSpeed, nextSensing, nextEpd, nextPayload
+                ));
+            }
             participant.touchActive();
             persistLocked();
 
-            updatedView = participant.toView();
+            updatedView = toParticipantViewLocked(participant);
 
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("participantId", participant.getId());
             data.put("status", participant.getStatus().name());
+            data.put("nodeType", participant.getNodeType().name());
+            data.put("batteryLevel", Double.valueOf(round4(participant.getBatteryLevel())));
             data.put("x", Double.valueOf(participant.getX()));
             data.put("y", Double.valueOf(participant.getY()));
             events.add(buildEvent("PARTICIPANT_UPDATED", "Updated participant " + participant.getId(), data));
@@ -1000,7 +1230,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         try {
             LiveParticipant participant = requireParticipantLocked(participantId);
             WorkerAssignmentsResponse response = new WorkerAssignmentsResponse();
-            response.setParticipant(participant.toView());
+            response.setParticipant(toParticipantViewLocked(participant));
 
             List<LiveTaskView> assignedTasks = new ArrayList<>();
             for (String taskId : participant.getAssignedTaskIds()) {
@@ -1428,6 +1658,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         ParameterSweepReport report = sweepRunner.run(sweepConfig);
 
         List<MetricKey> metricsToRender = new ArrayList<>(SWEEP_CHART_METRICS);
+        if (param == SweepParameter.PRIVACY_EPSILON
+                && !metricsToRender.contains(MetricKey.MEAN_PERTURBATION_DISTANCE)) {
+            metricsToRender.add(MetricKey.MEAN_PERTURBATION_DISTANCE);
+        }
         if (!metricsToRender.contains(primaryMetric)) {
             metricsToRender.add(primaryMetric);
         }
@@ -1469,6 +1703,322 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public LiveParticipantView rechargeParticipant(String participantId, RechargeParticipantRequest request) {
+        double rawTarget = (request == null || request.getTargetBattery() == null)
+                ? 100.0
+                : request.getTargetBattery().doubleValue();
+        if (!Double.isFinite(rawTarget)) {
+            throw new IllegalArgumentException("targetBattery must be finite");
+        }
+        double clampedTarget = Math.max(0.0, Math.min(100.0, rawTarget));
+
+        LiveParticipantView updatedView;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveParticipant participant = requireParticipantLocked(participantId);
+            double previousBattery = participant.getBatteryLevel();
+            participant.setBatteryLevel(clampedTarget);
+            participant.touchActive();
+            persistLocked();
+
+            updatedView = toParticipantViewLocked(participant);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("participantId", participant.getId());
+            data.put("name", participant.getName());
+            data.put("nodeType", participant.getNodeType().name());
+            data.put("previousBattery", Double.valueOf(round4(previousBattery)));
+            data.put("batteryLevel", Double.valueOf(round4(participant.getBatteryLevel())));
+            events.add(buildEvent(
+                    "PARTICIPANT_RECHARGED",
+                    "Recharged " + participant.getName() + " (" + participant.getNodeType().name()
+                            + ") battery from " + round4(previousBattery) + "% to "
+                            + round4(participant.getBatteryLevel()) + "%",
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return updatedView;
+    }
+
+    @Override
+    public PrivacyConfigResponse getPrivacyConfig() {
+        lock.readLock().lock();
+        try {
+            return buildPrivacyConfigLocked();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @Override
+    public PrivacyConfigResponse updatePrivacyConfig(PrivacyConfigRequest request) {
+        PrivacyConfigResponse response;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            if (request != null) {
+                if (request.getEpsilon() != null) {
+                    double eps = request.getEpsilon().doubleValue();
+                    if (!Double.isFinite(eps) || eps <= 0.0) {
+                        throw new IllegalArgumentException("epsilon must be finite and > 0, got: " + eps);
+                    }
+                    this.privacyEpsilon = eps;
+                }
+                if (request.getEnabled() != null) {
+                    this.privacyEnabled = request.getEnabled().booleanValue();
+                }
+                if (request.getSeed() != null) {
+                    this.privacySeed = request.getSeed().longValue();
+                }
+            }
+            persistLocked();
+            response = buildPrivacyConfigLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("enabled", Boolean.valueOf(response.isEnabled()));
+            data.put("epsilon", Double.valueOf(response.getEpsilon()));
+            data.put("seed", Long.valueOf(response.getSeed()));
+            data.put("expectedPerturbationDistance", Double.valueOf(response.getExpectedPerturbationDistance()));
+            data.put("meanPerturbationDistance", Double.valueOf(response.getMeanPerturbationDistance()));
+            data.put("maxPerturbationDistance", Double.valueOf(response.getMaxPerturbationDistance()));
+            data.put("overlayCount", Integer.valueOf(response.getOverlays().size()));
+            events.add(buildEvent(
+                    "PRIVACY_CONFIG_UPDATED",
+                    "Geo-DP privacy " + (response.isEnabled() ? "enabled" : "disabled")
+                            + " (epsilon=" + round4(response.getEpsilon())
+                            + ", E[r]=" + round4(response.getExpectedPerturbationDistance()) + ")",
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return response;
+    }
+
+    @Override
+    public PrivacyTradeoffResponse evaluatePrivacyTradeoff(PrivacyTradeoffRequest request) {
+        PrivacyTradeoffRequest req = request != null ? request : new PrivacyTradeoffRequest();
+
+        List<Double> epsilons;
+        if (req.getEpsilons() == null || req.getEpsilons().isEmpty()) {
+            epsilons = new ArrayList<>(DEFAULT_PRIVACY_EPSILONS);
+        } else {
+            epsilons = new ArrayList<>(req.getEpsilons().size());
+            for (Double eps : req.getEpsilons()) {
+                if (eps == null || !Double.isFinite(eps.doubleValue()) || eps.doubleValue() <= 0.0) {
+                    throw new IllegalArgumentException("All epsilons must be finite and > 0, got: " + eps);
+                }
+                epsilons.add(eps);
+            }
+        }
+
+        String requestedAlgo = (req.getAlgorithm() == null || req.getAlgorithm().trim().isEmpty())
+                ? "HeteroCollab"
+                : req.getAlgorithm().trim();
+        String algorithm;
+        lock.readLock().lock();
+        try {
+            algorithm = resolveRegisteredAlgorithmLocked(requestedAlgo);
+        } finally {
+            lock.readLock().unlock();
+        }
+
+        String rawPreset = (req.getPreset() == null || req.getPreset().trim().isEmpty())
+                ? "HETERO_COLLAB"
+                : req.getPreset().trim();
+        long baseSeed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
+        int rawSeedsPerPoint = req.getSeedsPerPoint() != null ? req.getSeedsPerPoint().intValue() : 2;
+        if (rawSeedsPerPoint < 1) {
+            throw new IllegalArgumentException("seedsPerPoint must be >= 1, got: " + rawSeedsPerPoint);
+        }
+        int seedsPerPoint = Math.min(5, rawSeedsPerPoint);
+
+        boolean useDataset = datasetRegistry.hasBuiltInSample(rawPreset);
+        SyntheticScenarioGenerator.Preset parsedPreset = useDataset ? null : parsePreset(rawPreset);
+        String resolvedPresetLabel = useDataset ? rawPreset : parsedPreset.name();
+
+        SimulationEngine engine = new SimulationEngine();
+        SyntheticScenarioGenerator generator = new SyntheticScenarioGenerator();
+
+        List<ScenarioSpec> scenariosBySeed = new ArrayList<>(seedsPerPoint);
+        double sumBaselineDist = 0.0;
+        for (int k = 0; k < seedsPerPoint; k++) {
+            long s = baseSeed + k;
+            ScenarioSpec scenario = useDataset
+                    ? datasetRegistry.loadBuiltInSample(
+                    rawPreset, DatasetImportOptions.builder().seed(s).build())
+                    : generator.generate(parsedPreset, s);
+            scenariosBySeed.add(scenario);
+
+            SimulationConfig baseConfig = SimulationConfig.builder()
+                    .seed(s)
+                    .timeSlots(1)
+                    .enableReliabilitySimulation(true)
+                    .enableNoiseInjection(false)
+                    .build();
+            SimulationResult baseRes = engine.run(scenario, algorithm, baseConfig);
+            sumBaselineDist += Double.isFinite(baseRes.getTotalTravelDistance())
+                    ? baseRes.getTotalTravelDistance() : 0.0;
+        }
+        double avgBaselineDist = sumBaselineDist / (double) seedsPerPoint;
+
+        List<PrivacyTradeoffPoint> points = new ArrayList<>(epsilons.size());
+        for (Double epsBoxed : epsilons) {
+            double eps = epsBoxed.doubleValue();
+            double sumPert = 0.0;
+            double sumComp = 0.0;
+            double sumDist = 0.0;
+
+            for (int k = 0; k < seedsPerPoint; k++) {
+                long s = baseSeed + k;
+                ScenarioSpec scenario = scenariosBySeed.get(k);
+                SimulationConfig cfg = SimulationConfig.builder()
+                        .seed(s)
+                        .timeSlots(1)
+                        .enableReliabilitySimulation(true)
+                        .enableNoiseInjection(false)
+                        .locationPrivacyEpsilon(Double.valueOf(eps))
+                        .build();
+                SimulationResult res = engine.run(scenario, algorithm, cfg);
+                double pert = (res.getMeanPerturbationDistance() != null
+                        && Double.isFinite(res.getMeanPerturbationDistance().doubleValue()))
+                        ? res.getMeanPerturbationDistance().doubleValue()
+                        : PrivacyLocationConstraint.expectedPerturbationDistance(eps);
+                sumPert += pert;
+                sumComp += Double.isFinite(res.getCompletionRate()) ? res.getCompletionRate() : 0.0;
+                sumDist += Double.isFinite(res.getTotalTravelDistance()) ? res.getTotalTravelDistance() : 0.0;
+            }
+
+            double avgPert = sumPert / (double) seedsPerPoint;
+            double avgComp = sumComp / (double) seedsPerPoint;
+            double avgDist = sumDist / (double) seedsPerPoint;
+            double overhead = (avgBaselineDist <= 1e-6 && avgDist <= 1e-6)
+                    ? 0.0
+                    : (avgDist - avgBaselineDist) / Math.max(avgBaselineDist, 1e-6);
+            double theoretical = PrivacyLocationConstraint.expectedPerturbationDistance(eps);
+
+            points.add(new PrivacyTradeoffPoint(
+                    round4(eps),
+                    round4(theoretical),
+                    round4(avgPert),
+                    round4(avgComp),
+                    round4(avgDist),
+                    round4(overhead)
+            ));
+        }
+
+        PrivacyTradeoffResponse response = new PrivacyTradeoffResponse();
+        response.setAlgorithm(algorithm);
+        response.setPreset(resolvedPresetLabel);
+        response.setSeed(baseSeed);
+        response.setSeedsPerPoint(seedsPerPoint);
+        response.setPoints(points);
+        response.setSvg(renderPrivacyTradeoffSvg(algorithm, resolvedPresetLabel, baseSeed, seedsPerPoint, points));
+        return response;
+    }
+
+    @Override
+    public IncentiveEvaluateResponse evaluateIncentives(IncentiveEvaluateRequest request) {
+        IncentiveEvaluateRequest req = request != null ? request : new IncentiveEvaluateRequest();
+
+        double budgetLimit = req.getBudgetLimit() != null ? req.getBudgetLimit().doubleValue() : 60.0;
+        if (!Double.isFinite(budgetLimit) || budgetLimit <= 0.0) {
+            throw new IllegalArgumentException("budgetLimit must be finite and > 0, got: " + budgetLimit);
+        }
+        long seed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
+        int participantCount = req.getParticipantCount() != null ? req.getParticipantCount().intValue() : 12;
+        if (participantCount < 2 || participantCount > 200) {
+            throw new IllegalArgumentException("participantCount must be within [2, 200], got: " + participantCount);
+        }
+        boolean preferLive = req.getUseCurrentParticipants() == null
+                || req.getUseCurrentParticipants().booleanValue();
+
+        List<StackelbergIncentiveMechanism.Bidder> bidders = new ArrayList<>();
+        String source;
+
+        lock.readLock().lock();
+        try {
+            Coordinate refLoc = new Coordinate(50.0, 50.0);
+            if (req.getTaskId() != null && !req.getTaskId().trim().isEmpty()) {
+                LiveTask targetTask = requireTaskLocked(req.getTaskId());
+                refLoc = targetTask.getLocation();
+            } else if (!tasksById.isEmpty()) {
+                double sx = 0.0;
+                double sy = 0.0;
+                for (LiveTask t : tasksById.values()) {
+                    sx += t.getX();
+                    sy += t.getY();
+                }
+                refLoc = new Coordinate(sx / tasksById.size(), sy / tasksById.size());
+            }
+
+            if (preferLive && participantsById.size() >= 2) {
+                for (LiveParticipant p : participantsById.values()) {
+                    double cost = Math.max(1.0, p.getBidCost());
+                    double dist = p.getLocation().distanceTo(refLoc);
+                    double coverageFactor = 1.0 + 0.01 * p.getSensingRadius();
+                    double qualityValue = Math.max(0.1, p.getReliability() * coverageFactor)
+                            / (1.0 + 0.02 * dist);
+                    bidders.add(new StackelbergIncentiveMechanism.Bidder(
+                            p.getId(), cost, cost, round4(qualityValue), p.getReliability()
+                    ));
+                }
+                source = "LIVE_PARTICIPANTS";
+            } else {
+                Random rng = new Random(seed ^ 0x494E43454E54L);
+                for (int i = 0; i < participantCount; i++) {
+                    double cost = round4(4.0 + rng.nextDouble() * 18.0);
+                    double rel = round4(0.65 + rng.nextDouble() * 0.33);
+                    double qualityValue = round4(0.4 + rng.nextDouble() * 1.4);
+                    bidders.add(new StackelbergIncentiveMechanism.Bidder(
+                            "B-" + (i + 1), cost, cost, qualityValue, rel
+                    ));
+                }
+                source = "SYNTHETIC_POOL";
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+
+        List<IncentiveEvaluator.IncentiveEvaluationReport> reports =
+                incentiveEvaluator.compareAllMechanisms(bidders, budgetLimit);
+        List<IncentiveMechanismSummary> summaries = new ArrayList<>(reports.size());
+        for (IncentiveEvaluator.IncentiveEvaluationReport r : reports) {
+            summaries.add(IncentiveMechanismSummary.fromReport(r));
+        }
+
+        IncentiveEvaluateResponse response = new IncentiveEvaluateResponse();
+        response.setBudgetLimit(round4(budgetLimit));
+        response.setBidderCount(bidders.size());
+        response.setSource(source);
+        response.setMechanisms(summaries);
+        response.setSvg(renderIncentiveComparisonSvg(budgetLimit, bidders.size(), source, summaries));
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("budgetLimit", Double.valueOf(response.getBudgetLimit()));
+        data.put("bidderCount", Integer.valueOf(response.getBidderCount()));
+        data.put("source", source);
+        data.put("mechanismCount", Integer.valueOf(summaries.size()));
+        sseEventHub.publish(buildEvent(
+                "INCENTIVE_EVALUATED",
+                "Evaluated " + summaries.size() + " incentive mechanisms (B=" + round4(budgetLimit)
+                        + ", bidders=" + bidders.size() + ", source=" + source + ")",
+                data
+        ));
+
+        return response;
+    }
+
+    @Override
     public ScenarioSpec buildCurrentCanvasScenario(String name) {
         lock.readLock().lock();
         try {
@@ -1488,7 +2038,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         p.getReliability(),
                         p.getBidCost(),
                         0,
-                        p.available()
+                        p.available(),
+                        p.getNodeType(),
+                        Double.valueOf(p.getBatteryLevel()),
+                        Double.valueOf(p.getMaxRange()),
+                        Double.valueOf(p.getSpeed()),
+                        Double.valueOf(p.getSensingRadius()),
+                        Double.valueOf(p.getEnergyPerDistance()),
+                        Double.valueOf(p.getPayloadCapacity())
                 ));
             }
 
@@ -1502,6 +2059,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         validDeps.add(dep);
                     }
                 }
+                List<NodeType> allowedTypes = new ArrayList<>();
+                for (String rawType : t.getAllowedNodeTypes()) {
+                    allowedTypes.add(NodeType.fromString(rawType));
+                }
                 simTasks.add(new SimulatedTaskSpec(
                         t.getId(),
                         t.getX(),
@@ -1513,7 +2074,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         validDeps,
                         0,
                         0,
-                        t.getTrueValue() != null ? t.getTrueValue() : Double.valueOf(50.0)
+                        t.getTrueValue() != null ? t.getTrueValue() : Double.valueOf(50.0),
+                        allowedTypes,
+                        t.getMinBatteryLevel(),
+                        t.getMinSpeed(),
+                        t.getMinSensingRadius(),
+                        t.getMinPayloadCapacity(),
+                        t.getRequiredRange()
                 ));
             }
 
@@ -1683,7 +2250,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         initialCred >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD,
                         0.0,
                         Collections.<String>emptyList(),
-                        now
+                        now,
+                        spec.toNodeCapabilityCondition()
                 );
                 participantsById.put(pid, lp);
                 completedSubmissionsByParticipant.put(pid, Integer.valueOf(0));
@@ -1724,6 +2292,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     }
                 }
                 Double trueVal = spec.getTrueValue() != null ? spec.getTrueValue() : Double.valueOf(50.0);
+                List<String> allowedTypeNames = new ArrayList<>();
+                for (NodeType nt : spec.getAllowedNodeTypes()) {
+                    if (nt != null) {
+                        allowedTypeNames.add(nt.name());
+                    }
+                }
                 LiveTask liveTask = new LiveTask(
                         liveId,
                         titlePrefix + " " + liveId,
@@ -1741,7 +2315,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         predTasks,
                         DEFAULT_MIN_SUBMISSIONS,
                         trueVal,
-                        now
+                        now,
+                        allowedTypeNames,
+                        spec.getMinBatteryLevel(),
+                        spec.getMinSpeed(),
+                        spec.getMinSensingRadius(),
+                        spec.getMinPayloadCapacity(),
+                        spec.getRequiredRange()
                 );
                 tasksById.put(liveId, liveTask);
                 submissionsByTask.put(liveId, new ArrayList<TaskSubmission>());
@@ -1804,6 +2384,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     maliciousCount++;
                 }
                 int initialCred = LiveParticipant.DEFAULT_INITIAL_CREDIBILITY;
+                NodeCapabilityCondition capability = LiveParticipant.resolveCapability(
+                        req.getNodeType(),
+                        req.getBatteryLevel(),
+                        req.getMaxRange(),
+                        req.getSpeed(),
+                        req.getSensingRadius(),
+                        req.getEnergyPerDistance(),
+                        req.getPayloadCapacity()
+                );
                 LiveParticipant lp = new LiveParticipant(
                         pid,
                         name,
@@ -1819,7 +2408,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         initialCred >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD,
                         0.0,
                         Collections.<String>emptyList(),
-                        now
+                        now,
+                        capability
                 );
                 participantsById.put(pid, lp);
                 completedSubmissionsByParticipant.put(pid, Integer.valueOf(0));
@@ -1832,7 +2422,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 if (qualityFeedbackService != null) {
                     qualityFeedbackService.registerParticipant(pid, lp);
                 }
-                created.add(lp.toView());
+                created.add(toParticipantViewLocked(lp));
             }
             persistLocked();
 
@@ -1888,10 +2478,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             int newSubmissions = 0;
             int dropouts = 0;
             int evaluatedTasks = 0;
-            double maxMovePerStep = 25.0;
 
             for (LiveParticipant worker : participantsById.values()) {
-                if (!worker.isVirtual() || worker.getStatus() == Participant.ParticipantStatus.DISABLED) {
+                if (!worker.isVirtual()
+                        || worker.getStatus() == Participant.ParticipantStatus.DISABLED
+                        || worker.getBatteryLevel() <= 0.01) {
                     continue;
                 }
                 LiveTask activeTask = findNextPendingTaskForWorkerLocked(worker);
@@ -1901,15 +2492,28 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
                 double dist = worker.getLocation().distanceTo(activeTask.getLocation());
                 if (dist > 1e-6) {
-                    if (dist <= maxMovePerStep) {
+                    double stepSpeed = Math.max(1.0, worker.getSpeed());
+                    double maxEnergyDist = worker.getEnergyPerDistance() > 0.0
+                            ? (worker.getBatteryLevel() / worker.getEnergyPerDistance())
+                            : Double.POSITIVE_INFINITY;
+                    double allowedStep = Math.min(stepSpeed, maxEnergyDist);
+                    double movedDist;
+                    if (dist <= allowedStep) {
                         worker.updateLocation(activeTask.getX(), activeTask.getY());
-                    } else {
-                        double ratio = maxMovePerStep / dist;
+                        movedDist = dist;
+                    } else if (allowedStep > 1e-6) {
+                        double ratio = allowedStep / dist;
                         double nextX = round4(worker.getX() + (activeTask.getX() - worker.getX()) * ratio);
                         double nextY = round4(worker.getY() + (activeTask.getY() - worker.getY()) * ratio);
                         worker.updateLocation(nextX, nextY);
+                        movedDist = allowedStep;
+                    } else {
+                        movedDist = 0.0;
                     }
-                    movedWorkers++;
+                    if (movedDist > 0.0) {
+                        worker.consumeEnergy(movedDist);
+                        movedWorkers++;
+                    }
                 }
 
                 double remainingDist = worker.getLocation().distanceTo(activeTask.getLocation());
@@ -2036,6 +2640,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             this.taskSequence = persisted.getTaskSequence();
             this.participantSequence = persisted.getParticipantSequence();
             this.stepNumber = persisted.getStepNumber();
+            this.privacyEnabled = persisted.isPrivacyEnabled();
+            this.privacyEpsilon = (Double.isFinite(persisted.getPrivacyEpsilon())
+                    && persisted.getPrivacyEpsilon() > 0.0)
+                    ? persisted.getPrivacyEpsilon() : 0.5;
+            this.privacySeed = persisted.getPrivacySeed();
 
             ParticipantPool participantPool = getKernelParticipantPool();
             CredibilityBasedIncentive incentive = extractKernelIncentive();
@@ -2098,7 +2707,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                             preds,
                             tView.getMinSubmissions() > 0 ? tView.getMinSubmissions() : DEFAULT_MIN_SUBMISSIONS,
                             tView.getTrueValue(),
-                            tView.getCreatedAt()
+                            tView.getCreatedAt(),
+                            tView.getAllowedNodeTypes(),
+                            tView.getMinBatteryLevel(),
+                            tView.getMinSpeed(),
+                            tView.getMinSensingRadius(),
+                            tView.getMinPayloadCapacity(),
+                            tView.getRequiredRange()
                     );
                     lt.setAssignedParticipantIds(tView.getAssignedParticipantIds());
                     lt.setSubmissionCount(tView.getSubmissionCount());
@@ -2186,6 +2801,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         state.setStepNumber(stepNumber);
         state.setTaskSequence(taskSequence);
         state.setParticipantSequence(participantSequence);
+        state.setPrivacyEnabled(privacyEnabled);
+        state.setPrivacyEpsilon(privacyEpsilon);
+        state.setPrivacySeed(privacySeed);
 
         List<LiveTaskView> taskViews = new ArrayList<>(tasksById.size());
         for (LiveTask task : tasksById.values()) {
@@ -2234,6 +2852,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         taskSequence = 0L;
         participantSequence = 0L;
         stepNumber = 0;
+        privacyEnabled = false;
+        privacyEpsilon = 0.5;
+        privacySeed = 42L;
 
         TaskPool taskPool = getKernelTaskPool();
         if (taskPool != null) {
@@ -2282,6 +2903,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         int onlineParticipants = 0;
         int humanParticipants = 0;
         int virtualParticipants = 0;
+        Map<String, Integer> nodeTypeCounts = new LinkedHashMap<>();
+        nodeTypeCounts.put(NodeType.HUMAN.name(), Integer.valueOf(0));
+        nodeTypeCounts.put(NodeType.UAV.name(), Integer.valueOf(0));
+        nodeTypeCounts.put(NodeType.VEHICLE.name(), Integer.valueOf(0));
         for (LiveParticipant p : participantsById.values()) {
             if (p.getStatus() != Participant.ParticipantStatus.DISABLED) {
                 onlineParticipants++;
@@ -2291,11 +2916,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             } else {
                 humanParticipants++;
             }
+            String ntKey = p.getNodeType().name();
+            Integer prev = nodeTypeCounts.get(ntKey);
+            nodeTypeCounts.put(ntKey, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
         }
         health.setTotalParticipants(totalParticipants);
         health.setOnlineParticipants(onlineParticipants);
         health.setHumanParticipants(humanParticipants);
         health.setVirtualParticipants(virtualParticipants);
+        health.setNodeTypeCounts(nodeTypeCounts);
 
         String storageType = (properties != null && properties.getStorageType() != null)
                 ? properties.getStorageType().name()
@@ -2322,7 +2951,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         List<LiveParticipantView> participantViews = new ArrayList<>(participantsById.size());
         List<LeaderboardEntry> leaderboard = new ArrayList<>(participantsById.size());
         for (LiveParticipant p : participantsById.values()) {
-            participantViews.add(p.toView());
+            participantViews.add(toParticipantViewLocked(p));
             Integer completed = completedSubmissionsByParticipant.get(p.getId());
             leaderboard.add(new LeaderboardEntry(
                     p.getId(),
@@ -2639,12 +3268,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         if ("HOTSPOTS".equals(normalized) || "CLUSTERED_HOTSPOTS".equals(normalized)) {
             return SyntheticScenarioGenerator.Preset.CLUSTERED_HOTSPOTS;
         }
+        if ("HETERO".equals(normalized)
+                || "HETERO_COLLAB".equals(normalized)
+                || "HETEROGENEOUS".equals(normalized)) {
+            return SyntheticScenarioGenerator.Preset.HETERO_COLLAB;
+        }
         try {
             return SyntheticScenarioGenerator.Preset.valueOf(normalized);
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException(
                     "Unknown scenario preset '" + rawPreset
-                            + "'. Valid presets: CAMPUS_MCS, MULTI_SKILL, DAG_WORKFLOW, ROBUST_STRESS, CLUSTERED_HOTSPOTS"
+                            + "'. Valid presets: CAMPUS_MCS, MULTI_SKILL, DAG_WORKFLOW, ROBUST_STRESS, "
+                            + "CLUSTERED_HOTSPOTS, HETERO_COLLAB"
             );
         }
     }
@@ -2854,8 +3489,435 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 return Arrays.asList(Double.valueOf(0.6), Double.valueOf(0.8), Double.valueOf(1.0), Double.valueOf(1.3), Double.valueOf(1.6));
             case TIME_SLOTS:
                 return Arrays.asList(Double.valueOf(1.0), Double.valueOf(2.0), Double.valueOf(3.0), Double.valueOf(4.0));
+            case PRIVACY_EPSILON:
+                return new ArrayList<>(DEFAULT_PRIVACY_EPSILONS);
             default:
                 return Arrays.asList(Double.valueOf(10.0), Double.valueOf(20.0), Double.valueOf(30.0));
         }
+    }
+
+    private LiveParticipantView toParticipantViewLocked(LiveParticipant participant) {
+        LiveParticipantView view = participant.toView();
+        if (privacyEnabled) {
+            Coordinate trueCoord = participant.getLocation();
+            Coordinate perturbed = computePerturbedCoordinate(
+                    trueCoord, participant.getId(), privacyEpsilon, privacySeed
+            );
+            view.setPerturbedX(Double.valueOf(round4(perturbed.getLongitude())));
+            view.setPerturbedY(Double.valueOf(round4(perturbed.getLatitude())));
+            view.setPerturbationDistance(Double.valueOf(round4(trueCoord.distanceTo(perturbed))));
+        } else {
+            view.setPerturbedX(null);
+            view.setPerturbedY(null);
+            view.setPerturbationDistance(null);
+        }
+        return view;
+    }
+
+    private PrivacyConfigResponse buildPrivacyConfigLocked() {
+        PrivacyConfigResponse resp = new PrivacyConfigResponse();
+        resp.setEnabled(privacyEnabled);
+        resp.setEpsilon(round4(privacyEpsilon));
+        resp.setSeed(privacySeed);
+        resp.setExpectedPerturbationDistance(
+                round4(PrivacyLocationConstraint.expectedPerturbationDistance(privacyEpsilon))
+        );
+
+        if (!privacyEnabled) {
+            resp.setMeanPerturbationDistance(0.0);
+            resp.setMaxPerturbationDistance(0.0);
+            resp.setOverlays(Collections.<ParticipantPrivacyOverlay>emptyList());
+            return resp;
+        }
+
+        List<ParticipantPrivacyOverlay> overlays = new ArrayList<>(participantsById.size());
+        double sumDist = 0.0;
+        double maxDist = 0.0;
+        for (LiveParticipant p : participantsById.values()) {
+            Coordinate trueCoord = p.getLocation();
+            Coordinate perturbed = computePerturbedCoordinate(
+                    trueCoord, p.getId(), privacyEpsilon, privacySeed
+            );
+            double dist = trueCoord.distanceTo(perturbed);
+            sumDist += dist;
+            if (dist > maxDist) {
+                maxDist = dist;
+            }
+            overlays.add(new ParticipantPrivacyOverlay(
+                    p.getId(),
+                    p.getName(),
+                    p.getNodeType().name(),
+                    round4(trueCoord.getLongitude()),
+                    round4(trueCoord.getLatitude()),
+                    round4(perturbed.getLongitude()),
+                    round4(perturbed.getLatitude()),
+                    round4(dist)
+            ));
+        }
+        resp.setMeanPerturbationDistance(overlays.isEmpty() ? 0.0 : round4(sumDist / overlays.size()));
+        resp.setMaxPerturbationDistance(round4(maxDist));
+        resp.setOverlays(overlays);
+        return resp;
+    }
+
+    private static Coordinate computePerturbedCoordinate(
+            Coordinate trueCoord, String participantId, double epsilon, long seed) {
+        long effectiveSeed = seed ^ (participantId == null ? 0L : (long) participantId.hashCode());
+        return PrivacyLocationConstraint.perturb(trueCoord, epsilon, new Random(effectiveSeed));
+    }
+
+    private double computeTrueSchemeDistanceLocked(
+            List<LiveTask> targetTasks,
+            List<List<Participant>> scheme) {
+        if (scheme == null || targetTasks == null || targetTasks.isEmpty()) {
+            return 0.0;
+        }
+        double total = 0.0;
+        for (int i = 0; i < targetTasks.size() && i < scheme.size(); i++) {
+            LiveTask task = targetTasks.get(i);
+            List<Participant> assigned = scheme.get(i);
+            if (assigned == null || assigned.isEmpty()) {
+                continue;
+            }
+            Set<String> seen = new LinkedHashSet<>();
+            for (Participant p : assigned) {
+                if (p instanceof LiveParticipant) {
+                    LiveParticipant lp = (LiveParticipant) p;
+                    if (participantsById.containsKey(lp.getId()) && seen.add(lp.getId())) {
+                        total += lp.getLocation().distanceTo(task.getLocation());
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    private Map<String, Double> mapStackelbergPayments(
+            StackelbergIncentiveMechanism.SettlementResult settleResult,
+            List<Participant> availableSnapshot) {
+        Map<String, Double> result = new LinkedHashMap<>();
+        if (settleResult == null || settleResult.getWinners().isEmpty()) {
+            return result;
+        }
+        for (StackelbergIncentiveMechanism.WinnerSettlement ws : settleResult.getWinners()) {
+            String bidderId = ws.getBidderId();
+            if (bidderId != null && bidderId.startsWith("worker-")) {
+                try {
+                    int idx = Integer.parseInt(bidderId.substring("worker-".length()));
+                    if (idx >= 1 && idx <= availableSnapshot.size()) {
+                        Participant p = availableSnapshot.get(idx - 1);
+                        if (p instanceof LiveParticipant) {
+                            result.put(((LiveParticipant) p).getId(), Double.valueOf(ws.getPayment()));
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Ignore non-numeric bidder id
+                }
+            }
+        }
+        return result;
+    }
+
+    private static IncentiveMechanismSummary buildAuctionIncentiveSummary(
+            String mechanismName,
+            int totalWinners,
+            double totalPayment,
+            double totalValue,
+            double totalWorkerUtility,
+            double budgetLimit,
+            boolean budgetFeasible,
+            double irSatisfactionRate) {
+        IncentiveMechanismSummary summary = new IncentiveMechanismSummary();
+        summary.setMechanismName(mechanismName);
+        summary.setWinnerCount(totalWinners);
+        summary.setTotalPayment(round4(totalPayment));
+        summary.setTotalValue(round4(totalValue));
+        double utilization = (Double.isFinite(budgetLimit) && budgetLimit > 0.0)
+                ? round4(totalPayment / budgetLimit)
+                : 0.0;
+        summary.setBudgetUtilization(utilization);
+        summary.setBudgetFeasible(budgetFeasible);
+        double unitValuation = (totalValue > 1e-9 && totalPayment > 0.0)
+                ? Math.max(20.0, (totalPayment / totalValue) * 1.5)
+                : 20.0;
+        double platformUtility = totalWinners > 0 ? Math.max(0.0, unitValuation * totalValue - totalPayment) : 0.0;
+        summary.setPlatformUtility(round4(platformUtility));
+        summary.setTotalWorkerUtility(round4(totalWorkerUtility));
+        summary.setAvgWorkerUtility(totalWinners > 0 ? round4(totalWorkerUtility / totalWinners) : 0.0);
+        summary.setIrSatisfactionRate(round4(irSatisfactionRate));
+        summary.setMaxTruthfulnessRegret(0.0);
+        summary.setAvgTruthfulnessRegret(0.0);
+        summary.setTruthfulnessPassRate(1.0);
+        summary.setIncentiveCompatible(true);
+        return summary;
+    }
+
+    private static boolean hasCapabilityUpdate(UpdateParticipantRequest request) {
+        return (request.getNodeType() != null && !request.getNodeType().trim().isEmpty())
+                || request.getBatteryLevel() != null
+                || request.getMaxRange() != null
+                || request.getSpeed() != null
+                || request.getSensingRadius() != null
+                || request.getEnergyPerDistance() != null
+                || request.getPayloadCapacity() != null;
+    }
+
+    private static String renderPrivacyTradeoffSvg(
+            String algorithm,
+            String preset,
+            long seed,
+            int seedsPerPoint,
+            List<PrivacyTradeoffPoint> points) {
+        int width = 760;
+        int height = 340;
+        int padL = 68;
+        int padR = 72;
+        int padT = 56;
+        int padB = 64;
+        int plotW = width - padL - padR;
+        int plotH = height - padT - padB;
+
+        double maxPert = 1.0;
+        double maxDist = 1.0;
+        for (PrivacyTradeoffPoint pt : points) {
+            if (Double.isFinite(pt.getMeanPerturbationDistance()) && pt.getMeanPerturbationDistance() > maxPert) {
+                maxPert = pt.getMeanPerturbationDistance();
+            }
+            if (Double.isFinite(pt.getTotalTravelDistance()) && pt.getTotalTravelDistance() > maxDist) {
+                maxDist = pt.getTotalTravelDistance();
+            }
+        }
+        maxPert *= 1.15;
+        maxDist *= 1.15;
+
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width)
+                .append("\" height=\"").append(height)
+                .append("\" viewBox=\"0 0 ").append(width).append(" ").append(height)
+                .append("\" font-family=\"'Segoe UI', Arial, sans-serif\">\n");
+        sb.append("  <rect x=\"0\" y=\"0\" width=\"").append(width).append("\" height=\"").append(height)
+                .append("\" fill=\"#ffffff\"/>\n");
+        sb.append("  <text x=\"").append(padL).append("\" y=\"24\" font-size=\"14\" font-weight=\"700\" fill=\"#0f172a\">")
+                .append(escapeXml("Geo-DP Privacy-Utility Tradeoff (" + algorithm + " on " + preset + ")"))
+                .append("</text>\n");
+        sb.append("  <text x=\"").append(padL).append("\" y=\"42\" font-size=\"11\" fill=\"#475569\">")
+                .append(escapeXml("Planar Laplace perturbation vs. true physical travel distance (seed="
+                        + seed + ", " + seedsPerPoint + " seeds/point)"))
+                .append("</text>\n");
+
+        // Horizontal gridlines and dual Y-axis ticks
+        int ticks = 4;
+        for (int t = 0; t <= ticks; t++) {
+            double frac = (double) t / ticks;
+            double y = padT + plotH * (1.0 - frac);
+            sb.append(String.format(Locale.US,
+                    "  <line x1=\"%d\" y1=\"%.2f\" x2=\"%d\" y2=\"%.2f\" stroke=\"#e2e8f0\" stroke-width=\"1\"/>\n",
+                    padL, y, padL + plotW, y));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%d\" y=\"%.2f\" text-anchor=\"end\" font-size=\"10\" fill=\"#9333ea\">%.1f</text>\n",
+                    padL - 8, y + 3.5, maxPert * frac));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%d\" y=\"%.2f\" text-anchor=\"start\" font-size=\"10\" fill=\"#0072B2\">%.1f</text>\n",
+                    padL + plotW + 8, y + 3.5, maxDist * frac));
+        }
+
+        // Axes
+        sb.append(String.format(Locale.US,
+                "  <line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#64748b\" stroke-width=\"1.2\"/>\n",
+                padL, padT, padL, padT + plotH));
+        sb.append(String.format(Locale.US,
+                "  <line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#64748b\" stroke-width=\"1.2\"/>\n",
+                padL, padT + plotH, padL + plotW, padT + plotH));
+        sb.append(String.format(Locale.US,
+                "  <line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#64748b\" stroke-width=\"1.2\"/>\n",
+                padL + plotW, padT, padL + plotW, padT + plotH));
+
+        if (!points.isEmpty()) {
+            StringBuilder pertPolyline = new StringBuilder();
+            StringBuilder distPolyline = new StringBuilder();
+            int n = points.size();
+            for (int i = 0; i < n; i++) {
+                PrivacyTradeoffPoint pt = points.get(i);
+                double x = padL + (n == 1 ? plotW * 0.5 : (plotW * i) / (double) (n - 1));
+                double yPert = padT + plotH - (Math.max(0.0, pt.getMeanPerturbationDistance()) / maxPert) * plotH;
+                double yDist = padT + plotH - (Math.max(0.0, pt.getTotalTravelDistance()) / maxDist) * plotH;
+                if (i > 0) {
+                    pertPolyline.append(' ');
+                    distPolyline.append(' ');
+                }
+                pertPolyline.append(String.format(Locale.US, "%.2f,%.2f", x, yPert));
+                distPolyline.append(String.format(Locale.US, "%.2f,%.2f", x, yDist));
+            }
+
+            sb.append("  <polyline fill=\"none\" stroke=\"#CC79A7\" stroke-width=\"2.6\" points=\"")
+                    .append(pertPolyline).append("\"/>\n");
+            sb.append("  <polyline fill=\"none\" stroke=\"#0072B2\" stroke-width=\"2.6\" stroke-dasharray=\"6 4\" points=\"")
+                    .append(distPolyline).append("\"/>\n");
+
+            for (int i = 0; i < n; i++) {
+                PrivacyTradeoffPoint pt = points.get(i);
+                double x = padL + (n == 1 ? plotW * 0.5 : (plotW * i) / (double) (n - 1));
+                double yPert = padT + plotH - (Math.max(0.0, pt.getMeanPerturbationDistance()) / maxPert) * plotH;
+                double yDist = padT + plotH - (Math.max(0.0, pt.getTotalTravelDistance()) / maxDist) * plotH;
+                sb.append(String.format(Locale.US,
+                        "  <circle cx=\"%.2f\" cy=\"%.2f\" r=\"4.5\" fill=\"#CC79A7\" stroke=\"#ffffff\" stroke-width=\"1.2\"/>\n",
+                        x, yPert));
+                sb.append(String.format(Locale.US,
+                        "  <rect x=\"%.2f\" y=\"%.2f\" width=\"8\" height=\"8\" fill=\"#0072B2\" stroke=\"#ffffff\" stroke-width=\"1.2\"/>\n",
+                        x - 4.0, yDist - 4.0));
+                sb.append(String.format(Locale.US,
+                        "  <text x=\"%.2f\" y=\"%d\" text-anchor=\"middle\" font-size=\"10.5\" fill=\"#334155\">%s</text>\n",
+                        x, padT + plotH + 18, escapeXml("eps=" + pt.getEpsilon())));
+            }
+        }
+
+        // Legend
+        int legendY = height - 16;
+        sb.append(String.format(Locale.US,
+                "  <circle cx=\"%d\" cy=\"%d\" r=\"4.5\" fill=\"#CC79A7\"/>\n", padL + 8, legendY - 4));
+        sb.append(String.format(Locale.US,
+                "  <text x=\"%d\" y=\"%d\" font-size=\"11\" fill=\"#334155\">Mean Perturbation Distance (left axis)</text>\n",
+                padL + 18, legendY));
+        sb.append(String.format(Locale.US,
+                "  <rect x=\"%d\" y=\"%d\" width=\"8\" height=\"8\" fill=\"#0072B2\"/>\n", padL + 260, legendY - 8));
+        sb.append(String.format(Locale.US,
+                "  <text x=\"%d\" y=\"%d\" font-size=\"11\" fill=\"#334155\">Total Physical Travel Distance (right axis)</text>\n",
+                padL + 274, legendY));
+
+        sb.append("</svg>\n");
+        return sb.toString();
+    }
+
+    private static String renderIncentiveComparisonSvg(
+            double budgetLimit,
+            int bidderCount,
+            String source,
+            List<IncentiveMechanismSummary> mechanisms) {
+        int width = 760;
+        int rowHeight = 68;
+        int padL = 188;
+        int padR = 96;
+        int padT = 56;
+        int padB = 42;
+        int rows = Math.max(1, mechanisms.size());
+        int height = padT + rows * rowHeight + padB;
+        int barMaxW = width - padL - padR;
+
+        double maxVal = 1.0;
+        for (IncentiveMechanismSummary m : mechanisms) {
+            maxVal = Math.max(maxVal, Math.max(0.0, m.getPlatformUtility()));
+            maxVal = Math.max(maxVal, Math.max(0.0, m.getTotalWorkerUtility()));
+            maxVal = Math.max(maxVal, Math.max(0.0, m.getTotalPayment()));
+        }
+
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width)
+                .append("\" height=\"").append(height)
+                .append("\" viewBox=\"0 0 ").append(width).append(" ").append(height)
+                .append("\" font-family=\"'Segoe UI', Arial, sans-serif\">\n");
+        sb.append("  <rect x=\"0\" y=\"0\" width=\"").append(width).append("\" height=\"").append(height)
+                .append("\" fill=\"#ffffff\"/>\n");
+        sb.append("  <text x=\"18\" y=\"24\" font-size=\"14\" font-weight=\"700\" fill=\"#0f172a\">")
+                .append(escapeXml("Incentive Mechanism Comparison (IR / DSIC Truthfulness Audit)"))
+                .append("</text>\n");
+        sb.append("  <text x=\"18\" y=\"42\" font-size=\"11\" fill=\"#475569\">")
+                .append(escapeXml(String.format(Locale.US,
+                        "Budget B=%.1f | Bidders=%d | Source=%s", budgetLimit, bidderCount, source)))
+                .append("</text>\n");
+
+        for (int i = 0; i < mechanisms.size(); i++) {
+            IncentiveMechanismSummary m = mechanisms.get(i);
+            int y = padT + i * rowHeight;
+            double pu = Math.max(0.0, m.getPlatformUtility());
+            double wu = Math.max(0.0, m.getTotalWorkerUtility());
+            double pay = Math.max(0.0, m.getTotalPayment());
+            double puW = (pu / maxVal) * barMaxW;
+            double wuW = (wu / maxVal) * barMaxW;
+            double payW = (pay / maxVal) * barMaxW;
+
+            String icColor = m.isIncentiveCompatible() ? "#009E73" : "#D55E00";
+            String icLabel = m.isIncentiveCompatible()
+                    ? String.format(Locale.US, "IC PASS | IR=%.0f%%", m.getIrSatisfactionRate() * 100.0)
+                    : String.format(Locale.US, "IC FAIL (reg=%.2f)", m.getMaxTruthfulnessRegret());
+
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%d\" y=\"%d\" text-anchor=\"end\" font-size=\"11.5\" font-weight=\"700\" fill=\"#0f172a\">%s</text>\n",
+                    padL - 12, y + 20, escapeXml(m.getMechanismName() == null ? "Mechanism" : m.getMechanismName())));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%d\" y=\"%d\" text-anchor=\"end\" font-size=\"10\" font-weight=\"600\" fill=\"%s\">%s</text>\n",
+                    padL - 12, y + 38, icColor, escapeXml(icLabel)));
+
+            sb.append(String.format(Locale.US,
+                    "  <rect x=\"%d\" y=\"%d\" width=\"%.2f\" height=\"13\" rx=\"2\" fill=\"#0072B2\"/>\n",
+                    padL, y + 4, Math.max(2.0, puW)));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%.2f\" y=\"%d\" font-size=\"10\" fill=\"#0072B2\">U0=%.2f</text>\n",
+                    padL + Math.max(2.0, puW) + 6.0, y + 14, pu));
+
+            sb.append(String.format(Locale.US,
+                    "  <rect x=\"%d\" y=\"%d\" width=\"%.2f\" height=\"13\" rx=\"2\" fill=\"#009E73\"/>\n",
+                    padL, y + 21, Math.max(2.0, wuW)));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%.2f\" y=\"%d\" font-size=\"10\" fill=\"#009E73\">Uw=%.2f</text>\n",
+                    padL + Math.max(2.0, wuW) + 6.0, y + 31, wu));
+
+            sb.append(String.format(Locale.US,
+                    "  <rect x=\"%d\" y=\"%d\" width=\"%.2f\" height=\"13\" rx=\"2\" fill=\"#E69F00\"/>\n",
+                    padL, y + 38, Math.max(2.0, payW)));
+            sb.append(String.format(Locale.US,
+                    "  <text x=\"%.2f\" y=\"%d\" font-size=\"10\" fill=\"#b45309\">Pay=%.2f</text>\n",
+                    padL + Math.max(2.0, payW) + 6.0, y + 48, pay));
+        }
+
+        int legendY = height - 14;
+        sb.append(String.format(Locale.US,
+                "  <rect x=\"%d\" y=\"%d\" width=\"10\" height=\"10\" fill=\"#0072B2\"/>\n", padL, legendY - 9));
+        sb.append(String.format(Locale.US,
+                "  <text x=\"%d\" y=\"%d\" font-size=\"10.5\" fill=\"#334155\">Platform Utility (U0)</text>\n",
+                padL + 15, legendY));
+        sb.append(String.format(Locale.US,
+                "  <rect x=\"%d\" y=\"%d\" width=\"10\" height=\"10\" fill=\"#009E73\"/>\n", padL + 160, legendY - 9));
+        sb.append(String.format(Locale.US,
+                "  <text x=\"%d\" y=\"%d\" font-size=\"10.5\" fill=\"#334155\">Worker Utility (Uw)</text>\n",
+                padL + 175, legendY));
+        sb.append(String.format(Locale.US,
+                "  <rect x=\"%d\" y=\"%d\" width=\"10\" height=\"10\" fill=\"#E69F00\"/>\n", padL + 315, legendY - 9));
+        sb.append(String.format(Locale.US,
+                "  <text x=\"%d\" y=\"%d\" font-size=\"10.5\" fill=\"#334155\">Total Payment</text>\n",
+                padL + 330, legendY));
+
+        sb.append("</svg>\n");
+        return sb.toString();
+    }
+
+    private static String escapeXml(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(text.length() + 16);
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '&':
+                    out.append("&amp;");
+                    break;
+                case '<':
+                    out.append("&lt;");
+                    break;
+                case '>':
+                    out.append("&gt;");
+                    break;
+                case '"':
+                    out.append("&quot;");
+                    break;
+                case '\'':
+                    out.append("&apos;");
+                    break;
+                default:
+                    out.append(c);
+                    break;
+            }
+        }
+        return out.toString();
     }
 }

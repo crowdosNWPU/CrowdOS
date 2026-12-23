@@ -38,6 +38,12 @@ public class CreateTaskRequest {
     private List<String> dependencyTaskIds = new ArrayList<>();
     private Integer minSubmissions;
     private Double trueValue;
+    private List<String> allowedNodeTypes = new ArrayList<>();
+    private Double minBatteryLevel;
+    private Double minSpeed;
+    private Double minSensingRadius;
+    private Double minPayloadCapacity;
+    private Double requiredRange;
 
     public CreateTaskRequest() {
     }
@@ -148,5 +154,55 @@ public class CreateTaskRequest {
 
     public void setTrueValue(Double trueValue) {
         this.trueValue = trueValue;
+    }
+
+    public List<String> getAllowedNodeTypes() {
+        return allowedNodeTypes;
+    }
+
+    public void setAllowedNodeTypes(List<String> allowedNodeTypes) {
+        this.allowedNodeTypes = allowedNodeTypes == null
+                ? new ArrayList<String>()
+                : new ArrayList<>(allowedNodeTypes);
+    }
+
+    public Double getMinBatteryLevel() {
+        return minBatteryLevel;
+    }
+
+    public void setMinBatteryLevel(Double minBatteryLevel) {
+        this.minBatteryLevel = minBatteryLevel;
+    }
+
+    public Double getMinSpeed() {
+        return minSpeed;
+    }
+
+    public void setMinSpeed(Double minSpeed) {
+        this.minSpeed = minSpeed;
+    }
+
+    public Double getMinSensingRadius() {
+        return minSensingRadius;
+    }
+
+    public void setMinSensingRadius(Double minSensingRadius) {
+        this.minSensingRadius = minSensingRadius;
+    }
+
+    public Double getMinPayloadCapacity() {
+        return minPayloadCapacity;
+    }
+
+    public void setMinPayloadCapacity(Double minPayloadCapacity) {
+        this.minPayloadCapacity = minPayloadCapacity;
+    }
+
+    public Double getRequiredRange() {
+        return requiredRange;
+    }
+
+    public void setRequiredRange(Double requiredRange) {
+        this.requiredRange = requiredRange;
     }
 }

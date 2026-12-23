@@ -48,6 +48,12 @@ public class LiveTaskView {
     private Map<String, Double> rewardAllocations = new LinkedHashMap<>();
     private Double trueValue;
     private long createdAt;
+    private List<String> allowedNodeTypes = new ArrayList<>();
+    private Double minBatteryLevel;
+    private Double minSpeed;
+    private Double minSensingRadius;
+    private Double minPayloadCapacity;
+    private Double requiredRange;
 
     public LiveTaskView() {
     }
@@ -218,5 +224,55 @@ public class LiveTaskView {
 
     public void setCreatedAt(long createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public List<String> getAllowedNodeTypes() {
+        return allowedNodeTypes;
+    }
+
+    public void setAllowedNodeTypes(List<String> allowedNodeTypes) {
+        this.allowedNodeTypes = allowedNodeTypes == null
+                ? new ArrayList<String>()
+                : new ArrayList<>(allowedNodeTypes);
+    }
+
+    public Double getMinBatteryLevel() {
+        return minBatteryLevel;
+    }
+
+    public void setMinBatteryLevel(Double minBatteryLevel) {
+        this.minBatteryLevel = minBatteryLevel;
+    }
+
+    public Double getMinSpeed() {
+        return minSpeed;
+    }
+
+    public void setMinSpeed(Double minSpeed) {
+        this.minSpeed = minSpeed;
+    }
+
+    public Double getMinSensingRadius() {
+        return minSensingRadius;
+    }
+
+    public void setMinSensingRadius(Double minSensingRadius) {
+        this.minSensingRadius = minSensingRadius;
+    }
+
+    public Double getMinPayloadCapacity() {
+        return minPayloadCapacity;
+    }
+
+    public void setMinPayloadCapacity(Double minPayloadCapacity) {
+        this.minPayloadCapacity = minPayloadCapacity;
+    }
+
+    public Double getRequiredRange() {
+        return requiredRange;
+    }
+
+    public void setRequiredRange(Double requiredRange) {
+        this.requiredRange = requiredRange;
     }
 }

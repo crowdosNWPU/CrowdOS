@@ -16,6 +16,8 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.kernel.constraint.BudgetCondition;
 import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.kernel.constraint.NoneCondition;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
 import cn.crowdos.kernel.constraint.SkillSetCondition;
@@ -34,9 +36,9 @@ import java.util.Set;
 
 /**
  * Live kernel {@link cn.crowdos.kernel.resource.Participant} adapter exposing all
- * {@link ability} condition fields required across all 11 built-in and NWPU paper algorithms:
+ * {@link ability} condition fields required across all 13 built-in, NWPU paper, and SPI extension algorithms:
  * {@link Coordinate}, {@link DateCondition}, {@link SkillSetCondition},
- * {@link ReliabilityCondition}, {@link BudgetCondition}, and {@link NoneCondition}.
+ * {@link ReliabilityCondition}, {@link BudgetCondition}, {@link NodeCapabilityCondition}, and {@link NoneCondition}.
  */
 public class LiveParticipant extends AbstractParticipant {
 
@@ -69,6 +71,9 @@ public class LiveParticipant extends AbstractParticipant {
     private volatile BudgetCondition budgetCondition;
 
     @ability
+    private volatile NodeCapabilityCondition nodeCapability;
+
+    @ability
     private final NoneCondition noneCondition;
 
     public LiveParticipant(
@@ -87,6 +92,43 @@ public class LiveParticipant extends AbstractParticipant {
             double totalRewards,
             List<String> assignedTaskIds,
             long lastActiveAt) {
+        this(
+                id,
+                name,
+                x,
+                y,
+                status,
+                kind,
+                skills,
+                reliability,
+                bidCost,
+                malicious,
+                credibility,
+                trusted,
+                totalRewards,
+                assignedTaskIds,
+                lastActiveAt,
+                NodeCapabilityCondition.defaultFor(NodeType.HUMAN)
+        );
+    }
+
+    public LiveParticipant(
+            String id,
+            String name,
+            double x,
+            double y,
+            ParticipantStatus status,
+            String kind,
+            List<String> skills,
+            double reliability,
+            double bidCost,
+            boolean malicious,
+            int credibility,
+            boolean trusted,
+            double totalRewards,
+            List<String> assignedTaskIds,
+            long lastActiveAt,
+            NodeCapabilityCondition nodeCapability) {
         if (id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("Participant id must not be null or blank");
         }
@@ -117,7 +159,31 @@ public class LiveParticipant extends AbstractParticipant {
         this.skillSet = new SkillSetCondition(sanitizeSkills(skills));
         this.reliabilityCondition = new ReliabilityCondition(reliability);
         this.budgetCondition = new BudgetCondition(bidCost);
+        this.nodeCapability = nodeCapability == null
+                ? NodeCapabilityCondition.defaultFor(NodeType.HUMAN)
+                : nodeCapability;
         this.noneCondition = new NoneCondition();
+    }
+
+    public static NodeCapabilityCondition resolveCapability(
+            String rawNodeType,
+            Double batteryLevel,
+            Double maxRange,
+            Double speed,
+            Double sensingRadius,
+            Double energyPerDistance,
+            Double payloadCapacity) {
+        NodeType nodeType = NodeType.fromString(rawNodeType);
+        NodeCapabilityCondition defaults = NodeCapabilityCondition.defaultFor(nodeType);
+        return new NodeCapabilityCondition(
+                nodeType,
+                batteryLevel != null ? batteryLevel.doubleValue() : defaults.getBatteryLevel(),
+                maxRange != null ? maxRange.doubleValue() : defaults.getMaxRange(),
+                speed != null ? speed.doubleValue() : defaults.getSpeed(),
+                sensingRadius != null ? sensingRadius.doubleValue() : defaults.getSensingRadius(),
+                energyPerDistance != null ? energyPerDistance.doubleValue() : defaults.getEnergyPerDistance(),
+                payloadCapacity != null ? payloadCapacity.doubleValue() : defaults.getPayloadCapacity()
+        );
     }
 
     public static LiveParticipant fromView(LiveParticipantView view) {
@@ -125,6 +191,25 @@ public class LiveParticipant extends AbstractParticipant {
             throw new IllegalArgumentException("LiveParticipantView must not be null");
         }
         int cred = clampCredibility(view.getCredibility());
+        NodeType nodeType = NodeType.fromString(view.getNodeType());
+        NodeCapabilityCondition defaults = NodeCapabilityCondition.defaultFor(nodeType);
+        double battery = (Double.isFinite(view.getBatteryLevel())
+                && view.getBatteryLevel() >= 0.0 && view.getBatteryLevel() <= 100.0)
+                ? view.getBatteryLevel() : defaults.getBatteryLevel();
+        double maxRange = (Double.isFinite(view.getMaxRange()) && view.getMaxRange() > 0.0)
+                ? view.getMaxRange() : defaults.getMaxRange();
+        double speed = (Double.isFinite(view.getSpeed()) && view.getSpeed() > 0.0)
+                ? view.getSpeed() : defaults.getSpeed();
+        double sensing = (Double.isFinite(view.getSensingRadius()) && view.getSensingRadius() > 0.0)
+                ? view.getSensingRadius() : defaults.getSensingRadius();
+        double epd = (Double.isFinite(view.getEnergyPerDistance()) && view.getEnergyPerDistance() >= 0.0)
+                ? view.getEnergyPerDistance() : defaults.getEnergyPerDistance();
+        double payload = (Double.isFinite(view.getPayloadCapacity()) && view.getPayloadCapacity() >= 0.0)
+                ? view.getPayloadCapacity() : defaults.getPayloadCapacity();
+        NodeCapabilityCondition capability = new NodeCapabilityCondition(
+                nodeType, battery, maxRange, speed, sensing, epd, payload
+        );
+
         return new LiveParticipant(
                 view.getId(),
                 view.getName(),
@@ -140,7 +225,8 @@ public class LiveParticipant extends AbstractParticipant {
                 view.isTrusted(),
                 view.getTotalRewards(),
                 view.getAssignedTaskIds(),
-                view.getLastActiveAt()
+                view.getLastActiveAt(),
+                capability
         );
     }
 
@@ -161,6 +247,14 @@ public class LiveParticipant extends AbstractParticipant {
         view.setTotalRewards(totalRewards);
         view.setAssignedTaskIds(new ArrayList<>(assignedTaskIds));
         view.setLastActiveAt(lastActiveAt);
+        NodeCapabilityCondition cap = this.nodeCapability;
+        view.setNodeType(cap.getNodeType().name());
+        view.setBatteryLevel(LiveCrowdServiceImpl.round4(cap.getBatteryLevel()));
+        view.setMaxRange(LiveCrowdServiceImpl.round4(cap.getMaxRange()));
+        view.setSpeed(LiveCrowdServiceImpl.round4(cap.getSpeed()));
+        view.setSensingRadius(LiveCrowdServiceImpl.round4(cap.getSensingRadius()));
+        view.setEnergyPerDistance(LiveCrowdServiceImpl.round4(cap.getEnergyPerDistance()));
+        view.setPayloadCapacity(LiveCrowdServiceImpl.round4(cap.getPayloadCapacity()));
         return view;
     }
 
@@ -196,6 +290,12 @@ public class LiveParticipant extends AbstractParticipant {
         }
         this.location = new Coordinate(x, y);
         touchActive();
+    }
+
+    void setLocationInternal(Coordinate coordinate) {
+        if (coordinate != null) {
+            this.location = coordinate;
+        }
     }
 
     public DateCondition getActiveTime() {
@@ -263,6 +363,64 @@ public class LiveParticipant extends AbstractParticipant {
         }
         this.budgetCondition = new BudgetCondition(bidCost);
         touchActive();
+    }
+
+    public NodeCapabilityCondition getNodeCapability() {
+        return nodeCapability;
+    }
+
+    public void updateNodeCapability(NodeCapabilityCondition capability) {
+        if (capability == null) {
+            throw new IllegalArgumentException("NodeCapabilityCondition must not be null");
+        }
+        this.nodeCapability = capability;
+        touchActive();
+    }
+
+    public NodeType getNodeType() {
+        return nodeCapability.getNodeType();
+    }
+
+    public double getBatteryLevel() {
+        return nodeCapability.getBatteryLevel();
+    }
+
+    public double getMaxRange() {
+        return nodeCapability.getMaxRange();
+    }
+
+    public double getSpeed() {
+        return nodeCapability.getSpeed();
+    }
+
+    public double getSensingRadius() {
+        return nodeCapability.getSensingRadius();
+    }
+
+    public double getEnergyPerDistance() {
+        return nodeCapability.getEnergyPerDistance();
+    }
+
+    public double getPayloadCapacity() {
+        return nodeCapability.getPayloadCapacity();
+    }
+
+    public boolean isDepleted() {
+        return nodeCapability.getBatteryLevel() <= 0.01;
+    }
+
+    public void consumeEnergy(double distance) {
+        if (Double.isFinite(distance) && distance > 0.0) {
+            this.nodeCapability = this.nodeCapability.consumeEnergy(distance);
+        }
+    }
+
+    public void setBatteryLevel(double targetBattery) {
+        if (!Double.isFinite(targetBattery)) {
+            throw new IllegalArgumentException("targetBattery must be finite");
+        }
+        double clamped = Math.max(0.0, Math.min(100.0, targetBattery));
+        this.nodeCapability = this.nodeCapability.withBatteryLevel(clamped);
     }
 
     public NoneCondition getNoneCondition() {
