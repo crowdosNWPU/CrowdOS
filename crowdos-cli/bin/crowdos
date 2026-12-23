@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ -n "${CROWDOS_CLI_JAR:-}" ]; then
+    JAR_PATH="$CROWDOS_CLI_JAR"
+elif [ -f "$SCRIPT_DIR/../target/crowdos-cli-1.0.4.jar" ]; then
+    JAR_PATH="$SCRIPT_DIR/../target/crowdos-cli-1.0.4.jar"
+elif [ -f "$SCRIPT_DIR/crowdos-cli-1.0.4.jar" ]; then
+    JAR_PATH="$SCRIPT_DIR/crowdos-cli-1.0.4.jar"
+else
+    echo "[ERROR] Could not locate crowdos-cli-1.0.4.jar." >&2
+    echo "        Build it first with: mvn -B package -pl crowdos-cli -am" >&2
+    exit 1
+fi
+
+exec java -Dfile.encoding=UTF-8 -jar "$JAR_PATH" "$@"

@@ -1,0 +1,423 @@
+/*
+ * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * imitations under the License.
+ */
+package cn.crowdos.cli.command;
+
+import cn.crowdos.aaas.registry.AlgorithmCatalog;
+import cn.crowdos.cli.agent.CrowdOSAgent;
+import cn.crowdos.cli.agent.OpenAiCompatibleClient;
+import cn.crowdos.cli.agent.TaskMemoStore;
+import cn.crowdos.cli.mcp.McpStdioServer;
+import cn.crowdos.cli.service.AssignmentRunResult;
+import cn.crowdos.cli.service.BenchmarkRunOutput;
+import cn.crowdos.cli.service.CrowdOSFacade;
+import cn.crowdos.cli.service.PluginScaffolder;
+import cn.crowdos.cli.service.ScaffoldResult;
+import cn.crowdos.dataservice.quality.QualityReport;
+import cn.crowdos.simsys.scenario.ScenarioSpec;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Deterministic zero-dependency command router dispatching all CrowdOS CLI subcommands,
+ * the interactive CrowdOS Agent, and the stdio MCP server using injectable I/O streams.
+ */
+public class CommandRouter {
+
+    public static final String VERSION_TEXT = "CrowdOS CLI v2.0";
+    public static final String DEFAULT_MEMO_FILE = ".crowdos/memo.json";
+
+    private static final Set<String> ALGO_LIST_FLAGS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("papers", "help"))
+    );
+    private static final Set<String> SIM_BENCHMARK_FLAGS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("reliability", "noise", "help"))
+    );
+    private static final Set<String> COMMON_HELP_FLAGS = Collections.unmodifiableSet(
+            new HashSet<>(Collections.singletonList("help"))
+    );
+
+    private final CrowdOSFacade facade;
+    private final OpenAiCompatibleClient llmClientOverride;
+
+    public CommandRouter() {
+        this(new CrowdOSFacade(), null);
+    }
+
+    public CommandRouter(CrowdOSFacade facade) {
+        this(facade, null);
+    }
+
+    public CommandRouter(CrowdOSFacade facade, OpenAiCompatibleClient llmClientOverride) {
+        if (facade == null) {
+            throw new IllegalArgumentException("CrowdOSFacade must not be null");
+        }
+        this.facade = facade;
+        this.llmClientOverride = llmClientOverride;
+    }
+
+    /**
+     * Executes CLI arguments against injectable input/output/error streams.
+     *
+     * @param args CLI arguments
+     * @param in   input stream (used by {@code agent} REPL and {@code mcp})
+     * @param out  standard output print stream
+     * @param err  error output print stream
+     * @return process exit code ({@code 0} on success, non-zero on error)
+     */
+    public int execute(String[] args, InputStream in, PrintStream out, PrintStream err) {
+        if (out == null || err == null) {
+            throw new IllegalArgumentException("Output streams must not be null");
+        }
+        if (args == null || args.length == 0) {
+            printHelp(out);
+            return 0;
+        }
+
+        String cmd = args[0] == null ? "" : args[0].trim();
+        if ("--version".equals(cmd) || "-v".equals(cmd) || "version".equalsIgnoreCase(cmd)) {
+            out.println(VERSION_TEXT);
+            return 0;
+        }
+        if ("--help".equals(cmd) || "-h".equals(cmd) || "help".equalsIgnoreCase(cmd)) {
+            printHelp(out);
+            return 0;
+        }
+
+        try {
+            switch (cmd.toLowerCase(Locale.ROOT)) {
+                case "algo":
+                    return handleAlgo(args, out);
+                case "sim":
+                    return handleSim(args, out);
+                case "task":
+                    return handleTask(args, out);
+                case "data":
+                    return handleData(args, out);
+                case "plugin":
+                    return handlePlugin(args, out);
+                case "agent":
+                    return handleAgent(args, in, out);
+                case "mcp":
+                    return handleMcp(in, out, err);
+                default:
+                    err.println("Unknown command: " + cmd);
+                    err.println("Run 'crowdos --help' for usage.");
+                    return 2;
+            }
+        } catch (CliParseException e) {
+            err.println("Argument error: " + e.getMessage());
+            return 2;
+        } catch (IllegalArgumentException e) {
+            err.println("Error: " + e.getMessage());
+            return 1;
+        } catch (Exception e) {
+            err.println("Execution error: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private int handleAlgo(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            out.println("Usage: crowdos algo list [--papers] [--format table|md|json]");
+            return 0;
+        }
+        if (!"list".equalsIgnoreCase(args[1])) {
+            throw new CliParseException("Unknown subcommand 'algo " + args[1] + "'. Expected: list");
+        }
+        CliArgs parsed = CliArgs.parse(args, 2, ALGO_LIST_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos algo list [--papers] [--format table|md|json]");
+            return 0;
+        }
+        boolean papersOnly = parsed.getFlag("papers", false);
+        String format = parsed.getOption("format", "table");
+        List<AlgorithmCatalog.AlgorithmEntry> entries = facade.listAlgorithms(papersOnly);
+        String rendered = facade.formatAlgorithms(entries, format);
+        out.print(rendered);
+        if (!rendered.endsWith("\n")) {
+            out.println();
+        }
+        return 0;
+    }
+
+    private int handleSim(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            out.println("Usage:");
+            out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+            out.println("  crowdos sim benchmark --algos <a,b|all> --scenario <file.json> [--preset <name>] [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+            return 0;
+        }
+        String sub = args[1].toLowerCase(Locale.ROOT);
+        if ("generate".equals(sub)) {
+            return handleSimGenerate(args, out);
+        }
+        if ("benchmark".equals(sub)) {
+            return handleSimBenchmark(args, out);
+        }
+        throw new CliParseException("Unknown subcommand 'sim " + args[1] + "'. Expected: generate or benchmark");
+    }
+
+    private int handleSimGenerate(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS> [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+            return 0;
+        }
+        String preset = parsed.getRequiredOption("preset");
+        long seed = parsed.getLongOption("seed", 42L);
+        Integer tasks = parsed.getOptionalIntOption("tasks");
+        Integer participants = parsed.getOptionalIntOption("participants");
+        String outFile = parsed.getOption("out");
+        Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
+
+        ScenarioSpec spec = facade.generateScenario(preset, seed, tasks, participants, outPath);
+        if (outPath != null) {
+            out.println("Generated scenario '" + spec.getName() + "' -> " + outPath.toAbsolutePath().normalize()
+                    + " (preset=" + CrowdOSFacade.parsePreset(preset).name()
+                    + ", seed=" + spec.getSeed()
+                    + ", tasks=" + spec.getTasks().size()
+                    + ", participants=" + spec.getParticipants().size() + ")");
+        } else {
+            out.println(facade.scenarioToJson(spec));
+        }
+        return 0;
+    }
+
+    private int handleSimBenchmark(String[] args, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 2, SIM_BENCHMARK_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name>] [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+            return 0;
+        }
+        String algosRaw = parsed.getOption("algos", "all");
+        List<String> algos = parseCommaList(algosRaw);
+        String scenarioPathStr = parsed.getOption("scenario");
+        String preset = parsed.getOption("preset");
+        long seed = parsed.getLongOption("seed", 42L);
+        int slots = parsed.getIntOption("slots", 1);
+        boolean reliability = parsed.getFlag("reliability", false);
+        boolean noise = parsed.getFlag("noise", false);
+        String format = parsed.getOption("format", "md");
+        String outFile = parsed.getOption("out");
+        Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
+
+        ScenarioSpec scenario;
+        if (scenarioPathStr != null && !scenarioPathStr.trim().isEmpty()) {
+            scenario = facade.loadScenario(Paths.get(scenarioPathStr.trim()), null);
+        } else if (preset != null && !preset.trim().isEmpty()) {
+            scenario = facade.generateScenario(preset.trim(), seed, null, null, null);
+        } else {
+            throw new CliParseException("Either '--scenario <file.json>' or '--preset <name>' must be provided");
+        }
+
+        BenchmarkRunOutput result = facade.runBenchmark(
+                algos, scenario, seed, slots, reliability, noise, format, outPath
+        );
+        String content = result.getFormattedContent();
+        out.print(content);
+        if (!content.endsWith("\n")) {
+            out.println();
+        }
+        return 0;
+    }
+
+    private int handleTask(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            out.println("Usage: crowdos task assign --algo <name> --scenario <file.json> [--out file.json]");
+            return 0;
+        }
+        if (!"assign".equalsIgnoreCase(args[1])) {
+            throw new CliParseException("Unknown subcommand 'task " + args[1] + "'. Expected: assign");
+        }
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos task assign --algo <name> --scenario <file.json> [--out file.json]");
+            return 0;
+        }
+        String algo = parsed.getRequiredOption("algo");
+        String scenarioPath = parsed.getRequiredOption("scenario");
+        String outFile = parsed.getOption("out");
+        Path outPath = (outFile == null || outFile.trim().isEmpty()) ? null : Paths.get(outFile.trim());
+
+        ScenarioSpec scenario = facade.loadScenario(Paths.get(scenarioPath), null);
+        AssignmentRunResult result = facade.runAssignment(algo, scenario, outPath);
+        out.println(facade.getObjectMapper().writeValueAsString(result));
+        return 0;
+    }
+
+    private int handleData(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            out.println("Usage: crowdos data quality --input <submissions.json> [--method truth-discovery|majority|outlier-mean] [--task-id t1] [--format json|text]");
+            return 0;
+        }
+        if (!"quality".equalsIgnoreCase(args[1])) {
+            throw new CliParseException("Unknown subcommand 'data " + args[1] + "'. Expected: quality");
+        }
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos data quality --input <submissions.json> [--method truth-discovery|majority|outlier-mean] [--task-id t1] [--format json|text]");
+            return 0;
+        }
+        String inputPath = parsed.getRequiredOption("input");
+        String method = parsed.getOption("method", "truth-discovery");
+        String taskId = parsed.getOption("task-id");
+        String format = parsed.getOption("format", "text").trim().toLowerCase(Locale.ROOT);
+
+        QualityReport report = facade.evaluateQuality(taskId, method, Paths.get(inputPath), null);
+        if ("json".equals(format)) {
+            out.println(facade.getObjectMapper().writeValueAsString(report));
+        } else if ("text".equals(format)) {
+            out.print(formatQualityText(report));
+        } else {
+            throw new CliParseException("Unsupported quality format '" + format + "'. Expected: json or text");
+        }
+        return 0;
+    }
+
+    private int handlePlugin(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2 || "--help".equals(args[1]) || "-h".equals(args[1])) {
+            out.println("Usage: crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>");
+            return 0;
+        }
+        if (!"scaffold".equalsIgnoreCase(args[1])) {
+            throw new CliParseException("Unknown subcommand 'plugin " + args[1] + "'. Expected: scaffold");
+        }
+        CliArgs parsed = CliArgs.parse(args, 2, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>");
+            return 0;
+        }
+        String name = parsed.getRequiredOption("name");
+        String pkg = parsed.getOption("package", PluginScaffolder.DEFAULT_PACKAGE);
+        String outDir = parsed.getRequiredOption("out");
+
+        ScaffoldResult result = facade.scaffoldPlugin(name, pkg, Paths.get(outDir));
+        out.println("Scaffolded CrowdOS SPI plugin '" + result.getAlgorithmName() + "'");
+        out.println("  Package : " + result.getPackageName());
+        out.println("  Location: " + result.getOutputDir());
+        out.println("  Files   :");
+        for (String file : result.getGeneratedFiles()) {
+            out.println("    - " + file);
+        }
+        return 0;
+    }
+
+    private int handleAgent(String[] args, InputStream in, PrintStream out) throws IOException {
+        CliArgs parsed = CliArgs.parse(args, 1, COMMON_HELP_FLAGS);
+        if (parsed.getFlag("help", false)) {
+            out.println("Usage: crowdos agent [--prompt \"...\"] [--memo-file .crowdos/memo.json]");
+            return 0;
+        }
+        String memoPathStr = parsed.getOption("memo-file", DEFAULT_MEMO_FILE);
+        String prompt = parsed.getOption("prompt");
+        TaskMemoStore memoStore = new TaskMemoStore(Paths.get(memoPathStr));
+        OpenAiCompatibleClient client = llmClientOverride != null
+                ? llmClientOverride
+                : OpenAiCompatibleClient.fromEnvironment();
+        CrowdOSAgent agent = new CrowdOSAgent(facade, memoStore, client);
+
+        if (prompt != null && !prompt.trim().isEmpty()) {
+            out.println(agent.handlePrompt(prompt));
+            return 0;
+        }
+        if (in == null) {
+            throw new IllegalArgumentException("Input stream is required for interactive agent mode");
+        }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        agent.runInteractive(reader, out);
+        return 0;
+    }
+
+    private int handleMcp(InputStream in, PrintStream out, PrintStream err) {
+        if (in == null) {
+            throw new IllegalArgumentException("Input stream is required for MCP stdio server");
+        }
+        McpStdioServer server = new McpStdioServer(facade, in, out, err);
+        server.run();
+        return 0;
+    }
+
+    private static String formatQualityText(QualityReport report) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("TRO Quality Evaluation Report\n");
+        sb.append("  Task ID         : ").append(report.getTaskId()).append('\n');
+        sb.append("  Method          : ").append(report.getMethodName()).append('\n');
+        sb.append("  Submissions     : ").append(report.getSubmissionCount()).append('\n');
+        sb.append("  Iterations      : ").append(report.getIterations()).append('\n');
+        if (report.getAggregatedNumericTruth() != null) {
+            sb.append(String.format(Locale.US, "  Numeric Truth   : %.4f%n",
+                    report.getAggregatedNumericTruth().doubleValue()));
+        }
+        if (report.getAggregatedCategoryTruth() != null) {
+            sb.append("  Category Truth  : ").append(report.getAggregatedCategoryTruth()).append('\n');
+        }
+        sb.append("  Anomalies       : ").append(
+                report.getAnomalyParticipantIds().isEmpty() ? "none" : report.getAnomalyParticipantIds()
+        ).append('\n');
+        sb.append("  Quality Scores  :\n");
+        for (Map.Entry<String, Double> e : report.getParticipantQualityScores().entrySet()) {
+            sb.append(String.format(Locale.US, "    - %s: %.4f%n", e.getKey(), e.getValue().doubleValue()));
+        }
+        return sb.toString();
+    }
+
+    private static List<String> parseCommaList(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> items = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                items.add(trimmed);
+            }
+        }
+        return items;
+    }
+
+    public static void printHelp(PrintStream out) {
+        out.println(VERSION_TEXT + " - Ubiquitous Crowdsourcing & Mobile Crowdsensing Toolkit");
+        out.println();
+        out.println("Usage:");
+        out.println("  crowdos --version");
+        out.println("  crowdos --help");
+        out.println("  crowdos algo list [--papers] [--format table|md|json]");
+        out.println("  crowdos sim generate --preset <CAMPUS_MCS|MULTI_SKILL|DAG_WORKFLOW|ROBUST_STRESS|CLUSTERED_HOTSPOTS>");
+        out.println("                       [--seed 42] [--tasks N] [--participants N] [--out file.json]");
+        out.println("  crowdos task assign --algo <name> --scenario <file.json> [--out file.json]");
+        out.println("  crowdos sim benchmark --algos <a,b|all> [--scenario <file.json> | --preset <name>]");
+        out.println("                        [--seed 42] [--slots 1] [--reliability] [--noise] [--format md|csv|json] [--out file]");
+        out.println("  crowdos data quality --input <submissions.json> [--method truth-discovery|majority|outlier-mean]");
+        out.println("                       [--task-id t1] [--format json|text]");
+        out.println("  crowdos plugin scaffold --name <MyAlgo> [--package cn.example.crowdos] --out <dir>");
+        out.println("  crowdos agent [--prompt \"...\"] [--memo-file .crowdos/memo.json]");
+        out.println("  crowdos mcp");
+    }
+}
