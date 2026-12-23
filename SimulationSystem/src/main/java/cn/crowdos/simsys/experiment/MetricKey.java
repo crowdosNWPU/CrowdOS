@@ -20,7 +20,9 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import java.util.Locale;
 
 /**
- * Enumeration of all 9 quantitative metrics evaluated across CrowdOS simulation runs.
+ * Enumeration of all quantitative metrics evaluated across CrowdOS simulation runs,
+ * covering core scheduling, workload fairness, TRO quality, Geo-DP privacy perturbation,
+ * heterogeneous energy consumption, and game-theoretic incentive properties.
  */
 public enum MetricKey {
 
@@ -77,6 +79,48 @@ public enum MetricKey {
         public Double extract(SimulationResult result) {
             return result == null ? null : result.getTruthMae();
         }
+    },
+    MEAN_PERTURBATION_DISTANCE("meanPerturbationDistance", "Mean Perturbation Distance", "units", false, false) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getMeanPerturbationDistance();
+        }
+    },
+    TOTAL_ENERGY_CONSUMED("totalEnergyConsumed", "Total Energy Consumed", "energy", false, false) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getTotalEnergyConsumed();
+        }
+    },
+    AVG_WORKER_UTILITY("avgWorkerUtility", "Avg Worker Utility", "util", true, false) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getAvgWorkerUtility();
+        }
+    },
+    PLATFORM_UTILITY("platformUtility", "Platform Utility", "util", true, false) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getPlatformUtility();
+        }
+    },
+    BUDGET_UTILIZATION("budgetUtilization", "Budget Utilization", "%", true, true) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getBudgetUtilization();
+        }
+    },
+    IR_SATISFACTION_RATE("irSatisfactionRate", "IR Satisfaction Rate", "%", true, true) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getIrSatisfactionRate();
+        }
+    },
+    MAX_TRUTHFULNESS_REGRET("maxTruthfulnessRegret", "Max Truthfulness Regret", "regret", false, false) {
+        @Override
+        public Double extract(SimulationResult result) {
+            return result == null ? null : result.getMaxTruthfulnessRegret();
+        }
     };
 
     private final String key;
@@ -117,9 +161,45 @@ public enum MetricKey {
      * Extracts this metric's raw numeric value from a {@link SimulationResult}.
      *
      * @param result simulation result
-     * @return metric value, or {@code null} if {@code result} is null or unavailable (e.g. {@link #TRUTH_MAE})
+     * @return metric value, or {@code null} if {@code result} is null or unavailable
      */
     public abstract Double extract(SimulationResult result);
+
+    /**
+     * Safely extracts the multi-seed mean for this metric from {@link AggregatedAlgorithmMetrics},
+     * returning {@code null} when the input or metric summary is null or has zero observations.
+     *
+     * @param metrics aggregated multi-seed metrics
+     * @return mean value or {@code null}
+     */
+    public Double extractMean(AggregatedAlgorithmMetrics metrics) {
+        if (metrics == null) {
+            return null;
+        }
+        MetricSummary summary = metrics.getMetric(this);
+        if (summary == null || summary.getSampleCount() <= 0) {
+            return null;
+        }
+        return Double.valueOf(summary.getMean());
+    }
+
+    /**
+     * Safely extracts the multi-seed sample standard deviation for this metric from
+     * {@link AggregatedAlgorithmMetrics}, returning {@code null} when unavailable.
+     *
+     * @param metrics aggregated multi-seed metrics
+     * @return standard deviation or {@code null}
+     */
+    public Double extractStd(AggregatedAlgorithmMetrics metrics) {
+        if (metrics == null) {
+            return null;
+        }
+        MetricSummary summary = metrics.getMetric(this);
+        if (summary == null || summary.getSampleCount() <= 0) {
+            return null;
+        }
+        return Double.valueOf(summary.getStdDev());
+    }
 
     /**
      * Resolves a {@link MetricKey} from camelCase, snake_case, kebab-case, UPPER_CASE, or common aliases.
@@ -163,6 +243,32 @@ public enum MetricKey {
         }
         if ("truthmae".equals(compact) || "mae".equals(compact)) {
             return TRUTH_MAE;
+        }
+        if ("meanperturbationdistance".equals(compact) || "perturbationdistance".equals(compact)
+                || "perturbation".equals(compact) || "geodpdistance".equals(compact)) {
+            return MEAN_PERTURBATION_DISTANCE;
+        }
+        if ("totalenergyconsumed".equals(compact) || "energyconsumed".equals(compact)
+                || "totalenergy".equals(compact) || "energy".equals(compact)) {
+            return TOTAL_ENERGY_CONSUMED;
+        }
+        if ("avgworkerutility".equals(compact) || "workerutility".equals(compact)
+                || "meanworkerutility".equals(compact)) {
+            return AVG_WORKER_UTILITY;
+        }
+        if ("platformutility".equals(compact)) {
+            return PLATFORM_UTILITY;
+        }
+        if ("budgetutilization".equals(compact) || "budgetutil".equals(compact)) {
+            return BUDGET_UTILIZATION;
+        }
+        if ("irsatisfactionrate".equals(compact) || "irrate".equals(compact)
+                || "individualrationality".equals(compact)) {
+            return IR_SATISFACTION_RATE;
+        }
+        if ("maxtruthfulnessregret".equals(compact) || "truthfulnessregret".equals(compact)
+                || "icregret".equals(compact) || "maxregret".equals(compact) || "regret".equals(compact)) {
+            return MAX_TRUTHFULNESS_REGRET;
         }
         throw new IllegalArgumentException("Unsupported metric key: " + value);
     }

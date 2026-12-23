@@ -14,14 +14,23 @@
  */
 package cn.crowdos.simsys.engine;
 
+import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider;
+import cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider;
+import cn.crowdos.aaas.algorithms.incentive.IncentiveEvaluator;
+import cn.crowdos.aaas.algorithms.incentive.StackelbergIncentiveMechanism;
 import cn.crowdos.kernel.CrowdKernel;
 import cn.crowdos.kernel.Kernel;
 import cn.crowdos.kernel.algorithms.AlgoFactory;
 import cn.crowdos.kernel.algorithms.AlgoFactoryProvider;
 import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
 import cn.crowdos.kernel.constraint.BudgetCondition;
+import cn.crowdos.kernel.constraint.BudgetConstraint;
 import cn.crowdos.kernel.constraint.Condition;
+import cn.crowdos.kernel.constraint.Constraint;
 import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.constraint.DependenceConstraint;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.PrivacyLocationConstraint;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.Task;
@@ -48,18 +57,24 @@ import java.util.function.Function;
  * through {@link CrowdKernel}.
  *
  * <p>Supports deterministic seeded Monte Carlo worker reliability dropouts, DAG dependency
- * progression across time slots, dynamic participant/task arrivals and expirations, and
- * optional noisy/malicious submission generation evaluated via {@link TruthEvaluationAdapter}.</p>
+ * progression across time slots, dynamic participant/task arrivals and expirations,
+ * optional noisy/malicious submission generation evaluated via {@link TruthEvaluationAdapter},
+ * planar Laplace Geo-Indistinguishability location perturbation, heterogeneous node energy
+ * depletion tracking, and automated game-theoretic IR/IC incentive auditing via
+ * {@link IncentiveEvaluator}.</p>
  */
 public class SimulationEngine {
 
     private static final Object KERNEL_LOCK = new Object();
     private static final long NOISE_SEED_SALT = 0x9E3779B97F4A7C15L;
+    private static final long PRIVACY_SEED_SALT = 0x51A7F3C9L;
+    private static final double FEASIBILITY_TOL = 1e-12;
     private static final Set<String> BUILT_IN_ALGORITHMS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("DefaultAlgo", "PTMost", "T_Most", "T_Random", "GGA_I"))
     );
 
     private final TruthEvaluationAdapter truthEvaluationAdapter;
+    private final IncentiveEvaluator incentiveEvaluator;
     private final Map<String, Function<SystemResourceCollection, AlgoFactory>> customAlgorithms = new LinkedHashMap<>();
 
     public SimulationEngine() {
@@ -70,6 +85,7 @@ public class SimulationEngine {
         this.truthEvaluationAdapter = truthEvaluationAdapter == null
                 ? TruthEvaluationAdapter.defaultEvaluator()
                 : truthEvaluationAdapter;
+        this.incentiveEvaluator = new IncentiveEvaluator();
     }
 
     public TruthEvaluationAdapter getTruthEvaluationAdapter() {
@@ -175,10 +191,31 @@ public class SimulationEngine {
                 kernel.algoSelect(trimmedAlgo);
                 String paperVenue = resolvePaperVenue(trimmedAlgo, kernel.getAlgorithmMetadata(trimmedAlgo));
 
-                List<SimParticipant> participants = scenario.instantiateParticipants();
+                boolean privacyEnabled = config.isLocationPrivacyEnabled();
+                boolean energyEnabled = resolveEnergySimulationEnabled(scenario, config);
+                boolean incentiveEnabled = resolveIncentiveEvaluationEnabled(trimmedAlgo, config);
+
+                List<SimParticipant> trueParticipants = scenario.instantiateParticipants();
+                List<SimParticipant> schedulingParticipants = (privacyEnabled || energyEnabled)
+                        ? scenario.instantiateParticipants()
+                        : trueParticipants;
                 List<SimTask> tasks = scenario.instantiateTasks();
 
-                for (SimParticipant participant : participants) {
+                SimulationAccumulator acc = new SimulationAccumulator(
+                        trueParticipants, config, privacyEnabled, energyEnabled
+                );
+
+                if (privacyEnabled) {
+                    applyPrivacyPerturbation(
+                            schedulingParticipants,
+                            acc,
+                            config.getSeed(),
+                            config.getLocationPrivacyEpsilon().doubleValue(),
+                            0
+                    );
+                }
+
+                for (SimParticipant participant : schedulingParticipants) {
                     kernel.registerParticipant(participant);
                 }
                 for (SimTask task : tasks) {
@@ -202,13 +239,15 @@ public class SimulationEngine {
                     assignmentByTaskId.put(task.getId(), assigned);
                 }
 
-                SimulationAccumulator acc = new SimulationAccumulator(participants, config);
                 Set<String> completedTaskIds = new LinkedHashSet<>();
 
                 // Evaluate in topological order so DAG predecessor completion is respected
                 List<String> topoIds = scenario.getTopologicalTaskIds();
                 for (String taskId : topoIds) {
                     SimTask task = taskById.get(taskId);
+                    if (incentiveEnabled) {
+                        acc.evaluateTaskIncentives(task, trueParticipants, trimmedAlgo);
+                    }
                     List<Participant> assigned = assignmentByTaskId.get(taskId);
                     if (assigned == null || assigned.isEmpty()) {
                         continue;
@@ -255,26 +294,57 @@ public class SimulationEngine {
                 kernel.algoSelect(trimmedAlgo);
                 String paperVenue = resolvePaperVenue(trimmedAlgo, kernel.getAlgorithmMetadata(trimmedAlgo));
 
-                List<SimParticipant> participants = scenario.instantiateParticipants();
+                boolean privacyEnabled = config.isLocationPrivacyEnabled();
+                boolean energyEnabled = resolveEnergySimulationEnabled(scenario, config);
+                boolean incentiveEnabled = resolveIncentiveEvaluationEnabled(trimmedAlgo, config);
+
+                List<SimParticipant> trueParticipants = scenario.instantiateParticipants();
+                List<SimParticipant> schedulingParticipants = (privacyEnabled || energyEnabled)
+                        ? scenario.instantiateParticipants()
+                        : trueParticipants;
                 List<SimTask> tasks = scenario.instantiateTasks();
 
-                SimulationAccumulator acc = new SimulationAccumulator(participants, config);
+                SimulationAccumulator acc = new SimulationAccumulator(
+                        trueParticipants, config, privacyEnabled, energyEnabled
+                );
                 Set<String> registeredParticipantIds = new LinkedHashSet<>();
+                List<SimParticipant> registeredTrueParticipants = new ArrayList<>();
+                List<SimParticipant> registeredSchedulingParticipants = new ArrayList<>();
                 Set<String> submittedTaskIds = new LinkedHashSet<>();
                 Set<String> resolvedTaskIds = new LinkedHashSet<>();
                 Set<String> completedTaskIds = new LinkedHashSet<>();
                 Set<String> expiredTaskIds = new LinkedHashSet<>();
+                Set<String> incentiveEvaluatedTaskIds = new LinkedHashSet<>();
 
                 long totalAlgoNanos = 0L;
 
                 for (int slot = 0; slot < totalSlots; slot++) {
                     // 1. Register participants arriving at or before this slot
-                    for (SimParticipant participant : participants) {
-                        if (!registeredParticipantIds.contains(participant.getId())
-                                && participant.getSpec().getArrivalSlot() <= slot) {
-                            kernel.registerParticipant(participant);
-                            registeredParticipantIds.add(participant.getId());
+                    for (int pIdx = 0; pIdx < schedulingParticipants.size(); pIdx++) {
+                        SimParticipant schedParticipant = schedulingParticipants.get(pIdx);
+                        if (!registeredParticipantIds.contains(schedParticipant.getId())
+                                && schedParticipant.getSpec().getArrivalSlot() <= slot) {
+                            kernel.registerParticipant(schedParticipant);
+                            registeredParticipantIds.add(schedParticipant.getId());
+                            registeredSchedulingParticipants.add(schedParticipant);
+                            registeredTrueParticipants.add(trueParticipants.get(pIdx));
                         }
+                    }
+
+                    // 1b. Sync latest battery capabilities to scheduling view when energy tracking is active
+                    if (energyEnabled) {
+                        syncSchedulingCapabilities(registeredSchedulingParticipants, acc);
+                    }
+
+                    // 1c. Refresh Geo-DP perturbed coordinates for this slot in scheduling view
+                    if (privacyEnabled && !registeredSchedulingParticipants.isEmpty()) {
+                        applyPrivacyPerturbation(
+                                registeredSchedulingParticipants,
+                                acc,
+                                config.getSeed(),
+                                config.getLocationPrivacyEpsilon().doubleValue(),
+                                slot
+                        );
                     }
 
                     // 2. Submit tasks arriving at or before this slot
@@ -315,12 +385,20 @@ public class SimulationEngine {
                         continue;
                     }
 
+                    if (incentiveEnabled) {
+                        for (SimTask task : readyTasks) {
+                            if (incentiveEvaluatedTaskIds.add(task.getId())) {
+                                acc.evaluateTaskIncentives(task, registeredTrueParticipants, trimmedAlgo);
+                            }
+                        }
+                    }
+
                     // 5. Run kernel task assignment on ready batch
                     long startNanos = System.nanoTime();
                     List<List<Participant>> scheme = kernel.getTaskAssignmentScheme(new ArrayList<Task>(readyTasks));
                     totalAlgoNanos += (System.nanoTime() - startNanos);
 
-                    // 6. Execute assignments and update completion / reliability / noise metrics
+                    // 6. Execute assignments and update completion / reliability / energy / noise metrics
                     for (int i = 0; i < readyTasks.size(); i++) {
                         SimTask task = readyTasks.get(i);
                         List<Participant> assigned = (scheme != null && i < scheme.size())
@@ -336,6 +414,10 @@ public class SimulationEngine {
                             task.setTaskStatus(Task.TaskStatus.FINISHED);
                             completedTaskIds.add(task.getId());
                         }
+                    }
+
+                    if (energyEnabled) {
+                        syncSchedulingCapabilities(registeredSchedulingParticipants, acc);
                     }
                 }
 
@@ -378,6 +460,51 @@ public class SimulationEngine {
             return config.getTimeSlots();
         }
         return Math.max(1, scenario.getTimeSlots());
+    }
+
+    private static boolean resolveEnergySimulationEnabled(ScenarioSpec scenario, SimulationConfig config) {
+        if (config.isEnableEnergySimulation()) {
+            return true;
+        }
+        Map<String, Object> meta = scenario.getMetadata();
+        return meta != null
+                && Boolean.TRUE.equals(meta.get("heterogeneousEnabled"))
+                && Boolean.TRUE.equals(meta.get("energyTrackingEnabled"));
+    }
+
+    private static boolean resolveIncentiveEvaluationEnabled(String algorithmName, SimulationConfig config) {
+        return config.isEnableIncentiveEvaluation()
+                || StackelbergIncentiveProvider.ALGO_NAME.equals(algorithmName)
+                || PrivacyTruthfulAuctionProvider.ALGO_NAME.equals(algorithmName);
+    }
+
+    private static void applyPrivacyPerturbation(
+            List<SimParticipant> schedulingParticipants,
+            SimulationAccumulator acc,
+            long seed,
+            double epsilon,
+            int slot) {
+        Random privacyRng = new Random(seed ^ PRIVACY_SEED_SALT ^ (long) slot);
+        for (SimParticipant sp : schedulingParticipants) {
+            Coordinate trueCoord = acc.getWorkerPosition(sp.getId());
+            if (trueCoord == null) {
+                trueCoord = new Coordinate(sp.getSpec().getX(), sp.getSpec().getY());
+            }
+            Coordinate perturbed = PrivacyLocationConstraint.perturb(trueCoord, epsilon, privacyRng);
+            sp.setLocation(perturbed);
+            acc.recordPerturbation(trueCoord.distanceTo(perturbed));
+        }
+    }
+
+    private static void syncSchedulingCapabilities(
+            List<SimParticipant> schedulingParticipants,
+            SimulationAccumulator acc) {
+        for (SimParticipant sp : schedulingParticipants) {
+            NodeCapabilityCondition updated = acc.getWorkerCapability(sp.getId());
+            if (updated != null) {
+                sp.setNodeCapability(updated);
+            }
+        }
     }
 
     private static String resolvePaperVenue(String algorithmName, AlgorithmMetadata metadata) {
@@ -446,6 +573,44 @@ public class SimulationEngine {
                 : 0.0;
     }
 
+    private static NodeCapabilityCondition resolveParticipantCapability(Participant participant) {
+        if (participant instanceof SimParticipant) {
+            return ((SimParticipant) participant).getNodeCapability();
+        }
+        Condition ability = participant.getAbility(NodeCapabilityCondition.class);
+        return (ability instanceof NodeCapabilityCondition) ? (NodeCapabilityCondition) ability : null;
+    }
+
+    private static boolean satisfiesNonBudgetNonPrivacyConstraints(SimTask task, SimParticipant participant) {
+        if (task.constraints() == null) {
+            return true;
+        }
+        for (Constraint constraint : task.constraints()) {
+            if (constraint instanceof BudgetConstraint
+                    || constraint instanceof PrivacyLocationConstraint
+                    || constraint instanceof DependenceConstraint) {
+                continue;
+            }
+            Class<? extends Condition> condClass = constraint.getConditionClass();
+            if (!participant.hasAbility(condClass)) {
+                return false;
+            }
+            if (!constraint.satisfy(participant.getAbility(condClass))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static double deriveFiniteBudgetCap(List<StackelbergIncentiveMechanism.Bidder> bidders) {
+        double costSum = 0.0;
+        for (StackelbergIncentiveMechanism.Bidder bidder : bidders) {
+            costSum += bidder.getTrueCost();
+        }
+        double avgCost = costSum / (double) bidders.size();
+        return Math.max(20.0, avgCost * Math.min(3, bidders.size()) * 1.5);
+    }
+
     /**
      * Computes population standard deviation across worker workload counts.
      */
@@ -491,11 +656,14 @@ public class SimulationEngine {
 
     private final class SimulationAccumulator {
         private final SimulationConfig config;
+        private final boolean privacyEnabled;
+        private final boolean energyEnabled;
         private final Random reliabilityRng;
         private final Random noiseRng;
         private final Set<String> maliciousWorkerIds;
         private final Map<String, Integer> workerWorkloads = new LinkedHashMap<>();
         private final Map<String, Coordinate> workerPositions = new LinkedHashMap<>();
+        private final Map<String, NodeCapabilityCondition> workerCapabilities = new LinkedHashMap<>();
 
         private int assignedTasks = 0;
         private int completedTasks = 0;
@@ -504,8 +672,32 @@ public class SimulationEngine {
         private double truthAbsErrorSum = 0.0;
         private int truthEvaluatedCount = 0;
 
-        SimulationAccumulator(List<SimParticipant> participants, SimulationConfig config) {
+        // M5 Geo-DP perturbation tracking
+        private double perturbationDistanceSum = 0.0;
+        private int perturbationCount = 0;
+
+        // M5 Energy tracking
+        private double totalEnergyConsumed = 0.0;
+        private int energyDepletionCount = 0;
+
+        // M5 Incentive evaluation tracking
+        private int incentiveEvaluatedTasks = 0;
+        private int incentiveTotalWinners = 0;
+        private double incentiveTotalWorkerUtility = 0.0;
+        private double incentiveTotalPlatformUtility = 0.0;
+        private double incentiveFinitePaymentSum = 0.0;
+        private double incentiveFiniteBudgetSum = 0.0;
+        private double incentiveIrWeightedSum = 0.0;
+        private double incentiveMaxRegret = 0.0;
+
+        SimulationAccumulator(
+                List<SimParticipant> participants,
+                SimulationConfig config,
+                boolean privacyEnabled,
+                boolean energyEnabled) {
             this.config = config;
+            this.privacyEnabled = privacyEnabled;
+            this.energyEnabled = energyEnabled;
             this.reliabilityRng = new Random(config.getSeed());
             this.noiseRng = new Random(config.getSeed() ^ NOISE_SEED_SALT);
 
@@ -513,10 +705,116 @@ public class SimulationEngine {
             for (SimParticipant p : participants) {
                 workerWorkloads.put(p.getId(), Integer.valueOf(0));
                 workerPositions.put(p.getId(), p.getLocation());
+                workerCapabilities.put(p.getId(), p.getNodeCapability());
                 allIds.add(p.getId());
             }
 
             this.maliciousWorkerIds = selectMaliciousWorkers(allIds, config, noiseRng);
+        }
+
+        Coordinate getWorkerPosition(String workerId) {
+            return workerPositions.get(workerId);
+        }
+
+        NodeCapabilityCondition getWorkerCapability(String workerId) {
+            return workerCapabilities.get(workerId);
+        }
+
+        void recordPerturbation(double distance) {
+            if (Double.isFinite(distance) && distance >= 0.0) {
+                perturbationDistanceSum += distance;
+                perturbationCount++;
+            }
+        }
+
+        void evaluateTaskIncentives(SimTask task, List<SimParticipant> candidatePool, String algorithmName) {
+            if (task == null || candidatePool == null || candidatePool.isEmpty()) {
+                return;
+            }
+            Coordinate taskLoc = task.getLocation();
+            boolean enforceEnergyReachability = energyEnabled
+                    || StackelbergIncentiveProvider.ALGO_NAME.equals(algorithmName);
+
+            List<StackelbergIncentiveMechanism.Bidder> bidders = new ArrayList<>();
+            for (SimParticipant p : candidatePool) {
+                if (p == null || !p.available()) {
+                    continue;
+                }
+                if (!satisfiesNonBudgetNonPrivacyConstraints(task, p)) {
+                    continue;
+                }
+                Coordinate truePos = workerPositions.get(p.getId());
+                if (truePos == null) {
+                    truePos = p.getLocation();
+                }
+                double dist = (truePos != null && taskLoc != null) ? truePos.distanceTo(taskLoc) : 0.0;
+                NodeCapabilityCondition cap = energyEnabled
+                        ? workerCapabilities.get(p.getId())
+                        : p.getNodeCapability();
+                if (cap == null) {
+                    cap = p.getNodeCapability();
+                }
+                if (enforceEnergyReachability && cap != null && (cap.isDepleted() || !cap.canReach(dist))) {
+                    continue;
+                }
+
+                double rel = p.getReliability();
+                double coverageFactor = (cap != null) ? (1.0 + 0.01 * cap.getSensingRadius()) : 1.0;
+                double qualityValue = Math.max(0.05, rel * coverageFactor) / (1.0 + 0.05 * dist);
+                double trueCost = p.getBidCost() > 0.0 ? p.getBidCost() : (1.0 + 0.1 * dist);
+                bidders.add(new StackelbergIncentiveMechanism.Bidder(
+                        p.getId(), trueCost, trueCost, qualityValue, rel
+                ));
+            }
+
+            if (bidders.isEmpty()) {
+                return;
+            }
+
+            double budgetLimit;
+            if (task.getSpec().getMaxBudget() != null
+                    && Double.isFinite(task.getSpec().getMaxBudget().doubleValue())) {
+                budgetLimit = task.getSpec().getMaxBudget().doubleValue();
+            } else {
+                budgetLimit = deriveFiniteBudgetCap(bidders);
+            }
+
+            IncentiveEvaluator.IncentiveEvaluationReport report;
+            if (PrivacyTruthfulAuctionProvider.ALGO_NAME.equals(algorithmName)) {
+                report = incentiveEvaluator.evaluateTruthfulAuction(bidders, budgetLimit, 1);
+            } else if (StackelbergIncentiveProvider.ALGO_NAME.equals(algorithmName)) {
+                report = incentiveEvaluator.evaluateStackelberg(
+                        StackelbergIncentiveMechanism.Mode.STACKELBERG_POSTED_PRICE,
+                        bidders,
+                        budgetLimit,
+                        Math.min(3, bidders.size())
+                );
+            } else {
+                report = incentiveEvaluator.evaluateStackelberg(
+                        StackelbergIncentiveMechanism.Mode.FIRST_PRICE_BASELINE,
+                        bidders,
+                        budgetLimit,
+                        Math.min(3, bidders.size())
+                );
+            }
+
+            incentiveEvaluatedTasks++;
+            incentiveTotalWinners += report.getWinnerCount();
+            incentiveTotalWorkerUtility += report.getTotalWorkerUtility();
+            if (Double.isFinite(report.getPlatformUtility())) {
+                incentiveTotalPlatformUtility += report.getPlatformUtility();
+            }
+            if (Double.isFinite(report.getBudgetLimit()) && report.getBudgetLimit() > 0.0) {
+                incentiveFinitePaymentSum += report.getTotalPayment();
+                incentiveFiniteBudgetSum += report.getBudgetLimit();
+            }
+            if (report.getWinnerCount() > 0) {
+                incentiveIrWeightedSum += report.getIrSatisfactionRate() * report.getWinnerCount();
+            }
+            if (Double.isFinite(report.getMaxTruthfulnessRegret())
+                    && report.getMaxTruthfulnessRegret() > incentiveMaxRegret) {
+                incentiveMaxRegret = report.getMaxTruthfulnessRegret();
+            }
         }
 
         private Set<String> selectMaliciousWorkers(List<String> allIds, SimulationConfig cfg, Random rng) {
@@ -548,9 +846,42 @@ public class SimulationEngine {
                 if (currentPos == null) {
                     currentPos = resolveParticipantCoordinate(worker);
                 }
+                double travelDist = (currentPos != null && taskLocation != null)
+                        ? currentPos.distanceTo(taskLocation)
+                        : 0.0;
+
+                // Energy reachability check and battery deduction when energy simulation is enabled
+                if (energyEnabled) {
+                    NodeCapabilityCondition cap = workerCapabilities.get(workerId);
+                    if (cap == null) {
+                        cap = resolveParticipantCapability(worker);
+                    }
+                    if (cap != null) {
+                        if (cap.isDepleted() || !cap.canReach(travelDist)) {
+                            energyDepletionCount++;
+                            continue;
+                        }
+                        double consumed = cap.energyRequired(travelDist);
+                        NodeCapabilityCondition updatedCap = cap.consumeEnergy(travelDist);
+                        workerCapabilities.put(workerId, updatedCap);
+                        totalEnergyConsumed += consumed;
+                        if (!cap.isDepleted() && updatedCap.isDepleted()) {
+                            energyDepletionCount++;
+                        }
+                    }
+                }
+
+                // True-coordinate physical feasibility check when Geo-DP privacy perturbation is enabled
+                boolean physicallyFeasible = true;
+                if (privacyEnabled && currentPos != null && taskLocation != null) {
+                    physicallyFeasible = travelDist <= task.getSpec().getRadius() + FEASIBILITY_TOL;
+                }
+
                 if (currentPos != null && taskLocation != null) {
-                    totalTravelDistance += currentPos.distanceTo(taskLocation);
-                    workerPositions.put(workerId, taskLocation);
+                    totalTravelDistance += travelDist;
+                    if (physicallyFeasible) {
+                        workerPositions.put(workerId, taskLocation);
+                    }
                 }
 
                 totalCost += resolveParticipantBidCost(worker);
@@ -559,7 +890,9 @@ public class SimulationEngine {
                 workerWorkloads.put(workerId, Integer.valueOf(prevCount == null ? 1 : prevCount.intValue() + 1));
 
                 boolean succeeded;
-                if (config.isEnableReliabilitySimulation()) {
+                if (!physicallyFeasible) {
+                    succeeded = false;
+                } else if (config.isEnableReliabilitySimulation()) {
                     double workerRel = resolveParticipantReliability(worker);
                     succeeded = reliabilityRng.nextDouble() < workerRel;
                 } else {
@@ -621,6 +954,34 @@ public class SimulationEngine {
                     ? null
                     : Double.valueOf(truthAbsErrorSum / (double) truthEvaluatedCount);
 
+            Double meanPerturbationDist = (!privacyEnabled || perturbationCount == 0)
+                    ? null
+                    : Double.valueOf(perturbationDistanceSum / (double) perturbationCount);
+            Double energyConsumedOut = energyEnabled ? Double.valueOf(totalEnergyConsumed) : null;
+            Integer energyDepletionOut = energyEnabled ? Integer.valueOf(energyDepletionCount) : null;
+
+            Double avgWorkerUtilOut = null;
+            Double platformUtilOut = null;
+            Double budgetUtilOut = null;
+            Double irSatRateOut = null;
+            Double maxRegretOut = null;
+            if (incentiveEvaluatedTasks > 0) {
+                double avgWU = incentiveTotalWinners == 0
+                        ? 0.0
+                        : (incentiveTotalWorkerUtility / (double) incentiveTotalWinners);
+                double budgetUtil = incentiveFiniteBudgetSum > 0.0
+                        ? (incentiveFinitePaymentSum / incentiveFiniteBudgetSum)
+                        : 0.0;
+                double irRate = incentiveTotalWinners == 0
+                        ? 1.0
+                        : (incentiveIrWeightedSum / (double) incentiveTotalWinners);
+                avgWorkerUtilOut = Double.valueOf(avgWU);
+                platformUtilOut = Double.valueOf(incentiveTotalPlatformUtility);
+                budgetUtilOut = Double.valueOf(budgetUtil);
+                irSatRateOut = Double.valueOf(irRate);
+                maxRegretOut = Double.valueOf(incentiveMaxRegret);
+            }
+
             return new SimulationResult(
                     algoName,
                     paperVenue,
@@ -635,7 +996,15 @@ public class SimulationEngine {
                     runtimeMillis,
                     workloadStdDev,
                     workloadGini,
-                    truthMae
+                    truthMae,
+                    meanPerturbationDist,
+                    energyConsumedOut,
+                    energyDepletionOut,
+                    avgWorkerUtilOut,
+                    platformUtilOut,
+                    budgetUtilOut,
+                    irSatRateOut,
+                    maxRegretOut
             );
         }
     }

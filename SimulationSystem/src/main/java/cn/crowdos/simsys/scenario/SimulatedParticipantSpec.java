@@ -14,6 +14,9 @@
  */
 package cn.crowdos.simsys.scenario;
 
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.ArrayList;
@@ -22,7 +25,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * JSON-serializable specification of a simulated crowdsourcing participant.
+ * JSON-serializable specification of a simulated crowdsourcing participant,
+ * including optional Human-Machine-Thing (HMT) heterogeneous platform capabilities.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class SimulatedParticipantSpec {
@@ -35,6 +39,13 @@ public class SimulatedParticipantSpec {
     private double bidCost = 0.0;
     private int arrivalSlot = 0;
     private boolean available = true;
+    private NodeType nodeType = NodeType.HUMAN;
+    private Double batteryLevel;
+    private Double maxRange;
+    private Double speed;
+    private Double sensingRadius;
+    private Double energyPerDistance;
+    private Double payloadCapacity;
 
     /**
      * Default no-arg constructor for Jackson deserialization.
@@ -51,6 +62,28 @@ public class SimulatedParticipantSpec {
             double bidCost,
             int arrivalSlot,
             boolean available) {
+        this(
+                id, x, y, skills, reliability, bidCost, arrivalSlot, available,
+                NodeType.HUMAN, null, null, null, null, null, null
+        );
+    }
+
+    public SimulatedParticipantSpec(
+            String id,
+            double x,
+            double y,
+            List<String> skills,
+            double reliability,
+            double bidCost,
+            int arrivalSlot,
+            boolean available,
+            NodeType nodeType,
+            Double batteryLevel,
+            Double maxRange,
+            Double speed,
+            Double sensingRadius,
+            Double energyPerDistance,
+            Double payloadCapacity) {
         this.id = id;
         this.x = x;
         this.y = y;
@@ -59,6 +92,13 @@ public class SimulatedParticipantSpec {
         this.bidCost = bidCost;
         this.arrivalSlot = arrivalSlot;
         this.available = available;
+        this.nodeType = (nodeType == null) ? NodeType.HUMAN : nodeType;
+        this.batteryLevel = batteryLevel;
+        this.maxRange = maxRange;
+        this.speed = speed;
+        this.sensingRadius = sensingRadius;
+        this.energyPerDistance = energyPerDistance;
+        this.payloadCapacity = payloadCapacity;
         validate();
     }
 
@@ -88,6 +128,62 @@ public class SimulatedParticipantSpec {
                 }
             }
         }
+        if (nodeType == null) {
+            this.nodeType = NodeType.HUMAN;
+        }
+        if (batteryLevel != null
+                && (!Double.isFinite(batteryLevel.doubleValue())
+                || batteryLevel.doubleValue() < 0.0
+                || batteryLevel.doubleValue() > 100.0)) {
+            throw new IllegalArgumentException(
+                    "Participant batteryLevel must be within [0.0, 100.0], got: " + batteryLevel
+            );
+        }
+        if (maxRange != null && (!Double.isFinite(maxRange.doubleValue()) || maxRange.doubleValue() <= 0.0)) {
+            throw new IllegalArgumentException("Participant maxRange must be finite and > 0, got: " + maxRange);
+        }
+        if (speed != null && (!Double.isFinite(speed.doubleValue()) || speed.doubleValue() <= 0.0)) {
+            throw new IllegalArgumentException("Participant speed must be finite and > 0, got: " + speed);
+        }
+        if (sensingRadius != null
+                && (!Double.isFinite(sensingRadius.doubleValue()) || sensingRadius.doubleValue() <= 0.0)) {
+            throw new IllegalArgumentException(
+                    "Participant sensingRadius must be finite and > 0, got: " + sensingRadius
+            );
+        }
+        if (energyPerDistance != null
+                && (!Double.isFinite(energyPerDistance.doubleValue()) || energyPerDistance.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException(
+                    "Participant energyPerDistance must be finite and >= 0, got: " + energyPerDistance
+            );
+        }
+        if (payloadCapacity != null
+                && (!Double.isFinite(payloadCapacity.doubleValue()) || payloadCapacity.doubleValue() < 0.0)) {
+            throw new IllegalArgumentException(
+                    "Participant payloadCapacity must be finite and >= 0, got: " + payloadCapacity
+            );
+        }
+    }
+
+    /**
+     * Resolves an immutable {@link NodeCapabilityCondition} for this participant,
+     * falling back to {@link NodeCapabilityCondition#defaultFor(NodeType)} for any null field.
+     *
+     * @return resolved node capability condition
+     */
+    @JsonIgnore
+    public NodeCapabilityCondition toNodeCapabilityCondition() {
+        NodeType resolvedType = (nodeType == null) ? NodeType.HUMAN : nodeType;
+        NodeCapabilityCondition defaults = NodeCapabilityCondition.defaultFor(resolvedType);
+        return new NodeCapabilityCondition(
+                resolvedType,
+                batteryLevel != null ? batteryLevel.doubleValue() : defaults.getBatteryLevel(),
+                maxRange != null ? maxRange.doubleValue() : defaults.getMaxRange(),
+                speed != null ? speed.doubleValue() : defaults.getSpeed(),
+                sensingRadius != null ? sensingRadius.doubleValue() : defaults.getSensingRadius(),
+                energyPerDistance != null ? energyPerDistance.doubleValue() : defaults.getEnergyPerDistance(),
+                payloadCapacity != null ? payloadCapacity.doubleValue() : defaults.getPayloadCapacity()
+        );
     }
 
     public String getId() {
@@ -166,6 +262,62 @@ public class SimulatedParticipantSpec {
         this.available = available;
     }
 
+    public NodeType getNodeType() {
+        return nodeType == null ? NodeType.HUMAN : nodeType;
+    }
+
+    public void setNodeType(NodeType nodeType) {
+        this.nodeType = (nodeType == null) ? NodeType.HUMAN : nodeType;
+    }
+
+    public Double getBatteryLevel() {
+        return batteryLevel;
+    }
+
+    public void setBatteryLevel(Double batteryLevel) {
+        this.batteryLevel = batteryLevel;
+    }
+
+    public Double getMaxRange() {
+        return maxRange;
+    }
+
+    public void setMaxRange(Double maxRange) {
+        this.maxRange = maxRange;
+    }
+
+    public Double getSpeed() {
+        return speed;
+    }
+
+    public void setSpeed(Double speed) {
+        this.speed = speed;
+    }
+
+    public Double getSensingRadius() {
+        return sensingRadius;
+    }
+
+    public void setSensingRadius(Double sensingRadius) {
+        this.sensingRadius = sensingRadius;
+    }
+
+    public Double getEnergyPerDistance() {
+        return energyPerDistance;
+    }
+
+    public void setEnergyPerDistance(Double energyPerDistance) {
+        this.energyPerDistance = energyPerDistance;
+    }
+
+    public Double getPayloadCapacity() {
+        return payloadCapacity;
+    }
+
+    public void setPayloadCapacity(Double payloadCapacity) {
+        this.payloadCapacity = payloadCapacity;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -178,12 +330,23 @@ public class SimulatedParticipantSpec {
                 && arrivalSlot == that.arrivalSlot
                 && available == that.available
                 && Objects.equals(id, that.id)
-                && Objects.equals(skills, that.skills);
+                && Objects.equals(skills, that.skills)
+                && getNodeType() == that.getNodeType()
+                && Objects.equals(batteryLevel, that.batteryLevel)
+                && Objects.equals(maxRange, that.maxRange)
+                && Objects.equals(speed, that.speed)
+                && Objects.equals(sensingRadius, that.sensingRadius)
+                && Objects.equals(energyPerDistance, that.energyPerDistance)
+                && Objects.equals(payloadCapacity, that.payloadCapacity);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, x, y, skills, reliability, bidCost, arrivalSlot, available);
+        return Objects.hash(
+                id, x, y, skills, reliability, bidCost, arrivalSlot, available,
+                getNodeType(), batteryLevel, maxRange, speed, sensingRadius,
+                energyPerDistance, payloadCapacity
+        );
     }
 
     @Override
@@ -197,6 +360,13 @@ public class SimulatedParticipantSpec {
                 + ", bidCost=" + bidCost
                 + ", arrivalSlot=" + arrivalSlot
                 + ", available=" + available
+                + ", nodeType=" + getNodeType()
+                + ", batteryLevel=" + batteryLevel
+                + ", maxRange=" + maxRange
+                + ", speed=" + speed
+                + ", sensingRadius=" + sensingRadius
+                + ", energyPerDistance=" + energyPerDistance
+                + ", payloadCapacity=" + payloadCapacity
                 + '}';
     }
 }

@@ -18,6 +18,7 @@ import cn.crowdos.kernel.constraint.BudgetConstraint;
 import cn.crowdos.kernel.constraint.Constraint;
 import cn.crowdos.kernel.constraint.Coordinate;
 import cn.crowdos.kernel.constraint.DependenceConstraint;
+import cn.crowdos.kernel.constraint.HeterogeneousNodeConstraint;
 import cn.crowdos.kernel.constraint.POIConstraint;
 import cn.crowdos.kernel.constraint.ReliabilityThresholdConstraint;
 import cn.crowdos.kernel.constraint.SkillSetConstraint;
@@ -30,9 +31,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Simulated CrowdOS task backed by {@link SimulatedTaskSpec} and configured with
+ * Simulated CrowdOS task backed by {@link SimulatedTaskSpec} and configured with a single
  * {@link POIConstraint} plus optional {@link SkillSetConstraint},
- * {@link ReliabilityThresholdConstraint}, {@link BudgetConstraint}, and {@link DependenceConstraint}.
+ * {@link ReliabilityThresholdConstraint}, {@link BudgetConstraint}, {@link DependenceConstraint},
+ * and {@link HeterogeneousNodeConstraint} (attached only when heterogeneous restrictions are specified).
  */
 public class SimTask extends SimpleTask {
 
@@ -40,6 +42,7 @@ public class SimTask extends SimpleTask {
     private final SimulatedTaskSpec spec;
     private final Coordinate location;
     private final List<Task> dependencies;
+    private final HeterogeneousNodeConstraint heterogeneousConstraint;
 
     public SimTask(SimulatedTaskSpec spec) {
         this(spec, Collections.<Task>emptyList());
@@ -50,6 +53,7 @@ public class SimTask extends SimpleTask {
         this.id = spec.getId();
         this.spec = spec;
         this.location = new Coordinate(spec.getX(), spec.getY());
+        this.heterogeneousConstraint = spec.toHeterogeneousNodeConstraint();
         if (predecessorTasks == null || predecessorTasks.isEmpty()) {
             this.dependencies = Collections.emptyList();
         } else {
@@ -77,6 +81,10 @@ public class SimTask extends SimpleTask {
         if (predecessorTasks != null && !predecessorTasks.isEmpty()) {
             constraints.add(new DependenceConstraint(new ArrayList<>(predecessorTasks)));
         }
+        HeterogeneousNodeConstraint heteroConstraint = spec.toHeterogeneousNodeConstraint();
+        if (heteroConstraint != null) {
+            constraints.add(heteroConstraint);
+        }
         return Collections.unmodifiableList(constraints);
     }
 
@@ -94,6 +102,10 @@ public class SimTask extends SimpleTask {
 
     public List<Task> getDependencies() {
         return dependencies;
+    }
+
+    public HeterogeneousNodeConstraint getHeterogeneousConstraint() {
+        return heterogeneousConstraint;
     }
 
     @Override

@@ -343,7 +343,8 @@ public class MultiSeedBenchmarkRunner {
                 .taskLifetimeSlots(src.getTaskLifetimeSlots())
                 .trueValueMin(src.getTrueValueMin())
                 .trueValueMax(src.getTrueValueMax())
-                .presetName(src.getPresetName());
+                .presetName(src.getPresetName())
+                .enableHeterogeneousNodes(src.isEnableHeterogeneousNodes());
     }
 
     private static List<String> normalizeAlgorithms(List<String> algorithmNames) {
@@ -388,7 +389,10 @@ public class MultiSeedBenchmarkRunner {
                 cfg.isEnableNoiseInjection(),
                 cfg.getMaliciousWorkerRatio(),
                 cfg.getNoiseStdDev(),
-                cfg.getMaliciousBias()
+                cfg.getMaliciousBias(),
+                cfg.getLocationPrivacyEpsilon(),
+                cfg.isEnableEnergySimulation(),
+                cfg.isEnableIncentiveEvaluation()
         );
     }
 

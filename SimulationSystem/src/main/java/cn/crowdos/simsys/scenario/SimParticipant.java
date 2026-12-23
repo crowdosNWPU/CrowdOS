@@ -16,6 +16,8 @@ package cn.crowdos.simsys.scenario;
 
 import cn.crowdos.kernel.constraint.BudgetCondition;
 import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.kernel.constraint.NoneCondition;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
 import cn.crowdos.kernel.constraint.SkillSetCondition;
@@ -26,7 +28,8 @@ import java.util.Objects;
 
 /**
  * Simulated CrowdOS participant backed by {@link SimulatedParticipantSpec}, exposing
- * spatial location, skill set, reliability, budget, and {@link NoneCondition} abilities via {@link ability}.
+ * spatial location, skill set, reliability, budget, {@link NodeCapabilityCondition},
+ * and {@link NoneCondition} abilities via {@link ability}.
  */
 public class SimParticipant extends AbstractParticipant {
 
@@ -34,7 +37,7 @@ public class SimParticipant extends AbstractParticipant {
     private final SimulatedParticipantSpec spec;
 
     @ability
-    private final Coordinate location;
+    private Coordinate location;
 
     @ability
     private final SkillSetCondition skillSet;
@@ -48,18 +51,29 @@ public class SimParticipant extends AbstractParticipant {
     @ability
     private final NoneCondition noneCondition;
 
+    @ability
+    private NodeCapabilityCondition nodeCapability;
+
     public SimParticipant(SimulatedParticipantSpec spec) {
+        this(spec, null, null);
+    }
+
+    public SimParticipant(
+            SimulatedParticipantSpec spec,
+            Coordinate locationOverride,
+            NodeCapabilityCondition capabilityOverride) {
         if (spec == null) {
             throw new IllegalArgumentException("SimulatedParticipantSpec must not be null");
         }
         spec.validate();
         this.id = spec.getId();
         this.spec = spec;
-        this.location = new Coordinate(spec.getX(), spec.getY());
+        this.location = (locationOverride != null) ? locationOverride : new Coordinate(spec.getX(), spec.getY());
         this.skillSet = new SkillSetCondition(spec.getSkills());
         this.reliability = new ReliabilityCondition(spec.getReliability());
         this.budget = new BudgetCondition(spec.getBidCost());
         this.noneCondition = new NoneCondition();
+        this.nodeCapability = (capabilityOverride != null) ? capabilityOverride : spec.toNodeCapabilityCondition();
         this.status = spec.isAvailable() ? ParticipantStatus.AVAILABLE : ParticipantStatus.DISABLED;
     }
 
@@ -75,6 +89,13 @@ public class SimParticipant extends AbstractParticipant {
         return location;
     }
 
+    public void setLocation(Coordinate location) {
+        if (location == null) {
+            throw new IllegalArgumentException("Participant location must not be null");
+        }
+        this.location = location;
+    }
+
     public SkillSetCondition getSkillSet() {
         return skillSet;
     }
@@ -85,6 +106,25 @@ public class SimParticipant extends AbstractParticipant {
 
     public BudgetCondition getBudgetCondition() {
         return budget;
+    }
+
+    public NodeCapabilityCondition getNodeCapability() {
+        return nodeCapability;
+    }
+
+    public void setNodeCapability(NodeCapabilityCondition nodeCapability) {
+        if (nodeCapability == null) {
+            throw new IllegalArgumentException("NodeCapabilityCondition must not be null");
+        }
+        this.nodeCapability = nodeCapability;
+    }
+
+    public NodeType getNodeType() {
+        return nodeCapability.getNodeType();
+    }
+
+    public double getBatteryLevel() {
+        return nodeCapability.getBatteryLevel();
     }
 
     public double getReliability() {
@@ -110,7 +150,9 @@ public class SimParticipant extends AbstractParticipant {
 
     @Override
     public String toString() {
-        return "SimParticipant{id='" + id + "', location=" + location
+        return "SimParticipant{id='" + id + "', nodeType=" + nodeCapability.getNodeType()
+                + ", battery=" + nodeCapability.getBatteryLevel()
+                + ", location=" + location
                 + ", reliability=" + reliability.getReliability()
                 + ", bidCost=" + budget.getCost()
                 + ", status=" + status + '}';

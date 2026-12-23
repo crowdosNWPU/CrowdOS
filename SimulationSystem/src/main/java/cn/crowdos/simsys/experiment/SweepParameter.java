@@ -19,7 +19,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import java.util.Locale;
 
 /**
- * Six research sweep dimensions supported by {@link ParameterSweepRunner}.
+ * Seven research sweep dimensions supported by {@link ParameterSweepRunner}.
  */
 public enum SweepParameter {
 
@@ -28,7 +28,8 @@ public enum SweepParameter {
     MALICIOUS_RATIO("maliciousRatio", "Malicious Worker Ratio", "ratio"),
     RELIABILITY_FLOOR("reliabilityFloor", "Reliability Floor", "prob"),
     BUDGET_SCALE("budgetScale", "Budget Scale", "x"),
-    TIME_SLOTS("timeSlots", "Time Slots", "slots");
+    TIME_SLOTS("timeSlots", "Time Slots", "slots"),
+    PRIVACY_EPSILON("privacyEpsilon", "Geo-DP Epsilon", "eps");
 
     private final String key;
     private final String label;
@@ -66,6 +67,7 @@ public enum SweepParameter {
                 return String.valueOf(Math.max(1, Math.round(value)));
             case BUDGET_SCALE:
                 return String.format(Locale.US, "%.2fx", value);
+            case PRIVACY_EPSILON:
             case MALICIOUS_RATIO:
             case RELIABILITY_FLOOR:
             default:
@@ -107,6 +109,10 @@ public enum SweepParameter {
         }
         if ("timeslots".equals(compact) || "slots".equals(compact)) {
             return TIME_SLOTS;
+        }
+        if ("privacyepsilon".equals(compact) || "geodpepsilon".equals(compact)
+                || "epsilon".equals(compact) || "eps".equals(compact) || "privacy".equals(compact)) {
+            return PRIVACY_EPSILON;
         }
         throw new IllegalArgumentException("Unsupported sweep parameter: " + value);
     }

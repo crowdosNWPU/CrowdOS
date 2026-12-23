@@ -356,7 +356,10 @@ public final class SweepReportExporter {
         double scale = key.isPercentage() ? 100.0 : 1.0;
         double mean = ms.getMean() * scale;
         double std = ms.getStdDev() * scale;
-        if (key == MetricKey.WORKLOAD_GINI || key == MetricKey.WORKLOAD_STD_DEV || key == MetricKey.TRUTH_MAE) {
+        if (key == MetricKey.WORKLOAD_GINI
+                || key == MetricKey.WORKLOAD_STD_DEV
+                || key == MetricKey.TRUTH_MAE
+                || key == MetricKey.MAX_TRUTHFULNESS_REGRET) {
             return String.format(Locale.US, "%.4f ± %.4f", mean, std);
         }
         return String.format(Locale.US, "%.2f ± %.2f", mean, std);

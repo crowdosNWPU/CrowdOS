@@ -14,6 +14,7 @@
  */
 package cn.crowdos.simsys.engine;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.Objects;
@@ -31,6 +32,9 @@ public class SimulationConfig {
     private double maliciousWorkerRatio = 0.0;
     private double noiseStdDev = 1.0;
     private double maliciousBias = 25.0;
+    private Double locationPrivacyEpsilon = null;
+    private boolean enableEnergySimulation = false;
+    private boolean enableIncentiveEvaluation = false;
 
     /**
      * Default no-arg constructor with sensible defaults.
@@ -56,6 +60,24 @@ public class SimulationConfig {
             double maliciousWorkerRatio,
             double noiseStdDev,
             double maliciousBias) {
+        this(
+                seed, timeSlots, enableReliabilitySimulation, enableNoiseInjection,
+                maliciousWorkerRatio, noiseStdDev, maliciousBias,
+                null, false, false
+        );
+    }
+
+    public SimulationConfig(
+            long seed,
+            int timeSlots,
+            boolean enableReliabilitySimulation,
+            boolean enableNoiseInjection,
+            double maliciousWorkerRatio,
+            double noiseStdDev,
+            double maliciousBias,
+            Double locationPrivacyEpsilon,
+            boolean enableEnergySimulation,
+            boolean enableIncentiveEvaluation) {
         this.seed = seed;
         this.timeSlots = timeSlots;
         this.enableReliabilitySimulation = enableReliabilitySimulation;
@@ -63,6 +85,9 @@ public class SimulationConfig {
         this.maliciousWorkerRatio = maliciousWorkerRatio;
         this.noiseStdDev = noiseStdDev;
         this.maliciousBias = maliciousBias;
+        this.locationPrivacyEpsilon = locationPrivacyEpsilon;
+        this.enableEnergySimulation = enableEnergySimulation;
+        this.enableIncentiveEvaluation = enableIncentiveEvaluation;
         validate();
     }
 
@@ -92,6 +117,22 @@ public class SimulationConfig {
         if (!Double.isFinite(maliciousBias) || maliciousBias < 0.0) {
             throw new IllegalArgumentException("maliciousBias must be finite and >= 0, got: " + maliciousBias);
         }
+        if (locationPrivacyEpsilon != null && !Double.isFinite(locationPrivacyEpsilon.doubleValue())) {
+            throw new IllegalArgumentException(
+                    "locationPrivacyEpsilon must be finite when specified, got: " + locationPrivacyEpsilon
+            );
+        }
+    }
+
+    /**
+     * Returns whether planar Laplace Geo-Indistinguishability location perturbation is enabled
+     * ({@code locationPrivacyEpsilon != null && locationPrivacyEpsilon > 0}).
+     *
+     * @return {@code true} if Geo-DP location perturbation is active
+     */
+    @JsonIgnore
+    public boolean isLocationPrivacyEnabled() {
+        return locationPrivacyEpsilon != null && locationPrivacyEpsilon.doubleValue() > 0.0;
     }
 
     public long getSeed() {
@@ -150,6 +191,30 @@ public class SimulationConfig {
         this.maliciousBias = maliciousBias;
     }
 
+    public Double getLocationPrivacyEpsilon() {
+        return locationPrivacyEpsilon;
+    }
+
+    public void setLocationPrivacyEpsilon(Double locationPrivacyEpsilon) {
+        this.locationPrivacyEpsilon = locationPrivacyEpsilon;
+    }
+
+    public boolean isEnableEnergySimulation() {
+        return enableEnergySimulation;
+    }
+
+    public void setEnableEnergySimulation(boolean enableEnergySimulation) {
+        this.enableEnergySimulation = enableEnergySimulation;
+    }
+
+    public boolean isEnableIncentiveEvaluation() {
+        return enableIncentiveEvaluation;
+    }
+
+    public void setEnableIncentiveEvaluation(boolean enableIncentiveEvaluation) {
+        this.enableIncentiveEvaluation = enableIncentiveEvaluation;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -161,14 +226,18 @@ public class SimulationConfig {
                 && enableNoiseInjection == that.enableNoiseInjection
                 && Double.compare(that.maliciousWorkerRatio, maliciousWorkerRatio) == 0
                 && Double.compare(that.noiseStdDev, noiseStdDev) == 0
-                && Double.compare(that.maliciousBias, maliciousBias) == 0;
+                && Double.compare(that.maliciousBias, maliciousBias) == 0
+                && Objects.equals(locationPrivacyEpsilon, that.locationPrivacyEpsilon)
+                && enableEnergySimulation == that.enableEnergySimulation
+                && enableIncentiveEvaluation == that.enableIncentiveEvaluation;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(
                 seed, timeSlots, enableReliabilitySimulation, enableNoiseInjection,
-                maliciousWorkerRatio, noiseStdDev, maliciousBias
+                maliciousWorkerRatio, noiseStdDev, maliciousBias,
+                locationPrivacyEpsilon, enableEnergySimulation, enableIncentiveEvaluation
         );
     }
 
@@ -182,6 +251,9 @@ public class SimulationConfig {
                 + ", maliciousWorkerRatio=" + maliciousWorkerRatio
                 + ", noiseStdDev=" + noiseStdDev
                 + ", maliciousBias=" + maliciousBias
+                + ", locationPrivacyEpsilon=" + locationPrivacyEpsilon
+                + ", enableEnergySimulation=" + enableEnergySimulation
+                + ", enableIncentiveEvaluation=" + enableIncentiveEvaluation
                 + '}';
     }
 
@@ -196,6 +268,9 @@ public class SimulationConfig {
         private double maliciousWorkerRatio = 0.0;
         private double noiseStdDev = 1.0;
         private double maliciousBias = 25.0;
+        private Double locationPrivacyEpsilon = null;
+        private boolean enableEnergySimulation = false;
+        private boolean enableIncentiveEvaluation = false;
 
         public Builder seed(long seed) {
             this.seed = seed;
@@ -232,10 +307,26 @@ public class SimulationConfig {
             return this;
         }
 
+        public Builder locationPrivacyEpsilon(Double locationPrivacyEpsilon) {
+            this.locationPrivacyEpsilon = locationPrivacyEpsilon;
+            return this;
+        }
+
+        public Builder enableEnergySimulation(boolean enableEnergySimulation) {
+            this.enableEnergySimulation = enableEnergySimulation;
+            return this;
+        }
+
+        public Builder enableIncentiveEvaluation(boolean enableIncentiveEvaluation) {
+            this.enableIncentiveEvaluation = enableIncentiveEvaluation;
+            return this;
+        }
+
         public SimulationConfig build() {
             return new SimulationConfig(
                     seed, timeSlots, enableReliabilitySimulation, enableNoiseInjection,
-                    maliciousWorkerRatio, noiseStdDev, maliciousBias
+                    maliciousWorkerRatio, noiseStdDev, maliciousBias,
+                    locationPrivacyEpsilon, enableEnergySimulation, enableIncentiveEvaluation
             );
         }
     }
