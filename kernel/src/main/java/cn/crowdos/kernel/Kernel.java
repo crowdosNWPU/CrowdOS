@@ -26,6 +26,7 @@ import cn.crowdos.kernel.system.resource.*;
 import cn.crowdos.kernel.resource.Task;
 
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.*;
@@ -69,7 +70,11 @@ public class Kernel implements CrowdKernel {
                     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
                         if (checkedMethod.contains(method.getName()) && !crowdKernel.isInitialed())
                             throw new UninitializedKernelException();
-                        return method.invoke(crowdKernel, args);
+                        try {
+                            return method.invoke(crowdKernel, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getTargetException();
+                        }
                     }
                 }
         );
@@ -101,6 +106,7 @@ public class Kernel implements CrowdKernel {
     @Override
     public void initial(Object...args){
         systemResourceCollection = new SystemResourceCollection();
+        sensorManager = new SensorManager();
         try {
             systemResourceCollection.register(new TaskPool());
             systemResourceCollection.register(new ParticipantPool());
@@ -115,40 +121,63 @@ public class Kernel implements CrowdKernel {
         } catch (DuplicateResourceNameException e) {
             throw new RuntimeException(e);
         }
+        loadSpiAlgorithms();
         initialed = true;
     }
 
-
-    //The system provides PTMost, T_Most, T_Random and GGA_I algorithms by default. If necessary, you can choose them by yourself
+    private void loadSpiAlgorithms() {
+        ServiceLoader<AlgoFactoryProvider> loader = ServiceLoader.load(AlgoFactoryProvider.class);
+        for (AlgoFactoryProvider provider : loader) {
+            String name = provider.getName();
+            if (name == null || name.trim().isEmpty()) {
+                continue;
+            }
+            AlgoFactory factory = provider.create(systemResourceCollection);
+            if (factory != null) {
+                systemResourceCollection.registerOrReplace(new AlgoContainer(factory), name.trim());
+            }
+        }
+    }
 
     /**
      * The algoSelect function is used to select the algorithm that will be used by the scheduler.
-     * The system provides PTMost, T_Most, T_Random and GGA_I algorithms by default.If you need, you can choose them by yourself.
-     * If you don't need to select algorithm, the system will provide default algorithm "DefaultAlgo".
-     * If you provide new algorithm, please add the algorithm selection to this function.
+     * Supports built-in algorithms ("DefaultAlgo", "PTMost", "T_Most", "T_Random", "GGA_I")
+     * as well as any custom algorithms registered via {@link #registerAlgoFactory(String, AlgoFactory)}
+     * or {@link AlgoFactoryProvider} SPI.
      *
-     * @param name Select the needed algorithm and change algorithms in resource's AlgoFactory.
-     *
+     * @param name Registered algorithm name.
      */
     @Override
     public void algoSelect(String name){
-        Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
-        switch (name) {
-            case "PTMost":
-                resource.setAlgoFactory("PTMost");
-                break;
-            case "T_Most":
-                resource.setAlgoFactory("T_Most");
-                break;
-            case "T_Random":
-                resource.setAlgoFactory("T_Random");
-                break;
-            case "GGA_I":
-                resource.setAlgoFactory("GGA_I");
-                break;
-            default:
-                throw new IllegalArgumentException("The system does not have the method.Please choose method from 'PTMost','T_Most','T_Random','GGA_I'");
+        if (name == null || !systemResourceCollection.contains(AlgoContainer.class, name)) {
+            throw new IllegalArgumentException(
+                    "Unknown algorithm '" + name + "'. Registered algorithms: " + getRegisteredAlgorithms()
+            );
         }
+        Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
+        resource.setAlgoFactory(name);
+    }
+
+    @Override
+    public void registerAlgoFactory(String name, AlgoFactory factory) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Algorithm name must not be null or blank");
+        }
+        if (factory == null) {
+            throw new IllegalArgumentException("AlgoFactory must not be null");
+        }
+        systemResourceCollection.registerOrReplace(new AlgoContainer(factory), name.trim());
+    }
+
+    @Override
+    public Set<String> getRegisteredAlgorithms() {
+        return systemResourceCollection.getResourceNames(AlgoContainer.class);
+    }
+
+    @Override
+    public String getActiveAlgorithm() {
+        Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
+        return resource.getActiveAlgoName();
     }
 
     @Override
@@ -185,16 +214,24 @@ public class Kernel implements CrowdKernel {
     }
     @Override
     public Map<Participant, Double> getTaskIncentiveAssignmentScheme(Task task , Double rewards){
-
+        if (task == null || rewards == null) {
+            return Collections.emptyMap();
+        }
         MissionHistory resource = systemResourceCollection.getResourceHandler(MissionHistory.class).getResource();
-        CredibilityBasedIncentive credibility =  systemResourceCollection.getResourceHandler(CredibilityBasedIncentive.class).getResource();
+        CredibilityBasedIncentive credibility = systemResourceCollection.getResourceHandler(CredibilityBasedIncentiveImpl.class).getResource();
 
         List<Mission> missions = resource.getMissionsByTask(task);
+        if (missions == null || missions.isEmpty()) {
+            return Collections.emptyMap();
+        }
         Mission firstMission = missions.get(0);
         Participant firstSubmitParticipant = firstMission.getFirstSubmitParticipant();
+        if (firstSubmitParticipant == null) {
+            return Collections.emptyMap();
+        }
         List<Participant> participants = firstMission.getParticipants();
 
-        credibility.allocateRewards(rewards,task,firstSubmitParticipant,participants);
+        credibility.allocateRewards(rewards, task, firstSubmitParticipant, participants);
         return credibility.IncentiveAssignment();
     }
 
@@ -256,13 +293,13 @@ public class Kernel implements CrowdKernel {
     }
 
     @Override
-    /**
-     *Gets the interrupt manager instance
-     *
-     * @return Interrupt manager instance
-     */
     public InterruptManager getInterruptManager(){
         return interruptManager;
+    }
+
+    @Override
+    public SensorManager getSensorManager() {
+        return sensorManager;
     }
 
     /**
@@ -271,7 +308,9 @@ public class Kernel implements CrowdKernel {
      * @param sensorType 需要启动的传感器类型
      */
     public void startSensor(String deviceId, String sensorType) {
-        // 调用SensorManager中的方法，启动传感器
+        if (sensorManager == null) {
+            sensorManager = new SensorManager();
+        }
         sensorManager.startSensorTask(deviceId, sensorType);
     }
 
@@ -281,7 +320,9 @@ public class Kernel implements CrowdKernel {
      * @param sensorType 需要停止的传感器类型
      */
     public void stopSensor(String deviceId, String sensorType) {
-        // 调用SensorManager中的方法，停止传感器
+        if (sensorManager == null) {
+            sensorManager = new SensorManager();
+        }
         sensorManager.stopSensorTask(deviceId, sensorType);
     }
 
@@ -291,7 +332,9 @@ public class Kernel implements CrowdKernel {
      * @return 返回该设备上采集到的传感器数据
      */
     public List<SensorData> getSensorData(String deviceId) {
-        // 通过SensorManager获取数据
+        if (sensorManager == null) {
+            sensorManager = new SensorManager();
+        }
         return sensorManager.getSensorData(deviceId);
     }
 

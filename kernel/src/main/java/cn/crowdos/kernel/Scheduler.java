@@ -35,6 +35,8 @@ public class Scheduler implements Resource<Scheduler> {
     private TaskAssignmentAlgo taskAssignmentAlgo;
     // A private variable that is used to store the algorithm factory.
     private AlgoFactory algoFactory;
+    // Used to store the active algorithm name.
+    private String activeAlgoName = "DefaultAlgo";
     // Used to store the resource collection.
     private final SystemResourceCollection resourceCollection;
 
@@ -63,10 +65,23 @@ public class Scheduler implements Resource<Scheduler> {
      */
     public void setAlgoFactory(String name){
         SystemResourceHandler<AlgoFactory> resourceHandler = resourceCollection.getResourceHandler(AlgoContainer.class,name);
+        if (resourceHandler == null) {
+            throw new IllegalArgumentException("Algorithm factory not found: " + name);
+        }
         algoFactory = resourceHandler.getResource();
+        activeAlgoName = name;
         participantSelectionAlgo = algoFactory.getParticipantSelectionAlgo();
         taskRecommendationAlgo = algoFactory.getTaskRecommendationAlgo();
         taskAssignmentAlgo = algoFactory.getTaskAssignmentAlgo();
+    }
+
+    /**
+     * Returns the currently active algorithm factory name.
+     *
+     * @return active algorithm name
+     */
+    public String getActiveAlgoName() {
+        return activeAlgoName;
     }
 
 
