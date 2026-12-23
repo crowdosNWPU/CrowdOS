@@ -119,7 +119,7 @@ operating system, and JVM version you’re using.
 - If you need to paste code or include a stack trace, use Markdown. ``` escapes before and after your text.
 - If possible, try to create a test case or project that replicates the problem and attach it to the issue.
 ## Modules
-**Note: CrowdOS is still in the development stage, only the kernel part is completed at present.**
+**Note: CrowdOS 2.0 provides the full multi-module platform covering `kernel`, `ALGO`, `DataService`, `SimulationSystem`, `crowdos-spring-boot-starter`, `crowdos-cli`, and `crowdos-plugin` (Java 8 + Maven 3.6+).**
 ### FrameWork of the system
 ![FrameWork](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/FrameWork.png)  
 ### Kernel
@@ -212,14 +212,37 @@ If no algorithm selection is performed, the system provides the default algorith
 ##### 1、CrowdKernel Interface
 The interface CrowdKernel defines the interface for programmers to interact with kernel functions. Currently CrowdKernel defines the following functions:  
 ![img9-1.png](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/img9-1.png)  
-### ALGO
-crowdos-aaas(CrowdOS Algorithms as a Service).
-Coming soon.
-### DataService
-crowdos-dataservice.
-coming soon.
-### SimulationSystem
-coming soon.
+### ALGO (`crowdos-aaas` — Top-Venue Algorithm Suite & Algorithm-as-a-Service)
+Ships **6 paper-backed crowdsensing algorithms** annotated with `@PaperReference` and auto-registered via Java SPI:
+
+| Algorithm Name (SPI) | Reference Paper & Venue | Core Capability |
+|---|---|---|
+| `STCorrelatedMTA` | Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu (*IEEE TMC 2019*) | Two-stage spatiotemporal correlation multi-task assignment with quality-budget optimization |
+| `CompactDAG` | Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang (*IEEE TMC 2022*) | DAG task-graph topological layering and compact scheduling over `DependenceConstraint` |
+| `OnlineMultiSkill` | Lei Han, Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo (*IEEE TMC 2023*) | Online heterogeneous multi-skill task matching and minimal collaborative team formation |
+| `RobustTA` | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | Reliability-aware redundant task assignment via submodular success-gain optimization |
+| `TaskMe` | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | Participant selection and dual-mode (FPMT/MPMT) multi-task allocation |
+| `PrivacyTruthfulAuction` | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | Privacy-preserving monotone reverse auction with Myerson critical-value truthful payments |
+
+Also provides `AlgorithmCatalog` and Spring Boot REST endpoints (`GET /api/v1/algorithms`, `POST /api/v1/assign`, `POST /api/v1/auction/settle`).
+
+### DataService (`crowdos-dataservice` — TRO Quality Optimization & Persistence)
+- **Repositories**: `TaskRepository`, `ParticipantRepository`, and `SubmissionRepository` with thread-safe in-memory and atomic zero-DB JSON file implementations.
+- **TRO Quality Evaluators**: `MajorityVotingEvaluator`, iterative `WeightedTruthDiscoveryEvaluator`, and Median+MAD/IQR `OutlierFilteredMeanEvaluator`, managed by `QualityEvaluatorRegistry`.
+- **Credibility Feedback & Sensor Pipeline**: `QualityFeedbackService` feeds quality scores back into `CredibilityBasedIncentive` and `KernelEventBus`; `SensorPipelineService` handles validation, outlier filtering, and time-window summaries.
+
+### SimulationSystem (`crowdos-simsys` — Discrete Simulation & Multi-Algorithm Benchmarking)
+- **Scenario Generation & IO**: Seeded `SyntheticScenarioGenerator` (5 presets: `CAMPUS_MCS`, `MULTI_SKILL`, `DAG_WORKFLOW`, `ROBUST_STRESS`, `CLUSTERED_HOTSPOTS`), `CsvScenarioLoader`, and `JsonScenarioIO`.
+- **Discrete-Time Engine**: `SimulationEngine` drives all built-in and SPI algorithms via `CrowdKernel`, supporting multi-slot arrivals/expirations, DAG unlocking, Monte Carlo worker dropout simulation, and optional `DataService` TRO truth-MAE evaluation.
+- **Benchmarking & Export**: `BenchmarkRunner` and `ReportExporter` benchmark all 11 built-in + paper algorithms and export publication-ready Markdown, CSV, and JSON reports.
+
+### Spring Boot Starter, CLI / Agent & AI Plugin Ecosystem
+- **`crowdos-spring-boot-starter`**: Zero-config Spring Boot 2.x auto-configuration (`crowdos.*` properties, optional `ALGO`/`DataService` wiring) and `CrowdOSPluginSupport` SDK helpers.
+- **`crowdos-cli`** (executable Fat JAR `crowdos-cli/target/crowdos-cli-1.0.4.jar`, with `crowdos-cli/bin/crowdos` & `crowdos.cmd`):
+  - **Deterministic CLI**: `algo list --papers`, `sim generate`, `task assign`, `sim benchmark`, `data quality`, and `plugin scaffold`.
+  - **Interactive Agent (`crowdos agent`)**: Supports offline deterministic intent planning or any OpenAI-compatible LLM with `TaskMemoStore` task memoization inspired by *MeCo* (*AAMAS 2026*).
+  - **Stdio MCP Server (`crowdos mcp`)**: JSON-RPC 2.0 MCP server exposing 6 CrowdOS tools.
+- **`crowdos-plugin`**: Standards-compliant Antigravity / AI Agent plugin bundle (`plugin.json`, `mcp_config.json`, `skills/crowdos/SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, and local install scripts). See [crowdos-plugin/README.md](crowdos-plugin/README.md).
 
 
 ## Guides
