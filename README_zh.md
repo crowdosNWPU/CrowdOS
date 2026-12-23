@@ -112,7 +112,7 @@ CrowdOS使用GitHub的集成问题跟踪系统来记录bug和功能请求。
 - 如果你需要粘贴代码或包括堆栈跟踪，请使用Markdown。````在你的文本前后都要转义。
 - 如果可能的话，尝试创建一个测试案例或项目来复制这个问题，并将其附加到问题中。
 ## 模块
-**注意：CrowdOS仍处于开发阶段，目前只有内核部分已经完成。
+**注：CrowdOS 2.0 已完整实现 `kernel`、`ALGO`、`DataService`、`SimulationSystem`、`crowdos-spring-boot-starter`、`crowdos-cli` 与 `crowdos-plugin` 七大核心组件（支持 Java 8 + Maven 3.6+）。**
 ### Kernel
 CrowdOS目标在于提升群智应用的构建效率，降低群智应用的使用门槛。目前CrowdOS使用CrowdOS Kernel和SpringBoot等Web框架快速开发基于群智感知功能的群智APP。一个使用CrowdOS Kernel开发的群智APP的框架图如下：  
 ![img1-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img1-1.png)
@@ -168,12 +168,38 @@ algorithms包中提供了四种经典的任务分配算法，分别为T_Most、P
 ##### 1、1.CrowdKernel接口
 接口CrowdKernel定义了程序员与内核功能交互的接口。目前CrowdKernel定义了如下功能：  
 ![img9-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img9-1.png)
-### ALGO
-crowdos-aaas(CrowdOS Algorithms as a Service)。即将推出。
-### DataService
-crowdos-dataservice. 即将推出。
-### SimulationSystem
-即将推出。
+### ALGO（`crowdos-aaas` — 顶刊论文算法库与算法即服务）
+已内置并基于 Java SPI 自动注册 **6 项西工大群智计算顶刊/顶会论文算法**（均附 `@PaperReference` 元数据，开箱即用）：
+
+| 算法注册名（SPI） | 对应代表论文与出处 | 核心能力 |
+|---|---|---|
+| `STCorrelatedMTA` | Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu (*IEEE TMC 2019*) | 时空相关性两阶段异构多任务分配与质量-预算局部优化 |
+| `CompactDAG` | Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang (*IEEE TMC 2022*) | 基于 `DependenceConstraint` 的 DAG 任务图拓扑分层与紧凑调度 |
+| `OnlineMultiSkill` | Lei Han, Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo (*IEEE TMC 2023*) | 在线到达异构多技能任务匹配与最小协作团队组建 |
+| `RobustTA` | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | 工人履约不确定性下的次模可靠度冗余鲁棒分配 |
+| `TaskMe` | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | 同时实现参与者选择与 FPMT/MPMT 双模式多任务分配 |
+| `PrivacyTruthfulAuction` | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | 面向不可信平台的隐私保护单调反向拍卖与临界值真实定价 |
+
+同时提供 `AlgorithmCatalog` 算法目录查询与 Spring Boot REST 服务（`GET /api/v1/algorithms`、`POST /api/v1/assign`、`POST /api/v1/auction/settle`）。
+
+### DataService（`crowdos-dataservice` — TRO 任务结果质量优化与持久化）
+- **持久化仓储**：提供 `TaskRepository` / `ParticipantRepository` / `SubmissionRepository` 接口，自带线程安全内存实现与零外部数据库依赖的原子写 JSON 文件持久化实现；
+- **TRO 真值发现与质量评估**：内置 `MajorityVotingEvaluator`（分类多数投票）、`WeightedTruthDiscoveryEvaluator`（迭代加权真值发现）与 `OutlierFilteredMeanEvaluator`（Median+MAD / IQR 恶意离群过滤）；
+- **质量→信誉自动回流**：`QualityFeedbackService` 自动将质量分反馈给 `CredibilityBasedIncentive` 升降参与者信誉并派发 `KernelEventBus` 事件；
+- **传感器流水线**：`SensorPipelineService` 支持设备传感器数据校验、异常过滤与时间窗聚合统计。
+
+### SimulationSystem（`crowdos-simsys` — 离散仿真与多算法基准评测）
+- **场景生成与导入**：内置 `SyntheticScenarioGenerator`（含 `CAMPUS_MCS`、`MULTI_SKILL`、`DAG_WORKFLOW`、`ROBUST_STRESS`、`CLUSTERED_HOTSPOTS` 5 套确定性预设）、`CsvScenarioLoader` 与 `JsonScenarioIO`；
+- **离散时间步仿真**：`SimulationEngine` 统一通过 `CrowdKernel` 与 SPI 驱动全部算法，支持动态到达/超时、DAG 依赖解锁、蒙特卡洛工人履约爽约模拟，并可接入 `DataService` TRO 评估真值 MAE；
+- **一键基准对比与导出**：`BenchmarkRunner` + `ReportExporter` 支持横向评测全部 11 个内置与论文算法，一键导出论文级 Markdown / CSV / JSON 对比报告。
+
+### CrowdOS Spring Boot Starter、CLI / Agent 与 AI 插件生态
+- **`crowdos-spring-boot-starter`**：Spring Boot 2.x 零配置自动装配 Starter（通过 `crowdos.*` 配置默认算法、内存/JSON 持久化仓储与可选模块）及第三方 SPI 插件辅助工具 `CrowdOSPluginSupport`。
+- **`crowdos-cli`**（可执行 Fat JAR：`crowdos-cli/target/crowdos-cli-1.0.4.jar`，配 `crowdos-cli/bin/crowdos.cmd` / `crowdos` 启动脚本）：
+  - **确定性命令行**：支持 `algo list --papers`、`sim generate`、`task assign`、`sim benchmark`、`data quality` 与 `plugin scaffold`（一键生成外部 SPI 插件工程）；
+  - **交互式智能体（`crowdos agent`）**：支持离线中英文意图规划或对接任意 OpenAI 兼容模型，并借鉴团队 **AAMAS 2026 *MeCo*** 论文思想内置 `TaskMemoStore` 相似任务记忆复用；
+  - **Stdio MCP Server（`crowdos mcp`）**：暴露 6 个标准 JSON-RPC 2.0 MCP 工具供外部 AI 客户端调用。
+- **`crowdos-plugin`**：标准 Antigravity / AI Agent 插件包（含 `plugin.json`、`mcp_config.json`、`skills/crowdos/SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md` 与一键安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md)。
 
 
 ## 引导
