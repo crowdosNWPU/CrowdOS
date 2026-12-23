@@ -16,6 +16,8 @@ package cn.crowdos.aaas.algorithms;
 
 import cn.crowdos.kernel.constraint.BudgetCondition;
 import cn.crowdos.kernel.constraint.Coordinate;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
 import cn.crowdos.kernel.constraint.ReliabilityCondition;
 import cn.crowdos.kernel.constraint.SkillSetCondition;
 import cn.crowdos.kernel.resource.AbstractParticipant;
@@ -40,12 +42,16 @@ public class TestParticipant extends AbstractParticipant {
     @ability
     private final BudgetCondition budget;
 
+    @ability
+    private final NodeCapabilityCondition nodeCapability;
+
     private TestParticipant(Builder builder) {
         this.id = builder.id;
         this.location = builder.location;
         this.skills = builder.skills;
         this.reliability = builder.reliability;
         this.budget = builder.budget;
+        this.nodeCapability = builder.nodeCapability;
         this.status = builder.status;
     }
 
@@ -68,6 +74,7 @@ public class TestParticipant extends AbstractParticipant {
         private SkillSetCondition skills;
         private ReliabilityCondition reliability;
         private BudgetCondition budget;
+        private NodeCapabilityCondition nodeCapability;
         private ParticipantStatus status = ParticipantStatus.AVAILABLE;
 
         private Builder(String id) {
@@ -91,6 +98,16 @@ public class TestParticipant extends AbstractParticipant {
 
         public Builder cost(double cost) {
             this.budget = new BudgetCondition(cost);
+            return this;
+        }
+
+        public Builder nodeCapability(NodeCapabilityCondition nodeCapability) {
+            this.nodeCapability = nodeCapability;
+            return this;
+        }
+
+        public Builder nodeType(NodeType nodeType) {
+            this.nodeCapability = NodeCapabilityCondition.defaultFor(nodeType);
             return this;
         }
 

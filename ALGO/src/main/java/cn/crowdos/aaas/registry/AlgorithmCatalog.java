@@ -15,10 +15,12 @@
 package cn.crowdos.aaas.registry;
 
 import cn.crowdos.aaas.algorithms.CompactDAGProvider;
+import cn.crowdos.aaas.algorithms.HeteroCollabProvider;
 import cn.crowdos.aaas.algorithms.OnlineMultiSkillProvider;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider;
 import cn.crowdos.aaas.algorithms.RobustTAProvider;
 import cn.crowdos.aaas.algorithms.STCorrelatedMTAProvider;
+import cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider;
 import cn.crowdos.aaas.algorithms.TaskMeProvider;
 import cn.crowdos.kernel.CrowdKernel;
 import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
@@ -71,6 +73,12 @@ public class AlgorithmCatalog {
         ));
         map.put(PrivacyTruthfulAuctionProvider.ALGO_NAME, Collections.unmodifiableList(
                 Arrays.asList("PrivacyLocationConstraint", "POIConstraint", "BudgetConstraint", "ReliabilityThresholdConstraint")
+        ));
+        map.put(StackelbergIncentiveProvider.ALGO_NAME, Collections.unmodifiableList(
+                Arrays.asList("BudgetConstraint", "POIConstraint", "PrivacyLocationConstraint", "ReliabilityThresholdConstraint", "HeterogeneousNodeConstraint")
+        ));
+        map.put(HeteroCollabProvider.ALGO_NAME, Collections.unmodifiableList(
+                Arrays.asList("HeterogeneousNodeConstraint", "POIConstraint", "SkillSetConstraint", "ReliabilityThresholdConstraint", "BudgetConstraint")
         ));
         KNOWN_SUPPORTED_CONSTRAINTS = Collections.unmodifiableMap(map);
     }

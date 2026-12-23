@@ -4,3 +4,5 @@ cn.crowdos.aaas.algorithms.OnlineMultiSkillProvider
 cn.crowdos.aaas.algorithms.RobustTAProvider
 cn.crowdos.aaas.algorithms.TaskMeProvider
 cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider
+cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider
+cn.crowdos.aaas.algorithms.HeteroCollabProvider
