@@ -97,12 +97,11 @@ class StandaloneControllersHttpTest {
         SpringApplication app = new SpringApplication(StandaloneMvcTestConfig.class);
         app.setWebApplicationType(WebApplicationType.SERVLET);
         app.setBannerMode(Banner.Mode.OFF);
-        Map<String, Object> props = new LinkedHashMap<>();
-        props.put("server.port", Integer.valueOf(0));
-        props.put("server.address", "127.0.0.1");
-        props.put("spring.jmx.enabled", Boolean.FALSE);
-        app.setDefaultProperties(props);
-        context = (ServletWebServerApplicationContext) app.run();
+        context = (ServletWebServerApplicationContext) app.run(
+                "--server.port=0",
+                "--server.address=127.0.0.1",
+                "--spring.jmx.enabled=false"
+        );
         port = context.getWebServer().getPort();
         objectMapper = context.getBean(ObjectMapper.class);
         liveService = context.getBean(StubLiveCrowdService.class);
