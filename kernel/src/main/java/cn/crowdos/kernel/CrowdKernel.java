@@ -15,6 +15,8 @@
 package cn.crowdos.kernel;
 
 import cn.crowdos.kernel.algorithms.AlgoFactory;
+import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
+import cn.crowdos.kernel.event.KernelEventBus;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.Task;
 import cn.crowdos.kernel.sensor.SensorManager;
@@ -72,6 +74,22 @@ public interface CrowdKernel {
      * @return active algorithm name
      */
     String getActiveAlgorithm();
+
+    /**
+     * Returns metadata (including {@link cn.crowdos.kernel.algorithms.PaperReference} details if present)
+     * for the registered algorithm with the given name.
+     *
+     * @param name registered algorithm name
+     * @return algorithm metadata, or {@code null} if not registered
+     */
+    AlgorithmMetadata getAlgorithmMetadata(String name);
+
+    /**
+     * Returns metadata for all currently registered algorithms, keyed by algorithm name.
+     *
+     * @return unmodifiable map of algorithm name to {@link AlgorithmMetadata}
+     */
+    Map<String, AlgorithmMetadata> getAllAlgorithmMetadata();
 
     /**
      * It initializes the program.
@@ -147,4 +165,11 @@ public interface CrowdKernel {
      * @return sensor manager instance
      */
     SensorManager getSensorManager();
+
+    /**
+     * Returns the kernel lifecycle event bus.
+     *
+     * @return kernel event bus instance
+     */
+    KernelEventBus getEventBus();
 }
