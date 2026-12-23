@@ -1,0 +1,733 @@
+/*
+ * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * imitations under the License.
+ */
+package cn.crowdos.server.controller;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Package-private builder producing a lightweight, valid OpenAPI 3.0.3 document
+ * covering every {@code /api/v1/*} endpoint exposed by {@code crowdos-server}
+ * and {@code crowdos-aaas}.
+ */
+final class OpenApiSpecBuilder {
+
+    private static final String OPENAPI_VERSION = "3.0.3";
+    private static final String API_TITLE = "CrowdOS 2.0 Live Server API";
+    private static final String API_VERSION = "1.0.4";
+
+    private OpenApiSpecBuilder() {
+    }
+
+    static Map<String, Object> build() {
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("openapi", OPENAPI_VERSION);
+        spec.put("info", buildInfo());
+        spec.put("servers", buildServers());
+        spec.put("tags", buildTags());
+        spec.put("paths", buildPaths());
+        spec.put("components", buildComponents());
+        return Collections.unmodifiableMap(spec);
+    }
+
+    private static Map<String, Object> buildInfo() {
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("title", API_TITLE);
+        info.put("version", API_VERSION);
+        info.put("description",
+                "REST and SSE API for CrowdOS live task orchestration, participant management, "
+                        + "sensor ingestion, hybrid crowd simulation, TRO quality evaluation, "
+                        + "benchmark lab, AI assistant, and Algorithm-as-a-Service (AaaS).");
+        Map<String, Object> license = new LinkedHashMap<>();
+        license.put("name", "Apache 2.0");
+        license.put("url", "https://www.apache.org/licenses/LICENSE-2.0.html");
+        info.put("license", license);
+        return info;
+    }
+
+    private static List<Map<String, Object>> buildServers() {
+        Map<String, Object> server = new LinkedHashMap<>();
+        server.put("url", "/");
+        server.put("description", "Current CrowdOS Server instance");
+        return Collections.singletonList(server);
+    }
+
+    private static List<Map<String, Object>> buildTags() {
+        List<Map<String, Object>> tags = new ArrayList<>();
+        tags.add(tag("System", "Health checks, system snapshots, SSE event stream, and OpenAPI spec"));
+        tags.add(tag("Tasks", "Live crowdsensing task lifecycle, dispatch, submissions, and TRO evaluation"));
+        tags.add(tag("Participants & Sensors", "Participant management, assignments, and sensor data ingestion"));
+        tags.add(tag("Algorithms", "Algorithm catalog, active algorithm selection, AaaS assignment, and auctions"));
+        tags.add(tag("Hybrid Simulation", "Hybrid human/virtual crowd presets, worker spawning, and stepping"));
+        tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded MeCo AI assistant"));
+        return tags;
+    }
+
+    private static Map<String, Object> tag(String name, String description) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("name", name);
+        map.put("description", description);
+        return map;
+    }
+
+    private static Map<String, Object> buildPaths() {
+        Map<String, Object> paths = new LinkedHashMap<>();
+
+        // System endpoints
+        paths.put("/api/v1/system/health", pathItem(
+                "get", operation("System", "getSystemHealth", "Get server health and live runtime counters",
+                        null, null,
+                        responses("200", jsonResponse("Healthy server summary", schemaRef("SystemHealthResponse"))))
+        ));
+        paths.put("/api/v1/system/snapshot", pathItem(
+                "get", operation("System", "getSystemSnapshot", "Get full point-in-time live system snapshot",
+                        null, null,
+                        responses("200", jsonResponse("System snapshot", schemaRef("SystemSnapshotResponse"))))
+        ));
+        paths.put("/api/v1/events/stream", pathItem(
+                "get", operation("System", "streamEvents", "Subscribe to real-time Server-Sent Events (SSE) stream",
+                        null, null,
+                        responses("200", sseResponse("Server-Sent Events stream of ServerEventPayload messages")))
+        ));
+        paths.put("/api/v1/openapi.json", pathItem(
+                "get", operation("System", "getOpenApiSpec", "Get OpenAPI 3.0.3 specification for all /api/v1/* routes",
+                        null, null,
+                        responses("200", jsonResponse("OpenAPI 3.0.3 JSON document", objectSchema())))
+        ));
+
+        // Task endpoints
+        Map<String, Object> tasksItem = new LinkedHashMap<>();
+        tasksItem.put("get", operation("Tasks", "listTasks", "List all live crowdsensing tasks",
+                null, null,
+                responses("200", jsonResponse("Ordered list of tasks", arrayOfRef("LiveTaskView")))));
+        tasksItem.put("post", operation("Tasks", "createTask", "Create a new live crowdsensing task",
+                null, jsonRequestBody(schemaRef("CreateTaskRequest"), true),
+                responses(
+                        "201", jsonResponse("Task created", schemaRef("LiveTaskView")),
+                        "400", errorResponse("Invalid task creation payload"))));
+        paths.put("/api/v1/tasks", tasksItem);
+
+        Map<String, Object> taskByIdItem = new LinkedHashMap<>();
+        taskByIdItem.put("get", operation("Tasks", "getTask", "Get a single live task by ID",
+                Collections.singletonList(pathParam("taskId", "Task identifier")), null,
+                responses(
+                        "200", jsonResponse("Task details", schemaRef("LiveTaskView")),
+                        "404", errorResponse("Task not found"))));
+        taskByIdItem.put("delete", operation("Tasks", "deleteTask", "Delete a live task by ID",
+                Collections.singletonList(pathParam("taskId", "Task identifier")), null,
+                responses(
+                        "200", jsonResponse("Deletion acknowledgement", schemaRef("DeleteTaskResponse")),
+                        "404", errorResponse("Task not found"))));
+        paths.put("/api/v1/tasks/{taskId}", taskByIdItem);
+
+        paths.put("/api/v1/tasks/dispatch", pathItem(
+                "post", operation("Tasks", "dispatchTasks", "Dispatch ready or selected live tasks to participants",
+                        null, jsonRequestBody(schemaRef("DispatchRequest"), false),
+                        responses(
+                                "200", jsonResponse("Dispatch summary and assignment edges", schemaRef("DispatchResponse")),
+                                "400", errorResponse("Invalid dispatch request or unknown algorithm"),
+                                "409", errorResponse("Dispatch state conflict")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/evaluate", pathItem(
+                "post", operation("Tasks", "evaluateTask", "Evaluate task submissions with TRO and allocate rewards",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("EvaluateTaskRequest"), false),
+                        responses(
+                                "200", jsonResponse("Evaluation report and reward allocations", schemaRef("EvaluateTaskResponse")),
+                                "400", errorResponse("Invalid evaluation method or parameters"),
+                                "404", errorResponse("Task not found"),
+                                "409", errorResponse("Task has insufficient submissions to evaluate")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/submissions", pathItem(
+                "post", operation("Tasks", "submitTaskData", "Submit participant sensing data for a task",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("SubmitDataRequest"), true),
+                        responses(
+                                "201", jsonResponse("Submission recorded", schemaRef("SubmissionAckResponse")),
+                                "400", errorResponse("Invalid submission payload"),
+                                "404", errorResponse("Task or participant not found")))
+        ));
+
+        // Participant & Sensor endpoints
+        Map<String, Object> participantsItem = new LinkedHashMap<>();
+        participantsItem.put("get", operation("Participants & Sensors", "listParticipants",
+                "List all registered human and virtual participants",
+                null, null,
+                responses("200", jsonResponse("Ordered list of participants", arrayOfRef("LiveParticipantView")))));
+        participantsItem.put("post", operation("Participants & Sensors", "registerParticipant",
+                "Register a new human or virtual participant",
+                null, jsonRequestBody(schemaRef("RegisterParticipantRequest"), true),
+                responses(
+                        "201", jsonResponse("Participant registered", schemaRef("LiveParticipantView")),
+                        "400", errorResponse("Invalid participant payload"),
+                        "409", errorResponse("Participant already exists"))));
+        paths.put("/api/v1/participants", participantsItem);
+
+        Map<String, Object> participantByIdItem = new LinkedHashMap<>();
+        participantByIdItem.put("get", operation("Participants & Sensors", "getParticipant",
+                "Get a single participant by ID",
+                Collections.singletonList(pathParam("id", "Participant identifier")), null,
+                responses(
+                        "200", jsonResponse("Participant details", schemaRef("LiveParticipantView")),
+                        "404", errorResponse("Participant not found"))));
+        participantByIdItem.put("put", operation("Participants & Sensors", "updateParticipant",
+                "Partially update mutable participant attributes",
+                Collections.singletonList(pathParam("id", "Participant identifier")),
+                jsonRequestBody(schemaRef("UpdateParticipantRequest"), true),
+                responses(
+                        "200", jsonResponse("Updated participant", schemaRef("LiveParticipantView")),
+                        "400", errorResponse("Invalid update payload"),
+                        "404", errorResponse("Participant not found"))));
+        paths.put("/api/v1/participants/{id}", participantByIdItem);
+
+        paths.put("/api/v1/participants/{id}/assignments", pathItem(
+                "get", operation("Participants & Sensors", "getWorkerAssignments",
+                        "Get assigned tasks and recent submissions for a worker",
+                        Collections.singletonList(pathParam("id", "Participant identifier")), null,
+                        responses(
+                                "200", jsonResponse("Worker assignments and submissions", schemaRef("WorkerAssignmentsResponse")),
+                                "404", errorResponse("Participant not found")))
+        ));
+
+        paths.put("/api/v1/sensors/ingest", pathItem(
+                "post", operation("Participants & Sensors", "ingestSensor",
+                        "Ingest a raw sensor sample through SensorPipelineService",
+                        null, jsonRequestBody(schemaRef("SensorIngestRequest"), true),
+                        responses(
+                                "200", jsonResponse("Sensor ingest result", schemaRef("SensorIngestResult")),
+                                "400", errorResponse("Invalid sensor payload")))
+        ));
+
+        paths.put("/api/v1/sensors/{deviceId}/summary", pathItem(
+                "get", operation("Participants & Sensors", "getSensorSummary",
+                        "Get time-window aggregate statistics for a device sensor stream",
+                        Arrays.asList(
+                                pathParam("deviceId", "Device identifier"),
+                                queryParam("sensorType", "Sensor type identifier", "string", true),
+                                queryParam("from", "Inclusive window start timestamp (epoch millis)", "integer", false),
+                                queryParam("to", "Inclusive window end timestamp (epoch millis)", "integer", false)
+                        ),
+                        null,
+                        responses(
+                                "200", jsonResponse("Aggregated sensor summary", schemaRef("SensorSummary")),
+                                "400", errorResponse("Missing or invalid query parameters")))
+        ));
+
+        // Algorithm endpoints (ALGO AaaS + crowdos-server active algorithm)
+        paths.put("/api/v1/algorithms", pathItem(
+                "get", operation("Algorithms", "listAlgorithms",
+                        "List all registered built-in and SPI algorithms with @PaperReference metadata (ALGO AaaS)",
+                        Collections.singletonList(
+                                queryParam("papersOnly", "Return only paper-backed algorithms", "boolean", false)),
+                        null,
+                        responses("200", jsonResponse("Algorithm catalog response", objectSchema())))
+        ));
+
+        Map<String, Object> activeAlgoItem = new LinkedHashMap<>();
+        activeAlgoItem.put("get", operation("Algorithms", "getActiveAlgorithm",
+                "Get the currently active CrowdKernel scheduling algorithm",
+                null, null,
+                responses("200", jsonResponse("Active algorithm and metadata", schemaRef("ActiveAlgorithmResponse")))));
+        activeAlgoItem.put("put", operation("Algorithms", "setActiveAlgorithm",
+                "Switch the active CrowdKernel scheduling algorithm",
+                null, jsonRequestBody(schemaRef("ActiveAlgorithmRequest"), true),
+                responses(
+                        "200", jsonResponse("Updated active algorithm", schemaRef("ActiveAlgorithmResponse")),
+                        "400", errorResponse("Unknown or blank algorithm name"))));
+        paths.put("/api/v1/algorithms/active", activeAlgoItem);
+
+        paths.put("/api/v1/assign", pathItem(
+                "post", operation("Algorithms", "statelessAssign",
+                        "Run stateless multi-constraint task assignment via ALGO AaaS",
+                        null, jsonRequestBody(objectSchema(), true),
+                        responses(
+                                "200", jsonResponse("Stateless assignment result", objectSchema()),
+                                "400", errorResponse("Invalid assignment payload or unknown algorithm")))
+        ));
+
+        paths.put("/api/v1/auction/settle", pathItem(
+                "post", operation("Algorithms", "settleAuction",
+                        "Run PrivacyTruthfulAuction winner selection and Myerson critical payment settlement (ALGO AaaS)",
+                        null, jsonRequestBody(objectSchema(), true),
+                        responses(
+                                "200", jsonResponse("Auction settlement result", objectSchema()),
+                                "400", errorResponse("Invalid auction payload")))
+        ));
+
+        // Hybrid simulation endpoints
+        paths.put("/api/v1/hybrid/preset", pathItem(
+                "post", operation("Hybrid Simulation", "loadHybridPreset",
+                        "Load a synthetic scenario preset into the live hybrid crowd canvas",
+                        null, jsonRequestBody(schemaRef("HybridPresetRequest"), false),
+                        responses(
+                                "200", jsonResponse("Updated system snapshot", schemaRef("SystemSnapshotResponse")),
+                                "400", errorResponse("Invalid preset name or parameters")))
+        ));
+
+        paths.put("/api/v1/hybrid/spawn", pathItem(
+                "post", operation("Hybrid Simulation", "spawnVirtualWorkers",
+                        "Spawn additional virtual workers with configurable reliability and malicious ratios",
+                        null, jsonRequestBody(schemaRef("HybridSpawnRequest"), false),
+                        responses(
+                                "200", jsonResponse("Newly spawned virtual workers", arrayOfRef("LiveParticipantView")),
+                                "400", errorResponse("Invalid spawn parameters")))
+        ));
+
+        paths.put("/api/v1/hybrid/step", pathItem(
+                "post", operation("Hybrid Simulation", "stepHybridSimulation",
+                        "Advance the hybrid human/virtual crowd simulation by one discrete step",
+                        null, jsonRequestBody(schemaRef("HybridStepRequest"), false),
+                        responses(
+                                "200", jsonResponse("Step metrics and updated snapshot", schemaRef("HybridStepResponse")),
+                                "400", errorResponse("Invalid step parameters")))
+        ));
+
+        paths.put("/api/v1/hybrid/reset", pathItem(
+                "post", operation("Hybrid Simulation", "resetHybridSimulation",
+                        "Reset hybrid step counter and clear live crowd state",
+                        null, null,
+                        responses("200", jsonResponse("Fresh empty system snapshot", schemaRef("SystemSnapshotResponse"))))
+        ));
+
+        // Benchmark & Agent endpoints
+        paths.put("/api/v1/benchmark/run", pathItem(
+                "post", operation("Benchmark & Agent", "runBenchmark",
+                        "Run a multi-algorithm benchmark against a preset or the current live canvas",
+                        null, jsonRequestBody(schemaRef("BenchmarkRunRequest"), false),
+                        responses(
+                                "200", jsonResponse("Benchmark metrics with Markdown and CSV exports", schemaRef("BenchmarkRunResponse")),
+                                "400", errorResponse("Invalid benchmark configuration")))
+        ));
+
+        paths.put("/api/v1/agent/chat", pathItem(
+                "post", operation("Benchmark & Agent", "chatWithAgent",
+                        "Send a prompt to the embedded CrowdOS AI assistant with MeCo memoization",
+                        null, jsonRequestBody(schemaRef("AgentChatRequest"), true),
+                        responses(
+                                "200", jsonResponse("Assistant reply and optional action result", schemaRef("AgentChatResponse")),
+                                "400", errorResponse("Invalid chat request")))
+        ));
+
+        return paths;
+    }
+
+    private static Map<String, Object> buildComponents() {
+        Map<String, Object> schemas = new LinkedHashMap<>();
+        schemas.put("ErrorResponse", objectWithProps(
+                prop("timestamp", "integer"),
+                prop("status", "integer"),
+                prop("error", "string"),
+                prop("message", "string")
+        ));
+        schemas.put("DeleteTaskResponse", objectWithProps(
+                prop("taskId", "string"),
+                prop("deleted", "boolean")
+        ));
+        schemas.put("SystemHealthResponse", objectWithProps(
+                prop("status", "string"),
+                prop("version", "string"),
+                prop("activeAlgorithm", "string"),
+                prop("registeredAlgorithmCount", "integer"),
+                prop("totalTasks", "integer"),
+                prop("activeTasks", "integer"),
+                prop("completedTasks", "integer"),
+                prop("totalParticipants", "integer"),
+                prop("onlineParticipants", "integer"),
+                prop("humanParticipants", "integer"),
+                prop("virtualParticipants", "integer"),
+                prop("storageType", "string"),
+                prop("storageDir", "string"),
+                prop("sseSubscribers", "integer"),
+                prop("uptimeMillis", "integer")
+        ));
+        schemas.put("SystemSnapshotResponse", objectWithProps(
+                propRef("health", "SystemHealthResponse"),
+                propArrayRef("tasks", "LiveTaskView"),
+                propArrayRef("participants", "LiveParticipantView"),
+                propArray("assignments", "object"),
+                propArray("leaderboard", "object"),
+                propArray("recentEvents", "object")
+        ));
+        schemas.put("LiveTaskView", objectWithProps(
+                prop("id", "string"),
+                prop("title", "string"),
+                prop("description", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("radius", "number"),
+                prop("taskType", "string"),
+                prop("status", "string"),
+                propArray("requiredSkills", "string"),
+                prop("minReliability", "number"),
+                prop("maxBudget", "number"),
+                prop("rewardPool", "number"),
+                propArray("dependencyTaskIds", "string"),
+                prop("minSubmissions", "integer"),
+                propArray("assignedParticipantIds", "string"),
+                prop("submissionCount", "integer"),
+                prop("qualityReport", "object"),
+                prop("rewardAllocations", "object"),
+                prop("trueValue", "number"),
+                prop("createdAt", "integer")
+        ));
+        schemas.put("CreateTaskRequest", objectWithProps(
+                prop("title", "string"),
+                prop("description", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("radius", "number"),
+                prop("taskType", "string"),
+                propArray("requiredSkills", "string"),
+                prop("minReliability", "number"),
+                prop("maxBudget", "number"),
+                prop("rewardPool", "number"),
+                propArray("dependencyTaskIds", "string"),
+                prop("minSubmissions", "integer"),
+                prop("trueValue", "number")
+        ));
+        schemas.put("DispatchRequest", objectWithProps(
+                propArray("taskIds", "string"),
+                prop("algorithm", "string")
+        ));
+        schemas.put("DispatchResponse", objectWithProps(
+                prop("algorithm", "string"),
+                prop("dispatchedTaskCount", "integer"),
+                prop("totalAssignedWorkers", "integer"),
+                prop("totalTravelDistance", "number"),
+                prop("totalEstimatedCost", "number"),
+                propArray("edges", "object"),
+                prop("auctionPayments", "object")
+        ));
+        schemas.put("EvaluateTaskRequest", objectWithProps(
+                prop("method", "string")
+        ));
+        schemas.put("EvaluateTaskResponse", objectWithProps(
+                prop("taskId", "string"),
+                prop("method", "string"),
+                prop("qualityReport", "object"),
+                prop("rewardAllocations", "object"),
+                prop("leaderboardUpdated", "boolean")
+        ));
+        schemas.put("SubmitDataRequest", objectWithProps(
+                prop("participantId", "string"),
+                prop("numericValue", "number"),
+                prop("categoryValue", "string"),
+                prop("payload", "string"),
+                prop("autoEvaluate", "boolean"),
+                prop("evaluationMethod", "string")
+        ));
+        schemas.put("SubmissionAckResponse", objectWithProps(
+                prop("submission", "object"),
+                prop("taskSubmissionCount", "integer"),
+                prop("autoEvaluated", "boolean"),
+                propRef("evaluation", "EvaluateTaskResponse")
+        ));
+        schemas.put("LiveParticipantView", objectWithProps(
+                prop("id", "string"),
+                prop("name", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("status", "string"),
+                prop("kind", "string"),
+                propArray("skills", "string"),
+                prop("reliability", "number"),
+                prop("bidCost", "number"),
+                prop("malicious", "boolean"),
+                prop("credibility", "integer"),
+                prop("trusted", "boolean"),
+                prop("totalRewards", "number"),
+                propArray("assignedTaskIds", "string"),
+                prop("lastActiveAt", "integer")
+        ));
+        schemas.put("RegisterParticipantRequest", objectWithProps(
+                prop("id", "string"),
+                prop("name", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                propArray("skills", "string"),
+                prop("reliability", "number"),
+                prop("bidCost", "number"),
+                prop("kind", "string"),
+                prop("malicious", "boolean")
+        ));
+        schemas.put("UpdateParticipantRequest", objectWithProps(
+                prop("name", "string"),
+                prop("x", "number"),
+                prop("y", "number"),
+                prop("status", "string"),
+                propArray("skills", "string"),
+                prop("reliability", "number"),
+                prop("bidCost", "number")
+        ));
+        schemas.put("WorkerAssignmentsResponse", objectWithProps(
+                propRef("participant", "LiveParticipantView"),
+                propArrayRef("assignedTasks", "LiveTaskView"),
+                propArray("recentSubmissions", "object")
+        ));
+        schemas.put("SensorIngestRequest", objectWithProps(
+                prop("deviceId", "string"),
+                prop("sensorType", "string"),
+                prop("value", "number"),
+                prop("timestamp", "integer"),
+                prop("taskId", "string")
+        ));
+        schemas.put("SensorIngestResult", objectWithProps(
+                prop("status", "string"),
+                prop("reason", "string"),
+                prop("data", "object"),
+                prop("accepted", "boolean")
+        ));
+        schemas.put("SensorSummary", objectWithProps(
+                prop("deviceId", "string"),
+                prop("sensorType", "string"),
+                prop("windowStart", "integer"),
+                prop("windowEnd", "integer"),
+                prop("count", "integer"),
+                prop("min", "number"),
+                prop("max", "number"),
+                prop("mean", "number"),
+                prop("latest", "number"),
+                prop("latestTimestamp", "integer")
+        ));
+        schemas.put("ActiveAlgorithmRequest", objectWithProps(
+                prop("algorithm", "string")
+        ));
+        schemas.put("ActiveAlgorithmResponse", objectWithProps(
+                prop("activeAlgorithm", "string"),
+                prop("metadata", "object")
+        ));
+        schemas.put("HybridPresetRequest", objectWithProps(
+                prop("preset", "string"),
+                prop("seed", "integer"),
+                prop("tasks", "integer"),
+                prop("participants", "integer"),
+                prop("clearExisting", "boolean")
+        ));
+        schemas.put("HybridSpawnRequest", objectWithProps(
+                prop("count", "integer"),
+                prop("seed", "integer"),
+                prop("maliciousRatio", "number"),
+                prop("minReliability", "number"),
+                prop("maxReliability", "number")
+        ));
+        schemas.put("HybridStepRequest", objectWithProps(
+                prop("seed", "integer"),
+                prop("autoDispatch", "boolean"),
+                prop("autoEvaluate", "boolean"),
+                prop("evaluationMethod", "string")
+        ));
+        schemas.put("HybridStepResponse", objectWithProps(
+                prop("stepNumber", "integer"),
+                prop("movedWorkers", "integer"),
+                prop("newSubmissions", "integer"),
+                prop("dropouts", "integer"),
+                prop("evaluatedTasks", "integer"),
+                propRef("snapshot", "SystemSnapshotResponse")
+        ));
+        schemas.put("BenchmarkRunRequest", objectWithProps(
+                propArray("algorithms", "string"),
+                prop("preset", "string"),
+                prop("useCurrentCanvas", "boolean"),
+                prop("seed", "integer"),
+                prop("timeSlots", "integer"),
+                prop("enableReliability", "boolean"),
+                prop("enableNoise", "boolean")
+        ));
+        schemas.put("BenchmarkRunResponse", objectWithProps(
+                prop("scenarioName", "string"),
+                prop("seed", "integer"),
+                propArray("results", "object"),
+                prop("markdown", "string"),
+                prop("csv", "string")
+        ));
+        schemas.put("AgentChatRequest", objectWithProps(
+                prop("prompt", "string"),
+                prop("resetMemo", "boolean")
+        ));
+        schemas.put("AgentChatResponse", objectWithProps(
+                prop("reply", "string"),
+                prop("recommendedAlgorithm", "string"),
+                prop("memoHit", "boolean"),
+                prop("memoHits", "integer"),
+                prop("toolUsed", "string"),
+                prop("actionResult", "object")
+        ));
+
+        Map<String, Object> components = new LinkedHashMap<>();
+        components.put("schemas", schemas);
+        return components;
+    }
+
+    private static Map<String, Object> pathItem(String method, Map<String, Object> op) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put(method, op);
+        return item;
+    }
+
+    private static Map<String, Object> operation(
+            String tag,
+            String operationId,
+            String summary,
+            List<Map<String, Object>> parameters,
+            Map<String, Object> requestBody,
+            Map<String, Object> responses) {
+        Map<String, Object> op = new LinkedHashMap<>();
+        op.put("tags", Collections.singletonList(tag));
+        op.put("operationId", operationId);
+        op.put("summary", summary);
+        if (parameters != null && !parameters.isEmpty()) {
+            op.put("parameters", parameters);
+        }
+        if (requestBody != null) {
+            op.put("requestBody", requestBody);
+        }
+        op.put("responses", responses);
+        return op;
+    }
+
+    private static Map<String, Object> pathParam(String name, String description) {
+        Map<String, Object> param = new LinkedHashMap<>();
+        param.put("name", name);
+        param.put("in", "path");
+        param.put("required", Boolean.TRUE);
+        param.put("description", description);
+        param.put("schema", simpleType("string"));
+        return param;
+    }
+
+    private static Map<String, Object> queryParam(String name, String description, String type, boolean required) {
+        Map<String, Object> param = new LinkedHashMap<>();
+        param.put("name", name);
+        param.put("in", "query");
+        param.put("required", Boolean.valueOf(required));
+        param.put("description", description);
+        param.put("schema", simpleType(type));
+        return param;
+    }
+
+    private static Map<String, Object> jsonRequestBody(Map<String, Object> schema, boolean required) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("required", Boolean.valueOf(required));
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("schema", schema);
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("application/json", media);
+        body.put("content", content);
+        return body;
+    }
+
+    private static Map<String, Object> responses(Object... pairs) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            map.put((String) pairs[i], pairs[i + 1]);
+        }
+        return map;
+    }
+
+    private static Map<String, Object> jsonResponse(String description, Map<String, Object> schema) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("description", description);
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("schema", schema);
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("application/json", media);
+        resp.put("content", content);
+        return resp;
+    }
+
+    private static Map<String, Object> sseResponse(String description) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("description", description);
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("schema", simpleType("string"));
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("text/event-stream", media);
+        resp.put("content", content);
+        return resp;
+    }
+
+    private static Map<String, Object> errorResponse(String description) {
+        return jsonResponse(description, schemaRef("ErrorResponse"));
+    }
+
+    private static Map<String, Object> schemaRef(String schemaName) {
+        Map<String, Object> ref = new LinkedHashMap<>();
+        ref.put("$ref", "#/components/schemas/" + schemaName);
+        return ref;
+    }
+
+    private static Map<String, Object> arrayOfRef(String schemaName) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "array");
+        schema.put("items", schemaRef(schemaName));
+        return schema;
+    }
+
+    private static Map<String, Object> simpleType(String type) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", type);
+        return schema;
+    }
+
+    private static Map<String, Object> objectSchema() {
+        return simpleType("object");
+    }
+
+    private static Map<String, Object> objectWithProps(PropDef... props) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        Map<String, Object> properties = new LinkedHashMap<>();
+        for (PropDef prop : props) {
+            properties.put(prop.name, prop.schema);
+        }
+        schema.put("properties", properties);
+        return schema;
+    }
+
+    private static PropDef prop(String name, String type) {
+        return new PropDef(name, simpleType(type));
+    }
+
+    private static PropDef propRef(String name, String refName) {
+        return new PropDef(name, schemaRef(refName));
+    }
+
+    private static PropDef propArray(String name, String itemType) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "array");
+        schema.put("items", simpleType(itemType));
+        return new PropDef(name, schema);
+    }
+
+    private static PropDef propArrayRef(String name, String refName) {
+        return new PropDef(name, arrayOfRef(refName));
+    }
+
+    private static final class PropDef {
+        private final String name;
+        private final Map<String, Object> schema;
+
+        private PropDef(String name, Map<String, Object> schema) {
+            this.name = name;
+            this.schema = schema;
+        }
+    }
+}
