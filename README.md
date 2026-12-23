@@ -14,7 +14,7 @@
 
 **CrowdOS** is a ubiquitous operating system for [Crowdsourcing](https://en.wikipedia.org/wiki/Crowdsourcing) and [Mobile Crowdsensing (MCS)](https://en.wikipedia.org/wiki/Crowdsensing) developed by the **CrowdOS Group at Northwestern Polytechnical University (NWPU)** and hosted under the **OpenAtom Foundation**.
 
-Built on a unified pure **Java 8 (JDK 1.8) + Maven + Spring Boot 2.3.3.RELEASE + Zero-Build Native Web UI** stack, **CrowdOS 2.0 (Milestones 1–7)** unifies a pluggable crowdsensing kernel, **13 built-in and Java SPI algorithms** (including **6 verified NWPU top-venue research algorithms**), TRO truth discovery & multi-backend persistence (Memory / atomic JSON / embedded H2), a real-world dataset & publication-export research suite, Human-UAV-Vehicle (HMT) heterogeneous scheduling with Geo-Indistinguishability (Geo-DP) and game-theoretic incentives, campus field multimodal HTTPS/QR deployment, and a full-stack **11-tool live AI Agent + MCP bridge**.
+Built on a unified pure **Java 8 (JDK 1.8) + Maven + Spring Boot 2.3.3.RELEASE + Zero-Build Native Web UI** stack, **CrowdOS 2.0 (Milestones 1–8)** unifies a pluggable crowdsensing kernel, **13 built-in and Java SPI algorithms** (including **6 verified NWPU top-venue research algorithms**), TRO truth discovery & multi-backend persistence (Memory / atomic JSON / embedded H2), a real-world dataset & publication-export research suite, Human-UAV-Vehicle (HMT) heterogeneous scheduling with Geo-Indistinguishability (Geo-DP) and game-theoretic incentives, campus field multimodal HTTPS/QR deployment, a full-stack **11-tool live AI Agent + MCP bridge**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain small language model & verified MCS literature Hybrid RAG module.
 
 ---
 
@@ -27,6 +27,7 @@ Built on a unified pure **Java 8 (JDK 1.8) + Maven + Spring Boot 2.3.3.RELEASE +
 - [Heterogeneous HMT, Geo-DP & Game Incentives (M5)](#heterogeneous-hmt-geo-dp--game-incentives-m5)
 - [Campus Field Multimodal Deployment (M6)](#campus-field-multimodal-deployment-m6)
 - [Full-Stack Live AI Agent, 11-Tool MCP Bridge & Local Release (M7)](#full-stack-live-ai-agent-11-tool-mcp-bridge--local-release-m7)
+- [CrowdOS-SLM Domain Model & Verified MCS Hybrid RAG (M8)](#crowdos-slm-domain-model--verified-mcs-hybrid-rag-m8)
 - [Kernel Design & Spring Boot Integration](#kernel-design--spring-boot-integration)
 - [Academic Citations](#academic-citations)
 - [Documentation, Community & License](#documentation-community--license)
@@ -136,6 +137,7 @@ The Maven reactor (`pom.xml` parent + 7 Java 8 child modules = **8 Maven reactor
 | `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.0.4.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
 | `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.0.4.jar`) with REST/SSE/OpenAPI 3.0.3, JSON/H2 persistence, field media/trajectories/passcode, offline QR, 11-tool Web AI Agent & paper analyzer, zero-build Admin Dashboard (`/`) and Worker H5 (`/worker`), HTTP/HTTPS launch scripts & Docker |
 | `crowdos-plugin/` | *(AI Plugin Bundle)* | Antigravity / Claude Code / Cursor plugin package (`plugin.json`, `mcp_config.json`, `SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, `install-local.{ps1,sh}`). See [crowdos-plugin/README.md](crowdos-plugin/README.md) |
+| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | Standalone domain small language model, verified arXiv MCS corpus collector, `bge-m3` + BM25 Hybrid RAG, OpenAI-compatible RAG proxy, 4-bit QLoRA trainer & 60-item `CrowdOS-Bench` (zero intrusion into the Java 8 Maven reactor). See [crowdos-slm/README.md](crowdos-slm/README.md) |
 | `scripts/` | *(Release Packager)* | Cross-platform local release scripts (`build-release.ps1`, `build-release.sh`) assembling `dist/crowdos-2.0/` with `crowdos-plugin-2.0.zip`, `RELEASE_NOTES.txt`, and verified `SHA256SUMS.txt` |
 
 ---
@@ -264,6 +266,27 @@ dist/crowdos-2.0/
 
 ---
 
+## CrowdOS-SLM Domain Model & Verified MCS Hybrid RAG (M8)
+
+**[`crowdos-slm/`](crowdos-slm/README.md)** is a standalone Python 3.10 companion module (zero impact on the 8-module Java 8 Maven build) delivering a domain-specialized CrowdOS 2.0 + Mobile Crowdsensing assistant, verified academic literature RAG, and reproducible benchmarking.
+
+### Verified Artifacts & Metrics
+
+| Component | Module / Report | Verified Output |
+|---|---|---|
+| **CrowdOS 2.0 Repo Distiller** | `distill_crowdos_qa.py` ([`distill_stats.json`](crowdos-slm/reports/distill_stats.json)) | Live-parses 8 Maven modules, 13 algorithms (6 `@PaperReference`, 5 built-in, 2 non-paper M5 SPI extensions), 11 MCP tools, 11 Web Agent tools, and 47 REST routes → **`913` bilingual SFT examples** (`441 EN / 472 ZH`) + **`197` RAG docs** (`160` docs + `37` code) |
+| **Verified MCS Paper Collector** | `collect_mcs_papers.py` ([`corpus_stats.json`](crowdos-slm/reports/corpus_stats.json)) | **`63` verified papers** (`9` verified seeds + `54` live `export.arxiv.org` API records, including **`18` NWPU team papers**, 2012–2026; **zero fabricated citations**) |
+| **Decontaminated SFT Builder** | `build_sft_dataset.py` ([`dataset_stats.json`](crowdos-slm/reports/dataset_stats.json)) | **`1,016` clean SFT samples** (`935 train / 81 val`, `493 EN / 523 ZH`), **`0` benchmark leaks** across all `60` `CrowdOS-Bench` prompts, plus **`260` unified RAG docs** |
+| **Hybrid `bge-m3` + BM25 RAG** | `hybrid_index.py`, `retriever.py` ([`index_meta.json`](crowdos-slm/reports/index_meta.json)) | `BAAI/bge-m3` (1024-dim) + bilingual BM25 RRF over `260` docs achieving **92.76% evidence Recall@5** (`205/221` groups; mean top-1 dense cosine `0.6889`) on 60-item `CrowdOS-Bench`, including **100.0% (`61/61`)** on `framework_usage` |
+| **OpenAI-Compatible RAG Proxy** | `rag_openai_proxy.py` ([`proxy_smoke_sample.json`](crowdos-slm/reports/proxy_smoke_sample.json)) | FastAPI `/v1/chat/completions`, `/v1/models`, `/v1/retrieve`, and `/health` pluggable directly into **CrowdOS Web Console Tab 4 (AI Assistant)** (`http://127.0.0.1:8000/v1`) and **`crowdos-cli agent`** |
+| **Model-Agnostic QLoRA & 4-Way Eval** | `train_qlora.py`, `crowdos_bench.py`, `evaluate_models.py` ([`gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)) | Single-GPU 4-bit NF4 QLoRA (defaults to `Qwen/Qwen2.5-7B-Instruct`) + 4-way `CrowdOS-Bench` (`Base` vs `Base+RAG` vs `SFT` vs `SFT+RAG`, 60 items incl. 4 anti-hallucination probes & 12 MCP JSON checks) |
+
+> **Current Verification Status**: Python unit tests (`9/9`), `CrowdOS-Bench` deterministic grader self-check (`60/60`), `train_qlora.py --dry-run` (`935 train / 81 val`, `0` skipped), real `bge-m3` + BM25 indexing & 60-item retrieval evaluation, and live HTTP RAG proxy smoke testing are all verified (details in [`crowdos-slm/reports/gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)). Full GPU QLoRA fine-tuning and 4-way generation evaluation are staged and ready to run on any single free 24 GiB GPU — no GPU benchmark scores are fabricated.
+
+Full setup, training, evaluation, and Web Tab 4 / CLI integration instructions: **[`crowdos-slm/README.md`](crowdos-slm/README.md)**.
+
+---
+
 ## Kernel Design & Spring Boot Integration
 
 ### Core Kernel Architecture
@@ -374,6 +397,7 @@ If you use CrowdOS or any of its 6 paper-backed algorithms in your research, ple
   - [Campus & Field Multimodal Deployment Guide](docs/FIELD_DEPLOY_GUIDE.md)
   - [Java SPI Algorithm Plugin & Extension Guide](docs/PLUGIN_GUIDE.md)
   - [AI Agent & 11-Tool MCP Plugin Bundle Guide](crowdos-plugin/README.md)
+  - [CrowdOS-SLM Domain Model & MCS Hybrid RAG Guide](crowdos-slm/README.md)
   - [Contributing Guidelines](CONTRIBUTING.md)
 - **Website & API Docs**: [www.crowdos.cn](https://www.crowdos.cn/) · [Javadoc Reference](https://crowdos.cn/crowdos_doc/public/apidocs/)
 - **Contact & Issues**: Email `crowdos_nwpu@163.com` or open an issue on [GitHub Issues](https://github.com/crowdosNWPU/CrowdOS/issues) with your CrowdOS version, OS, and JDK version.

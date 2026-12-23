@@ -1,0 +1,174 @@
+{
+  "mode": "live_http_bge_m3_rag_with_mock_generator_gpu_occupied_fallback",
+  "note": "Real loopback HTTP FastAPI/Uvicorn smoke test with real bge-m3 (1024-dim) + bilingual BM25 hybrid retrieval; generator mocked because 0/8 shared RTX 3090 GPUs cleared during the 46-minute polite wait window.",
+  "tested_at_utc": "2026-12-23T22:46:50Z",
+  "endpoint_base": "http://localhost:18899",
+  "health": {
+    "status": "ok",
+    "model": "crowdos-slm-qwen2.5-7b",
+    "rag_loaded": true,
+    "doc_count": 260,
+    "has_dense": true
+  },
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "crowdos-slm-qwen2.5-7b",
+        "object": "model",
+        "created": 1798065997,
+        "owned_by": "crowdos-slm"
+      }
+    ]
+  },
+  "retrieve_checks": [
+    {
+      "query": "如何开启 CrowdOS 2.0 的 HTTPS、嵌入式 H2 数据库和外场口令保护？",
+      "latency_ms": 3440.29,
+      "hit_count": 3,
+      "top_hits": [
+        {
+          "doc_id": "doc_778a1a0947d9",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS 2.0 README (ZH)",
+          "citation": "CrowdOS 2.0 (README_zh.md :: 2. 一键启动校园外场实采模式（本地 HTTPS + 嵌入式 H2 + 外场口令）)",
+          "score": 0.016288,
+          "dense_score": 0.797592,
+          "bm25_score": 80.571
+        },
+        {
+          "doc_id": "doc_8d9c4469cc28",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS Campus & Field Multimodal Deployment Guide",
+          "citation": "CrowdOS 2.0 (docs/FIELD_DEPLOY_GUIDE.md :: 2.2 Windows 与 Linux/macOS 启动命令)",
+          "score": 0.015932,
+          "dense_score": 0.736687,
+          "bm25_score": 82.6892
+        },
+        {
+          "doc_id": "doc_a2d3f64da57b",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS Campus & Field Multimodal Deployment Guide",
+          "citation": "CrowdOS 2.0 (docs/FIELD_DEPLOY_GUIDE.md :: 5.2 外场安全与运维最佳实践)",
+          "score": 0.015927,
+          "dense_score": 0.784468,
+          "bm25_score": 61.4537
+        }
+      ]
+    },
+    {
+      "query": "Zhiwen Yu Bin Guo mobile crowdsensing task allocation RobustTA TaskMe",
+      "latency_ms": 3445.5,
+      "hit_count": 3,
+      "top_hits": [
+        {
+          "doc_id": "paper_48f3d5a6c31e",
+          "source_type": "mcs_papers",
+          "title": "Towards Robust Task Assignment in Mobile Crowdsensing Systems",
+          "citation": "Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo. \"Towards Robust Task Assignment in Mobile Crowdsensing Systems\". IEEE TMC (2023). [crowdos-spi:RobustTA]",
+          "score": 0.016185,
+          "dense_score": 0.710341,
+          "bm25_score": 35.5345
+        },
+        {
+          "doc_id": "doc_e0d27c461ee3",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS 2.0 README (EN)",
+          "citation": "CrowdOS 2.0 (README.md :: Academic Citations (part 3))",
+          "score": 0.016081,
+          "dense_score": 0.687209,
+          "bm25_score": 41.5436
+        },
+        {
+          "doc_id": "doc_a3334e79d3eb",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS 2.0 README (ZH)",
+          "citation": "CrowdOS 2.0 (README_zh.md :: 学术引用 (part 3))",
+          "score": 0.015827,
+          "dense_score": 0.685231,
+          "bm25_score": 40.9357
+        }
+      ]
+    },
+    {
+      "query": "CrowdOS Geo-DP 地理差分隐私 planar Laplace 与 Stackelberg 博弈激励 IR DSIC 审计",
+      "latency_ms": 1840.31,
+      "hit_count": 3,
+      "top_hits": [
+        {
+          "doc_id": "doc_51e47e03b6c7",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS 2.0 README (ZH)",
+          "citation": "CrowdOS 2.0 (README_zh.md :: 人-机-物异构协同、Geo-DP 与博弈激励（M5）)",
+          "score": 0.016393,
+          "dense_score": 0.689807,
+          "bm25_score": 97.9304
+        },
+        {
+          "doc_id": "doc_b6d75fa30f7f",
+          "source_type": "crowdos_docs",
+          "title": "CrowdOS 2.0 README (ZH)",
+          "citation": "CrowdOS 2.0 (README_zh.md :: 13 项内置与 SPI 算法总览 (part 3))",
+          "score": 0.015436,
+          "dense_score": 0.637296,
+          "bm25_score": 39.3588
+        },
+        {
+          "doc_id": "code_rest_257af09c45e3",
+          "source_type": "crowdos_code",
+          "title": "CrowdOS REST API — Privacy & Incentives",
+          "citation": "CrowdOS 2.0 Code (crowdos-server/.../OpenApiSpecBuilder.java)",
+          "score": 0.015392,
+          "dense_score": 0.678266,
+          "bm25_score": 28.663
+        }
+      ]
+    }
+  ],
+  "chat_completion": {
+    "query": "请简述 CrowdOS 2.0 的 6 篇已核验 @PaperReference 论文算法，并说明 HeteroCollab 是否带有 @PaperReference 论文引用。",
+    "latency_ms": 3959.87,
+    "model": "crowdos-slm-qwen2.5-7b",
+    "finish_reason": "stop",
+    "content": "[MOCK GENERATOR — GPU OCCUPIED FALLBACK] Verified real bge-m3 + BM25 evidence injection (4 retrieved chunks) for query: 请简述 CrowdOS 2.0 的 6 篇已核验 @PaperReference 论文算法，并说明 HeteroCollab 是否带有 @PaperReference 论文引用。\nTop cited evidence headers:\n[1] [crowdos_docs] CrowdOS 2.0 README (ZH) — CrowdOS 2.0 (README_zh.md :: 学术引用 (part 1))\n[2] [crowdos_docs] CrowdOS AI Agent & MCP Plugin Bundle Guide — CrowdOS 2.0 (crowdos-plugin/README.md :: 7. 示例提示词（Sample Prompts）)\n[3] [crowdos_docs] CrowdOS AI Agent & MCP Plugin Bundle Guide — CrowdOS 2.0 (crowdos-plugin/README.md :: 6. 支持的算法（13 项）、场景与扫描维度速览)\n[4] [crowdos_docs] CrowdOS 2.0 README (ZH) — CrowdOS 2.0 (README_zh.md :: 2. AI 中/英文论文实验结论自动解读（`POST /api/v1/agent/analyze-experiment`）)",
+    "usage": {
+      "prompt_tokens": 1210,
+      "completion_tokens": 182,
+      "total_tokens": 1392
+    },
+    "crowdos_rag_sources": [
+      {
+        "rank": 1,
+        "doc_id": "doc_c404992a47a9",
+        "source_type": "crowdos_docs",
+        "title": "CrowdOS 2.0 README (ZH)",
+        "citation": "CrowdOS 2.0 (README_zh.md :: 学术引用 (part 1))",
+        "score": 0.016086
+      },
+      {
+        "rank": 2,
+        "doc_id": "doc_ad3040589006",
+        "source_type": "crowdos_docs",
+        "title": "CrowdOS AI Agent & MCP Plugin Bundle Guide",
+        "citation": "CrowdOS 2.0 (crowdos-plugin/README.md :: 7. 示例提示词（Sample Prompts）)",
+        "score": 0.015975
+      },
+      {
+        "rank": 3,
+        "doc_id": "doc_38a2b445186d",
+        "source_type": "crowdos_docs",
+        "title": "CrowdOS AI Agent & MCP Plugin Bundle Guide",
+        "citation": "CrowdOS 2.0 (crowdos-plugin/README.md :: 6. 支持的算法（13 项）、场景与扫描维度速览)",
+        "score": 0.015016
+      },
+      {
+        "rank": 4,
+        "doc_id": "doc_483fa17c8318",
+        "source_type": "crowdos_docs",
+        "title": "CrowdOS 2.0 README (ZH)",
+        "citation": "CrowdOS 2.0 (README_zh.md :: 2. AI 中/英文论文实验结论自动解读（`POST /api/v1/agent/analyze-experiment`）)",
+        "score": 0.014849
+      }
+    ]
+  }
+}

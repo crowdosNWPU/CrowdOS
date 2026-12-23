@@ -1,0 +1,870 @@
+# Copyright 2019-2026 CrowdOS Group, Northwestern Polytechnical University.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""OpenAI-compatible FastAPI RAG proxy for CrowdOS-SLM.
+
+Exposes standard OpenAI endpoints pluggable directly into CrowdOS Web Console
+Tab 4 (``baseUrl``) and ``crowdos-cli agent``:
+    - ``GET  /health``
+    - ``GET  /v1/models``
+    - ``POST /v1/retrieve``
+    - ``POST /v1/chat/completions``
+
+Supports both local HuggingFace + PEFT QLoRA serving (``LocalPeftGenerator``)
+and forwarding to an external OpenAI-compatible server such as vLLM
+(``UpstreamOpenAIGenerator``).
+"""
+
+import argparse
+from dataclasses import dataclass
+import inspect
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+import uuid
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field
+
+from crowdos_slm.rag.hybrid_index import (
+    ENV_EMBEDDING_MODEL,
+    ENV_INDEX_DIR,
+    sanitize_model_identifier,
+)
+from crowdos_slm.rag.retriever import HybridRetriever
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MODEL_NAME = "crowdos-slm-qwen2.5-7b"
+ENV_BASE_MODEL = "CROWDOS_SLM_BASE_MODEL"
+ENV_ADAPTER_DIR = "CROWDOS_SLM_ADAPTER_DIR"
+ENV_UPSTREAM_URL = "CROWDOS_SLM_UPSTREAM_URL"
+ENV_UPSTREAM_API_KEY = "CROWDOS_SLM_UPSTREAM_API_KEY"
+
+_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+
+
+@dataclass
+class GenerationResult:
+    """Normalized generation result returned by generator backends."""
+
+    content: str
+    tool_calls: Optional[List[Dict[str, Any]]] = None
+    finish_reason: str = "stop"
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+
+
+def _stringify_content(content: Any) -> str:
+    """Convert string or multimodal OpenAI message content to plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\n".join(parts)
+    return str(content)
+
+
+def _estimate_token_count(payload: Any) -> int:
+    """Cheap deterministic token-count fallback when a backend omits usage."""
+    if isinstance(payload, str):
+        text = payload
+    elif isinstance(payload, list):
+        text = "\n".join(_stringify_content(m.get("content")) for m in payload if isinstance(m, dict))
+    else:
+        text = str(payload)
+    if not text:
+        return 0
+    return max(1, (len(text) + 3) // 4)
+
+
+def _extract_qwen_tool_calls(text: str) -> Tuple[str, Optional[List[Dict[str, Any]]]]:
+    """Parse Qwen2.5 ``<tool_call>{...}</tool_call>`` blocks into OpenAI ``tool_calls``."""
+    matches = list(_TOOL_CALL_TAG_RE.finditer(text))
+    if not matches:
+        return text, None
+
+    tool_calls: List[Dict[str, Any]] = []
+    for idx, match in enumerate(matches, start=1):
+        raw_json = match.group(1).strip()
+        try:
+            parsed = json.loads(raw_json)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed, dict) or not parsed.get("name"):
+            continue
+        args = parsed.get("arguments", {})
+        if not isinstance(args, str):
+            args_str = json.dumps(args, ensure_ascii=False)
+        else:
+            args_str = args
+        tool_calls.append(
+            {
+                "id": f"call_{uuid.uuid4().hex[:12]}_{idx}",
+                "type": "function",
+                "function": {
+                    "name": str(parsed["name"]),
+                    "arguments": args_str,
+                },
+            }
+        )
+
+    if not tool_calls:
+        return text, None
+    cleaned = _TOOL_CALL_TAG_RE.sub("", text).strip()
+    return cleaned, tool_calls
+
+
+def _apply_stop_sequences(text: str, stop: Optional[Union[str, List[str]]]) -> str:
+    """Truncate generated text at the earliest matching stop string."""
+    if not stop or not text:
+        return text
+    stops = [stop] if isinstance(stop, str) else [s for s in stop if isinstance(s, str) and s]
+    earliest: Optional[int] = None
+    for seq in stops:
+        pos = text.find(seq)
+        if pos != -1 and (earliest is None or pos < earliest):
+            earliest = pos
+    return text[:earliest] if earliest is not None else text
+
+
+class LocalPeftGenerator:
+    """Local HuggingFace CausalLM + optional PEFT LoRA adapter backend."""
+
+    def __init__(
+        self,
+        base_model: str,
+        adapter_dir: Optional[str] = None,
+        load_in_4bit: bool = False,
+        device_map: Union[str, Dict[str, Any]] = "auto",
+        max_input_tokens: int = 4096,
+        lazy: bool = False,
+    ) -> None:
+        self.base_model = base_model
+        self.adapter_dir = adapter_dir
+        self.load_in_4bit = bool(load_in_4bit)
+        self.device_map = device_map
+        self.max_input_tokens = max(256, int(max_input_tokens))
+
+        self._lock = threading.Lock()
+        self._tokenizer: Any = None
+        self._model: Any = None
+
+        if not lazy:
+            self.load()
+
+    def load(self) -> None:
+        """Load tokenizer, base model (4-bit NF4 or BF16), and optional LoRA adapter."""
+        if self._model is not None and self._tokenizer is not None:
+            return
+
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+        local_only = Path(self.base_model).exists()
+        cuda_available = torch.cuda.is_available()
+
+        logger.info(
+            "Loading LocalPeftGenerator base_model=%s adapter=%s load_in_4bit=%s cuda=%s local_only=%s",
+            sanitize_model_identifier(self.base_model),
+            sanitize_model_identifier(self.adapter_dir) if self.adapter_dir else "none",
+            self.load_in_4bit,
+            cuda_available,
+            local_only,
+        )
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            self.base_model,
+            local_files_only=local_only,
+            trust_remote_code=False,
+        )
+        if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+            tokenizer.pad_token = tokenizer.eos_token
+
+        model_kwargs: Dict[str, Any] = {
+            "local_files_only": local_only,
+            "trust_remote_code": False,
+        }
+
+        if cuda_available:
+            compute_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            if self.device_map == "auto" and torch.cuda.device_count() == 1:
+                resolved_device_map: Union[str, Dict[str, Any]] = {"": 0}
+            else:
+                resolved_device_map = self.device_map
+            model_kwargs["device_map"] = resolved_device_map
+
+            if self.load_in_4bit:
+                model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                    bnb_4bit_compute_dtype=compute_dtype,
+                )
+            else:
+                model_kwargs["torch_dtype"] = compute_dtype
+        else:
+            if self.load_in_4bit:
+                logger.warning(
+                    "CUDA is unavailable; ignoring --load-in-4bit and loading on CPU in float32."
+                )
+            model_kwargs["torch_dtype"] = torch.float32
+
+        model = AutoModelForCausalLM.from_pretrained(self.base_model, **model_kwargs)
+
+        if self.adapter_dir:
+            from peft import PeftModel
+
+            adapter_kwargs: Dict[str, Any] = {"is_trainable": False}
+            if Path(self.adapter_dir).exists():
+                adapter_kwargs["local_files_only"] = True
+            model = PeftModel.from_pretrained(model, self.adapter_dir, **adapter_kwargs)
+
+        model.eval()
+        self._tokenizer = tokenizer
+        self._model = model
+
+    @staticmethod
+    def _input_device(model: Any) -> Any:
+        device = getattr(model, "device", None)
+        if device is not None and str(device) != "meta":
+            return device
+        return next(model.parameters()).device
+
+    def _prepare_messages(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        normalized: List[Dict[str, Any]] = []
+        for msg in messages:
+            role = str(msg.get("role") or "user")
+            content = _stringify_content(msg.get("content"))
+            item: Dict[str, Any] = {"role": role, "content": content}
+            if msg.get("tool_calls"):
+                item["tool_calls"] = msg["tool_calls"]
+            if msg.get("tool_call_id"):
+                item["tool_call_id"] = msg["tool_call_id"]
+            if msg.get("name"):
+                item["name"] = msg["name"]
+            normalized.append(item)
+        return normalized
+
+    def generate(
+        self,
+        messages: List[Dict[str, Any]],
+        temperature: float = 0.2,
+        max_tokens: int = 512,
+        top_p: float = 0.95,
+        tools: Optional[List[Dict[str, Any]]] = None,
+        tool_choice: Optional[Any] = None,
+        stop: Optional[Union[str, List[str]]] = None,
+    ) -> GenerationResult:
+        """Run chat completion generation on the loaded HF/PEFT model."""
+        del tool_choice  # Handled via chat template prompt instructions
+        if self._model is None or self._tokenizer is None:
+            self.load()
+
+        import torch
+
+        tokenizer = self._tokenizer
+        model = self._model
+        norm_messages = self._prepare_messages(messages)
+
+        template_kwargs: Dict[str, Any] = {
+            "tokenize": False,
+            "add_generation_prompt": True,
+        }
+        if tools:
+            try:
+                prompt_text = tokenizer.apply_chat_template(
+                    norm_messages,
+                    tools=tools,
+                    **template_kwargs,
+                )
+            except TypeError:
+                tool_note = (
+                    "\n\nAvailable tools (JSON schema):\n"
+                    + json.dumps(tools, ensure_ascii=False)
+                )
+                fallback_msgs = [dict(m) for m in norm_messages]
+                if fallback_msgs and fallback_msgs[0].get("role") == "system":
+                    fallback_msgs[0]["content"] = fallback_msgs[0]["content"] + tool_note
+                else:
+                    fallback_msgs.insert(0, {"role": "system", "content": tool_note.strip()})
+                prompt_text = tokenizer.apply_chat_template(fallback_msgs, **template_kwargs)
+        else:
+            prompt_text = tokenizer.apply_chat_template(norm_messages, **template_kwargs)
+
+        encoded = tokenizer(
+            prompt_text,
+            return_tensors="pt",
+            truncation=True,
+            max_length=self.max_input_tokens,
+        )
+        target_device = self._input_device(model)
+        input_ids = encoded["input_ids"].to(target_device)
+        attention_mask = encoded["attention_mask"].to(target_device)
+        prompt_tokens = int(input_ids.shape[-1])
+
+        gen_kwargs: Dict[str, Any] = {
+            "max_new_tokens": max(1, int(max_tokens)),
+            "pad_token_id": tokenizer.pad_token_id,
+            "eos_token_id": tokenizer.eos_token_id,
+        }
+        temp_val = float(temperature) if temperature is not None else 0.0
+        if temp_val > 0.0:
+            gen_kwargs["do_sample"] = True
+            gen_kwargs["temperature"] = temp_val
+            gen_kwargs["top_p"] = float(top_p) if top_p is not None else 0.95
+        else:
+            gen_kwargs["do_sample"] = False
+
+        with self._lock:
+            with torch.inference_mode():
+                outputs = model.generate(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    **gen_kwargs,
+                )
+
+        generated_ids = outputs[0][prompt_tokens:]
+        completion_tokens = int(generated_ids.shape[-1])
+        decoded = tokenizer.decode(generated_ids, skip_special_tokens=True)
+        decoded = _apply_stop_sequences(decoded, stop).strip()
+
+        tool_calls: Optional[List[Dict[str, Any]]] = None
+        finish_reason = "stop"
+        if tools:
+            decoded, tool_calls = _extract_qwen_tool_calls(decoded)
+            if tool_calls:
+                finish_reason = "tool_calls"
+
+        return GenerationResult(
+            content=decoded,
+            tool_calls=tool_calls,
+            finish_reason=finish_reason,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+
+class UpstreamOpenAIGenerator:
+    """Generator backend forwarding RAG-augmented chats to an upstream OpenAI/vLLM server."""
+
+    def __init__(
+        self,
+        upstream_url: str,
+        model: str,
+        api_key: Optional[str] = None,
+        timeout: float = 120.0,
+    ) -> None:
+        self.endpoint = self._resolve_endpoint(upstream_url)
+        self.model = model
+        self.api_key = (api_key or "").strip()
+        self.timeout = float(timeout)
+
+    @staticmethod
+    def _resolve_endpoint(upstream_url: str) -> str:
+        url = (upstream_url or "").strip().rstrip("/")
+        if not url:
+            raise ValueError("upstream_url must be a non-empty URL")
+        if url.endswith("/chat/completions"):
+            return url
+        if url.endswith("/v1"):
+            return f"{url}/chat/completions"
+        return f"{url}/v1/chat/completions"
+
+    def generate(
+        self,
+        messages: List[Dict[str, Any]],
+        temperature: float = 0.2,
+        max_tokens: int = 512,
+        top_p: float = 0.95,
+        tools: Optional[List[Dict[str, Any]]] = None,
+        tool_choice: Optional[Any] = None,
+        stop: Optional[Union[str, List[str]]] = None,
+    ) -> GenerationResult:
+        """Forward a chat completion request to the configured upstream server."""
+        import requests
+
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": float(temperature) if temperature is not None else 0.2,
+            "max_tokens": max(1, int(max_tokens)),
+            "top_p": float(top_p) if top_p is not None else 0.95,
+        }
+        if tools:
+            payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
+        if stop is not None:
+            payload["stop"] = stop
+
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        try:
+            resp = requests.post(
+                self.endpoint,
+                json=payload,
+                headers=headers,
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            msg = str(exc)
+            if self.api_key:
+                msg = msg.replace(self.api_key, "[REDACTED]")
+            raise RuntimeError(f"Upstream OpenAI request failed: {msg}") from exc
+
+        choices = data.get("choices") or []
+        if not choices or not isinstance(choices[0], dict):
+            raise RuntimeError("Upstream OpenAI response contained no choices")
+
+        choice = choices[0]
+        message = choice.get("message") or {}
+        usage = data.get("usage") or {}
+
+        return GenerationResult(
+            content=_stringify_content(message.get("content")),
+            tool_calls=message.get("tool_calls"),
+            finish_reason=str(choice.get("finish_reason") or "stop"),
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+        )
+
+
+def _normalize_generator_output(raw: Any) -> GenerationResult:
+    """Normalize backend or unit-test mock return values into ``GenerationResult``."""
+    if isinstance(raw, GenerationResult):
+        return raw
+    if isinstance(raw, str):
+        return GenerationResult(content=raw)
+    if isinstance(raw, dict):
+        if "choices" in raw and isinstance(raw["choices"], list) and raw["choices"]:
+            first = raw["choices"][0]
+            msg = first.get("message") or {}
+            usage = raw.get("usage") or {}
+            return GenerationResult(
+                content=_stringify_content(msg.get("content")),
+                tool_calls=msg.get("tool_calls"),
+                finish_reason=str(first.get("finish_reason") or "stop"),
+                prompt_tokens=usage.get("prompt_tokens"),
+                completion_tokens=usage.get("completion_tokens"),
+            )
+        usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
+        return GenerationResult(
+            content=_stringify_content(raw.get("content", "")),
+            tool_calls=raw.get("tool_calls"),
+            finish_reason=str(raw.get("finish_reason") or "stop"),
+            prompt_tokens=raw.get("prompt_tokens", usage.get("prompt_tokens")),
+            completion_tokens=raw.get("completion_tokens", usage.get("completion_tokens")),
+        )
+    return GenerationResult(content=str(raw))
+
+
+def _invoke_generator(
+    generator: Any,
+    messages: List[Dict[str, Any]],
+    temperature: float,
+    max_tokens: int,
+    top_p: float,
+    tools: Optional[List[Dict[str, Any]]],
+    tool_choice: Optional[Any],
+    stop: Optional[Union[str, List[str]]],
+) -> GenerationResult:
+    """Invoke either a generator object (``.generate(...)``) or a callable mock."""
+    fn = generator.generate if hasattr(generator, "generate") and callable(generator.generate) else generator
+    if not callable(fn):
+        raise TypeError("Configured generator must define a callable .generate(...) method or be callable")
+
+    candidate_kwargs: Dict[str, Any] = {
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "top_p": top_p,
+        "tools": tools,
+        "tool_choice": tool_choice,
+        "stop": stop,
+    }
+
+    try:
+        sig = inspect.signature(fn)
+        params = sig.parameters
+        accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if accepts_var_kw:
+            call_kwargs = candidate_kwargs
+        else:
+            call_kwargs = {k: v for k, v in candidate_kwargs.items() if k in params}
+    except (TypeError, ValueError):
+        call_kwargs = candidate_kwargs
+
+    raw = fn(messages, **call_kwargs)
+    return _normalize_generator_output(raw)
+
+
+class RetrieveRequest(BaseModel):
+    """Request schema for ``POST /v1/retrieve``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    query: str = Field(..., min_length=1)
+    top_k: Optional[int] = Field(default=None, ge=1, le=50)
+    source_filter: Optional[str] = None
+    rrf_k: int = Field(default=60, ge=1)
+    dense_weight: float = Field(default=0.6, ge=0.0)
+    bm25_weight: float = Field(default=0.4, ge=0.0)
+
+
+class ChatCompletionRequest(BaseModel):
+    """OpenAI-compatible request schema for ``POST /v1/chat/completions``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: Optional[str] = None
+    messages: List[Dict[str, Any]]
+    temperature: Optional[float] = 0.2
+    max_tokens: Optional[int] = 512
+    top_p: Optional[float] = 0.95
+    tools: Optional[List[Dict[str, Any]]] = None
+    tool_choice: Optional[Any] = None
+    stop: Optional[Union[str, List[str]]] = None
+    use_rag: bool = True
+    top_k: Optional[int] = Field(default=None, ge=1, le=50)
+    source_filter: Optional[str] = None
+    max_context_chars: int = Field(default=4200, ge=256, le=32000)
+
+
+def create_app(
+    retriever: Optional[HybridRetriever] = None,
+    generator: Optional[Any] = None,
+    model_name: str = DEFAULT_MODEL_NAME,
+    default_top_k: int = 5,
+) -> FastAPI:
+    """Create a FastAPI OpenAI-compatible RAG proxy application.
+
+    Designed for dependency injection so CPU unit tests can supply a BM25
+    ``HybridRetriever`` and a lightweight mock ``generator`` without loading
+    any GPU weights.
+    """
+    created_at = int(time.time())
+    app = FastAPI(
+        title="CrowdOS-SLM OpenAI-Compatible RAG Proxy",
+        version="1.0.0",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.state.retriever = retriever
+    app.state.generator = generator
+    app.state.model_name = model_name
+    app.state.default_top_k = max(1, int(default_top_k))
+
+    @app.get("/health")
+    def health() -> Dict[str, Any]:
+        ret: Optional[HybridRetriever] = app.state.retriever
+        return {
+            "status": "ok",
+            "model": app.state.model_name,
+            "rag_loaded": ret is not None,
+            "doc_count": ret.doc_count if ret is not None else 0,
+            "has_dense": ret.has_dense if ret is not None else False,
+        }
+
+    @app.get("/v1/models")
+    def list_models() -> Dict[str, Any]:
+        return {
+            "object": "list",
+            "data": [
+                {
+                    "id": app.state.model_name,
+                    "object": "model",
+                    "created": created_at,
+                    "owned_by": "crowdos-slm",
+                }
+            ],
+        }
+
+    @app.post("/v1/retrieve")
+    def retrieve_endpoint(request: RetrieveRequest) -> Dict[str, Any]:
+        ret: Optional[HybridRetriever] = app.state.retriever
+        if ret is None:
+            raise HTTPException(status_code=503, detail="RAG retriever is not loaded")
+
+        effective_top_k = request.top_k if request.top_k is not None else app.state.default_top_k
+        started = time.perf_counter()
+        hits = ret.retrieve(
+            query=request.query,
+            top_k=effective_top_k,
+            source_filter=request.source_filter,
+            rrf_k=request.rrf_k,
+            dense_weight=request.dense_weight,
+            bm25_weight=request.bm25_weight,
+        )
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        return {
+            "query": request.query,
+            "hits": hits,
+            "latency_ms": latency_ms,
+        }
+
+    @app.post("/v1/chat/completions")
+    def chat_completions(request: ChatCompletionRequest) -> Dict[str, Any]:
+        if not request.messages:
+            raise HTTPException(status_code=400, detail="messages must be a non-empty list")
+
+        gen = app.state.generator
+        if gen is None:
+            raise HTTPException(status_code=503, detail="No LLM generator backend configured")
+
+        ret: Optional[HybridRetriever] = app.state.retriever
+        effective_top_k = request.top_k if request.top_k is not None else app.state.default_top_k
+
+        hits: List[Dict[str, Any]] = []
+        if request.use_rag and ret is not None:
+            augmented_messages, hits = ret.build_grounded_messages(
+                user_messages=request.messages,
+                top_k=effective_top_k,
+                source_filter=request.source_filter,
+                max_context_chars=request.max_context_chars,
+            )
+        else:
+            augmented_messages = [dict(msg) for msg in request.messages]
+
+        try:
+            result = _invoke_generator(
+                generator=gen,
+                messages=augmented_messages,
+                temperature=request.temperature if request.temperature is not None else 0.2,
+                max_tokens=request.max_tokens if request.max_tokens is not None else 512,
+                top_p=request.top_p if request.top_p is not None else 0.95,
+                tools=request.tools,
+                tool_choice=request.tool_choice,
+                stop=request.stop,
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("Generation failed")
+            raise HTTPException(status_code=502, detail=f"Generation failed: {exc}") from exc
+
+        message_payload: Dict[str, Any] = {
+            "role": "assistant",
+            "content": result.content,
+        }
+        if result.tool_calls:
+            message_payload["tool_calls"] = result.tool_calls
+
+        prompt_tokens = (
+            int(result.prompt_tokens)
+            if result.prompt_tokens is not None
+            else _estimate_token_count(augmented_messages)
+        )
+        completion_tokens = (
+            int(result.completion_tokens)
+            if result.completion_tokens is not None
+            else _estimate_token_count(result.content)
+        )
+
+        rag_sources = [
+            {
+                "rank": idx,
+                "doc_id": hit.get("doc_id", ""),
+                "source_type": hit.get("source_type", ""),
+                "title": hit.get("title", ""),
+                "section": hit.get("section", ""),
+                "citation": hit.get("citation", ""),
+                "score": hit.get("score", 0.0),
+                "dense_score": hit.get("dense_score", 0.0),
+                "bm25_score": hit.get("bm25_score", 0.0),
+            }
+            for idx, hit in enumerate(hits, start=1)
+        ]
+
+        return {
+            "id": f"chatcmpl-{uuid.uuid4().hex[:24]}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": request.model or app.state.model_name,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": message_payload,
+                    "finish_reason": result.finish_reason or "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            },
+            "crowdos_rag_sources": rag_sources,
+        }
+
+    return app
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    """Parse CLI arguments for starting the CrowdOS-SLM RAG OpenAI proxy."""
+    parser = argparse.ArgumentParser(
+        prog="python -m crowdos_slm.serve.rag_openai_proxy",
+        description="Serve CrowdOS-SLM with Hybrid RAG behind an OpenAI-compatible FastAPI proxy.",
+    )
+    env_index_dir = (os.environ.get(ENV_INDEX_DIR) or "").strip() or None
+    env_base_model = (os.environ.get(ENV_BASE_MODEL) or "").strip() or None
+    env_adapter_dir = (os.environ.get(ENV_ADAPTER_DIR) or "").strip() or None
+    env_embedding_model = (os.environ.get(ENV_EMBEDDING_MODEL) or "").strip() or None
+    env_upstream_url = (os.environ.get(ENV_UPSTREAM_URL) or "").strip() or None
+    env_upstream_api_key = (os.environ.get(ENV_UPSTREAM_API_KEY) or "").strip() or None
+
+    parser.add_argument(
+        "--index-dir",
+        default=env_index_dir,
+        help=f"Hybrid RAG index directory (or set {ENV_INDEX_DIR}).",
+    )
+    parser.add_argument(
+        "--base-model",
+        default=env_base_model,
+        help=f"Base HuggingFace model ID or local path (or set {ENV_BASE_MODEL}).",
+    )
+    parser.add_argument(
+        "--adapter-dir",
+        default=env_adapter_dir,
+        help=f"Optional QLoRA PEFT adapter directory (or set {ENV_ADAPTER_DIR}).",
+    )
+    parser.add_argument(
+        "--embedding-model",
+        default=env_embedding_model,
+        help=f"Embedding model ID or local path for query encoding (or set {ENV_EMBEDDING_MODEL}).",
+    )
+    parser.add_argument(
+        "--upstream-url",
+        default=env_upstream_url,
+        help=f"Optional upstream OpenAI/vLLM base URL to forward generations (or set {ENV_UPSTREAM_URL}).",
+    )
+    parser.add_argument(
+        "--upstream-api-key",
+        default=env_upstream_api_key,
+        help=f"Optional API key for upstream OpenAI/vLLM server (or set {ENV_UPSTREAM_API_KEY}).",
+    )
+    parser.add_argument(
+        "--model-name",
+        default=DEFAULT_MODEL_NAME,
+        help=f"Public model ID advertised via /v1/models (default: {DEFAULT_MODEL_NAME}).",
+    )
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=5,
+        help="Default number of RAG evidence passages retrieved per turn (default: 5).",
+    )
+    parser.add_argument(
+        "--retriever-device",
+        default="cpu",
+        help="Device for query embedding encoder: cpu, cuda, or auto (default: cpu).",
+    )
+    parser.add_argument(
+        "--skip-dense",
+        action="store_true",
+        help="Run RAG retrieval in BM25-only mode even if embeddings.npy is present.",
+    )
+    parser.add_argument(
+        "--load-in-4bit",
+        action="store_true",
+        help="Load LocalPeftGenerator base model in 4-bit NF4 via bitsandbytes.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind host address (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Bind port (default: 8000).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entrypoint for ``python -m crowdos_slm.serve.rag_openai_proxy``."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    args = parse_args(argv)
+
+    retriever: Optional[HybridRetriever] = None
+    if args.index_dir:
+        retriever = HybridRetriever.load(
+            index_dir=args.index_dir,
+            embedding_model_path=args.embedding_model,
+            device=args.retriever_device,
+            use_dense=not args.skip_dense,
+        )
+    else:
+        logger.warning("Starting proxy without --index-dir; RAG retrieval is disabled.")
+
+    generator: Any
+    if args.upstream_url:
+        upstream_model = args.base_model or args.model_name
+        generator = UpstreamOpenAIGenerator(
+            upstream_url=args.upstream_url,
+            model=upstream_model,
+            api_key=args.upstream_api_key,
+        )
+    elif args.base_model:
+        generator = LocalPeftGenerator(
+            base_model=args.base_model,
+            adapter_dir=args.adapter_dir,
+            load_in_4bit=args.load_in_4bit,
+        )
+    else:
+        raise SystemExit(
+            f"Either --base-model (${ENV_BASE_MODEL}) or --upstream-url (${ENV_UPSTREAM_URL}) "
+            "must be provided."
+        )
+
+    app = create_app(
+        retriever=retriever,
+        generator=generator,
+        model_name=args.model_name,
+        default_top_k=args.top_k,
+    )
+
+    import uvicorn
+
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

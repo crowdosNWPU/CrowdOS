@@ -14,7 +14,7 @@
 
 **CrowdOS** 是由**西北工业大学（NWPU）CrowdOS 课题组**研发、已加入**开放原子开源基金会（OpenAtom Foundation）**的泛在[众包（Crowdsourcing）](https://en.wikipedia.org/wiki/Crowdsourcing)与[移动群智感知（Mobile Crowdsensing, MCS）](https://en.wikipedia.org/wiki/Crowdsensing)操作系统，可同时处理多种异构群智感知与计算任务。
 
-**CrowdOS 2.0（Milestones 1–7）**采用统一纯 **Java 8（JDK 1.8）+ Maven + Spring Boot 2.3.3.RELEASE + 零构建原生 Web UI** 技术栈，完整贯通可插拔内核、**13 项内置与 Java SPI 算法**（含 **6 项西工大团队已核验顶刊/顶会论文算法**）、TRO 真值发现与多后端持久化（内存 / 原子 JSON / 嵌入式 H2）、真实数据集科研评测与论文级导出套件、人-机-物（Human-UAV-Vehicle）异构协同与地理差分隐私（Geo-DP）/ 博弈激励审计、校园真机外场多模态 HTTPS/QR 实采，以及**全栈 11 工具实时 AI Agent + MCP 桥接与本地发版打包**。
+**CrowdOS 2.0（Milestones 1–8）**采用统一纯 **Java 8（JDK 1.8）+ Maven + Spring Boot 2.3.3.RELEASE + 零构建原生 Web UI** 技术栈，完整贯通可插拔内核、**13 项内置与 Java SPI 算法**（含 **6 项西工大团队已核验顶刊/顶会论文算法**）、TRO 真值发现与多后端持久化（内存 / 原子 JSON / 嵌入式 H2）、真实数据集科研评测与论文级导出套件、人-机-物（Human-UAV-Vehicle）异构协同与地理差分隐私（Geo-DP）/ 博弈激励审计、校园真机外场多模态 HTTPS/QR 实采、**全栈 11 工具实时 AI Agent + MCP 桥接与本地发版打包**，以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** 领域专属小模型与群智感知顶刊混合 RAG 模块。
 
 ---
 
@@ -27,6 +27,7 @@
 - [人-机-物异构协同、Geo-DP 与博弈激励（M5）](#人-机-物异构协同geo-dp-与博弈激励m5)
 - [校园外场真机多模态实采部署（M6）](#校园外场真机多模态实采部署m6)
 - [全栈实时 AI Agent、11 工具 MCP 桥接与本地发版（M7）](#全栈实时-ai-agent11-工具-mcp-桥接与本地发版m7)
+- [CrowdOS-SLM 领域小模型与群智顶刊混合 RAG（M8）](#crowdos-slm-领域小模型与群智顶刊混合-ragm8)
 - [内核架构与 Spring Boot 集成](#内核架构与-spring-boot-集成)
 - [学术引用](#学术引用)
 - [文档索引、社区与开源协议](#文档索引社区与开源协议)
@@ -136,6 +137,7 @@ java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp
 | `crowdos-cli/` | `crowdos-cli` | 可执行 Fat JAR（`crowdos-cli-1.0.4.jar`），提供确定性 CLI（`algo` / `sim` / `task` / `data` / `plugin` / `live`）、带任务记忆复用的交互式 `agent`、`LiveServerHttpClient` 与 **11 工具 Stdio MCP Server** |
 | `crowdos-server/` | `crowdos-server` | 单 JAR 开箱即用实时服务端（`crowdos-server-1.0.4.jar`），含 REST/SSE/OpenAPI 3.0.3、JSON/H2 持久化、外场拍照与轨迹接口、口令保护、离线二维码、11 工具 Web AI Agent 与论文结论分析器、零构建管理大屏（`/`）与移动端 H5（`/worker`）、HTTP/HTTPS 启动脚本及 Docker |
 | `crowdos-plugin/` | *(AI 插件包)* | 面向 Antigravity / Claude Code / Cursor 的标准 MCP 插件包（`plugin.json`、`mcp_config.json`、`SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md`、跨平台安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md) |
+| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | 独立领域专属小模型与群智感知学术 RAG 模块（全仓源码蒸馏、arXiv 实抓 MCS 论文、`bge-m3`+BM25 混合检索、OpenAI 兼容代理、4-bit QLoRA 与 60 题 `CrowdOS-Bench`，对 Java 8 主干零侵入），详见 [crowdos-slm/README.md](crowdos-slm/README.md) |
 | `scripts/` | *(发版打包脚本)* | 跨平台本地发版打包脚本（`build-release.ps1` / `build-release.sh`），输出 `dist/crowdos-2.0/`（双 Fat JAR、`crowdos-plugin-2.0.zip`、`RELEASE_NOTES.txt` 及自动校验的 `SHA256SUMS.txt`） |
 
 ---
@@ -264,6 +266,27 @@ dist/crowdos-2.0/
 
 ---
 
+## CrowdOS-SLM 领域小模型与群智顶刊混合 RAG（M8）
+
+**[`crowdos-slm/`](crowdos-slm/README.md)** 是 CrowdOS 2.0 的独立 Python 3.10 领域小模型与学术 RAG 配套模块（对 Java 8 八模块 Maven 主干零侵入），提供源码级领域问答蒸馏、真实可核验 MCS 顶刊论文检索、OpenAI 兼容 RAG 代理与单卡 QLoRA 微调评测流水线。
+
+### 已核验实测产出与指标
+
+| 核心能力 | 代码模块 / 脱敏报告 | 已核验真实产出 |
+|---|---|---|
+| **CrowdOS 2.0 仓库蒸馏器** | `distill_crowdos_qa.py`（[`distill_stats.json`](crowdos-slm/reports/distill_stats.json)） | 动态解析 8 个 Maven 模块、13 项算法（6 项 `@PaperReference`、5 项内置、2 项 M5 非论文 SPI 扩展）、11 个 MCP 工具、11 个 Web Agent 工具与 47 条 REST 路由 → **`913` 条中英 SFT 样本**（`441 EN / 472 ZH`）+ **`197` 篇 RAG 知识切片**（`160` 文档 + `37` 代码） |
+| **arXiv 真实 MCS 论文采集器** | `collect_mcs_papers.py`（[`corpus_stats.json`](crowdos-slm/reports/corpus_stats.json)） | 共计 **`63` 篇已核验论文**（`9` 篇核验种子 + `54` 篇 `export.arxiv.org` 官方 API 实时抓取，含 **`18` 篇西工大团队论文**，覆盖 2012–2026；**零虚构引用**） |
+| **防泄漏 SFT 与统一语料构建** | `build_sft_dataset.py`（[`dataset_stats.json`](crowdos-slm/reports/dataset_stats.json)） | **`1,016` 条清洗后 SFT 样本**（`935 train / 81 val`，`493 EN / 523 ZH`），针对 60 题 `CrowdOS-Bench` 完成严格去污染校验（**`0` 条评测泄漏**），并构建 **`260` 篇统一 RAG 知识库** |
+| **`bge-m3` + BM25 混合 RAG** | `hybrid_index.py`、`retriever.py`（[`index_meta.json`](crowdos-slm/reports/index_meta.json)） | 基于 `BAAI/bge-m3`（1024 维）+ 双语 BM25 的 RRF 混合检索（`260` 篇文档），在留出 60 题 `CrowdOS-Bench` 上实测 **证据 Recall@5 达 92.76%**（`205/221` 证据组；Top-1 稠密余弦均值 `0.6889`），其中 `framework_usage` 维度达 **100.0%（`61/61`）** |
+| **OpenAI 兼容 RAG 代理服务** | `rag_openai_proxy.py`（[`proxy_smoke_sample.json`](crowdos-slm/reports/proxy_smoke_sample.json)） | 提供 `/v1/chat/completions`、`/v1/models`、`/v1/retrieve` 与 `/health` 接口，可直接配置接入 **CrowdOS Web 控制台 Tab 4 AI 助手**（`http://127.0.0.1:8000/v1`）与 **`crowdos-cli agent`** |
+| **模型无关 QLoRA 与 4 路评测** | `train_qlora.py`、`crowdos_bench.py`、`evaluate_models.py`（[`gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)） | 单卡 24 GiB GPU 4-bit NF4 QLoRA（默认 `Qwen/Qwen2.5-7B-Instruct`）+ 60 题 `CrowdOS-Bench` 四路对比评测（`Base` vs `Base+RAG` vs `SFT` vs `SFT+RAG`，含 4 项反引用幻觉探针与 12 项 MCP JSON 工具调用校验） |
+
+> **当前验证状态说明**：Python 单元测试（`9/9`）、`CrowdOS-Bench` 确定性评分自检（`60/60`）、`train_qlora.py --dry-run`（`935 train / 81 val`，`0` 跳过）、真实 `bge-m3` + BM25 建库及 60 题检索实测、以及本地 HTTP RAG 代理冒烟均已通过（详见 [`crowdos-slm/reports/gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)）；完整 GPU QLoRA 微调与四路生成评测流程已就绪，可在任意单张空闲 24 GiB GPU 上直接启动（绝不虚构任何未运行的 GPU 评测分数）。
+
+完整安装、数据蒸馏、单卡训练、评测及接入 Web Tab 4 / CLI 指南详见：**[`crowdos-slm/README.md`](crowdos-slm/README.md)**。
+
+---
+
 ## 内核架构与 Spring Boot 集成
 
 ### 内核核心设计
@@ -374,6 +397,7 @@ kernel.submitTask(new SimpleTask(constraints, Task.TaskDistributionType.RECOMMEN
   - [校园外场真机多模态实采部署手册](docs/FIELD_DEPLOY_GUIDE.md)
   - [Java SPI 算法插件与扩展开发指南](docs/PLUGIN_GUIDE.md)
   - [AI Agent 与 11 工具 MCP 插件包说明](crowdos-plugin/README.md)
+  - [CrowdOS-SLM 领域小模型与群智顶刊混合 RAG 指南](crowdos-slm/README.md)
   - [贡献指南](CONTRIBUTING.md)
 - **官网与 API 参考**：[www.crowdos.cn](https://www.crowdos.cn/) · [Javadoc 参考文档](https://crowdos.cn/crowdos_doc/public/apidocs/)
 - **联系与问题反馈**：发送邮件至 `crowdos_nwpu@163.com`，或在 [GitHub Issues](https://github.com/crowdosNWPU/CrowdOS/issues) 提交问题（建议附带 CrowdOS 版本、操作系统及 JDK 版本）。

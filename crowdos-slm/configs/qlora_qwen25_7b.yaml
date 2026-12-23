@@ -1,0 +1,72 @@
+# CrowdOS-SLM QLoRA Fine-Tuning Configuration (Model-Agnostic)
+# ============================================================================
+# Hardware & Model Selection Note:
+#   Default base model is `Qwen/Qwen2.5-7B-Instruct`, selected because it fits
+#   cleanly on a single 24 GiB RTX 3090 (~10-12 GiB VRAM in 4-bit NF4 QLoRA)
+#   and runs natively on CUDA 12.1 / 12.2 (`PyTorch 2.5.1+cu121`,
+#   `transformers 4.46.x`, `peft 0.14.x`, `bitsandbytes 0.45.x`).
+#
+#   Newer large MoE architectures (e.g., Qwen4-35B-A3B / qwen4_moe with 56.8B
+#   total parameters) require `transformers >= 5.x`, newer CUDA/vLLM builds,
+#   and multi-GPU VRAM; this pipeline remains strictly model-agnostic and can
+#   target any compatible local or Hugging Face CausalLM via `--model-path`.
+# ============================================================================
+
+# Base model identifier or local directory path (override via `--model-path`)
+model_name_or_path: "Qwen/Qwen2.5-7B-Instruct"
+model_display_name: "crowdos-slm-qwen2.5-7b"
+
+# SFT ChatML JSONL files produced by `crowdos_slm.data.build_sft_dataset`
+train_file: "work/sft/train.jsonl"
+val_file: "work/sft/val.jsonl"
+
+# Adapter checkpoint output directory (override via `--output-dir`)
+output_dir: "outputs/crowdos-slm-qwen25-7b-qlora"
+
+# Sequence & optimization hyperparameters (single 24 GiB GPU budget)
+max_seq_len: 2048
+num_train_epochs: 3
+max_steps: -1
+per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
+gradient_accumulation_steps: 8
+learning_rate: 2.0e-4
+warmup_ratio: 0.05
+weight_decay: 0.01
+lr_scheduler_type: "cosine"
+max_grad_norm: 0.3
+logging_steps: 10
+eval_steps: 50
+save_steps: 100
+save_total_limit: 2
+seed: 42
+
+# Precision & memory controls
+bf16: true
+fp16: false
+gradient_checkpointing: true
+optim: "paged_adamw_8bit"
+assistant_only_loss: true
+
+# 4-bit NF4 quantization (bitsandbytes)
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "bfloat16"
+
+# LoRA adapter parameters (attention + MLP projections)
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"

@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-12-23T21:33:03.659392+00:00",
+  "offline_seed_only": false,
+  "use_openalex": false,
+  "total_papers": 63,
+  "nwpu_team_count": 18,
+  "verified_seed_count": 9,
+  "live_fetched_count": 54,
+  "year_distribution": {
+    "2012": 1,
+    "2013": 2,
+    "2014": 2,
+    "2015": 2,
+    "2016": 2,
+    "2017": 7,
+    "2018": 8,
+    "2019": 4,
+    "2020": 2,
+    "2021": 4,
+    "2022": 2,
+    "2023": 6,
+    "2024": 4,
+    "2025": 13,
+    "2026": 4
+  },
+  "source_breakdown": {
+    "arxiv_api": 54,
+    "verified_crowdos_paper_reference": 6,
+    "verified_crowdos_platform": 1,
+    "verified_foundational_classic": 2
+  },
+  "topic_distribution": {
+    "crowdos_platform": 10,
+    "dag_scheduling": 1,
+    "heterogeneous_uav_vehicular": 28,
+    "incentive_mechanism": 32,
+    "location_privacy": 15,
+    "mobile_crowdsensing": 1,
+    "multi_skill": 1,
+    "robustness": 12,
+    "sparse_mcs": 2,
+    "task_allocation": 18,
+    "truth_discovery": 11
+  },
+  "outputs": {
+    "papers_file": "mcs_papers.jsonl",
+    "rag_file": "mcs_papers_rag.jsonl"
+  }
+}

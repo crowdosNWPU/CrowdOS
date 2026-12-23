@@ -1,0 +1,12 @@
+{
+  "doc_count": 260,
+  "embedding_model": "bge-m3",
+  "embedding_dim": 1024,
+  "has_dense": true,
+  "source_counts": {
+    "crowdos_code": 37,
+    "crowdos_docs": 160,
+    "mcs_papers": 63
+  },
+  "built_at": "2026-12-23T21:56:58Z"
+}
