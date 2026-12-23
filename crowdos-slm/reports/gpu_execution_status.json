@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-23T22:48:51Z",
+  "execution_outcome": "cpu_pipeline_and_real_bge_m3_rag_complete_gpu_training_deferred_0_of_8_free",
+  "unit_tests": {
+    "crowdos_bench_self_check": "PASSED (60/60 items, mean_score=1.0, anti_hallucination=4/4, tool_json=12/12)",
+    "unittest_suite": "PASSED (9/9 tests in 1.474s on Python 3.10.22 / PyTorch 2.5.1+cu121)",
+    "train_qlora_dry_run": {
+      "status": "PASSED",
+      "base_model": "Qwen2.5-7B-Instruct",
+      "train_samples": 935,
+      "train_skipped": 0,
+      "train_truncated": 3,
+      "val_samples": 81,
+      "max_seq_len": 1024,
+      "seed": 42
+    }
+  },
+  "rag_retrieval_eval_on_crowdos_bench_60": {
+    "benchmark_items": 60,
+    "top_k": 5,
+    "embedding_model": "bge-m3",
+    "retriever_device": "cpu",
+    "avg_retrieval_latency_ms": 2017.2,
+    "mean_top1_dense_cosine": 0.6889,
+    "items_with_matching_evidence_at_5": 47,
+    "evidence_group_recall_at_5": 0.9276,
+    "by_category": {
+      "framework_usage": {
+        "items": 14,
+        "groups_total": 61,
+        "groups_covered_in_top5": 61,
+        "evidence_recall_at_5": 1.0
+      },
+      "algo_citation": {
+        "items": 12,
+        "groups_total": 57,
+        "groups_covered_in_top5": 53,
+        "evidence_recall_at_5": 0.9298
+      },
+      "tool_calling": {
+        "items": 12,
+        "groups_total": 0,
+        "groups_covered_in_top5": 0,
+        "evidence_recall_at_5": 1.0
+      },
+      "spi_kernel": {
+        "items": 10,
+        "groups_total": 51,
+        "groups_covered_in_top5": 45,
+        "evidence_recall_at_5": 0.8824
+      },
+      "mcs_literature": {
+        "items": 12,
+        "groups_total": 52,
+        "groups_covered_in_top5": 46,
+        "evidence_recall_at_5": 0.8846
+      }
+    }
+  },
+  "gpu_availability_log": {
+    "hardware": "8x NVIDIA GeForce RTX 3090 (24 GiB/GPU), Driver 535.230.02 (CUDA <= 12.2)",
+    "policy": "Only bind a GPU with memory.used < 1000 MiB AND utilization.gpu <= 5%; never crowd occupied GPUs.",
+    "polite_wait_polls": 14,
+    "window_start_utc": "2026-12-23T21:58:59Z",
+    "window_end_utc": "2026-12-23T22:45:07Z",
+    "gpus_ever_free": 0,
+    "polls": [
+      {
+        "poll_index": 1,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T21:58:59Z"
+      },
+      {
+        "poll_index": 2,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:04:25Z"
+      },
+      {
+        "poll_index": 3,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:07:40Z"
+      },
+      {
+        "poll_index": 4,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:11:15Z"
+      },
+      {
+        "poll_index": 5,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:14:34Z"
+      },
+      {
+        "poll_index": 6,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:18:07Z"
+      },
+      {
+        "poll_index": 7,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:21:21Z"
+      },
+      {
+        "poll_index": 8,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:25:13Z"
+      },
+      {
+        "poll_index": 9,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:28:29Z"
+      },
+      {
+        "poll_index": 10,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:31:48Z"
+      },
+      {
+        "poll_index": 11,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:35:07Z"
+      },
+      {
+        "poll_index": 12,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:38:25Z"
+      },
+      {
+        "poll_index": 13,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:41:42Z"
+      },
+      {
+        "poll_index": 14,
+        "gpus_free": 0,
+        "min_mem_used_mib": 17719,
+        "max_mem_used_mib": 19435,
+        "max_mem_free_mib": 6539,
+        "gpu_count": 8,
+        "timestamp_utc": "2026-12-23T22:45:07Z"
+      }
+    ]
+  },
+  "deferred_gpu_stages": [
+    "train_qlora.py (Qwen2.5-7B-Instruct 4-bit NF4 QLoRA, 3 epochs, 935 train / 81 val)",
+    "evaluate_models.py (4-way CrowdOS-Bench: base, base_rag, sft, sft_rag)",
+    "rag_openai_proxy.py live QLoRA generation smoke (RAG retrieval + HTTP API already verified)"
+  ]
+}

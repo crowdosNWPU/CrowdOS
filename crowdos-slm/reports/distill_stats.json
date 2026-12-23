@@ -1,0 +1,35 @@
+{
+  "generated_at": "2026-12-23T21:32:37.961494+00:00",
+  "crowdos_version": "1.0.4",
+  "java_version": "8",
+  "reactor_modules": 8,
+  "algorithms_total": 13,
+  "verified_paper_references": 6,
+  "builtin_algorithms": 5,
+  "m5_spi_extensions": 2,
+  "mcp_tools_parsed": 11,
+  "web_agent_tools_parsed": 11,
+  "rest_endpoints_parsed": 47,
+  "cli_usages_parsed": 22,
+  "sft_examples_total": 913,
+  "sft_by_category": {
+    "framework_cli_rest": 307,
+    "algorithms_and_citations": 258,
+    "tool_calling": 166,
+    "spi_kernel_dev": 68,
+    "research_privacy_incentives_field": 114
+  },
+  "sft_by_language": {
+    "en": 441,
+    "zh": 472
+  },
+  "rag_docs_total": 197,
+  "rag_by_source_type": {
+    "crowdos_docs": 160,
+    "crowdos_code": 37
+  },
+  "outputs": {
+    "sft_file": "crowdos_qa_sft.jsonl",
+    "rag_file": "crowdos_docs_rag.jsonl"
+  }
+}

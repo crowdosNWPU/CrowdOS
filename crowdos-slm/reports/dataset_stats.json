@@ -1,0 +1,38 @@
+{
+  "generated_at": "2026-12-23T21:33:04.542379+00:00",
+  "seed": 42,
+  "val_ratio": 0.08,
+  "jaccard_threshold": 0.65,
+  "input_crowdos_sft": 913,
+  "input_mcs_papers": 63,
+  "generated_paper_qa": 103,
+  "removed_duplicates": 0,
+  "bench_prompts_checked": 60,
+  "removed_by_decontamination": 0,
+  "total_clean_sft": 1016,
+  "train_examples": 935,
+  "val_examples": 81,
+  "sft_by_category": {
+    "algorithms_and_citations": 258,
+    "framework_cli_rest": 307,
+    "mcs_literature": 103,
+    "research_privacy_incentives_field": 114,
+    "spi_kernel_dev": 68,
+    "tool_calling": 166
+  },
+  "sft_by_language": {
+    "en": 493,
+    "zh": 523
+  },
+  "rag_corpus_total": 260,
+  "rag_by_source_type": {
+    "crowdos_code": 37,
+    "crowdos_docs": 160,
+    "mcs_papers": 63
+  },
+  "outputs": {
+    "train_file": "train.jsonl",
+    "val_file": "val.jsonl",
+    "rag_corpus_file": "rag_corpus.jsonl"
+  }
+}

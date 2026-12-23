@@ -16,3 +16,13 @@ crowdos-runtime-data/
 ### CrowdOS Local Release Output ###
 dist/
 
+### CrowdOS-SLM Local Artifacts, Weights & Python Caches ###
+crowdos-slm/work/
+crowdos-slm/outputs/
+crowdos-slm/checkpoints/
+crowdos-slm/.cache/
+*.safetensors
+*.gguf
+__pycache__/
+*.py[cod]
+.pytest_cache/
