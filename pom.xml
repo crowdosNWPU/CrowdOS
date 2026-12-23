@@ -32,10 +32,10 @@
         </license>
     </licenses>
     <scm>
-        <tag>master</tag>
-        <url>git@github.com:loyx/CrowdOS.git</url>
-        <connection>scm:git:git@github.com:loyx/CrowdOS.git</connection>
-        <developerConnection>scm:git:git@github.com:loyx/CrowdOS.git</developerConnection>
+        <tag>main</tag>
+        <url>https://github.com/crowdosNWPU/CrowdOS</url>
+        <connection>scm:git:https://github.com/crowdosNWPU/CrowdOS.git</connection>
+        <developerConnection>scm:git:https://github.com/crowdosNWPU/CrowdOS.git</developerConnection>
     </scm>
 
     <distributionManagement>
@@ -254,6 +254,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>
