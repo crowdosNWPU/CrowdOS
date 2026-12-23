@@ -411,6 +411,28 @@
         state.refreshTimer = setTimeout(() => loadWorkerAssignments(true), 220);
     }
 
+    function updateWorkerStepper() {
+        const s1 = $('wStep1');
+        const s2 = $('wStep2');
+        const s3 = $('wStep3');
+        if (!s1 || !s2 || !s3) return;
+        [s1, s2, s3].forEach((el) => el.classList.remove('active', 'done'));
+        if (!state.participant) {
+            s1.classList.add('active');
+        } else if (state.assignedTasks.length === 0 && state.recentSubmissions.length === 0) {
+            s1.classList.add('done');
+            s2.classList.add('active');
+        } else if (state.recentSubmissions.length === 0) {
+            s1.classList.add('done');
+            s2.classList.add('done');
+            s3.classList.add('active');
+        } else {
+            s1.classList.add('done');
+            s2.classList.add('done');
+            s3.classList.add('done');
+        }
+    }
+
     function renderProfileView() {
         const badge = $('profileStateBadge');
         const connectedBox = $('connectedProfileView');
@@ -419,14 +441,14 @@
 
         if (state.participant) {
             badge.className = 'badge badge-success';
-            badge.textContent = '已上线 · HUMAN';
+            badge.textContent = '已上线 · 真人';
             connectedBox.classList.remove('hidden');
             form.classList.toggle('hidden', !state.editingProfile);
 
             $('profName').textContent = state.participant.name || state.participant.id;
             $('profId').textContent = state.participant.id;
             $('profCoords').textContent = '📍 (' + fmtNum(state.participant.x, 1) + ', ' + fmtNum(state.participant.y, 1) + ')';
-            $('profBid').textContent = '💰 报价 ¥' + fmtNum(state.participant.bidCost, 1);
+            $('profBid').textContent = '💰 期望报酬 ¥' + fmtNum(state.participant.bidCost, 1);
             $('profSkillsWrap').innerHTML = (state.participant.skills || []).map((s) =>
                 '<span class="badge badge-info">#' + escapeHtml(s) + '</span>'
             ).join('');
@@ -434,14 +456,15 @@
             const st = String(state.participant.status || 'AVAILABLE').toUpperCase();
             $('btnStatusAvailable').classList.toggle('active', st === 'AVAILABLE');
             $('btnStatusBusy').classList.toggle('active', st === 'BUSY');
-            submitBtn.textContent = '💾 保存位置与档案 (PUT /api/v1/participants/' + state.participant.id + ')';
+            submitBtn.textContent = '💾 保存位置与技能';
         } else {
             badge.className = 'badge badge-neutral';
             badge.textContent = '未上线';
             connectedBox.classList.add('hidden');
             form.classList.remove('hidden');
-            submitBtn.textContent = '🚀 上线接单 (POST /api/v1/participants)';
+            submitBtn.textContent = '🚀 确认上线，开始接单';
         }
+        updateWorkerStepper();
         drawMiniMap();
     }
 
@@ -452,11 +475,11 @@
         if (!box) return;
 
         if (!state.participant) {
-            box.innerHTML = '<div class="empty-box">请先在上方填写昵称与技能并点击「上线接单」。</div>';
+            box.innerHTML = '<div class="empty-box">第 ① 步：先在上方确认昵称并点击「🚀 确认上线，开始接单」。</div>';
             return;
         }
         if (state.assignedTasks.length === 0) {
-            box.innerHTML = '<div class="empty-box">暂无派发给你的待执行任务。可在管理员控制台点击「⚡ 一键派单」触发实时派发。</div>';
+            box.innerHTML = '<div class="empty-box">✅ 你已成功上线！现在切回「管理员控制台」点【② 一键派单】，派给你的采集任务就会立刻推送到这里。</div>';
             return;
         }
 
@@ -468,6 +491,7 @@
             const isCat = String(t.taskType || 'NUMERIC').toUpperCase() === 'CATEGORICAL';
             const status = String(t.status || 'IN_PROGRESS').toUpperCase();
             const statusCls = status === 'COMPLETED' ? 'badge-success' : 'badge-warn';
+            const statusZh = status === 'COMPLETED' ? '已完成' : '待采集';
             const skills = Array.isArray(t.requiredSkills) ? t.requiredSkills : [];
 
             return (
@@ -477,7 +501,7 @@
                 '      <div class="task-card-title">' + escapeHtml(t.title || t.id) + '</div>' +
                 '      <span class="mono muted small">' + escapeHtml(t.id) + '</span>' +
                 '    </div>' +
-                '    <span class="badge ' + statusCls + '">' + escapeHtml(status) + '</span>' +
+                '    <span class="badge ' + statusCls + '">' + escapeHtml(statusZh) + '</span>' +
                 '  </div>' +
                 '  <div class="task-meta">' +
                 '    <span class="mono">📍 (' + fmtNum(t.x, 1) + ', ' + fmtNum(t.y, 1) + ') · 距你 ' + fmtNum(dist, 1) + '</span>' +
@@ -526,11 +550,12 @@
         const trustBadge = $('trustChainBadge');
         if (trusted) {
             trustBadge.className = 'badge badge-success';
-            trustBadge.textContent = '🛡 Trust Chain 可信认证';
+            trustBadge.textContent = '🛡 已获可信认证';
         } else {
             trustBadge.className = 'badge badge-neutral';
-            trustBadge.textContent = 'Trust Chain 待达标 (<60)';
+            trustBadge.textContent = '可信认证待达标 (<60)';
         }
+        updateWorkerStepper();
 
         const body = $('recentSubsBody');
         if (!body) return;

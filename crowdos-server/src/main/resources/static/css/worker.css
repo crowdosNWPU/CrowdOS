@@ -598,6 +598,93 @@ input:focus, select:focus {
     overflow: hidden;
 }
 
+/* 3-Step Onboarding Progress Strip */
+.w-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.w-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-muted);
+}
+
+.w-step-idx {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--bg-soft);
+    border: 1px solid var(--border-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-family: var(--font-mono);
+}
+
+.w-step.active {
+    color: var(--accent);
+}
+
+.w-step.active .w-step-idx {
+    background: var(--accent-strong);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.w-step.done {
+    color: var(--emerald);
+}
+
+.w-step.done .w-step-idx {
+    background: var(--emerald);
+    border-color: var(--emerald);
+    color: #ffffff;
+}
+
+.w-step-arrow {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.w-card-collapsible {
+    gap: 0;
+}
+
+.w-card-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13.5px;
+    user-select: none;
+    list-style: none;
+}
+
+.w-card-summary::-webkit-details-marker {
+    display: none;
+}
+
+.w-collapsible-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
 .progress-fill {
     height: 100%;
     border-radius: 999px;

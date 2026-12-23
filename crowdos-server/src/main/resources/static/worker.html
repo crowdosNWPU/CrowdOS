@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>CrowdOS 2.0 采集端 — 移动端群智感知工人终端</title>
+    <title>CrowdOS 2.0 采集端 — 参与者接单终端</title>
     <link rel="stylesheet" href="/css/worker.css">
 </head>
 <body>
@@ -14,23 +14,32 @@
             <span class="w-logo" aria-hidden="true">📡</span>
             <div>
                 <h1>CrowdOS 采集端</h1>
-                <p>实景群智感知工人终端 · Worker H5</p>
+                <p>参与者接单与数据上报终端</p>
             </div>
         </div>
         <div class="w-header-actions">
-            <span class="w-sse-pill" id="wSsePill" title="SSE 实时通道状态">
+            <span class="w-sse-pill" id="wSsePill" title="实时推送状态">
                 <i class="dot" id="wSseDot"></i><span id="wSseText">连接中</span>
             </span>
-            <a class="icon-link" href="/" title="返回管理员控制台">🖥</a>
-            <button type="button" class="icon-link" id="wThemeToggle" title="切换深浅色主题">☀️</button>
+            <a class="icon-link" href="/" title="返回调度中心大屏">🖥</a>
+            <button type="button" class="icon-link" id="wThemeToggle" title="切换浅色/深色外观">☀️</button>
         </div>
     </header>
 
     <main class="w-main">
+        <!-- Simple 3-Step Worker Onboarding Progress -->
+        <div class="w-stepper" aria-label="参与者操作步骤">
+            <div class="w-step active" id="wStep1"><span class="w-step-idx">1</span><span>填昵称上线</span></div>
+            <span class="w-step-arrow">→</span>
+            <div class="w-step" id="wStep2"><span class="w-step-idx">2</span><span>等大屏派单</span></div>
+            <span class="w-step-arrow">→</span>
+            <div class="w-step" id="wStep3"><span class="w-step-idx">3</span><span>上报拿奖励</span></div>
+        </div>
+
         <!-- Section 1: Onboarding / Active Profile Card -->
         <section class="w-card" id="onboardingCard">
             <div class="w-card-head">
-                <h2>👤 上线接单 / 工人档案</h2>
+                <h2>👤 我的参与者身份</h2>
                 <span class="badge badge-info" id="profileStateBadge">未上线</span>
             </div>
 
@@ -42,18 +51,18 @@
                         <span class="mono muted small" id="profId"></span>
                     </div>
                     <div class="status-switch-group">
-                        <button type="button" class="status-pill active" id="btnStatusAvailable" data-status="AVAILABLE">接单中 AVAILABLE</button>
-                        <button type="button" class="status-pill" id="btnStatusBusy" data-status="BUSY">忙碌 BUSY</button>
+                        <button type="button" class="status-pill active" id="btnStatusAvailable" data-status="AVAILABLE">接单中</button>
+                        <button type="button" class="status-pill" id="btnStatusBusy" data-status="BUSY">暂停接单</button>
                     </div>
                 </div>
                 <div class="profile-meta-row">
                     <span class="mono" id="profCoords">📍 (50.0, 50.0)</span>
-                    <span class="mono" id="profBid">💰 报价 ¥12.0</span>
+                    <span class="mono" id="profBid">💰 期望报酬 ¥12.0</span>
                     <span id="profSkillsWrap" class="chip-inline"></span>
                 </div>
                 <div class="profile-actions-row">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btnToggleEditProfile">📍 调整位置 / 档案</button>
-                    <button type="button" class="btn btn-ghost btn-sm" id="btnSwitchAccount">🔄 切换身份</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnToggleEditProfile">📍 修改位置或技能</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnSwitchAccount">🔄 换个身份</button>
                 </div>
             </div>
 
@@ -61,53 +70,53 @@
             <form id="workerProfileForm" class="w-form">
                 <div class="w-grid-2">
                     <div class="field">
-                        <label for="wNickname">工人昵称 *</label>
+                        <label for="wNickname">你的昵称 *</label>
                         <input type="text" id="wNickname" required placeholder="例如：西工大同学-01">
                     </div>
                     <div class="field">
-                        <label for="wBidCost">期望报价 BidCost (¥)</label>
+                        <label for="wBidCost">单次期望报酬（元）</label>
                         <input type="number" id="wBidCost" step="0.5" min="0" value="12.0" required>
                     </div>
                 </div>
 
                 <div class="field">
-                    <label>个人技能标签 Skills (点击多选)</label>
+                    <label>我能采集哪些类型的数据（可多选）</label>
                     <div class="skill-picker" id="wSkillPicker">
-                        <button type="button" class="chip selected" data-skill="noise">noise</button>
-                        <button type="button" class="chip selected" data-skill="air">air</button>
-                        <button type="button" class="chip selected" data-skill="photo">photo</button>
-                        <button type="button" class="chip" data-skill="traffic">traffic</button>
-                        <button type="button" class="chip" data-skill="temperature">temperature</button>
-                        <button type="button" class="chip" data-skill="wifi">wifi</button>
-                        <button type="button" class="chip" data-skill="navigation">navigation</button>
-                        <button type="button" class="chip" data-skill="sensing">sensing</button>
-                        <button type="button" class="chip" data-skill="camera">camera</button>
-                        <button type="button" class="chip" data-skill="gps">gps</button>
+                        <button type="button" class="chip selected" data-skill="noise">noise 噪音</button>
+                        <button type="button" class="chip selected" data-skill="air">air 空气</button>
+                        <button type="button" class="chip selected" data-skill="photo">photo 拍照</button>
+                        <button type="button" class="chip" data-skill="traffic">traffic 交通</button>
+                        <button type="button" class="chip" data-skill="temperature">temperature 温度</button>
+                        <button type="button" class="chip" data-skill="wifi">wifi 信号</button>
+                        <button type="button" class="chip" data-skill="navigation">navigation 导航</button>
+                        <button type="button" class="chip" data-skill="sensing">sensing 传感</button>
+                        <button type="button" class="chip" data-skill="camera">camera 影像</button>
+                        <button type="button" class="chip" data-skill="gps">gps 定位</button>
                     </div>
                 </div>
 
                 <div class="field">
                     <div class="loc-header">
-                        <label>当前位置 (点击画布或读取浏览器定位)</label>
-                        <button type="button" class="btn btn-secondary btn-xs" id="btnGeoLocate">📍 读取浏览器定位</button>
+                        <label>点一下校园地图选你的位置</label>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnGeoLocate">📍 自动定位</button>
                     </div>
                     <div class="mini-map-wrap">
-                        <canvas id="miniLocationCanvas" width="480" height="210" aria-label="0到100坐标选点画布"></canvas>
+                        <canvas id="miniLocationCanvas" width="480" height="210" aria-label="校园坐标选点画布"></canvas>
                     </div>
                     <div class="w-grid-2">
                         <div class="field">
-                            <label for="wPosX">坐标 X (0-100)</label>
+                            <label for="wPosX">位置 X (0-100)</label>
                             <input type="number" id="wPosX" step="0.1" min="0" max="100" value="48.0" required>
                         </div>
                         <div class="field">
-                            <label for="wPosY">坐标 Y (0-100)</label>
+                            <label for="wPosY">位置 Y (0-100)</label>
                             <input type="number" id="wPosY" step="0.1" min="0" max="100" value="50.0" required>
                         </div>
                     </div>
                 </div>
 
                 <div class="form-btn-row">
-                    <button type="submit" class="btn btn-primary btn-block" id="btnSubmitProfile">🚀 上线接单 (POST /api/v1/participants)</button>
+                    <button type="submit" class="btn btn-primary btn-block" id="btnSubmitProfile">🚀 确认上线，开始接单</button>
                 </div>
             </form>
         </section>
@@ -115,90 +124,92 @@
         <!-- Section 2: Assigned Tasks Inbox -->
         <section class="w-card">
             <div class="w-card-head">
-                <h2>📥 我的任务收件箱 <span class="count-pill" id="inboxCount">0</span></h2>
+                <h2>📥 派给我的采集任务 <span class="count-pill" id="inboxCount">0</span></h2>
                 <button type="button" class="btn btn-ghost btn-xs" id="btnRefreshInbox">↻ 刷新</button>
             </div>
             <div id="lastSubmissionBanner" class="ack-banner hidden"></div>
             <div id="assignedTasksList" class="task-inbox-list">
-                <div class="empty-box">上线接单后，管理员在控制台点击「一键派单」，派发给你的感知任务会实时出现在这里。</div>
+                <div class="empty-box">先在上方点「确认上线」，再去控制台大屏点「⚡ 一键派单」，派给你的任务就会立刻出现在这里。</div>
             </div>
         </section>
 
-        <!-- Section 3: Device Sensor Ingest Panel -->
-        <section class="w-card">
-            <div class="w-card-head">
-                <h2>🌡 设备传感器上报与聚合统计</h2>
-                <span class="muted small">SensorPipeline</span>
-            </div>
-            <form id="sensorIngestForm" class="w-form">
-                <div class="w-grid-2">
-                    <div class="field">
-                        <label for="sensorTypeSelect">传感器类型 sensorType</label>
-                        <select id="sensorTypeSelect">
-                            <option value="noise_db">noise_db (环境音量 dB)</option>
-                            <option value="pm25">pm25 (空气质量 μg/m³)</option>
-                            <option value="temperature">temperature (环境温度 °C)</option>
-                            <option value="light_lux">light_lux (光照强度 Lux)</option>
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label for="sensorValueInput">采集数值 value</label>
-                        <input type="number" id="sensorValueInput" step="0.1" value="56.4" required>
-                    </div>
-                </div>
-
-                <div class="sensor-btn-row">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btnSimSensor">🎲 模拟读数</button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btnMicSensor">🎤 麦克风采样</button>
-                    <button type="submit" class="btn btn-primary btn-sm" id="btnSendSensor">📤 上报数据</button>
-                    <button type="button" class="btn btn-ghost btn-sm" id="btnQuerySensorSummary">📊 查询统计</button>
-                </div>
-            </form>
-
-            <div id="sensorIngestResultBox" class="result-box hidden"></div>
-            <div id="sensorSummaryBox" class="summary-grid hidden"></div>
-        </section>
-
-        <!-- Section 4: My Credibility & Rewards -->
+        <!-- Section 3: My Credibility & Rewards -->
         <section class="w-card">
             <div class="w-card-head">
                 <h2>🏆 我的信誉与激励收益</h2>
-                <span class="badge badge-neutral" id="trustChainBadge">Trust Chain 待认证</span>
+                <span class="badge badge-neutral" id="trustChainBadge">可信认证待达标</span>
             </div>
 
             <div class="cred-metrics-grid">
                 <div class="cred-box">
-                    <span class="muted small">当前信誉分 Credibility</span>
-                    <strong class="mono big-num" id="myCredibilityNum">50 / 100</strong>
+                    <span class="muted small">当前信誉分（≥60 认证可信）</span>
+                    <strong class="mono big-num" id="myCredibilityNum">55 / 100</strong>
                     <div class="progress-track">
-                        <div class="progress-fill" id="myCredibilityBar" style="width:50%"></div>
+                        <div class="progress-fill" id="myCredibilityBar" style="width:55%"></div>
                     </div>
                 </div>
                 <div class="cred-box">
-                    <span class="muted small">累计获得奖励 Total Rewards</span>
+                    <span class="muted small">累计获得奖励</span>
                     <strong class="mono big-num accent" id="myRewardsNum">¥0.00</strong>
-                    <span class="muted small" id="mySubCountText">近期提交 0 条</span>
+                    <span class="muted small" id="mySubCountText">已完成提交 0 次</span>
                 </div>
             </div>
 
             <div class="recent-subs-wrap">
-                <h3>近期提交记录 (Recent Submissions)</h3>
+                <h3>近期提交记录</h3>
                 <div class="table-wrap">
                     <table class="w-table">
                         <thead>
                         <tr>
-                            <th>任务 ID</th>
-                            <th>上报值 / 分类</th>
-                            <th>时间</th>
+                            <th>任务编号</th>
+                            <th>上报内容</th>
+                            <th>提交时间</th>
                         </tr>
                         </thead>
                         <tbody id="recentSubsBody">
-                        <tr><td colspan="3" class="muted center">暂无提交记录</td></tr>
+                        <tr><td colspan="3" class="muted center">还没有提交记录</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
         </section>
+
+        <!-- Section 4: Optional Advanced Device Sensor Stream (Collapsed by Default) -->
+        <details class="w-card w-card-collapsible">
+            <summary class="w-card-summary">
+                <span>🌡 进阶功能：直接上报设备传感器数据流（可选）</span>
+                <span class="muted small">展开</span>
+            </summary>
+            <div class="w-collapsible-body">
+                <form id="sensorIngestForm" class="w-form">
+                    <div class="w-grid-2">
+                        <div class="field">
+                            <label for="sensorTypeSelect">传感器类型</label>
+                            <select id="sensorTypeSelect">
+                                <option value="noise_db">环境噪音 (dB)</option>
+                                <option value="pm25">空气 PM2.5 (μg/m³)</option>
+                                <option value="temperature">环境温度 (°C)</option>
+                                <option value="light_lux">光照强度 (Lux)</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="sensorValueInput">读数</label>
+                            <input type="number" id="sensorValueInput" step="0.1" value="56.4" required>
+                        </div>
+                    </div>
+
+                    <div class="sensor-btn-row">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnSimSensor">🎲 随机模拟</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnMicSensor">🎤 麦克风采样</button>
+                        <button type="submit" class="btn btn-primary btn-sm" id="btnSendSensor">📤 上报</button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="btnQuerySensorSummary">📊 查看统计</button>
+                    </div>
+                </form>
+
+                <div id="sensorIngestResultBox" class="result-box hidden"></div>
+                <div id="sensorSummaryBox" class="summary-grid hidden"></div>
+            </div>
+        </details>
     </main>
 </div>
 

@@ -142,6 +142,80 @@
 
     const $ = (id) => document.getElementById(id);
 
+    const ALGO_ZH_HINTS = {
+        DefaultAlgo: '默认就近分配',
+        T_Most: '经典贪心基线',
+        T_Random: '随机对照基线',
+        PTMost: '概率优先基线',
+        GGA_I: '全局遗传基线',
+        STCorrelatedMTA: '时空关联多任务',
+        CompactDAG: 'DAG依赖任务流',
+        OnlineMultiSkill: '在线多技能匹配',
+        RobustTA: '抗爽约鲁棒调度',
+        TaskMe: '移动轨迹感知',
+        PrivacyTruthfulAuction: '隐私保护拍卖'
+    };
+
+    const EVENT_ZH_LABELS = {
+        CONNECTED: '实时通道已连接',
+        TASK_CREATED: '新建任务',
+        TASK_DELETED: '删除任务',
+        PARTICIPANT_REGISTERED: '工人上线',
+        PARTICIPANT_UPDATED: '工人更新',
+        ALGORITHM_CHANGED: '切换算法',
+        TASKS_DISPATCHED: '算法派单',
+        TASK_ASSIGNED: '任务分配',
+        SUBMISSION_RECEIVED: '收到数据上报',
+        TRO_EVALUATED: 'TRO 真值质检',
+        QUALITY_EVALUATED: '质量评估',
+        REWARDS_SETTLED: '奖励结算',
+        REWARD_ALLOCATED: '发放激励',
+        SENSOR_INGESTED: '传感器读数',
+        PRESET_LOADED: '加载演示场景',
+        VIRTUAL_WORKERS_SPAWNED: '添加虚拟工人',
+        HYBRID_STEP: '模拟采集推进',
+        SYSTEM_RESET: '清空重置',
+        BENCHMARK_COMPLETED: '算法对比完成'
+    };
+
+    function formatTaskStatusZh(status) {
+        const s = String(status || 'READY').toUpperCase();
+        if (s === 'COMPLETED') return '已完成';
+        if (s === 'IN_PROGRESS') return '采集中';
+        return '待派单';
+    }
+
+    function formatTaskTypeZh(type) {
+        return String(type || 'NUMERIC').toUpperCase() === 'CATEGORICAL' ? '分类任务' : '数值采集';
+    }
+
+    function formatWorkerKindZh(kind) {
+        return String(kind || '').toUpperCase() === 'HUMAN' ? '真人' : '虚拟';
+    }
+
+    function formatWorkerStatusZh(status) {
+        const s = String(status || 'AVAILABLE').toUpperCase();
+        if (s === 'BUSY') return '忙碌';
+        if (s === 'DISABLED') return '离线';
+        return '接单中';
+    }
+
+    function formatEventTypeZh(type) {
+        const key = String(type || 'EVENT').toUpperCase();
+        return EVENT_ZH_LABELS[key] || key;
+    }
+
+    function activateTab(tabName) {
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+            const active = b.dataset.tab === tabName;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', String(active));
+        });
+        document.querySelectorAll('.tab-pane').forEach((p) => {
+            p.classList.toggle('active', p.id === 'pane-' + tabName);
+        });
+    }
+
     function escapeHtml(str) {
         if (str === null || str === undefined) {
             return '';
@@ -273,10 +347,11 @@
         state.algorithms.forEach((entry) => {
             const opt = document.createElement('option');
             opt.value = entry.name;
+            const zhHint = ALGO_ZH_HINTS[entry.name] ? (' · ' + ALGO_ZH_HINTS[entry.name]) : '';
             const tag = entry.hasPaperReference && entry.venue
                 ? ' [' + entry.venue + (entry.year ? ' ' + entry.year : '') + ']'
                 : '';
-            opt.textContent = entry.name + tag;
+            opt.textContent = entry.name + zhHint + tag;
             if (entry.builtIn && !entry.hasPaperReference) {
                 builtInGroup.appendChild(opt);
             } else {
@@ -309,8 +384,8 @@
         if (pill) {
             pill.className = 'paper-pill ' + (hasPaper ? 'paper' : 'baseline');
             pill.textContent = hasPaper
-                ? ('@PaperReference · ' + (venue || 'NWPU') + (year > 0 ? ' ' + year : ''))
-                : 'Built-in Baseline';
+                ? ('📄 ' + (venue || '顶刊论文') + (year > 0 ? ' ' + year : ''))
+                : '内置基准';
         }
         if (catTag) {
             catTag.textContent = category;
@@ -426,12 +501,153 @@
         }
 
         renderHealthKpis();
+        renderGuidedWorkflowState();
         renderTasks();
         renderWorkersAndLeaderboard();
         renderCanvas();
         if (state.viewMode === 'map' && state.leaflet.loaded) {
             renderLeafletMarkers();
         }
+    }
+
+    /* ================= Beginner-Friendly 4-Step Workflow State ================= */
+    function renderGuidedWorkflowState() {
+        const tasks = state.snapshot.tasks || [];
+        const workers = state.snapshot.participants || [];
+        const edges = state.snapshot.assignments || [];
+        const completedTasks = tasks.filter((t) => String(t.status || '').toUpperCase() === 'COMPLETED');
+        const readyTasks = tasks.filter((t) => String(t.status || '').toUpperCase() === 'READY');
+        const totalAnomalies = completedTasks.reduce((sum, t) => {
+            const list = t.qualityReport && Array.isArray(t.qualityReport.anomalyParticipantIds)
+                ? t.qualityReport.anomalyParticipantIds
+                : [];
+            return sum + list.length;
+        }, 0);
+
+        // Toggle empty-canvas welcome card automatically
+        const overlay = $('emptyCanvasOverlay');
+        if (overlay) {
+            overlay.classList.toggle('hidden', tasks.length > 0 || workers.length > 0);
+        }
+
+        // Compute current recommended workflow step (1..4)
+        let currentStep = 1;
+        if (tasks.length === 0 && workers.length === 0) {
+            currentStep = 1;
+        } else if (edges.length === 0 && completedTasks.length === 0) {
+            currentStep = 2;
+        } else if (completedTasks.length === 0 || completedTasks.length < tasks.length) {
+            currentStep = 3;
+        } else {
+            currentStep = 4;
+        }
+
+        for (let i = 1; i <= 4; i++) {
+            const card = $('stepCard' + i);
+            if (!card) continue;
+            card.classList.remove('is-current', 'is-done');
+            if (i < currentStep) {
+                card.classList.add('is-done');
+            } else if (i === currentStep) {
+                card.classList.add('is-current');
+            }
+        }
+        if (completedTasks.length > 0 && $('stepCard4')) {
+            $('stepCard4').classList.add(completedTasks.length === tasks.length ? 'is-done' : 'is-current');
+        }
+
+        // Step 4 summary
+        const troSum = $('guideTroSummary');
+        if (troSum) {
+            if (tasks.length === 0) {
+                troSum.textContent = '等待加载场景';
+            } else if (completedTasks.length === 0) {
+                troSum.textContent = '等待数据上报 (0/' + tasks.length + ')';
+            } else {
+                troSum.textContent = '完成 ' + completedTasks.length + '/' + tasks.length +
+                    (totalAnomalies > 0 ? (' · 拦异常 ' + totalAnomalies + ' 人') : ' · 已发奖励');
+            }
+        }
+
+        // Dynamic plain-Chinese coach narrative & primary next button
+        const badge = $('coachStepBadge');
+        const hint = $('guideHintText');
+        const nextBtn = $('btnCoachNext');
+        if (!hint || !nextBtn) return;
+
+        if (currentStep === 1) {
+            if (badge) badge.textContent = '第 1 步 / 4';
+            hint.textContent = '地图目前是空的：点右侧按钮一键体验完整流程，或在上方第 ① 步加载「校园噪声监测」场景。';
+            nextBtn.textContent = '🚀 一键看完整效果';
+            nextBtn.dataset.action = 'tour';
+        } else if (currentStep === 2) {
+            if (badge) badge.textContent = '第 2 步 / 4';
+            hint.textContent = '地图上已就位 ' + tasks.length + ' 个任务和 ' + workers.length + ' 位工人！现在点「一键派单」，看算法如何在地图上自动连线分配。';
+            nextBtn.textContent = '⚡ 执行第 2 步：一键派单';
+            nextBtn.dataset.action = 'dispatch';
+        } else if (currentStep === 3) {
+            if (badge) badge.textContent = '第 3 步 / 4';
+            hint.textContent = '已画出 ' + edges.length + ' 条派单连线（已完成 ' + completedTasks.length + '/' + tasks.length + ' 任务）。点「模拟上报 1 轮」看工人提交数据并触发真值质检，或点右上角「我来当工人」亲自体验！';
+            nextBtn.textContent = readyTasks.length > 0 ? '▶ 继续模拟上报' : '▶ 执行第 3 步：模拟上报 1 轮';
+            nextBtn.dataset.action = 'step';
+        } else {
+            if (badge) badge.textContent = '🎉 全流程完成';
+            hint.textContent = '全部 ' + completedTasks.length + ' 个任务已完成真值发现与奖励结算' +
+                (totalAnomalies > 0 ? ('（精准拦截 ' + totalAnomalies + ' 次恶意造假）') : '') +
+                '！可在右侧查看质检详情、信誉榜，或试试「11算法对比」。';
+            nextBtn.textContent = '📊 去 11 算法对比实验室';
+            nextBtn.dataset.action = 'benchmark';
+        }
+    }
+
+    async function runOneClickGuidedTour() {
+        closeHelpModal();
+        stopAutoStep();
+        const tourBtn = $('btnOneClickTour');
+        const coachBtn = $('btnCoachNext');
+        if (tourBtn) tourBtn.disabled = true;
+        if (coachBtn) coachBtn.disabled = true;
+        try {
+            showToast('正在加载西工大校园监测场景，并切换至顶刊算法 RobustTA...', 'info');
+            await apiFetch('/api/v1/hybrid/preset', {
+                method: 'POST',
+                body: { preset: 'CAMPUS_MCS', seed: 42, clearExisting: true }
+            });
+            await switchActiveAlgorithm('RobustTA');
+            await apiFetch('/api/v1/tasks/dispatch', { method: 'POST', body: {} });
+            const step1 = await apiFetch('/api/v1/hybrid/step', {
+                method: 'POST',
+                body: { autoDispatch: true, autoEvaluate: true, evaluationMethod: 'truth-discovery' }
+            });
+            const step2 = await apiFetch('/api/v1/hybrid/step', {
+                method: 'POST',
+                body: { autoDispatch: true, autoEvaluate: true, evaluationMethod: 'truth-discovery' }
+            });
+            if (step2 && step2.snapshot) {
+                applySnapshot(step2.snapshot);
+            } else if (step1 && step1.snapshot) {
+                applySnapshot(step1.snapshot);
+            } else {
+                await refreshSnapshot();
+            }
+            activateTab('tasks');
+            showToast('🎉 完整演示已跑通！地图上已展示派单连线与工人移动，右侧可查看真值发现与奖励结果。', 'success');
+        } catch (err) {
+            showToast('一键演示失败: ' + err.message, 'error');
+        } finally {
+            if (tourBtn) tourBtn.disabled = false;
+            if (coachBtn) coachBtn.disabled = false;
+        }
+    }
+
+    function openHelpModal() {
+        const modal = $('helpModalBackdrop');
+        if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeHelpModal() {
+        const modal = $('helpModalBackdrop');
+        if (modal) modal.classList.add('hidden');
     }
 
     function updateHealthOffline(_reason) {
@@ -636,7 +852,7 @@
         });
 
         if (filtered.length === 0) {
-            list.innerHTML = '<div class="empty-state">暂无匹配的实时事件。执行派单、加载预设或从 /worker 上报数据将立即在此滚动推送。</div>';
+            list.innerHTML = '<div class="empty-state">暂无运行动态。执行加载场景、派单或上报数据后，系统每一步处理过程都会实时记录在这里。</div>';
             return;
         }
 
@@ -645,12 +861,12 @@
             return (
                 '<div class="event-card ' + eventCardAccentClass(ev.type) + '">' +
                 '  <div class="event-head">' +
-                '    <span class="badge badge-info">' + escapeHtml(ev.type || 'EVENT') + '</span>' +
+                '    <span class="badge badge-info">' + escapeHtml(formatEventTypeZh(ev.type)) + '</span>' +
                 '    <span class="event-time">' + escapeHtml(fmtTime(ev.timestamp)) + '</span>' +
                 '  </div>' +
                 '  <p class="event-summary">' + escapeHtml(ev.summary || '(无摘要)') + '</p>' +
                 (hasData
-                    ? ('  <details class="event-json-details"><summary>展开事件载荷 JSON</summary>' +
+                    ? ('  <details class="event-json-details"><summary>查看原始详情数据</summary>' +
                        '    <pre class="json-pre">' + escapeHtml(JSON.stringify(ev.data, null, 2)) + '</pre>' +
                        '  </details>')
                     : '') +
@@ -1099,7 +1315,11 @@
         if (details && !details.open) {
             details.open = true;
         }
-        showToast('已自动填充新任务坐标 (' + cx + ', ' + cy + ')', 'info');
+        activateTab('tasks');
+        if ($('taskTitle')) {
+            $('taskTitle').focus();
+        }
+        showToast('已在地图选点 (' + cx + ', ' + cy + ')，输入任务名称即可发布', 'info');
         renderCanvas();
     }
 
@@ -1416,7 +1636,7 @@
         });
 
         if (tasks.length === 0) {
-            container.innerHTML = '<div class="empty-state">当前没有符合条件的任务。点击上方表单发布新任务，或点击顶栏「加载预设」一键生成场景。</div>';
+            container.innerHTML = '<div class="empty-state">这里还没有任务。点上方第 ① 步「加载场景」，或直接点击左侧空白画布快速发布一个新任务。</div>';
             return;
         }
 
@@ -1438,42 +1658,42 @@
                 '      <span class="item-id">' + escapeHtml(t.id) + '</span>' +
                 '    </div>' +
                 '    <div class="badge-row">' +
-                '      <span class="badge ' + statusCls + '">' + escapeHtml(status) + '</span>' +
-                '      <span class="badge badge-neutral">' + escapeHtml(t.taskType || 'NUMERIC') + '</span>' +
+                '      <span class="badge ' + statusCls + '">' + escapeHtml(formatTaskStatusZh(status)) + '</span>' +
+                '      <span class="badge badge-neutral">' + escapeHtml(formatTaskTypeZh(t.taskType)) + '</span>' +
                 '    </div>' +
                 '  </div>' +
                 '  <div class="item-meta-grid">' +
-                '    <span class="mono">📍 (' + fmtNum(t.x, 1) + ', ' + fmtNum(t.y, 1) + ') r=' + fmtNum(t.radius, 0) + '</span>' +
+                '    <span class="mono">📍 (' + fmtNum(t.x, 1) + ', ' + fmtNum(t.y, 1) + ') 范围' + fmtNum(t.radius, 0) + '</span>' +
                 '    <span class="mono">💰 奖励池 ¥' + fmtNum(t.rewardPool, 1) + '</span>' +
-                (t.minReliability != null ? '<span class="mono">🛡 ≥' + fmtNum(t.minReliability, 2) + '</span>' : '') +
-                (t.maxBudget != null ? '<span class="mono">💳 预算≤' + fmtNum(t.maxBudget, 1) + '</span>' : '') +
-                (t.trueValue != null ? '<span class="mono">🎯 参考真值 ' + fmtNum(t.trueValue, 2) + '</span>' : '') +
+                (t.minReliability != null ? '<span class="mono">🛡 可靠度≥' + fmtNum(t.minReliability * 100, 0) + '%</span>' : '') +
+                (t.maxBudget != null ? '<span class="mono">💳 预算≤¥' + fmtNum(t.maxBudget, 1) + '</span>' : '') +
+                (t.trueValue != null ? '<span class="mono">🎯 参考值 ' + fmtNum(t.trueValue, 1) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="badge-row">' +
                 (skills.length ? skills.map((s) => '<span class="badge badge-info">#' + escapeHtml(s) + '</span>').join('') : '<span class="badge badge-neutral">技能不限</span>') +
-                (deps.length ? '<span class="badge badge-purple">DAG前置: ' + escapeHtml(deps.join(', ')) + '</span>' : '') +
+                (deps.length ? '<span class="badge badge-purple">需先完成: ' + escapeHtml(deps.join(', ')) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="progress-row">' +
-                '    <span class="muted">提交进度</span>' +
+                '    <span class="muted">已收上报</span>' +
                 '    <div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-                '    <span class="mono">' + curSub + ' / ' + minSub + '</span>' +
+                '    <span class="mono">' + curSub + ' / ' + minSub + ' 份</span>' +
                 '  </div>' +
                 '  <div class="badge-row">' +
-                '    <span class="muted small">已派工人:</span>' +
+                '    <span class="muted small">已分配工人:</span>' +
                 (assigned.length
                     ? assigned.map((pid) => '<span class="badge badge-neutral mono">' + escapeHtml(pid) + '</span>').join('')
-                    : '<span class="muted small">尚未分配</span>') +
+                    : '<span class="muted small">尚未派单</span>') +
                 '  </div>' +
                 renderTroReportHtml(t) +
                 '  <div class="item-actions">' +
                 '    <div class="item-actions-left">' +
                 '      <button type="button" class="btn btn-secondary btn-sm js-dispatch-one" data-id="' + escapeHtml(t.id) + '">⚡ 单独派单</button>' +
-                '      <select class="select-input select-sm js-eval-method" data-id="' + escapeHtml(t.id) + '" aria-label="TRO评估方法">' +
-                '        <option value="truth-discovery"' + (t.taskType !== 'CATEGORICAL' ? ' selected' : '') + '>truth-discovery</option>' +
-                '        <option value="outlier-mean">outlier-mean</option>' +
-                '        <option value="majority"' + (t.taskType === 'CATEGORICAL' ? ' selected' : '') + '>majority</option>' +
+                '      <select class="select-input select-sm js-eval-method" data-id="' + escapeHtml(t.id) + '" aria-label="质检方法">' +
+                '        <option value="truth-discovery"' + (t.taskType !== 'CATEGORICAL' ? ' selected' : '') + '>真值发现 (推荐)</option>' +
+                '        <option value="outlier-mean">离群均值过滤</option>' +
+                '        <option value="majority"' + (t.taskType === 'CATEGORICAL' ? ' selected' : '') + '>多数投票</option>' +
                 '      </select>' +
-                '      <button type="button" class="btn btn-secondary btn-sm js-eval-task" data-id="' + escapeHtml(t.id) + '">🔬 执行 TRO 质检</button>' +
+                '      <button type="button" class="btn btn-secondary btn-sm js-eval-task" data-id="' + escapeHtml(t.id) + '">🔬 真值质检</button>' +
                 '    </div>' +
                 '    <div class="item-actions-right">' +
                 '      <button type="button" class="btn btn-danger-outline btn-sm js-delete-task" data-id="' + escapeHtml(t.id) + '">删除</button>' +
@@ -1517,9 +1737,18 @@
             );
         }).join('');
 
+        const totalPaid = Object.keys(rewards).reduce((acc, k) => acc + Number(rewards[k] || 0), 0);
+
         return (
+            '<div class="tro-highlight-strip">' +
+            '  <span>🎯 聚合真值: <strong>' + escapeHtml(truthDisplay) + '</strong></span>' +
+            (anomalies.length
+                ? ('  <span class="tro-anom-pill">🛡 拦截异常 ' + anomalies.length + ' 人</span>')
+                : '  <span>✅ 数据一致无异常</span>') +
+            '  <span>💰 已发奖励 ¥' + fmtNum(totalPaid, 1) + '</span>' +
+            '</div>' +
             '<details class="tro-report-details">' +
-            '  <summary>✅ TRO 质检与激励结算报告 (' + escapeHtml(qr.methodName || 'truth-discovery') + ' · 估计真值: ' + escapeHtml(truthDisplay) + ')</summary>' +
+            '  <summary>查看每位工人的质量评分与奖励明细</summary>' +
             '  <div class="tro-body">' +
             '    <div class="tro-kpi-row">' +
             '      <div class="tro-kpi-box"><span>聚合估计真值</span><strong>' + escapeHtml(truthDisplay) + '</strong></div>' +
@@ -1533,7 +1762,7 @@
                 : '<span class="badge badge-success">无异常离群提交</span>') +
             '    </div>' +
             (scoreRows
-                ? '<div class="tro-score-list"><div class="muted small">各工人质量分 (participantQualityScores) 与激励分配 (rewardAllocations):</div>' + scoreRows + '</div>'
+                ? '<div class="tro-score-list"><div class="muted small">各工人数据质量分与发放奖励:</div>' + scoreRows + '</div>'
                 : '') +
             '  </div>' +
             '</details>'
@@ -1556,7 +1785,7 @@
                         '<tr>' +
                         '  <td class="mono">' + rank + '</td>' +
                         '  <td><strong>' + escapeHtml(e.name || e.participantId) + '</strong> <span class="muted mono small">' + escapeHtml(e.participantId) + '</span></td>' +
-                        '  <td><span class="badge ' + (isHuman ? 'badge-warn' : 'badge-neutral') + '">' + escapeHtml(e.kind || 'VIRTUAL') + '</span></td>' +
+                        '  <td><span class="badge ' + (isHuman ? 'badge-warn' : 'badge-neutral') + '">' + escapeHtml(formatWorkerKindZh(e.kind)) + '</span></td>' +
                         '  <td class="mono">' + cred + '/100</td>' +
                         '  <td>' + (e.trusted ? '<span class="badge badge-success">🛡 可信链</span>' : '<span class="badge badge-neutral">待积累</span>') + '</td>' +
                         '  <td class="mono">' + (e.completedSubmissions || 0) + '</td>' +
@@ -1596,10 +1825,10 @@
                 '      <span class="item-id">' + escapeHtml(w.id) + '</span>' +
                 '    </div>' +
                 '    <div class="badge-row">' +
-                '      <span class="badge ' + (isHuman ? 'badge-warn' : 'badge-info') + '">' + escapeHtml(w.kind || 'VIRTUAL') + '</span>' +
-                '      <span class="badge ' + statusCls + '">' + escapeHtml(status) + '</span>' +
-                (w.trusted ? '<span class="badge badge-success">🛡 可信</span>' : '') +
-                (w.malicious ? '<span class="badge badge-danger">⚠ 异常</span>' : '') +
+                '      <span class="badge ' + (isHuman ? 'badge-warn' : 'badge-info') + '">' + escapeHtml(formatWorkerKindZh(w.kind)) + '</span>' +
+                '      <span class="badge ' + statusCls + '">' + escapeHtml(formatWorkerStatusZh(status)) + '</span>' +
+                (w.trusted ? '<span class="badge badge-success">🛡 可信认证</span>' : '') +
+                (w.malicious ? '<span class="badge badge-danger">⚠ 恶意节点</span>' : '') +
                 '    </div>' +
                 '  </div>' +
                 '  <div class="item-meta-grid">' +
@@ -1614,9 +1843,9 @@
                 (assigned.length ? '<span class="badge badge-purple">已接任务: ' + escapeHtml(assigned.join(', ')) + '</span>' : '') +
                 '  </div>' +
                 '  <div class="item-actions">' +
-                '    <span class="muted small">切换可用状态</span>' +
+                '    <span class="muted small">调整接单状态</span>' +
                 '    <button type="button" class="btn btn-secondary btn-sm js-toggle-worker-status" data-id="' + escapeHtml(w.id) + '" data-next="' + (status === 'AVAILABLE' ? 'BUSY' : 'AVAILABLE') + '">' +
-                (status === 'AVAILABLE' ? '设为 BUSY' : '设为 AVAILABLE') +
+                (status === 'AVAILABLE' ? '设为忙碌' : '恢复接单') +
                 '    </button>' +
                 '  </div>' +
                 '</article>'
@@ -1827,8 +2056,8 @@
             btn.classList.remove('active-toggle');
             btn.setAttribute('aria-pressed', 'false');
         }
-        if ($('autoStepIcon')) $('autoStepIcon').textContent = '▶';
-        if ($('autoStepLabel')) $('autoStepLabel').textContent = '自动步进';
+        if ($('autoStepIcon')) $('autoStepIcon').textContent = '⏩';
+        if ($('autoStepLabel')) $('autoStepLabel').textContent = '连续跑';
     }
 
     async function runSingleStep(silent) {
@@ -1855,6 +2084,46 @@
         // Theme toggle
         $('themeToggleBtn').addEventListener('click', () => {
             applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+        });
+
+        // Beginner Help Modal & Guided Onboarding Buttons
+        if ($('btnOpenHelp')) $('btnOpenHelp').addEventListener('click', openHelpModal);
+        if ($('btnCloseHelp')) $('btnCloseHelp').addEventListener('click', closeHelpModal);
+        if ($('btnHelpGotIt')) $('btnHelpGotIt').addEventListener('click', closeHelpModal);
+        if ($('btnHelpRunDemo')) $('btnHelpRunDemo').addEventListener('click', runOneClickGuidedTour);
+        if ($('btnOneClickTour')) $('btnOneClickTour').addEventListener('click', runOneClickGuidedTour);
+        if ($('btnStepByStepStart')) {
+            $('btnStepByStepStart').addEventListener('click', () => {
+                $('presetSelect').value = 'CAMPUS_MCS';
+                $('btnLoadPreset').click();
+            });
+        }
+        if ($('btnViewResults')) {
+            $('btnViewResults').addEventListener('click', () => {
+                activateTab('workers');
+            });
+        }
+        if ($('btnCoachNext')) {
+            $('btnCoachNext').addEventListener('click', () => {
+                const action = $('btnCoachNext').dataset.action || 'tour';
+                if (action === 'tour') {
+                    runOneClickGuidedTour();
+                } else if (action === 'dispatch') {
+                    $('btnDispatch').click();
+                } else if (action === 'step') {
+                    runSingleStep(false);
+                } else if (action === 'benchmark') {
+                    activateTab('benchmark');
+                }
+            });
+        }
+        if ($('helpModalBackdrop')) {
+            $('helpModalBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('helpModalBackdrop')) closeHelpModal();
+            });
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeHelpModal();
         });
 
         // Algorithm selector
@@ -1951,17 +2220,7 @@
 
         // Right 5-Tab Switching
         document.querySelectorAll('.tab-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const tab = btn.dataset.tab;
-                document.querySelectorAll('.tab-btn').forEach((b) => {
-                    const active = b.dataset.tab === tab;
-                    b.classList.toggle('active', active);
-                    b.setAttribute('aria-selected', String(active));
-                });
-                document.querySelectorAll('.tab-pane').forEach((p) => {
-                    p.classList.toggle('active', p.id === 'pane-' + tab);
-                });
-            });
+            btn.addEventListener('click', () => activateTab(btn.dataset.tab));
         });
 
         // Task skill chips sync

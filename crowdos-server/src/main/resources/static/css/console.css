@@ -1497,3 +1497,474 @@ html, body {
         grid-template-columns: 1fr;
     }
 }
+
+/* ================= Beginner-Friendly Guided Workflow & Onboarding ================= */
+.btn-xs {
+    padding: 3px 8px;
+    font-size: 11.5px;
+}
+
+.btn-primary-soft {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: rgba(56, 189, 248, 0.35);
+}
+
+.btn-primary-soft:hover:not(:disabled) {
+    background: var(--accent-strong);
+    color: #ffffff;
+    border-color: var(--accent-strong);
+}
+
+.guide-ribbon {
+    background: var(--bg-surface-2);
+    padding: 8px 16px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.stepper-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1.35fr 0.95fr 0.9fr;
+    gap: 8px;
+}
+
+.step-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
+}
+
+.step-card.is-current {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+    background: var(--bg-elevated);
+}
+
+.step-card.is-done {
+    border-color: rgba(52, 211, 153, 0.42);
+}
+
+.step-card-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.step-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.step-card.is-current .step-num {
+    background: var(--accent-strong);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.step-card.is-done .step-num {
+    background: var(--emerald);
+    border-color: var(--emerald);
+    color: #ffffff;
+}
+
+.step-head-text {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+}
+
+.step-head-text strong {
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.step-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.step-card-body {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.step-select {
+    flex: 1;
+    min-width: 120px;
+    max-width: 210px;
+}
+
+.step4-body {
+    justify-content: space-between;
+}
+
+.step4-summary {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.step-card.is-done .step4-summary,
+.step-card.is-current .step4-summary {
+    color: var(--emerald);
+}
+
+/* Live Coach Line */
+.coach-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    font-size: 12.5px;
+    flex-wrap: wrap;
+}
+
+.coach-msg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 220px;
+}
+
+.coach-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-strong);
+    color: #ffffff;
+    white-space: nowrap;
+}
+
+.coach-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Empty Canvas Onboarding Overlay */
+.empty-canvas-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(9, 16, 31, 0.62);
+    backdrop-filter: blur(4px);
+}
+
+[data-theme="light"] .empty-canvas-overlay {
+    background: rgba(241, 245, 249, 0.72);
+}
+
+.welcome-card {
+    max-width: 520px;
+    width: 100%;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 22px 24px;
+    box-shadow: var(--shadow-lg);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.welcome-eyebrow {
+    display: inline-block;
+    align-self: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.welcome-card h2 {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+}
+
+.welcome-lead {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+.welcome-lead strong {
+    color: var(--text-primary);
+}
+
+.welcome-flow-pills {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.welcome-flow-pills .flow-arrow {
+    color: var(--accent);
+}
+
+.welcome-cta-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+
+.welcome-btn-main {
+    padding: 9px 16px;
+    font-size: 13.5px;
+}
+
+.welcome-footnote {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+/* Progressive Disclosure Subcard */
+.advanced-subcard {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px dashed var(--border-strong);
+}
+
+.advanced-subcard > summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    user-select: none;
+}
+
+.advanced-grid {
+    margin-top: 9px;
+}
+
+.bench-sub {
+    margin: 3px 0 0;
+}
+
+/* Visible TRO Result Highlight on Task Card */
+.tro-highlight-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--emerald-soft);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.tro-highlight-strip .tro-anom-pill {
+    color: var(--rose);
+}
+
+/* Quick Help Modal */
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(2, 6, 23, 0.68);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.modal-card {
+    width: 100%;
+    max-width: 600px;
+    max-height: 88vh;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.modal-head h2 {
+    margin: 0;
+    font-size: 17px;
+}
+
+.modal-head p {
+    margin: 2px 0 0;
+}
+
+.modal-body {
+    padding: 16px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.help-section h3 {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    color: var(--accent);
+}
+
+.help-section p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+.help-section strong {
+    color: var(--text-primary);
+}
+
+.help-legend-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+}
+
+.help-legend-grid > div {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border);
+}
+
+.help-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ffffff;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.help-icon.blue { background: #0284c7; }
+.help-icon.gold { background: #d97706; }
+.help-icon.green { background: #10b981; }
+.help-icon.red { background: #e11d48; }
+
+.help-steps-list {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+
+.help-steps-list code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-surface-2);
+    color: var(--accent);
+}
+
+.help-dev-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+}
+
+.modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-surface-2);
+}
+
+@media (max-width: 1200px) {
+    .stepper-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 680px) {
+    .stepper-grid, .help-legend-grid {
+        grid-template-columns: 1fr;
+    }
+}
