@@ -9,3 +9,6 @@ target/
 *.iws
 *.iml
 *.ipr
+
+### CrowdOS Server Runtime Data ###
+crowdos-runtime-data/

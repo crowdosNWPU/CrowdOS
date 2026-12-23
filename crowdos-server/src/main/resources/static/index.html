@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CrowdOS 2.0 Live — 群智感知实景调度控制台</title>
+    <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+<div class="app-shell">
+    <!-- Top Control Bar -->
+    <header class="topbar">
+        <div class="topbar-row topbar-primary">
+            <div class="brand-group">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+                        <rect x="2" y="2" width="32" height="32" rx="9" fill="url(#crowdosGrad)"/>
+                        <circle cx="18" cy="18" r="9" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="3 2"/>
+                        <circle cx="18" cy="11" r="2.6" fill="#ffffff"/>
+                        <circle cx="11.5" cy="22.5" r="2.4" fill="#38bdf8"/>
+                        <circle cx="24.5" cy="22.5" r="2.4" fill="#fbbf24"/>
+                        <path d="M18 13.6L12.9 20.5M18 13.6L23.1 20.5M14 22.5H22" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+                        <defs>
+                            <linearGradient id="crowdosGrad" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+                                <stop stop-color="#2563eb"/>
+                                <stop offset="1" stop-color="#0ea5e9"/>
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <div class="brand-title-line">
+                        <h1>CrowdOS 2.0 Live</h1>
+                        <span class="version-pill" id="sysVersionBadge">v1.0.4</span>
+                    </div>
+                    <p class="brand-subtitle">NWPU 群智感知实景调度中枢 · Hybrid MCS Control Room</p>
+                </div>
+            </div>
+
+            <div class="status-kpi-strip">
+                <div class="health-pill" id="healthStatusPill" title="系统健康与 SSE 实时通道状态">
+                    <span class="pulse-dot connecting" id="ssePulseDot"></span>
+                    <span id="healthStatusText">连接中...</span>
+                    <span class="pill-sep">·</span>
+                    <span id="sseStatusText">SSE</span>
+                </div>
+
+                <div class="kpi-chip" title="活跃任务 / 总任务 (已完成)">
+                    <span class="kpi-label">活跃任务</span>
+                    <strong class="kpi-val" id="kpiActiveTasks">0 / 0</strong>
+                </div>
+                <div class="kpi-chip" title="在线工人 (真人 Human · 虚拟 Virtual)">
+                    <span class="kpi-label">在线工人</span>
+                    <strong class="kpi-val" id="kpiWorkers">0 <small id="kpiWorkerSplit">(0人/0虚)</small></strong>
+                </div>
+                <div class="kpi-chip" title="当前调度算法">
+                    <span class="kpi-label">当前算法</span>
+                    <strong class="kpi-val accent" id="kpiActiveAlgo">DefaultAlgo</strong>
+                </div>
+                <div class="kpi-chip" title="持久化存储模式">
+                    <span class="kpi-label">存储模式</span>
+                    <strong class="kpi-val" id="kpiStorageMode">JSON</strong>
+                </div>
+            </div>
+
+            <div class="header-links">
+                <a class="btn btn-ghost btn-sm" href="/worker" target="_blank" rel="noopener">
+                    <span>📱</span><span>打开采集端 (/worker)</span>
+                </a>
+                <a class="btn btn-ghost btn-sm" href="/api/v1/openapi.json" target="_blank" rel="noopener">
+                    <span>{ }</span><span>OpenAPI JSON</span>
+                </a>
+                <button type="button" class="btn btn-ghost btn-sm" id="themeToggleBtn" title="切换深色/浅色主题">
+                    <span id="themeIcon">☀️</span><span id="themeLabel">浅色</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Secondary Control Ribbon: Algorithm + PaperReference + Quick Operations -->
+        <div class="topbar-row topbar-controls">
+            <div class="algo-control-group">
+                <label for="algoSelect" class="control-label">调度算法</label>
+                <select id="algoSelect" class="select-input algo-select" aria-label="选择调度算法">
+                    <optgroup label="内置基线算法 (Built-in Baselines)" id="algoGroupBuiltin"></optgroup>
+                    <optgroup label="西工大顶会/顶刊论文算法 (NWPU Top-Venue Papers)" id="algoGroupPaper"></optgroup>
+                </select>
+                <div class="paper-ref-wrapper" id="paperRefBadge" tabindex="0">
+                    <span class="paper-pill baseline" id="paperVenuePill">Built-in Baseline</span>
+                    <span class="paper-category" id="paperCategoryTag">Scheduling</span>
+                    <div class="paper-popover" id="paperPopover" role="tooltip">
+                        <div class="paper-pop-header">
+                            <span class="paper-pop-badge" id="popVenueBadge">Baseline</span>
+                            <span class="paper-pop-year" id="popYear"></span>
+                        </div>
+                        <h4 id="popTitle">内置调度基线算法</h4>
+                        <p class="paper-pop-authors" id="popAuthors"></p>
+                        <p class="paper-pop-summary" id="popSummary"></p>
+                        <div class="paper-pop-constraints" id="popConstraints"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="quick-actions-group">
+                <button type="button" class="btn btn-primary" id="btnDispatch">
+                    <span>⚡</span><span>一键派单 (Dispatch)</span>
+                </button>
+
+                <div class="preset-combo">
+                    <select id="presetSelect" class="select-input preset-select" aria-label="选择仿真场景预设">
+                        <option value="CAMPUS_MCS">CAMPUS_MCS · 校园群智感知</option>
+                        <option value="MULTI_SKILL">MULTI_SKILL · 多技能协同</option>
+                        <option value="DAG_WORKFLOW">DAG_WORKFLOW · DAG依赖工作流</option>
+                        <option value="ROBUST_STRESS">ROBUST_STRESS · 抗爽约鲁棒压测</option>
+                        <option value="CLUSTERED_HOTSPOTS">CLUSTERED_HOTSPOTS · 热点聚集</option>
+                    </select>
+                    <button type="button" class="btn btn-secondary" id="btnLoadPreset">加载预设</button>
+                </div>
+
+                <button type="button" class="btn btn-secondary" id="btnSpawnVirtual">
+                    <span>🤖</span><span>注入虚拟工人 (+5)</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="btnStepOnce">
+                    <span>⏭</span><span>推进 1 步</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="btnAutoStep" aria-pressed="false">
+                    <span id="autoStepIcon">▶</span><span id="autoStepLabel">自动步进</span>
+                </button>
+                <button type="button" class="btn btn-danger-outline" id="btnReset">
+                    <span>↺</span><span>重置</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace-grid">
+        <!-- Left Interactive Spatial View -->
+        <section class="panel spatial-panel" aria-label="空间实景调度视图">
+            <div class="panel-header spatial-header">
+                <div class="view-mode-switch" role="tablist" aria-label="地图视图模式">
+                    <button type="button" class="mode-btn active" id="btnModeCanvas" data-mode="canvas">
+                        2D 空间画布 (离线)
+                    </button>
+                    <button type="button" class="mode-btn" id="btnModeMap" data-mode="map">
+                        西工大真实地图 (Leaflet/OSM)
+                    </button>
+                </div>
+
+                <div class="spatial-tools">
+                    <select id="campusSelect" class="select-input select-sm hidden" aria-label="西工大校区切换">
+                        <option value="changan">长安校区 [34.032, 108.765]</option>
+                        <option value="youyi">友谊校区 [34.243, 108.912]</option>
+                    </select>
+
+                    <div class="canvas-zoom-tools" id="canvasTools">
+                        <label class="mini-check"><input type="checkbox" id="chkLayerRadius" checked><span>半径</span></label>
+                        <label class="mini-check"><input type="checkbox" id="chkLayerDag" checked><span>DAG</span></label>
+                        <label class="mini-check"><input type="checkbox" id="chkLayerEdges" checked><span>派单线</span></label>
+                        <button type="button" class="icon-btn" id="btnZoomIn" title="放大">+</button>
+                        <button type="button" class="icon-btn" id="btnZoomOut" title="缩小">−</button>
+                        <button type="button" class="icon-btn" id="btnZoomReset" title="重置视图">⤢</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="spatial-stage" id="spatialStage">
+                <canvas id="spatialCanvas" aria-label="CrowdOS 2D 空间坐标画布"></canvas>
+                <div id="leafletMap" class="leaflet-container-box hidden" aria-label="西工大 Leaflet 真实地图"></div>
+
+                <!-- Floating coordinate readout & pick hint -->
+                <div class="stage-hud-top">
+                    <span class="coord-badge" id="cursorCoordBadge">坐标: (50.0, 50.0)</span>
+                    <span class="pick-hint-badge">💡 点击空白画布自动填入新任务 (x, y)</span>
+                </div>
+
+                <!-- Hover Tooltip -->
+                <div class="canvas-tooltip hidden" id="canvasTooltip"></div>
+            </div>
+
+            <div class="spatial-legend">
+                <span class="legend-item"><i class="swatch task-ready"></i>任务 READY</span>
+                <span class="legend-item"><i class="swatch task-progress"></i>任务 IN_PROGRESS</span>
+                <span class="legend-item"><i class="swatch task-done"></i>任务 COMPLETED</span>
+                <span class="legend-item"><i class="swatch worker-human"></i>真人工人 HUMAN</span>
+                <span class="legend-item"><i class="swatch worker-virtual"></i>虚拟工人 (按可靠度着色)</span>
+                <span class="legend-item"><i class="swatch worker-malicious"></i>恶意/异常工人</span>
+                <span class="legend-item"><i class="swatch edge-line"></i>派单距离 / 拍卖支付</span>
+                <span class="legend-item"><i class="swatch dag-line"></i>DAG 前置依赖</span>
+            </div>
+        </section>
+
+        <!-- Right 5-Tab Workspace -->
+        <section class="panel tabs-panel" aria-label="任务、工人、事件、基准测试与AI工作区">
+            <nav class="tab-nav" role="tablist">
+                <button type="button" class="tab-btn active" data-tab="tasks" role="tab" aria-selected="true">
+                    任务与派单 <span class="tab-count" id="tabCountTasks">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="workers" role="tab" aria-selected="false">
+                    工人与信誉榜 <span class="tab-count" id="tabCountWorkers">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="events" role="tab" aria-selected="false">
+                    实时事件流 <span class="tab-count" id="tabCountEvents">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="benchmark" role="tab" aria-selected="false">
+                    11算法对比
+                </button>
+                <button type="button" class="tab-btn" data-tab="agent" role="tab" aria-selected="false">
+                    AI 助手
+                </button>
+            </nav>
+
+            <!-- TAB 1: Tasks & TRO -->
+            <div class="tab-pane active" id="pane-tasks" role="tabpanel">
+                <details class="form-card" id="createTaskDetails" open>
+                    <summary class="form-card-summary">
+                        <span>➕ 快速发布感知任务 (Publish Task)</span>
+                        <small class="muted">可点击左侧画布自动填入 X / Y</small>
+                    </summary>
+                    <form id="createTaskForm" class="compact-form">
+                        <div class="form-grid-2">
+                            <div class="field span-2">
+                                <label for="taskTitle">任务标题 *</label>
+                                <input type="text" id="taskTitle" required placeholder="例如：图书馆周边环境噪声采集">
+                            </div>
+                            <div class="field">
+                                <label for="taskX">坐标 X (0-100)</label>
+                                <input type="number" id="taskX" step="0.1" min="0" max="100" value="50" required>
+                            </div>
+                            <div class="field">
+                                <label for="taskY">坐标 Y (0-100)</label>
+                                <input type="number" id="taskY" step="0.1" min="0" max="100" value="52" required>
+                            </div>
+                            <div class="field">
+                                <label for="taskRadius">覆盖半径 Radius</label>
+                                <input type="number" id="taskRadius" step="1" min="1" max="100" value="25" required>
+                            </div>
+                            <div class="field">
+                                <label for="taskType">任务类型 TaskType</label>
+                                <select id="taskType">
+                                    <option value="NUMERIC">NUMERIC (数值传感)</option>
+                                    <option value="CATEGORICAL">CATEGORICAL (离散分类)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="taskRewardPool">奖励池 RewardPool</label>
+                                <input type="number" id="taskRewardPool" step="1" min="0" value="100">
+                            </div>
+                            <div class="field">
+                                <label for="taskMinSubs">最少提交数 minSubmissions</label>
+                                <input type="number" id="taskMinSubs" step="1" min="1" max="50" value="3">
+                            </div>
+                            <div class="field">
+                                <label for="taskMinRel">最低可靠度 minReliability</label>
+                                <input type="number" id="taskMinRel" step="0.05" min="0" max="1" placeholder="可选 如 0.75">
+                            </div>
+                            <div class="field">
+                                <label for="taskMaxBudget">最高预算 maxBudget</label>
+                                <input type="number" id="taskMaxBudget" step="1" min="0" placeholder="可选 如 30">
+                            </div>
+                            <div class="field">
+                                <label for="taskTrueValue">参考真值 trueValue</label>
+                                <input type="number" id="taskTrueValue" step="0.1" placeholder="可选 如 55.0">
+                            </div>
+                            <div class="field">
+                                <label for="taskDeps">前置依赖 dependencyTaskIds</label>
+                                <input type="text" id="taskDeps" placeholder="逗号分隔任务ID，如 task-1">
+                            </div>
+                            <div class="field span-2">
+                                <label for="taskSkills">所需技能 requiredSkills</label>
+                                <div class="skill-chips-row" id="taskSkillChips">
+                                    <button type="button" class="chip-toggle" data-skill="noise">noise</button>
+                                    <button type="button" class="chip-toggle" data-skill="air">air</button>
+                                    <button type="button" class="chip-toggle" data-skill="photo">photo</button>
+                                    <button type="button" class="chip-toggle" data-skill="traffic">traffic</button>
+                                    <button type="button" class="chip-toggle" data-skill="temperature">temperature</button>
+                                    <button type="button" class="chip-toggle" data-skill="wifi">wifi</button>
+                                    <button type="button" class="chip-toggle" data-skill="camera">camera</button>
+                                    <button type="button" class="chip-toggle" data-skill="gps">gps</button>
+                                </div>
+                                <input type="text" id="taskSkills" placeholder="逗号分隔，或点击上方技能标签">
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-sm">发布任务 (POST /api/v1/tasks)</button>
+                        </div>
+                    </form>
+                </details>
+
+                <div class="toolbar-inline">
+                    <div class="filter-pills" id="taskFilterPills">
+                        <button type="button" class="filter-pill active" data-filter="ALL">全部</button>
+                        <button type="button" class="filter-pill" data-filter="READY">READY</button>
+                        <button type="button" class="filter-pill" data-filter="IN_PROGRESS">IN_PROGRESS</button>
+                        <button type="button" class="filter-pill" data-filter="COMPLETED">COMPLETED</button>
+                    </div>
+                    <input type="search" id="taskSearchInput" class="search-input" placeholder="搜索任务标题/ID...">
+                </div>
+
+                <div class="card-list" id="taskListContainer"></div>
+            </div>
+
+            <!-- TAB 2: Workers & Credibility -->
+            <div class="tab-pane" id="pane-workers" role="tabpanel">
+                <details class="form-card" id="registerWorkerDetails">
+                    <summary class="form-card-summary">
+                        <span>➕ 注册新工人 (Register Participant)</span>
+                        <small class="muted">支持 HUMAN 真人 / VIRTUAL 虚拟工人</small>
+                    </summary>
+                    <form id="registerWorkerForm" class="compact-form">
+                        <div class="form-grid-2">
+                            <div class="field">
+                                <label for="workerName">工人名称 *</label>
+                                <input type="text" id="workerName" required placeholder="例如：长安观测员-A">
+                            </div>
+                            <div class="field">
+                                <label for="workerKind">类型 Kind</label>
+                                <select id="workerKind">
+                                    <option value="HUMAN">HUMAN (真人)</option>
+                                    <option value="VIRTUAL">VIRTUAL (虚拟)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="workerX">坐标 X</label>
+                                <input type="number" id="workerX" step="0.1" min="0" max="100" value="46" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerY">坐标 Y</label>
+                                <input type="number" id="workerY" step="0.1" min="0" max="100" value="48" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerRel">可靠度 Reliability (0-1)</label>
+                                <input type="number" id="workerRel" step="0.01" min="0.05" max="1" value="0.92" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerBid">报价 BidCost</label>
+                                <input type="number" id="workerBid" step="0.5" min="0" value="12.0" required>
+                            </div>
+                            <div class="field span-2">
+                                <label for="workerSkills">技能 Skills (逗号分隔)</label>
+                                <input type="text" id="workerSkills" value="noise, photo, gps" placeholder="noise, air, photo, wifi">
+                            </div>
+                            <div class="field span-2 checkbox-inline">
+                                <label><input type="checkbox" id="workerMalicious"> 标记为恶意/异常工人 (malicious，用于演示 TRO 异常剔除)</label>
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-sm">注册工人</button>
+                        </div>
+                    </form>
+                </details>
+
+                <div class="section-block">
+                    <div class="section-title-row">
+                        <h3>🏆 信誉与激励排行榜 (Credibility &amp; Trust Chain)</h3>
+                        <span class="muted small">信誉 ≥ 60 自动授予 Trust Chain 认证</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table" id="leaderboardTable">
+                            <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>工人</th>
+                                <th>类型</th>
+                                <th>信誉分</th>
+                                <th>可信链</th>
+                                <th>提交数</th>
+                                <th>累计激励</th>
+                            </tr>
+                            </thead>
+                            <tbody id="leaderboardBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="section-block">
+                    <div class="section-title-row">
+                        <h3>👥 全部在线/注册工人</h3>
+                        <div class="filter-pills" id="workerFilterPills">
+                            <button type="button" class="filter-pill active" data-filter="ALL">全部</button>
+                            <button type="button" class="filter-pill" data-filter="HUMAN">真人</button>
+                            <button type="button" class="filter-pill" data-filter="VIRTUAL">虚拟</button>
+                            <button type="button" class="filter-pill" data-filter="MALICIOUS">异常</button>
+                        </div>
+                    </div>
+                    <div class="card-list" id="workerListContainer"></div>
+                </div>
+            </div>
+
+            <!-- TAB 3: Live SSE Event Stream -->
+            <div class="tab-pane" id="pane-events" role="tabpanel">
+                <div class="toolbar-inline sse-toolbar">
+                    <div class="sse-meta">
+                        <span class="badge badge-info" id="sseChannelBadge">GET /api/v1/events/stream</span>
+                        <span class="muted small">订阅数: <strong id="sseSubCount">0</strong></span>
+                    </div>
+                    <div class="sse-actions">
+                        <select id="eventTypeFilter" class="select-input select-sm" aria-label="过滤事件类型">
+                            <option value="ALL">全部事件类型</option>
+                            <option value="TASKS_DISPATCHED">TASKS_DISPATCHED</option>
+                            <option value="TASK_ASSIGNED">TASK_ASSIGNED</option>
+                            <option value="SUBMISSION_RECEIVED">SUBMISSION_RECEIVED</option>
+                            <option value="TRO_EVALUATED">TRO_EVALUATED</option>
+                            <option value="QUALITY_EVALUATED">QUALITY_EVALUATED</option>
+                            <option value="REWARDS_SETTLED">REWARDS_SETTLED</option>
+                            <option value="REWARD_ALLOCATED">REWARD_ALLOCATED</option>
+                            <option value="ALGORITHM_CHANGED">ALGORITHM_CHANGED</option>
+                            <option value="HYBRID_STEP">HYBRID_STEP</option>
+                            <option value="PRESET_LOADED">PRESET_LOADED</option>
+                            <option value="SENSOR_INGESTED">SENSOR_INGESTED</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnPauseEvents">暂停</button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="btnClearEvents">清空</button>
+                    </div>
+                </div>
+                <div class="event-stream-list" id="eventStreamList"></div>
+            </div>
+
+            <!-- TAB 4: 11-Algorithm Benchmark Lab -->
+            <div class="tab-pane" id="pane-benchmark" role="tabpanel">
+                <form id="benchmarkForm" class="form-card benchmark-form">
+                    <div class="bench-header-row">
+                        <h3>📊 11 算法可复现基准对比实验室</h3>
+                        <label class="mini-check highlight-check">
+                            <input type="checkbox" id="benchUseCanvas">
+                            <span>使用当前画布场景 (useCurrentCanvas)</span>
+                        </label>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="field">
+                            <label for="benchPreset">基准预设 Preset</label>
+                            <select id="benchPreset">
+                                <option value="CAMPUS_MCS">CAMPUS_MCS</option>
+                                <option value="MULTI_SKILL">MULTI_SKILL</option>
+                                <option value="DAG_WORKFLOW">DAG_WORKFLOW</option>
+                                <option value="ROBUST_STRESS">ROBUST_STRESS</option>
+                                <option value="CLUSTERED_HOTSPOTS">CLUSTERED_HOTSPOTS</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="benchSeed">随机种子 Seed</label>
+                            <input type="number" id="benchSeed" value="42" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="benchTimeSlots">时间片 TimeSlots</label>
+                            <input type="number" id="benchTimeSlots" value="1" min="1" max="10">
+                        </div>
+                    </div>
+
+                    <div class="bench-toggles-row">
+                        <label class="mini-check"><input type="checkbox" id="benchEnableReliability" checked><span>启用工人爽约模拟 (enableReliability)</span></label>
+                        <label class="mini-check"><input type="checkbox" id="benchEnableNoise"><span>启用观测噪声与 TRO 真值误差 (enableNoise)</span></label>
+                    </div>
+
+                    <div class="bench-algo-picker">
+                        <div class="bench-algo-head">
+                            <span class="control-label">参与对比算法</span>
+                            <div class="mini-btn-group">
+                                <button type="button" class="link-btn" id="btnBenchSelAll">全选</button>
+                                <button type="button" class="link-btn" id="btnBenchSelPapers">仅顶会论文</button>
+                                <button type="button" class="link-btn" id="btnBenchSelBaselines">仅基线</button>
+                                <button type="button" class="link-btn" id="btnBenchSelNone">清空</button>
+                            </div>
+                        </div>
+                        <div class="algo-chip-grid" id="benchAlgoChips"></div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary" id="btnRunBenchmark">
+                            <span>🚀</span><span>运行对比实验 (POST /api/v1/benchmark/run)</span>
+                        </button>
+                    </div>
+                </form>
+
+                <div id="benchmarkResultSection" class="benchmark-results hidden">
+                    <div class="bench-result-bar">
+                        <div>
+                            <strong id="benchScenarioTitle">实验结果</strong>
+                            <span class="muted small" id="benchMetaInfo"></span>
+                        </div>
+                        <div class="bench-export-btns">
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyMarkdown">📋 复制 Markdown</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadCsv">⬇ 下载 CSV</button>
+                        </div>
+                    </div>
+
+                    <div class="metric-switcher" id="benchMetricSwitcher">
+                        <button type="button" class="filter-pill active" data-metric="completionRate">完成率 (%)</button>
+                        <button type="button" class="filter-pill" data-metric="totalTravelDistance">总移动距离</button>
+                        <button type="button" class="filter-pill" data-metric="totalCost">总成本</button>
+                        <button type="button" class="filter-pill" data-metric="truthMae">真值误差 MAE</button>
+                        <button type="button" class="filter-pill" data-metric="runtimeMillis">耗时 (ms)</button>
+                    </div>
+
+                    <div class="svg-chart-box" id="benchSvgChart"></div>
+
+                    <div class="table-wrap">
+                        <table class="data-table" id="benchResultTable">
+                            <thead>
+                            <tr>
+                                <th>算法</th>
+                                <th>顶会/来源</th>
+                                <th>分配/完成</th>
+                                <th>完成率</th>
+                                <th>总距离</th>
+                                <th>总成本</th>
+                                <th>Gini</th>
+                                <th>Truth MAE</th>
+                                <th>耗时(ms)</th>
+                            </tr>
+                            </thead>
+                            <tbody id="benchTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 5: Web AI Agent -->
+            <div class="tab-pane" id="pane-agent" role="tabpanel">
+                <div class="agent-shell">
+                    <div class="agent-toolbar">
+                        <div class="quick-prompts" id="agentQuickPrompts">
+                            <button type="button" class="prompt-chip" data-prompt="推荐抗工人爽约的顶刊算法">推荐抗工人爽约的顶刊算法</button>
+                            <button type="button" class="prompt-chip" data-prompt="运行多算法基准对比">运行多算法基准对比</button>
+                            <button type="button" class="prompt-chip" data-prompt="总结当前系统状态">总结当前系统状态</button>
+                            <button type="button" class="prompt-chip" data-prompt="推荐支持隐私保护与真实性拍卖的论文算法">隐私拍卖算法推荐</button>
+                        </div>
+                        <div class="agent-options">
+                            <label class="mini-check">
+                                <input type="checkbox" id="chkResetMemo">
+                                <span>本次清空 MeCo 记忆</span>
+                            </label>
+                            <button type="button" class="link-btn" id="btnClearChat">清屏</button>
+                        </div>
+                    </div>
+
+                    <div class="chat-timeline" id="chatTimeline">
+                        <div class="chat-msg assistant">
+                            <div class="chat-bubble">
+                                <div class="chat-meta">
+                                    <strong>CrowdOS AI Agent</strong>
+                                    <span class="badge badge-info">MeCo Task Memory</span>
+                                </div>
+                                <p>你好！我是 CrowdOS 2.0 智能调度助手。你可以让我推荐西工大顶会/顶刊论文算法、运行多算法基准对比、或总结当前实景画布状态。重复类似问题将触发 MeCo 长期记忆加速命中。</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="agentChatForm" class="chat-input-bar">
+                        <input type="text" id="agentPromptInput" placeholder="输入自然语言指令，例如：推荐抗工人爽约的顶刊算法..." autocomplete="off" required>
+                        <button type="submit" class="btn btn-primary" id="btnAgentSend">发送</button>
+                    </form>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- Toast Notification Container -->
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+<script src="/js/console.js"></script>
+</body>
+</html>

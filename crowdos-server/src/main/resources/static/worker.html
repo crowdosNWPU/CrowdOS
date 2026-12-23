@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>CrowdOS 2.0 采集端 — 移动端群智感知工人终端</title>
+    <link rel="stylesheet" href="/css/worker.css">
+</head>
+<body>
+<div class="worker-shell">
+    <!-- Top Mobile Header -->
+    <header class="w-header">
+        <div class="w-brand">
+            <span class="w-logo" aria-hidden="true">📡</span>
+            <div>
+                <h1>CrowdOS 采集端</h1>
+                <p>实景群智感知工人终端 · Worker H5</p>
+            </div>
+        </div>
+        <div class="w-header-actions">
+            <span class="w-sse-pill" id="wSsePill" title="SSE 实时通道状态">
+                <i class="dot" id="wSseDot"></i><span id="wSseText">连接中</span>
+            </span>
+            <a class="icon-link" href="/" title="返回管理员控制台">🖥</a>
+            <button type="button" class="icon-link" id="wThemeToggle" title="切换深浅色主题">☀️</button>
+        </div>
+    </header>
+
+    <main class="w-main">
+        <!-- Section 1: Onboarding / Active Profile Card -->
+        <section class="w-card" id="onboardingCard">
+            <div class="w-card-head">
+                <h2>👤 上线接单 / 工人档案</h2>
+                <span class="badge badge-info" id="profileStateBadge">未上线</span>
+            </div>
+
+            <!-- Connected Summary Bar (visible when registered) -->
+            <div id="connectedProfileView" class="connected-profile hidden">
+                <div class="profile-identity">
+                    <div>
+                        <strong class="profile-name" id="profName">—</strong>
+                        <span class="mono muted small" id="profId"></span>
+                    </div>
+                    <div class="status-switch-group">
+                        <button type="button" class="status-pill active" id="btnStatusAvailable" data-status="AVAILABLE">接单中 AVAILABLE</button>
+                        <button type="button" class="status-pill" id="btnStatusBusy" data-status="BUSY">忙碌 BUSY</button>
+                    </div>
+                </div>
+                <div class="profile-meta-row">
+                    <span class="mono" id="profCoords">📍 (50.0, 50.0)</span>
+                    <span class="mono" id="profBid">💰 报价 ¥12.0</span>
+                    <span id="profSkillsWrap" class="chip-inline"></span>
+                </div>
+                <div class="profile-actions-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnToggleEditProfile">📍 调整位置 / 档案</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnSwitchAccount">🔄 切换身份</button>
+                </div>
+            </div>
+
+            <!-- Onboarding / Edit Form -->
+            <form id="workerProfileForm" class="w-form">
+                <div class="w-grid-2">
+                    <div class="field">
+                        <label for="wNickname">工人昵称 *</label>
+                        <input type="text" id="wNickname" required placeholder="例如：西工大同学-01">
+                    </div>
+                    <div class="field">
+                        <label for="wBidCost">期望报价 BidCost (¥)</label>
+                        <input type="number" id="wBidCost" step="0.5" min="0" value="12.0" required>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>个人技能标签 Skills (点击多选)</label>
+                    <div class="skill-picker" id="wSkillPicker">
+                        <button type="button" class="chip selected" data-skill="noise">noise</button>
+                        <button type="button" class="chip selected" data-skill="air">air</button>
+                        <button type="button" class="chip selected" data-skill="photo">photo</button>
+                        <button type="button" class="chip" data-skill="traffic">traffic</button>
+                        <button type="button" class="chip" data-skill="temperature">temperature</button>
+                        <button type="button" class="chip" data-skill="wifi">wifi</button>
+                        <button type="button" class="chip" data-skill="navigation">navigation</button>
+                        <button type="button" class="chip" data-skill="sensing">sensing</button>
+                        <button type="button" class="chip" data-skill="camera">camera</button>
+                        <button type="button" class="chip" data-skill="gps">gps</button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <div class="loc-header">
+                        <label>当前位置 (点击画布或读取浏览器定位)</label>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnGeoLocate">📍 读取浏览器定位</button>
+                    </div>
+                    <div class="mini-map-wrap">
+                        <canvas id="miniLocationCanvas" width="480" height="210" aria-label="0到100坐标选点画布"></canvas>
+                    </div>
+                    <div class="w-grid-2">
+                        <div class="field">
+                            <label for="wPosX">坐标 X (0-100)</label>
+                            <input type="number" id="wPosX" step="0.1" min="0" max="100" value="48.0" required>
+                        </div>
+                        <div class="field">
+                            <label for="wPosY">坐标 Y (0-100)</label>
+                            <input type="number" id="wPosY" step="0.1" min="0" max="100" value="50.0" required>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-btn-row">
+                    <button type="submit" class="btn btn-primary btn-block" id="btnSubmitProfile">🚀 上线接单 (POST /api/v1/participants)</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- Section 2: Assigned Tasks Inbox -->
+        <section class="w-card">
+            <div class="w-card-head">
+                <h2>📥 我的任务收件箱 <span class="count-pill" id="inboxCount">0</span></h2>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnRefreshInbox">↻ 刷新</button>
+            </div>
+            <div id="lastSubmissionBanner" class="ack-banner hidden"></div>
+            <div id="assignedTasksList" class="task-inbox-list">
+                <div class="empty-box">上线接单后，管理员在控制台点击「一键派单」，派发给你的感知任务会实时出现在这里。</div>
+            </div>
+        </section>
+
+        <!-- Section 3: Device Sensor Ingest Panel -->
+        <section class="w-card">
+            <div class="w-card-head">
+                <h2>🌡 设备传感器上报与聚合统计</h2>
+                <span class="muted small">SensorPipeline</span>
+            </div>
+            <form id="sensorIngestForm" class="w-form">
+                <div class="w-grid-2">
+                    <div class="field">
+                        <label for="sensorTypeSelect">传感器类型 sensorType</label>
+                        <select id="sensorTypeSelect">
+                            <option value="noise_db">noise_db (环境音量 dB)</option>
+                            <option value="pm25">pm25 (空气质量 μg/m³)</option>
+                            <option value="temperature">temperature (环境温度 °C)</option>
+                            <option value="light_lux">light_lux (光照强度 Lux)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="sensorValueInput">采集数值 value</label>
+                        <input type="number" id="sensorValueInput" step="0.1" value="56.4" required>
+                    </div>
+                </div>
+
+                <div class="sensor-btn-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnSimSensor">🎲 模拟读数</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnMicSensor">🎤 麦克风采样</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btnSendSensor">📤 上报数据</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnQuerySensorSummary">📊 查询统计</button>
+                </div>
+            </form>
+
+            <div id="sensorIngestResultBox" class="result-box hidden"></div>
+            <div id="sensorSummaryBox" class="summary-grid hidden"></div>
+        </section>
+
+        <!-- Section 4: My Credibility & Rewards -->
+        <section class="w-card">
+            <div class="w-card-head">
+                <h2>🏆 我的信誉与激励收益</h2>
+                <span class="badge badge-neutral" id="trustChainBadge">Trust Chain 待认证</span>
+            </div>
+
+            <div class="cred-metrics-grid">
+                <div class="cred-box">
+                    <span class="muted small">当前信誉分 Credibility</span>
+                    <strong class="mono big-num" id="myCredibilityNum">50 / 100</strong>
+                    <div class="progress-track">
+                        <div class="progress-fill" id="myCredibilityBar" style="width:50%"></div>
+                    </div>
+                </div>
+                <div class="cred-box">
+                    <span class="muted small">累计获得奖励 Total Rewards</span>
+                    <strong class="mono big-num accent" id="myRewardsNum">¥0.00</strong>
+                    <span class="muted small" id="mySubCountText">近期提交 0 条</span>
+                </div>
+            </div>
+
+            <div class="recent-subs-wrap">
+                <h3>近期提交记录 (Recent Submissions)</h3>
+                <div class="table-wrap">
+                    <table class="w-table">
+                        <thead>
+                        <tr>
+                            <th>任务 ID</th>
+                            <th>上报值 / 分类</th>
+                            <th>时间</th>
+                        </tr>
+                        </thead>
+                        <tbody id="recentSubsBody">
+                        <tr><td colspan="3" class="muted center">暂无提交记录</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div class="toast-container" id="wToastContainer" aria-live="polite"></div>
+
+<script src="/js/worker.js"></script>
+</body>
+</html>
