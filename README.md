@@ -24,14 +24,26 @@ If you use Maven or Gradle, add a dependency with following coordinates to your 
 </dependencies>
 ```
 
-### Build and Test from Source
+### Build, Test, and Run Live Server from Source
 
 Requires **JDK 8+** and **Maven 3.6+**:
 
 ```bash
 mvn clean test
 mvn clean package
+
+# Launch the runnable live crowdsensing platform (zero external DB / Node.js required)
+java -jar crowdos-server/target/crowdos-server-1.0.4.jar
+# Or via helper scripts / Docker:
+#   Windows: crowdos-server\bin\start-server.cmd
+#   Linux/macOS: ./crowdos-server/bin/start-server.sh
+#   Docker: docker compose up -d
 ```
+
+Once started (~2 seconds), open:
+- **Admin Control Dashboard**: `http://localhost:8080/` (4-step guided onboarding, 11-algorithm hot switching, 2D spatial canvas + optional NWPU Leaflet/OSM map, TRO truth discovery, 11-algo benchmark lab, Web AI assistant)
+- **Mobile / Browser Worker H5 Client**: `http://localhost:8080/worker` (real-time task inbox, numeric/categorical submission, Web Audio ambient dB sampler, credibility & reward tracker)
+- **OpenAPI 3.0.3 Spec**: `http://localhost:8080/api/v1/openapi.json`
 You can use the features provided by CrowdOS in any way you want, but if you want to develop a springboot application, 
 you only need the following few simple steps:
 1. You need a _CrowdKernelComponent.java_ like this one, which is used by the Spring Framework.
@@ -119,7 +131,7 @@ operating system, and JVM version you’re using.
 - If you need to paste code or include a stack trace, use Markdown. ``` escapes before and after your text.
 - If possible, try to create a test case or project that replicates the problem and attach it to the issue.
 ## Modules
-**Note: CrowdOS 2.0 provides the full multi-module platform covering `kernel`, `ALGO`, `DataService`, `SimulationSystem`, `crowdos-spring-boot-starter`, `crowdos-cli`, and `crowdos-plugin` (Java 8 + Maven 3.6+).**
+**Note: CrowdOS 2.0 provides the full 8-module platform covering `kernel`, `ALGO`, `DataService`, `SimulationSystem`, `crowdos-spring-boot-starter`, `crowdos-cli`, `crowdos-server`, and `crowdos-plugin` (Java 8 + Maven 3.6+).**
 ### FrameWork of the system
 ![FrameWork](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/FrameWork.png)  
 ### Kernel
@@ -242,6 +254,10 @@ Also provides `AlgorithmCatalog` and Spring Boot REST endpoints (`GET /api/v1/al
   - **Deterministic CLI**: `algo list --papers`, `sim generate`, `task assign`, `sim benchmark`, `data quality`, and `plugin scaffold`.
   - **Interactive Agent (`crowdos agent`)**: Supports offline deterministic intent planning or any OpenAI-compatible LLM with `TaskMemoStore` task memoization inspired by *MeCo* (*AAMAS 2026*).
   - **Stdio MCP Server (`crowdos mcp`)**: JSON-RPC 2.0 MCP server exposing 6 CrowdOS tools.
+- **`crowdos-server` (Runnable Live Crowdsensing System)**: Single-JAR embedded Spring Boot application (`crowdos-server/target/crowdos-server-1.0.4.jar`, with `crowdos-server/bin/start-server.{cmd,sh}`, `Dockerfile`, and `docker-compose.yml`):
+  - **Full Live Runtime & Restart Persistence**: REST (`/api/v1/*`) + SSE (`/api/v1/events/stream`) + OpenAPI 3.0.3 (`/api/v1/openapi.json`) over all 11 built-in & NWPU paper algorithms with atomic JSON state recovery across restarts.
+  - **Zero-Build Dual-Role Web UI**: Admin Control Dashboard (`/`) with 4-step guided onboarding, 2D spatial canvas + optional Leaflet/OSM campus map toggle, live TRO quality reports, 11-algo SVG benchmark lab, and Web AI assistant with MeCo memory; plus Mobile/Browser Worker H5 Client (`/worker`) with live SSE task inbox and Web Audio dB sampling.
+  - **Hybrid Virtual + Human Crowd Engine**: Load 5 seeded presets, inject virtual workers with configurable reliability/malicious ratios, and step simulated execution alongside real human browser workers.
 - **`crowdos-plugin`**: Standards-compliant Antigravity / AI Agent plugin bundle (`plugin.json`, `mcp_config.json`, `skills/crowdos/SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, and local install scripts). See [crowdos-plugin/README.md](crowdos-plugin/README.md).
 
 

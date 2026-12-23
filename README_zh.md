@@ -21,14 +21,26 @@ CrowdOS可在Maven中心获得。
 </dependencies>
 ```
 
-### 从源码构建与运行测试
+### 从源码构建、测试与一键启动实时平台
 
 需要 **JDK 8+** 与 **Maven 3.6+**：
 
 ```bash
 mvn clean test
 mvn clean package
+
+# 一条命令启动可运行的实时群智感知系统（无需安装 MySQL / Redis / Node.js）
+java -jar crowdos-server/target/crowdos-server-1.0.4.jar
+# 或使用快捷脚本 / Docker：
+#   Windows: crowdos-server\bin\start-server.cmd
+#   Linux/macOS: ./crowdos-server/bin/start-server.sh
+#   Docker: docker compose up -d
 ```
+
+启动后（约 2 秒）在浏览器访问：
+- **调度中心控制台大屏**：`http://localhost:8080/`（4 步新手引导、11 算法热切换与论文卡片、离线 2D 画布 / 可选西工大 OSM 真实地图、TRO 质检、11 算法对比实验室与 Web AI 助手）
+- **参与者 H5 采集端**：`http://localhost:8080/worker`（手机/浏览器上线接单、SSE 实时收单、数值/分类上报、麦克风环境音量 dB 采样与个人信誉收益追踪）
+- **OpenAPI 3.0.3 接口描述**：`http://localhost:8080/api/v1/openapi.json`
 你可以以任何方式使用CrowdOS提供的功能，但如果你想开发一个springboot应用程序。你只需要完成以下几个简单的步骤。
 1. 你需要一个像这样的 _CrowdKernelComponent.java_，它是由Spring框架使用的。
 ```java
@@ -112,7 +124,7 @@ CrowdOS使用GitHub的集成问题跟踪系统来记录bug和功能请求。
 - 如果你需要粘贴代码或包括堆栈跟踪，请使用Markdown。````在你的文本前后都要转义。
 - 如果可能的话，尝试创建一个测试案例或项目来复制这个问题，并将其附加到问题中。
 ## 模块
-**注：CrowdOS 2.0 已完整实现 `kernel`、`ALGO`、`DataService`、`SimulationSystem`、`crowdos-spring-boot-starter`、`crowdos-cli` 与 `crowdos-plugin` 七大核心组件（支持 Java 8 + Maven 3.6+）。**
+**注：CrowdOS 2.0 已完整实现 `kernel`、`ALGO`、`DataService`、`SimulationSystem`、`crowdos-spring-boot-starter`、`crowdos-cli`、`crowdos-server` 与 `crowdos-plugin` 八大核心组件（支持 Java 8 + Maven 3.6+）。**
 ### Kernel
 CrowdOS目标在于提升群智应用的构建效率，降低群智应用的使用门槛。目前CrowdOS使用CrowdOS Kernel和SpringBoot等Web框架快速开发基于群智感知功能的群智APP。一个使用CrowdOS Kernel开发的群智APP的框架图如下：  
 ![img1-1.png](https://github.com/crowdosNWPU/CrowdOS/blob/main/src/site/resources/images/img1-1.png)
@@ -199,6 +211,10 @@ algorithms包中提供了四种经典的任务分配算法，分别为T_Most、P
   - **确定性命令行**：支持 `algo list --papers`、`sim generate`、`task assign`、`sim benchmark`、`data quality` 与 `plugin scaffold`（一键生成外部 SPI 插件工程）；
   - **交互式智能体（`crowdos agent`）**：支持离线中英文意图规划或对接任意 OpenAI 兼容模型，并借鉴团队 **AAMAS 2026 *MeCo*** 论文思想内置 `TaskMemoStore` 相似任务记忆复用；
   - **Stdio MCP Server（`crowdos mcp`）**：暴露 6 个标准 JSON-RPC 2.0 MCP 工具供外部 AI 客户端调用。
+- **`crowdos-server`（开箱即用的实时群智感知系统）**：单 Fat JAR 内嵌 Spring Boot 服务端（`crowdos-server/target/crowdos-server-1.0.4.jar`，附 `crowdos-server/bin/start-server.{cmd,sh}`、`Dockerfile` 与 `docker-compose.yml`）：
+  - **全生命周期实时调度与重启恢复**：提供完整 `/api/v1/*` REST、`/api/v1/events/stream` SSE 实时推流与 `/api/v1/openapi.json`，兼容全部 11 种内置及顶刊算法，并以原子 JSON 文件持久化状态、重启自动恢复。
+  - **零构建双角色 Web 端**：内嵌调度中心控制台大屏（`/`，含 4 步交互引导与一键演示、2D 空间画布 + 可选西工大 OSM 真实地图、TRO 质检与信誉榜、11 算法 SVG 对比实验室、Web AI 助手）与手机/浏览器采集端（`/worker`，含 SSE 实时收单与麦克风 dB 采样）。
+  - **虚实混合人群引擎**：支持一键加载 5 套演示预设、注入带可靠度与恶意比例的虚拟工人并按步推进，与真实浏览器参与者同台协同运行。
 - **`crowdos-plugin`**：标准 Antigravity / AI Agent 插件包（含 `plugin.json`、`mcp_config.json`、`skills/crowdos/SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md` 与一键安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md)。
 
 

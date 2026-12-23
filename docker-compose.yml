@@ -1,0 +1,27 @@
+services:
+  crowdos-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: crowdos/crowdos-server:1.0.4
+    container_name: crowdos-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./crowdos-runtime-data:/app/data
+    environment:
+      SERVER_PORT: "8080"
+      CROWDOS_STORAGE_TYPE: "JSON"
+      CROWDOS_STORAGE_DIR: "/app/data"
+      CROWDOS_SERVER_MEMO_FILE: "/app/data/agent-memo.json"
+      CROWDOS_LLM_API_KEY: "${CROWDOS_LLM_API_KEY:-}"
+      CROWDOS_LLM_BASE_URL: "${CROWDOS_LLM_BASE_URL:-}"
+      CROWDOS_LLM_MODEL: "${CROWDOS_LLM_MODEL:-}"
+      JAVA_OPTS: "${JAVA_OPTS:-}"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/api/v1/system/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    restart: unless-stopped

@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CrowdOS 2.0 — 群智感知任务调度与真值发现演示平台</title>
+    <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+<div class="app-shell">
+    <!-- Compact Primary Top Bar -->
+    <header class="topbar">
+        <div class="topbar-row topbar-primary">
+            <div class="brand-group">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+                        <rect x="2" y="2" width="32" height="32" rx="9" fill="url(#crowdosGrad)"/>
+                        <circle cx="18" cy="18" r="9" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="3 2"/>
+                        <circle cx="18" cy="11" r="2.6" fill="#ffffff"/>
+                        <circle cx="11.5" cy="22.5" r="2.4" fill="#38bdf8"/>
+                        <circle cx="24.5" cy="22.5" r="2.4" fill="#fbbf24"/>
+                        <path d="M18 13.6L12.9 20.5M18 13.6L23.1 20.5M14 22.5H22" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+                        <defs>
+                            <linearGradient id="crowdosGrad" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+                                <stop stop-color="#2563eb"/>
+                                <stop offset="1" stop-color="#0ea5e9"/>
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <div class="brand-title-line">
+                        <h1>CrowdOS 2.0</h1>
+                        <span class="version-pill" id="sysVersionBadge">v1.0.4</span>
+                    </div>
+                    <p class="brand-subtitle">西北工业大学 · 群智感知任务调度与真值发现演示平台</p>
+                </div>
+            </div>
+
+            <div class="status-kpi-strip">
+                <div class="health-pill" id="healthStatusPill" title="服务连接与实时推送状态">
+                    <span class="pulse-dot connecting" id="ssePulseDot"></span>
+                    <span id="healthStatusText">连接中</span>
+                    <span class="pill-sep">·</span>
+                    <span id="sseStatusText">实时通道</span>
+                </div>
+
+                <div class="kpi-chip" title="待完成任务 / 总任务数">
+                    <span class="kpi-label">任务</span>
+                    <strong class="kpi-val" id="kpiActiveTasks">0 / 0</strong>
+                </div>
+                <div class="kpi-chip" title="在线参与者（真人 / 虚拟）">
+                    <span class="kpi-label">工人</span>
+                    <strong class="kpi-val" id="kpiWorkers">0 <small id="kpiWorkerSplit">(0人/0虚)</small></strong>
+                </div>
+                <div class="kpi-chip" title="当前使用的任务分配算法">
+                    <span class="kpi-label">算法</span>
+                    <strong class="kpi-val accent" id="kpiActiveAlgo">DefaultAlgo</strong>
+                </div>
+                <span class="hidden" id="kpiStorageMode">JSON</span>
+            </div>
+
+            <div class="header-links">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenHelp">
+                    <span>❓</span><span>新手指南</span>
+                </button>
+                <a class="btn btn-primary-soft btn-sm" href="/worker" target="_blank" rel="noopener" title="在新标签页扮演真人参与者接单上报">
+                    <span>📱</span><span>我来当工人</span>
+                </a>
+                <button type="button" class="btn btn-ghost btn-sm" id="themeToggleBtn" title="切换浅色/深色外观">
+                    <span id="themeIcon">☀️</span><span id="themeLabel">浅色</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Guided 4-Step Interactive Workflow Ribbon -->
+        <div class="guide-ribbon" id="guideRibbon">
+            <div class="stepper-grid">
+                <!-- Step 1: Prepare Scenario -->
+                <div class="step-card" id="stepCard1" data-step="1">
+                    <div class="step-card-head">
+                        <span class="step-num">1</span>
+                        <div class="step-head-text">
+                            <strong>准备场景</strong>
+                            <span class="step-desc">生成任务与参与者</span>
+                        </div>
+                    </div>
+                    <div class="step-card-body">
+                        <select id="presetSelect" class="select-input select-sm step-select" aria-label="选择演示场景">
+                            <option value="CAMPUS_MCS">校园噪声监测（推荐）</option>
+                            <option value="MULTI_SKILL">多技能协同采集</option>
+                            <option value="DAG_WORKFLOW">带前后依赖任务流</option>
+                            <option value="ROBUST_STRESS">抗爽约与造假压测</option>
+                            <option value="CLUSTERED_HOTSPOTS">热点区域聚集任务</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnLoadPreset">加载场景</button>
+                        <button type="button" class="btn btn-ghost btn-xs" id="btnSpawnVirtual" title="向当前地图额外添加 5 名虚拟工人">+5工人</button>
+                        <button type="button" class="btn btn-danger-outline btn-xs" id="btnReset" title="清空当前地图上的所有任务与工人">重置</button>
+                    </div>
+                </div>
+
+                <!-- Step 2: Pick Algorithm & Dispatch -->
+                <div class="step-card" id="stepCard2" data-step="2">
+                    <div class="step-card-head">
+                        <span class="step-num">2</span>
+                        <div class="step-head-text">
+                            <strong>智能派单</strong>
+                            <span class="step-desc">选算法把任务分给工人</span>
+                        </div>
+                        <div class="paper-ref-wrapper" id="paperRefBadge" tabindex="0">
+                            <span class="paper-pill baseline" id="paperVenuePill">内置基准</span>
+                            <span class="paper-category hidden" id="paperCategoryTag">Scheduling</span>
+                            <div class="paper-popover" id="paperPopover" role="tooltip">
+                                <div class="paper-pop-header">
+                                    <span class="paper-pop-badge" id="popVenueBadge">内置基准</span>
+                                    <span class="paper-pop-year" id="popYear"></span>
+                                </div>
+                                <h4 id="popTitle">内置调度基线算法</h4>
+                                <p class="paper-pop-authors" id="popAuthors"></p>
+                                <p class="paper-pop-summary" id="popSummary"></p>
+                                <div class="paper-pop-constraints" id="popConstraints"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="step-card-body">
+                        <select id="algoSelect" class="select-input select-sm step-select" aria-label="选择调度算法">
+                            <optgroup label="经典基线算法（入门对照）" id="algoGroupBuiltin"></optgroup>
+                            <optgroup label="西工大顶会/顶刊论文算法（推荐）" id="algoGroupPaper"></optgroup>
+                        </select>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnDispatch">
+                            <span>⚡</span><span>一键派单</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Step 3: Collect & Submit -->
+                <div class="step-card" id="stepCard3" data-step="3">
+                    <div class="step-card-head">
+                        <span class="step-num">3</span>
+                        <div class="step-head-text">
+                            <strong>采集上报</strong>
+                            <span class="step-desc">虚拟跑单或真人接单</span>
+                        </div>
+                    </div>
+                    <div class="step-card-body">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnStepOnce">
+                            <span>▶</span><span>模拟上报 1 轮</span>
+                        </button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="btnAutoStep" aria-pressed="false" title="每 2.5 秒自动推进一轮模拟">
+                            <span id="autoStepIcon">⏩</span><span id="autoStepLabel">连续跑</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Step 4: Quality & Rewards -->
+                <div class="step-card" id="stepCard4" data-step="4">
+                    <div class="step-card-head">
+                        <span class="step-num">4</span>
+                        <div class="step-head-text">
+                            <strong>真值质检与发奖</strong>
+                            <span class="step-desc">剔除造假 · 发放激励</span>
+                        </div>
+                    </div>
+                    <div class="step-card-body step4-body">
+                        <span class="step4-summary" id="guideTroSummary">等待数据上报</span>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnViewResults">查看榜单</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Narrative Coach Line -->
+            <div class="coach-bar" id="guideCoachBar">
+                <div class="coach-msg">
+                    <span class="coach-badge" id="coachStepBadge">当前建议</span>
+                    <span id="guideHintText">地图还是空的：先点下方「一键看完整效果」，3 秒看懂 CrowdOS 是如何派单、揪出造假并算真值的！</span>
+                </div>
+                <div class="coach-actions">
+                    <button type="button" class="btn btn-primary btn-xs" id="btnCoachNext">🚀 一键看完整效果</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace-grid">
+        <!-- Left Interactive Spatial View -->
+        <section class="panel spatial-panel" aria-label="校园任务与工人实时地图">
+            <div class="panel-header spatial-header">
+                <div class="view-mode-switch" role="tablist" aria-label="地图显示方式">
+                    <button type="button" class="mode-btn active" id="btnModeCanvas" data-mode="canvas">
+                        校园 2D 示意画布
+                    </button>
+                    <button type="button" class="mode-btn" id="btnModeMap" data-mode="map">
+                        西工大真实地图（在线）
+                    </button>
+                </div>
+
+                <div class="spatial-tools">
+                    <select id="campusSelect" class="select-input select-sm hidden" aria-label="西工大校区切换">
+                        <option value="changan">长安校区</option>
+                        <option value="youyi">友谊校区</option>
+                    </select>
+
+                    <div class="canvas-zoom-tools" id="canvasTools">
+                        <label class="mini-check" title="显示任务覆盖范围圆圈"><input type="checkbox" id="chkLayerRadius" checked><span>范围圈</span></label>
+                        <label class="mini-check" title="显示任务前后依赖箭头"><input type="checkbox" id="chkLayerDag" checked><span>依赖线</span></label>
+                        <label class="mini-check" title="显示算法分配连线"><input type="checkbox" id="chkLayerEdges" checked><span>派单线</span></label>
+                        <button type="button" class="icon-btn" id="btnZoomIn" title="放大">+</button>
+                        <button type="button" class="icon-btn" id="btnZoomOut" title="缩小">−</button>
+                        <button type="button" class="icon-btn" id="btnZoomReset" title="重置缩放">⤢</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="spatial-stage" id="spatialStage">
+                <canvas id="spatialCanvas" aria-label="CrowdOS 2D 空间坐标画布"></canvas>
+                <div id="leafletMap" class="leaflet-container-box hidden" aria-label="西工大真实地图"></div>
+
+                <!-- First-time Empty Canvas Onboarding Card (auto-hides once data exists) -->
+                <div class="empty-canvas-overlay" id="emptyCanvasOverlay">
+                    <div class="welcome-card">
+                        <div class="welcome-eyebrow">👋 第一次使用？30 秒看懂 CrowdOS</div>
+                        <h2>把校园监测任务，自动派给最合适的人</h2>
+                        <p class="welcome-lead">
+                            比如要测校园各处噪音或空气质量：平台用<strong>算法把任务派给附近具备技能的参与者</strong>，收集上报数据后，再用<strong>真值发现算法自动剔除恶意造假</strong>、算出真实结果并发放奖励。
+                        </p>
+                        <div class="welcome-flow-pills">
+                            <span>① 布置任务与工人</span>
+                            <span class="flow-arrow">→</span>
+                            <span>② 顶刊算法连线派单</span>
+                            <span class="flow-arrow">→</span>
+                            <span>③ 上报数据并剔除造假</span>
+                        </div>
+                        <div class="welcome-cta-row">
+                            <button type="button" class="btn btn-primary welcome-btn-main" id="btnOneClickTour">
+                                🚀 一键跑通完整演示（推荐新手）
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btnStepByStepStart">
+                                🧩 只加载场景，我自己一步步点
+                            </button>
+                        </div>
+                        <p class="welcome-footnote">提示：也可以随时点击右上角「📱 我来当工人」，亲自体验手机端接单上报。</p>
+                    </div>
+                </div>
+
+                <!-- Floating coordinate readout & pick hint -->
+                <div class="stage-hud-top">
+                    <span class="coord-badge" id="cursorCoordBadge">位置: (50.0, 50.0)</span>
+                    <span class="pick-hint-badge">💡 悬停图标看详情 · 点击空白处可发新任务</span>
+                </div>
+
+                <!-- Hover Tooltip -->
+                <div class="canvas-tooltip hidden" id="canvasTooltip"></div>
+            </div>
+
+            <div class="spatial-legend">
+                <span class="legend-item"><i class="swatch task-ready"></i>待派单任务</span>
+                <span class="legend-item"><i class="swatch task-progress"></i>采集中任务</span>
+                <span class="legend-item"><i class="swatch task-done"></i>已完成任务</span>
+                <span class="legend-item"><i class="swatch worker-human"></i>真人工人</span>
+                <span class="legend-item"><i class="swatch worker-virtual"></i>虚拟工人</span>
+                <span class="legend-item"><i class="swatch worker-malicious"></i>恶意造假节点</span>
+                <span class="legend-item"><i class="swatch edge-line"></i>算法派单连线</span>
+            </div>
+        </section>
+
+        <!-- Right 5-Tab Workspace -->
+        <section class="panel tabs-panel" aria-label="任务、工人、动态、算法对比与AI助手">
+            <nav class="tab-nav" role="tablist">
+                <button type="button" class="tab-btn active" data-tab="tasks" role="tab" aria-selected="true">
+                    任务与质检 <span class="tab-count" id="tabCountTasks">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="workers" role="tab" aria-selected="false">
+                    工人与榜单 <span class="tab-count" id="tabCountWorkers">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="benchmark" role="tab" aria-selected="false">
+                    11算法对比
+                </button>
+                <button type="button" class="tab-btn" data-tab="agent" role="tab" aria-selected="false">
+                    AI 助手
+                </button>
+                <button type="button" class="tab-btn" data-tab="events" role="tab" aria-selected="false">
+                    运行日志 <span class="tab-count" id="tabCountEvents">0</span>
+                </button>
+            </nav>
+
+            <!-- TAB 1: Tasks & TRO -->
+            <div class="tab-pane active" id="pane-tasks" role="tabpanel">
+                <details class="form-card" id="createTaskDetails">
+                    <summary class="form-card-summary">
+                        <span>➕ 手动发布一个新任务</span>
+                        <small class="muted">点击左侧空白地图可自动选位置</small>
+                    </summary>
+                    <form id="createTaskForm" class="compact-form">
+                        <div class="form-grid-2">
+                            <div class="field span-2">
+                                <label for="taskTitle">任务名称 *</label>
+                                <input type="text" id="taskTitle" required placeholder="例如：图书馆周边环境噪音测量">
+                            </div>
+                            <div class="field">
+                                <label for="taskX">位置 X (0-100)</label>
+                                <input type="number" id="taskX" step="0.1" min="0" max="100" value="50" required>
+                            </div>
+                            <div class="field">
+                                <label for="taskY">位置 Y (0-100)</label>
+                                <input type="number" id="taskY" step="0.1" min="0" max="100" value="52" required>
+                            </div>
+                            <div class="field">
+                                <label for="taskType">采集方式</label>
+                                <select id="taskType">
+                                    <option value="NUMERIC">数值测量（如噪音 dB / 温度）</option>
+                                    <option value="CATEGORICAL">分类选项（如拥堵 / 畅通）</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="taskRewardPool">总奖励池（元）</label>
+                                <input type="number" id="taskRewardPool" step="1" min="0" value="100">
+                            </div>
+                            <div class="field span-2">
+                                <label for="taskSkills">需要工人具备的技能（点选或留空不限）</label>
+                                <div class="skill-chips-row" id="taskSkillChips">
+                                    <button type="button" class="chip-toggle" data-skill="noise">noise 噪音</button>
+                                    <button type="button" class="chip-toggle" data-skill="air">air 空气</button>
+                                    <button type="button" class="chip-toggle" data-skill="photo">photo 拍照</button>
+                                    <button type="button" class="chip-toggle" data-skill="traffic">traffic 交通</button>
+                                    <button type="button" class="chip-toggle" data-skill="temperature">temperature 温度</button>
+                                    <button type="button" class="chip-toggle" data-skill="wifi">wifi 信号</button>
+                                    <button type="button" class="chip-toggle" data-skill="gps">gps 定位</button>
+                                </div>
+                                <input type="text" id="taskSkills" placeholder="可留空不限技能，或用逗号输入多个标签">
+                            </div>
+                        </div>
+
+                        <!-- Progressive Disclosure: Advanced Research Constraints -->
+                        <details class="advanced-subcard">
+                            <summary>▸ 高级科研参数（覆盖半径 / 最少上报数 / 可靠度 / 预算 / 真值 / 依赖）</summary>
+                            <div class="form-grid-2 advanced-grid">
+                                <div class="field">
+                                    <label for="taskRadius">覆盖半径</label>
+                                    <input type="number" id="taskRadius" step="1" min="1" max="100" value="25" required>
+                                </div>
+                                <div class="field">
+                                    <label for="taskMinSubs">触发质检的最少提交数</label>
+                                    <input type="number" id="taskMinSubs" step="1" min="1" max="50" value="3">
+                                </div>
+                                <div class="field">
+                                    <label for="taskMinRel">工人最低可靠度 (0~1)</label>
+                                    <input type="number" id="taskMinRel" step="0.05" min="0" max="1" placeholder="可选，如 0.75">
+                                </div>
+                                <div class="field">
+                                    <label for="taskMaxBudget">单任务预算上限</label>
+                                    <input type="number" id="taskMaxBudget" step="1" min="0" placeholder="可选，如 30">
+                                </div>
+                                <div class="field">
+                                    <label for="taskTrueValue">模拟参考真值</label>
+                                    <input type="number" id="taskTrueValue" step="0.1" placeholder="可选，如 55.0">
+                                </div>
+                                <div class="field">
+                                    <label for="taskDeps">前置依赖任务 ID</label>
+                                    <input type="text" id="taskDeps" placeholder="可选，逗号分隔如 T-1">
+                                </div>
+                            </div>
+                        </details>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-sm">发布任务</button>
+                        </div>
+                    </form>
+                </details>
+
+                <div class="toolbar-inline">
+                    <div class="filter-pills" id="taskFilterPills">
+                        <button type="button" class="filter-pill active" data-filter="ALL">全部</button>
+                        <button type="button" class="filter-pill" data-filter="READY">待派单</button>
+                        <button type="button" class="filter-pill" data-filter="IN_PROGRESS">采集中</button>
+                        <button type="button" class="filter-pill" data-filter="COMPLETED">已完成</button>
+                    </div>
+                    <input type="search" id="taskSearchInput" class="search-input" placeholder="搜索任务名称...">
+                </div>
+
+                <div class="card-list" id="taskListContainer"></div>
+            </div>
+
+            <!-- TAB 2: Workers & Credibility -->
+            <div class="tab-pane" id="pane-workers" role="tabpanel">
+                <details class="form-card" id="registerWorkerDetails">
+                    <summary class="form-card-summary">
+                        <span>➕ 手动添加一个参与者</span>
+                        <small class="muted">可添加真人、虚拟或故意造假的测试节点</small>
+                    </summary>
+                    <form id="registerWorkerForm" class="compact-form">
+                        <div class="form-grid-2">
+                            <div class="field">
+                                <label for="workerName">工人昵称 *</label>
+                                <input type="text" id="workerName" required placeholder="例如：长安观测员-A">
+                            </div>
+                            <div class="field">
+                                <label for="workerKind">身份类型</label>
+                                <select id="workerKind">
+                                    <option value="HUMAN">真人参与者</option>
+                                    <option value="VIRTUAL">虚拟模拟工人</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="workerX">位置 X</label>
+                                <input type="number" id="workerX" step="0.1" min="0" max="100" value="46" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerY">位置 Y</label>
+                                <input type="number" id="workerY" step="0.1" min="0" max="100" value="48" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerRel">履约可靠度 (0~1)</label>
+                                <input type="number" id="workerRel" step="0.01" min="0.05" max="1" value="0.92" required>
+                            </div>
+                            <div class="field">
+                                <label for="workerBid">期望报价（元）</label>
+                                <input type="number" id="workerBid" step="0.5" min="0" value="12.0" required>
+                            </div>
+                            <div class="field span-2">
+                                <label for="workerSkills">具备技能（逗号分隔）</label>
+                                <input type="text" id="workerSkills" value="noise, photo, gps" placeholder="noise, air, photo, wifi">
+                            </div>
+                            <div class="field span-2 checkbox-inline">
+                                <label><input type="checkbox" id="workerMalicious"> 设为恶意造假节点（模拟乱填数据，观察质检算法如何拦截）</label>
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-sm">添加到地图</button>
+                        </div>
+                    </form>
+                </details>
+
+                <div class="section-block">
+                    <div class="section-title-row">
+                        <h3>🏆 信誉与激励排行榜</h3>
+                        <span class="muted small">高质量提交涨信誉（≥60 获可信认证），造假扣分</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table" id="leaderboardTable">
+                            <thead>
+                            <tr>
+                                <th>名次</th>
+                                <th>参与者</th>
+                                <th>身份</th>
+                                <th>信誉分</th>
+                                <th>认证</th>
+                                <th>提交</th>
+                                <th>累计奖励</th>
+                            </tr>
+                            </thead>
+                            <tbody id="leaderboardBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="section-block">
+                    <div class="section-title-row">
+                        <h3>👥 地图上的全部参与者</h3>
+                        <div class="filter-pills" id="workerFilterPills">
+                            <button type="button" class="filter-pill active" data-filter="ALL">全部</button>
+                            <button type="button" class="filter-pill" data-filter="HUMAN">真人</button>
+                            <button type="button" class="filter-pill" data-filter="VIRTUAL">虚拟</button>
+                            <button type="button" class="filter-pill" data-filter="MALICIOUS">恶意节点</button>
+                        </div>
+                    </div>
+                    <div class="card-list" id="workerListContainer"></div>
+                </div>
+            </div>
+
+            <!-- TAB 3: 11-Algorithm Benchmark Lab -->
+            <div class="tab-pane" id="pane-benchmark" role="tabpanel">
+                <form id="benchmarkForm" class="form-card benchmark-form">
+                    <div class="bench-header-row">
+                        <div>
+                            <h3>📊 11 种调度算法一键横向对比</h3>
+                            <p class="muted small bench-sub">用完全相同的场景公平比拼完成率、移动距离、成本与真值误差，支持直接导出论文表格。</p>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="field">
+                            <label for="benchPreset">评测场景</label>
+                            <select id="benchPreset">
+                                <option value="CAMPUS_MCS">校园噪声监测</option>
+                                <option value="MULTI_SKILL">多技能协同</option>
+                                <option value="DAG_WORKFLOW">DAG 依赖任务流</option>
+                                <option value="ROBUST_STRESS">抗爽约鲁棒压测</option>
+                                <option value="CLUSTERED_HOTSPOTS">热点聚集场景</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="benchSeed">固定随机种子</label>
+                            <input type="number" id="benchSeed" value="42" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="benchTimeSlots">仿真轮数</label>
+                            <input type="number" id="benchTimeSlots" value="1" min="1" max="10">
+                        </div>
+                    </div>
+
+                    <div class="bench-toggles-row">
+                        <label class="mini-check"><input type="checkbox" id="benchUseCanvas"><span>用左侧当前地图场景评测</span></label>
+                        <label class="mini-check"><input type="checkbox" id="benchEnableReliability" checked><span>模拟工人中途爽约</span></label>
+                        <label class="mini-check"><input type="checkbox" id="benchEnableNoise"><span>加入噪声并评测真值误差</span></label>
+                    </div>
+
+                    <div class="bench-algo-picker">
+                        <div class="bench-algo-head">
+                            <span class="control-label">选择参评算法（★ 为西工大顶刊论文算法）</span>
+                            <div class="mini-btn-group">
+                                <button type="button" class="link-btn" id="btnBenchSelAll">全选</button>
+                                <button type="button" class="link-btn" id="btnBenchSelPapers">仅顶刊论文</button>
+                                <button type="button" class="link-btn" id="btnBenchSelBaselines">仅经典基线</button>
+                                <button type="button" class="link-btn" id="btnBenchSelNone">清空</button>
+                            </div>
+                        </div>
+                        <div class="algo-chip-grid" id="benchAlgoChips"></div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary" id="btnRunBenchmark">
+                            <span>🚀</span><span>开始多算法对比</span>
+                        </button>
+                    </div>
+                </form>
+
+                <div id="benchmarkResultSection" class="benchmark-results hidden">
+                    <div class="bench-result-bar">
+                        <div>
+                            <strong id="benchScenarioTitle">评测结果</strong>
+                            <span class="muted small" id="benchMetaInfo"></span>
+                        </div>
+                        <div class="bench-export-btns">
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyMarkdown">📋 复制 Markdown 表</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadCsv">⬇ 下载 CSV</button>
+                        </div>
+                    </div>
+
+                    <div class="metric-switcher" id="benchMetricSwitcher">
+                        <button type="button" class="filter-pill active" data-metric="completionRate">完成率 (%)</button>
+                        <button type="button" class="filter-pill" data-metric="totalTravelDistance">总移动距离</button>
+                        <button type="button" class="filter-pill" data-metric="totalCost">总成本</button>
+                        <button type="button" class="filter-pill" data-metric="truthMae">真值误差 MAE</button>
+                        <button type="button" class="filter-pill" data-metric="runtimeMillis">耗时 (ms)</button>
+                    </div>
+
+                    <div class="svg-chart-box" id="benchSvgChart"></div>
+
+                    <div class="table-wrap">
+                        <table class="data-table" id="benchResultTable">
+                            <thead>
+                            <tr>
+                                <th>算法</th>
+                                <th>来源</th>
+                                <th>分配/完成</th>
+                                <th>完成率</th>
+                                <th>总距离</th>
+                                <th>总成本</th>
+                                <th>均衡度</th>
+                                <th>真值误差</th>
+                                <th>耗时(ms)</th>
+                            </tr>
+                            </thead>
+                            <tbody id="benchTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 4: Web AI Agent -->
+            <div class="tab-pane" id="pane-agent" role="tabpanel">
+                <div class="agent-shell">
+                    <div class="agent-toolbar">
+                        <div class="quick-prompts" id="agentQuickPrompts">
+                            <button type="button" class="prompt-chip" data-prompt="推荐抗工人爽约的顶刊算法">💡 推荐抗爽约算法</button>
+                            <button type="button" class="prompt-chip" data-prompt="运行多算法基准对比">📊 跑一次多算法对比</button>
+                            <button type="button" class="prompt-chip" data-prompt="总结当前系统状态">📋 总结当前地图状态</button>
+                            <button type="button" class="prompt-chip" data-prompt="推荐支持隐私保护与真实性拍卖的论文算法">🔐 隐私拍卖算法推荐</button>
+                        </div>
+                        <div class="agent-options">
+                            <label class="mini-check">
+                                <input type="checkbox" id="chkResetMemo">
+                                <span>本次清空记忆重新思考</span>
+                            </label>
+                            <button type="button" class="link-btn" id="btnClearChat">清屏</button>
+                        </div>
+                    </div>
+
+                    <div class="chat-timeline" id="chatTimeline">
+                        <div class="chat-msg assistant">
+                            <div class="chat-bubble">
+                                <div class="chat-meta">
+                                    <strong>CrowdOS AI 助手</strong>
+                                    <span class="badge badge-info">支持 MeCo 历史记忆</span>
+                                </div>
+                                <p>你好！不清楚该选哪个调度算法？直接用中文问我，比如点击上方快捷问题。我可以为你推荐最合适的西工大顶刊算法并一键切换，还能帮你跑多算法评测。</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="agentChatForm" class="chat-input-bar">
+                        <input type="text" id="agentPromptInput" placeholder="试试问我：工人经常爽约应该用哪个算法？" autocomplete="off" required>
+                        <button type="submit" class="btn btn-primary" id="btnAgentSend">发送</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- TAB 5: Live Runtime Event Log -->
+            <div class="tab-pane" id="pane-events" role="tabpanel">
+                <div class="toolbar-inline sse-toolbar">
+                    <div class="sse-meta">
+                        <span class="badge badge-info" id="sseChannelBadge">实时状态流</span>
+                        <span class="muted small">在线端数: <strong id="sseSubCount">0</strong></span>
+                    </div>
+                    <div class="sse-actions">
+                        <select id="eventTypeFilter" class="select-input select-sm" aria-label="过滤动态类型">
+                            <option value="ALL">全部动态</option>
+                            <option value="TASKS_DISPATCHED">任务派单</option>
+                            <option value="SUBMISSION_RECEIVED">收到上报</option>
+                            <option value="TRO_EVALUATED">真值质检</option>
+                            <option value="REWARDS_SETTLED">奖励结算</option>
+                            <option value="ALGORITHM_CHANGED">切换算法</option>
+                            <option value="HYBRID_STEP">模拟步进</option>
+                            <option value="PRESET_LOADED">加载场景</option>
+                            <option value="SENSOR_INGESTED">传感器数据</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnPauseEvents">暂停</button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="btnClearEvents">清空</button>
+                    </div>
+                </div>
+                <div class="event-stream-list" id="eventStreamList"></div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- Beginner Quick Help Modal -->
+<div class="modal-backdrop hidden" id="helpModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h2 id="helpModalTitle">📘 1 分钟看懂 CrowdOS 2.0</h2>
+                <p class="muted small">西北工业大学群智感知系统实景演示指南</p>
+            </div>
+            <button type="button" class="icon-btn" id="btnCloseHelp" aria-label="关闭引导">✕</button>
+        </div>
+
+        <div class="modal-body">
+            <div class="help-section">
+                <h3>1. 这个系统在做什么？</h3>
+                <p>CrowdOS 解决的是<strong>“怎么组织一群携带手机的人，高效、可信地完成城市/校园数据采集”</strong>的问题，核心分为 4 步：<strong>准备任务与工人 → 算法自动派单 → 人群采集上报 → 剔除造假算真值并发奖</strong>。</p>
+            </div>
+
+            <div class="help-section">
+                <h3>2. 左侧地图上的图标代表什么？</h3>
+                <div class="help-legend-grid">
+                    <div><span class="help-icon blue">T</span> <strong>圆点 + 虚线圈</strong>：待采集任务及其覆盖区域（蓝色=待派单，橙色=采集中，绿色=已完成）</div>
+                    <div><span class="help-icon gold">★</span> <strong>金色星星</strong>：从「我来当工人」页面加入的真人参与者</div>
+                    <div><span class="help-icon green">●</span> <strong>绿/蓝小点</strong>：系统生成的虚拟工人，颜色越绿表示履约越可靠</div>
+                    <div><span class="help-icon red">!</span> <strong>红色感叹号</strong>：模拟故意胡乱上报的恶意节点，用来演示质检拦截</div>
+                </div>
+            </div>
+
+            <div class="help-section">
+                <h3>3. 四种推荐玩法</h3>
+                <ol class="help-steps-list">
+                    <li><strong>新手 3 秒体验</strong>：按顶部「① 加载场景 → ② 一键派单 → ③ 模拟上报 1 轮 → ④ 查看榜单」顺序点一遍即可看到完整闭环。</li>
+                    <li><strong>亲自当工人接单</strong>：点右上角「📱 我来当工人」打开采集端，填个昵称上线；再回到大屏点「一键派单」，去采集端提交数据（支持麦克风测噪音 dB）。</li>
+                    <li><strong>体验西工大顶刊算法</strong>：在顶部第 ② 步切换不同论文算法（如抗爽约 <code>RobustTA</code>、隐私拍卖 <code>PrivacyTruthfulAuction</code>），悬停旁边标签可看论文出处。</li>
+                    <li><strong>科研实验对比</strong>：切到右侧「11算法对比」页签，一键横评全部算法并复制 Markdown 表格或导出 CSV。</li>
+                </ol>
+            </div>
+
+            <div class="help-dev-footer">
+                <span class="muted small">开发者调试资源：</span>
+                <a class="link-btn" href="/api/v1/openapi.json" target="_blank" rel="noopener">查看 OpenAPI 3.0.3 接口文档 ↗</a>
+            </div>
+        </div>
+
+        <div class="modal-foot">
+            <button type="button" class="btn btn-primary" id="btnHelpRunDemo">🚀 立即一键跑通演示</button>
+            <button type="button" class="btn btn-secondary" id="btnHelpGotIt">我知道了</button>
+        </div>
+    </div>
+</div>
+
+<!-- Toast Notification Container -->
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+<script src="/js/console.js"></script>
+</body>
+</html>
