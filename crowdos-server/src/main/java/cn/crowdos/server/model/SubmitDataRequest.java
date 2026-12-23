@@ -28,6 +28,7 @@ public class SubmitDataRequest {
     private String payload;
     private Boolean autoEvaluate = Boolean.TRUE;
     private String evaluationMethod = "truth-discovery";
+    private String mediaId;
 
     public SubmitDataRequest() {
     }
@@ -78,5 +79,13 @@ public class SubmitDataRequest {
 
     public void setEvaluationMethod(String evaluationMethod) {
         this.evaluationMethod = evaluationMethod;
+    }
+
+    public String getMediaId() {
+        return mediaId;
+    }
+
+    public void setMediaId(String mediaId) {
+        this.mediaId = mediaId;
     }
 }

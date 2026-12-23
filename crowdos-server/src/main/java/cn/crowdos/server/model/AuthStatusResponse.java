@@ -1,0 +1,76 @@
+/*
+ * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package cn.crowdos.server.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+/**
+ * Response DTO returned by {@code GET /api/v1/auth/status} indicating whether field passcode
+ * protection is active and whether the current request is authenticated.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class AuthStatusResponse {
+
+    private boolean enabled;
+    private boolean authenticated;
+    private String headerName = "X-CrowdOS-Passcode";
+    private String queryParamName = "passcode";
+
+    public AuthStatusResponse() {
+    }
+
+    public AuthStatusResponse(
+            boolean enabled,
+            boolean authenticated,
+            String headerName,
+            String queryParamName) {
+        this.enabled = enabled;
+        this.authenticated = authenticated;
+        this.headerName = headerName;
+        this.queryParamName = queryParamName;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public boolean isAuthenticated() {
+        return authenticated;
+    }
+
+    public void setAuthenticated(boolean authenticated) {
+        this.authenticated = authenticated;
+    }
+
+    public String getHeaderName() {
+        return headerName;
+    }
+
+    public void setHeaderName(String headerName) {
+        this.headerName = headerName;
+    }
+
+    public String getQueryParamName() {
+        return queryParamName;
+    }
+
+    public void setQueryParamName(String queryParamName) {
+        this.queryParamName = queryParamName;
+    }
+}

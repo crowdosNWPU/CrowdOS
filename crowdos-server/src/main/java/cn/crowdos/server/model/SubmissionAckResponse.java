@@ -27,6 +27,7 @@ public class SubmissionAckResponse {
     private int taskSubmissionCount;
     private boolean autoEvaluated;
     private EvaluateTaskResponse evaluation;
+    private MediaItemView media;
 
     public SubmissionAckResponse() {
     }
@@ -61,5 +62,13 @@ public class SubmissionAckResponse {
 
     public void setEvaluation(EvaluateTaskResponse evaluation) {
         this.evaluation = evaluation;
+    }
+
+    public MediaItemView getMedia() {
+        return media;
+    }
+
+    public void setMedia(MediaItemView media) {
+        this.media = media;
     }
 }
