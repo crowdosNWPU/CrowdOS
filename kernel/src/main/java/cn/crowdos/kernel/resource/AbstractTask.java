@@ -20,20 +20,25 @@ import cn.crowdos.kernel.constraint.Condition;
 import cn.crowdos.kernel.constraint.Constraint;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 public abstract class AbstractTask implements Task{
 
     protected final long taskId;
-    private static long taskCounter = 1;
+    private static final AtomicLong taskCounter = new AtomicLong(1);
     protected final List<Constraint> constraints;
     protected final TaskDistributionType taskDistributionType;
     protected TaskStatus status;
     protected InterruptManager interruptManager;
 
     protected AbstractTask(List<Constraint> constraints, TaskDistributionType taskDistributionType) {
-        this.taskId = taskCounter++;
+        this.taskId = taskCounter.getAndIncrement();
         this.constraints = constraints;
         this.taskDistributionType = taskDistributionType;
+    }
+
+    public void setInterruptManager(InterruptManager interruptManager) {
+        this.interruptManager = interruptManager;
     }
 
 
@@ -66,11 +71,19 @@ public abstract class AbstractTask implements Task{
 
     @Override
     public boolean canAssignTo(Participant participant) {
+        if (participant == null) {
+            return false;
+        }
+        if (constraints == null) {
+            return true;
+        }
         for (Constraint constraint : constraints) {
             Class<? extends Condition> conditionClass = constraint.getConditionClass();
-            if(participant.hasAbility(conditionClass)){
-                if (!constraint.satisfy(participant.getAbility(conditionClass)))
-                    return false;
+            if (!participant.hasAbility(conditionClass)) {
+                return false;
+            }
+            if (!constraint.satisfy(participant.getAbility(conditionClass))) {
+                return false;
             }
         }
         return true;
@@ -90,7 +103,7 @@ public abstract class AbstractTask implements Task{
     public void execute() {
         while (!isCompleted()){
             // Check if the task was interrupted
-            if (interruptManager.isInterrupted(String.valueOf(taskId))) {
+            if (interruptManager != null && interruptManager.isInterrupted(String.valueOf(taskId))) {
                 System.out.println("Task " + taskId + " is interrupted.");
                 // Handling interrupt logic
                 handleInterrupt();

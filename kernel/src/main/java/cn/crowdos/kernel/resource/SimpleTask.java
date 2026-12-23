@@ -39,13 +39,15 @@ public class SimpleTask extends AbstractTask{
 
             @Override
             public List<Task> scaleDecompose(int scale) throws DecomposeException {
+                if (constraints == null || constraints.isEmpty()) {
+                    return trivialDecompose();
+                }
                 List<Task> subTasks = new LinkedList<>();
-                List<Decomposer<Constraint>> decomposers = new ArrayList<Decomposer<Constraint>>(constraints.size()){{
-                    for (Constraint constraint : constraints) {
-                        add(constraint.decomposer());
-                    }
-                }};
-                subTaskHelper(subTasks, decomposers, null, 0, scale);
+                List<Decomposer<Constraint>> decomposers = new ArrayList<>(constraints.size());
+                for (Constraint constraint : constraints) {
+                    decomposers.add(constraint.decomposer());
+                }
+                subTaskHelper(subTasks, decomposers, new ArrayList<>(decomposers.size()), 0, scale);
                 return subTasks;
             }
 
@@ -56,17 +58,15 @@ public class SimpleTask extends AbstractTask{
                     int pos,
                     int scale
             ) throws DecomposeException {
-                if (pos == 0){
-                    newConstraints = new ArrayList<>(decomposers.size());
-                }
-                if (pos == decomposers.size()){
-                    subTasks.add(new SimpleTask(newConstraints, taskDistributionType));
+                if (pos == decomposers.size()) {
+                    subTasks.add(new SimpleTask(new ArrayList<>(newConstraints), taskDistributionType));
                     return;
                 }
                 Decomposer<Constraint> current = decomposers.get(pos);
                 for (Constraint constraint : current.decompose(scale)) {
                     newConstraints.add(constraint);
-                    subTaskHelper(subTasks, decomposers, newConstraints, pos+1, scale);
+                    subTaskHelper(subTasks, decomposers, newConstraints, pos + 1, scale);
+                    newConstraints.remove(newConstraints.size() - 1);
                 }
             }
 

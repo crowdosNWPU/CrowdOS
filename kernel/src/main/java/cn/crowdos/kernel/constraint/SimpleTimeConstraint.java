@@ -132,14 +132,19 @@ public class SimpleTimeConstraint implements Constraint{
 
             @Override
             public List<Constraint> scaleDecompose(int scale) throws DecomposeException {
-                if (scale < 0) throw new DecomposeException("invalid decompose scale");
+                if (scale <= 0) throw new DecomposeException("invalid decompose scale");
 
                 if (scale == 1) return trivialDecompose();
-                long tLen = (long) Math.ceil(1.0*(dateRange[1].getTime() - dateRange[0].getTime()) / scale);
+                long startMs = dateRange[0].getTime();
+                long endMs = dateRange[1].getTime();
+                long tLen = (long) Math.ceil(1.0 * (endMs - startMs) / scale);
                 List<Constraint> subConstraints = new ArrayList<>(scale);
-                for (int i = 0; i < scale-1; i++) {
-                    long st = dateRange[0].getTime() + i * tLen;
-                    long et = Math.min(dateRange[0].getTime() + (i+1)*tLen, dateRange[1].getTime());
+                for (int i = 0; i < scale; i++) {
+                    long st = startMs + i * tLen;
+                    if (st >= endMs) {
+                        break;
+                    }
+                    long et = (i == scale - 1) ? endMs : Math.min(startMs + (i + 1) * tLen, endMs);
                     try {
                         subConstraints.add(new SimpleTimeConstraint(new Date(st), new Date(et)));
                     } catch (InvalidConstraintException e) {

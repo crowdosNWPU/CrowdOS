@@ -55,6 +55,9 @@ public interface CredibilityBasedIncentive extends Resource<CredibilityBasedInce
     void allocateRewards(double rewards, Task task, Participant firstParticipant, List<Participant> participants);
 
     // 信任链
+    default void addTrustedParticipant(Participant participant) {
+        // Default no-op for backward compatibility with existing implementations
+    }
     void removeTrustedParticipant(Participant participant);
     boolean isTrustedParticipant(Participant participant);
     List<Participant> getTrustedParticipants();
