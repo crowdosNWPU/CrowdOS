@@ -16,9 +16,12 @@ package cn.crowdos.server.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Response DTO returned by the embedded CrowdOS AI assistant, including algorithm
- * recommendation, MeCo memoization telemetry, and optional live tool execution output.
+ * recommendation, MeCo memoization telemetry, multi-step live tool trace, and optional action output.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AgentChatResponse {
@@ -29,6 +32,10 @@ public class AgentChatResponse {
     private int memoHits;
     private String toolUsed;
     private Object actionResult;
+    private List<AgentToolStep> toolSteps = new ArrayList<>();
+    private boolean stateChanged;
+    private boolean usedLlm;
+    private String mode = "OFFLINE_SINGLE";
 
     public AgentChatResponse() {
     }
@@ -79,5 +86,39 @@ public class AgentChatResponse {
 
     public void setActionResult(Object actionResult) {
         this.actionResult = actionResult;
+    }
+
+    public List<AgentToolStep> getToolSteps() {
+        return toolSteps;
+    }
+
+    public void setToolSteps(List<AgentToolStep> toolSteps) {
+        this.toolSteps = toolSteps == null
+                ? new ArrayList<AgentToolStep>()
+                : new ArrayList<>(toolSteps);
+    }
+
+    public boolean isStateChanged() {
+        return stateChanged;
+    }
+
+    public void setStateChanged(boolean stateChanged) {
+        this.stateChanged = stateChanged;
+    }
+
+    public boolean isUsedLlm() {
+        return usedLlm;
+    }
+
+    public void setUsedLlm(boolean usedLlm) {
+        this.usedLlm = usedLlm;
+    }
+
+    public String getMode() {
+        return mode;
+    }
+
+    public void setMode(String mode) {
+        this.mode = mode;
     }
 }
