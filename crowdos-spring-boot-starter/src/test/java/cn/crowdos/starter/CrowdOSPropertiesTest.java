@@ -1,0 +1,150 @@
+/*
+ * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * imitations under the License.
+ */
+package cn.crowdos.starter;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.core.io.support.SpringFactoriesLoader;
+
+import java.io.InputStream;
+import java.nio.file.Paths;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CrowdOSPropertiesTest {
+
+    @Test
+    void defaultValuesAreValidAndMatchSpecification() {
+        CrowdOSProperties properties = new CrowdOSProperties();
+
+        assertEquals("DefaultAlgo", properties.getDefaultAlgorithm());
+        assertTrue(properties.isAutoInitializeKernel());
+        assertEquals(CrowdOSProperties.StorageType.MEMORY, properties.getStorageType());
+        assertEquals("crowdos-data", properties.getStorageDir());
+        assertEquals(0.7, properties.getGoodQualityThreshold(), 1e-9);
+        assertEquals(0.4, properties.getBadQualityThreshold(), 1e-9);
+        assertFalse(properties.isEnableEventLogging());
+
+        assertTrue(properties.hasDefaultAlgorithm());
+        assertEquals("DefaultAlgo", properties.getTrimmedDefaultAlgorithm());
+        assertFalse(properties.isJsonStorage());
+        assertEquals(Paths.get("crowdos-data"), properties.resolveStoragePath());
+        assertDoesNotThrow(properties::validate);
+    }
+
+    @Test
+    void helperMethodsHandleBlankAlgorithmAndJsonStorage() {
+        CrowdOSProperties properties = new CrowdOSProperties();
+        properties.setDefaultAlgorithm("  STCorrelatedMTA  ");
+        properties.setStorageType(CrowdOSProperties.StorageType.JSON);
+        properties.setStorageDir("  /tmp/crowdos-store  ");
+        properties.setGoodQualityThreshold(1.0);
+        properties.setBadQualityThreshold(0.0);
+
+        assertTrue(properties.hasDefaultAlgorithm());
+        assertEquals("STCorrelatedMTA", properties.getTrimmedDefaultAlgorithm());
+        assertTrue(properties.isJsonStorage());
+        assertEquals(Paths.get("/tmp/crowdos-store"), properties.resolveStoragePath());
+        assertDoesNotThrow(properties::validate);
+
+        properties.setDefaultAlgorithm("   ");
+        assertFalse(properties.hasDefaultAlgorithm());
+        assertEquals("", properties.getTrimmedDefaultAlgorithm());
+
+        properties.setDefaultAlgorithm(null);
+        assertFalse(properties.hasDefaultAlgorithm());
+        assertEquals("", properties.getTrimmedDefaultAlgorithm());
+    }
+
+    @Test
+    void validateRejectsInvalidStorageAndThresholdCombinations() {
+        CrowdOSProperties nullStorage = new CrowdOSProperties();
+        nullStorage.setStorageType(null);
+        assertThrows(IllegalArgumentException.class, nullStorage::validate);
+
+        CrowdOSProperties blankJsonDir = new CrowdOSProperties();
+        blankJsonDir.setStorageType(CrowdOSProperties.StorageType.JSON);
+        blankJsonDir.setStorageDir("   ");
+        assertThrows(IllegalArgumentException.class, blankJsonDir::validate);
+        assertThrows(IllegalArgumentException.class, blankJsonDir::resolveStoragePath);
+
+        CrowdOSProperties invertedThresholds = new CrowdOSProperties();
+        invertedThresholds.setBadQualityThreshold(0.8);
+        invertedThresholds.setGoodQualityThreshold(0.5);
+        assertThrows(IllegalArgumentException.class, invertedThresholds::validate);
+
+        CrowdOSProperties negativeBadThreshold = new CrowdOSProperties();
+        negativeBadThreshold.setBadQualityThreshold(-0.1);
+        assertThrows(IllegalArgumentException.class, negativeBadThreshold::validate);
+
+        CrowdOSProperties aboveOneGoodThreshold = new CrowdOSProperties();
+        aboveOneGoodThreshold.setGoodQualityThreshold(1.1);
+        assertThrows(IllegalArgumentException.class, aboveOneGoodThreshold::validate);
+
+        CrowdOSProperties nanThreshold = new CrowdOSProperties();
+        nanThreshold.setGoodQualityThreshold(Double.NaN);
+        assertThrows(IllegalArgumentException.class, nanThreshold::validate);
+    }
+
+    @Test
+    void springFactoriesRegistersCrowdOSAutoConfiguration() {
+        List<String> autoConfigs = SpringFactoriesLoader.loadFactoryNames(
+                EnableAutoConfiguration.class,
+                CrowdOSAutoConfiguration.class.getClassLoader()
+        );
+        assertTrue(
+                autoConfigs.contains(CrowdOSAutoConfiguration.class.getName()),
+                "META-INF/spring.factories must register CrowdOSAutoConfiguration"
+        );
+    }
+
+    @Test
+    void springConfigurationMetadataDocumentsAllCrowdOSProperties() throws Exception {
+        ClassLoader cl = CrowdOSProperties.class.getClassLoader();
+        try (InputStream is = cl.getResourceAsStream("META-INF/spring-configuration-metadata.json")) {
+            assertNotNull(is, "META-INF/spring-configuration-metadata.json must exist on classpath");
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(is);
+
+            assertTrue(root.has("groups"));
+            assertTrue(root.has("properties"));
+            assertTrue(root.has("hints"));
+
+            Set<String> propertyNames = new HashSet<>();
+            for (JsonNode prop : root.get("properties")) {
+                propertyNames.add(prop.get("name").asText());
+            }
+
+            assertTrue(propertyNames.contains("crowdos.default-algorithm"));
+            assertTrue(propertyNames.contains("crowdos.auto-initialize-kernel"));
+            assertTrue(propertyNames.contains("crowdos.storage-type"));
+            assertTrue(propertyNames.contains("crowdos.storage-dir"));
+            assertTrue(propertyNames.contains("crowdos.good-quality-threshold"));
+            assertTrue(propertyNames.contains("crowdos.bad-quality-threshold"));
+            assertTrue(propertyNames.contains("crowdos.enable-event-logging"));
+            assertEquals(7, propertyNames.size());
+        }
+    }
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <title>CrowdOS</title>
+  <defs>
+    <linearGradient id="crowdos-hub-grad" x1="42" y1="42" x2="86" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="crowdos-ring-grad" x1="24" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer sensing mesh ring (centered at 64,64; radius 40; ~11% empty margin around artwork) -->
+  <circle cx="64" cy="64" r="40" stroke="url(#crowdos-ring-grad)" stroke-width="2.5" stroke-dasharray="6 5" opacity="0.9"/>
+
+  <!-- Radial sensing links from crowd nodes to central kernel hub -->
+  <g stroke="#0EA5E9" stroke-width="2.75" stroke-linecap="round" opacity="0.85">
+    <line x1="64" y1="24" x2="64" y2="45"/>
+    <line x1="98.64" y1="44" x2="80.45" y2="54.5"/>
+    <line x1="98.64" y1="84" x2="80.45" y2="73.5"/>
+    <line x1="64" y1="104" x2="64" y2="83"/>
+    <line x1="29.36" y1="84" x2="47.55" y2="73.5"/>
+    <line x1="29.36" y1="44" x2="47.55" y2="54.5"/>
+  </g>
+
+  <!-- Central CrowdOS kernel hub -->
+  <circle cx="64" cy="64" r="20" fill="url(#crowdos-hub-grad)" stroke="#FFFFFF" stroke-width="2.5"/>
+  <!-- Stylized C-arc + signal core inside hub -->
+  <path d="M 72.5 56.5 A 10.5 10.5 0 1 0 72.5 71.5" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="71.5" cy="64" r="2.6" fill="#FDE047"/>
+
+  <!-- Six crowd-sensing participant nodes (high contrast on both light and dark themes) -->
+  <g stroke="#FFFFFF" stroke-width="2.2">
+    <circle cx="64" cy="24" r="8" fill="#2563EB"/>
+    <circle cx="98.64" cy="44" r="8" fill="#0891B2"/>
+    <circle cx="98.64" cy="84" r="8" fill="#0D9488"/>
+    <circle cx="64" cy="104" r="8" fill="#2563EB"/>
+    <circle cx="29.36" cy="84" r="8" fill="#0891B2"/>
+    <circle cx="29.36" cy="44" r="8" fill="#F59E0B"/>
+  </g>
+
+  <!-- Crisp inner sensor dots -->
+  <g fill="#FFFFFF">
+    <circle cx="64" cy="24" r="2.6"/>
+    <circle cx="98.64" cy="44" r="2.6"/>
+    <circle cx="98.64" cy="84" r="2.6"/>
+    <circle cx="64" cy="104" r="2.6"/>
+    <circle cx="29.36" cy="84" r="2.6"/>
+    <circle cx="29.36" cy="44" r="2.6"/>
+  </g>
+</svg>

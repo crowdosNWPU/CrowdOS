@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "crowdos-mcp": {
+      "command": "java",
+      "args": [
+        "-jar",
+        "${CROWDOS_CLI_JAR}",
+        "mcp"
+      ]
+    }
+  }
+}

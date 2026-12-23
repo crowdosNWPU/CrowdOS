@@ -1,0 +1,18 @@
+{
+  "name": "crowdos",
+  "displayName": "CrowdOS",
+  "version": "2.0.0",
+  "description": "Crowdsourcing and Mobile Crowd Sensing toolkit for NWPU CrowdOS: run top-venue paper algorithms, deterministic seeded benchmarks, TRO truth discovery, and Java 8 SPI plugin scaffolding via MCP.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "NWPU CrowdOS Group",
+    "url": "https://github.com/crowdosNWPU/CrowdOS"
+  },
+  "homepage": "https://www.crowdos.cn/",
+  "repository": "https://github.com/crowdosNWPU/CrowdOS",
+  "suggestedPrompts": [
+    "List all CrowdOS paper-backed algorithms and recommend the best choice for a budget-constrained multi-skill campus sensing scenario",
+    "Run a reproducible benchmark (seed=42) on ROBUST_STRESS comparing T_Most, STCorrelatedMTA, RobustTA, and TaskMe and explain the trade-offs",
+    "Scaffold a new Java 8 SPI CrowdOS algorithm plugin with @PaperReference and guide me through Maven verification"
+  ]
+}

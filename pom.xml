@@ -19,6 +19,8 @@
         <module>DataService</module>
         <module>ALGO</module>
         <module>SimulationSystem</module>
+        <module>crowdos-spring-boot-starter</module>
+        <module>crowdos-cli</module>
     </modules>
 
     <name>crowdos</name>
