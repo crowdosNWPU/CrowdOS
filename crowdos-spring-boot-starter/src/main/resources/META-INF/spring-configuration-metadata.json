@@ -25,14 +25,14 @@
     {
       "name": "crowdos.storage-type",
       "type": "cn.crowdos.starter.CrowdOSProperties$StorageType",
-      "description": "Repository storage backend for crowdos-dataservice repositories (MEMORY or JSON).",
+      "description": "Repository storage backend for crowdos-dataservice repositories (MEMORY, JSON, or H2).",
       "sourceType": "cn.crowdos.starter.CrowdOSProperties",
       "defaultValue": "MEMORY"
     },
     {
       "name": "crowdos.storage-dir",
       "type": "java.lang.String",
-      "description": "Directory path for JsonFile*Repository storage files when crowdos.storage-type is JSON.",
+      "description": "Directory path for persistent storage files when crowdos.storage-type is JSON or H2.",
       "sourceType": "cn.crowdos.starter.CrowdOSProperties",
       "defaultValue": "crowdos-data"
     },
@@ -118,6 +118,10 @@
         {
           "value": "JSON",
           "description": "Use atomic JsonFile*Repository beans persisted under crowdos.storage-dir."
+        },
+        {
+          "value": "H2",
+          "description": "Use embedded H2 database persistence under crowdos.storage-dir."
         }
       ]
     }

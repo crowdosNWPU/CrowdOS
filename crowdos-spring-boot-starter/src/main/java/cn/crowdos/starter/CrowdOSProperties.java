@@ -40,7 +40,11 @@ public class CrowdOSProperties {
         /**
          * Atomic JSON file-backed repositories ({@code JsonFile*Repository}).
          */
-        JSON
+        JSON,
+        /**
+         * Embedded H2 database persistence (used by {@code crowdos-server}; starter repositories fall back to in-memory).
+         */
+        H2
     }
 
     /**
@@ -59,7 +63,7 @@ public class CrowdOSProperties {
     private StorageType storageType = StorageType.MEMORY;
 
     /**
-     * Directory path used to store JSON repository files when {@link #storageType} is {@link StorageType#JSON}.
+     * Directory path used to store persistent files when {@link #storageType} is {@link StorageType#JSON} or {@link StorageType#H2}.
      */
     private String storageDir = "crowdos-data";
 
@@ -162,6 +166,25 @@ public class CrowdOSProperties {
     }
 
     /**
+     * Returns {@code true} when embedded H2 database storage is selected.
+     *
+     * @return {@code true} if {@link #storageType} is {@link StorageType#H2}
+     */
+    public boolean isH2Storage() {
+        return storageType == StorageType.H2;
+    }
+
+    /**
+     * Returns {@code true} when a disk-backed persistent storage strategy ({@link StorageType#JSON}
+     * or {@link StorageType#H2}) is selected.
+     *
+     * @return {@code true} if {@link #storageType} is {@link StorageType#JSON} or {@link StorageType#H2}
+     */
+    public boolean isPersistentStorage() {
+        return storageType == StorageType.JSON || storageType == StorageType.H2;
+    }
+
+    /**
      * Resolves {@link #storageDir} into a {@link Path}, validating that it is non-blank.
      *
      * @return resolved storage directory path
@@ -183,9 +206,9 @@ public class CrowdOSProperties {
         if (storageType == null) {
             throw new IllegalArgumentException("crowdos.storage-type must not be null");
         }
-        if (storageType == StorageType.JSON && (storageDir == null || storageDir.trim().isEmpty())) {
+        if (isPersistentStorage() && (storageDir == null || storageDir.trim().isEmpty())) {
             throw new IllegalArgumentException(
-                    "crowdos.storage-dir must not be null or blank when crowdos.storage-type is JSON"
+                    "crowdos.storage-dir must not be null or blank when crowdos.storage-type is " + storageType
             );
         }
         validateQualityThresholds();
