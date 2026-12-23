@@ -1,0 +1,47 @@
+# CrowdOS-SLM Hybrid Dense (bge-m3) + Bilingual BM25 RAG Configuration
+# ============================================================================
+# Model-Agnostic Retrieval Note:
+#   Uses `BAAI/bge-m3` for bilingual (CN + EN) dense semantic embeddings fused
+#   with a zero-dependency bilingual (ASCII/code + CJK unigram/bigram) BM25
+#   lexical retriever via weighted Reciprocal Rank Fusion (RRF). Override the
+#   embedding path via `--embedding-model` or `CROWDOS_SLM_EMBEDDING_MODEL` to
+#   point to any local pre-cached SentenceTransformer directory or HF repo ID.
+# ============================================================================
+
+embedding:
+  model_name_or_path: "BAAI/bge-m3"
+  device: "auto"
+  batch_size: 32
+  normalize_embeddings: true
+  max_length: 1024
+
+chunking:
+  max_chars: 1100
+  overlap_chars: 160
+  min_chunk_chars: 120
+
+corpus:
+  crowdos_docs_rag: "work/distill/crowdos_docs_rag.jsonl"
+  mcs_papers_rag: "work/papers/mcs_papers_rag.jsonl"
+  unified_rag_corpus: "work/sft/rag_corpus.jsonl"
+  index_dir: "work/rag_index"
+
+retrieval:
+  top_k: 5
+  rrf_k: 60
+  dense_weight: 0.6
+  bm25_weight: 0.4
+  max_context_chars: 4200
+  allowed_source_types:
+    - "crowdos_docs"
+    - "crowdos_code"
+    - "mcs_papers"
+
+serving:
+  host: "127.0.0.1"
+  port: 8000
+  model_name: "crowdos-slm-qwen2.5-7b"
+  base_model: "Qwen/Qwen2.5-7B-Instruct"
+  adapter_dir: "outputs/crowdos-slm-qwen25-7b-qlora"
+  default_use_rag: true
+  load_in_4bit: true
