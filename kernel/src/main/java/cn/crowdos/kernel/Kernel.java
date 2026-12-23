@@ -17,11 +17,14 @@ package cn.crowdos.kernel;
 import cn.crowdos.kernel.Incentive.CredibilityBasedIncentive;
 import cn.crowdos.kernel.Incentive.CredibilityBasedIncentiveImpl;
 import cn.crowdos.kernel.algorithms.*;
+import cn.crowdos.kernel.event.KernelEventBus;
+import cn.crowdos.kernel.event.KernelEventType;
 import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.sensor.SensorData;
 import cn.crowdos.kernel.sensor.SensorManager;
 import cn.crowdos.kernel.system.DuplicateResourceNameException;
 import cn.crowdos.kernel.system.SystemResourceCollection;
+import cn.crowdos.kernel.system.SystemResourceHandler;
 import cn.crowdos.kernel.system.resource.*;
 import cn.crowdos.kernel.resource.Task;
 
@@ -37,6 +40,8 @@ public class Kernel implements CrowdKernel {
     private static CrowdKernel kernel;
     private InterruptManager interruptManager = new InterruptManager();
     private SensorManager sensorManager;
+    private KernelEventBus eventBus = new KernelEventBus();
+    private Map<String, AlgorithmMetadata> algorithmMetadataMap = new LinkedHashMap<>();
 
 
     private SystemResourceCollection systemResourceCollection;
@@ -107,22 +112,31 @@ public class Kernel implements CrowdKernel {
     public void initial(Object...args){
         systemResourceCollection = new SystemResourceCollection();
         sensorManager = new SensorManager();
+        eventBus = new KernelEventBus();
+        algorithmMetadataMap = new LinkedHashMap<>();
         try {
             systemResourceCollection.register(new TaskPool());
             systemResourceCollection.register(new ParticipantPool());
-            systemResourceCollection.register(new AlgoContainer(new AlgoFactoryAdapter(systemResourceCollection)),"DefaultAlgo");
+            registerBuiltInAlgo("DefaultAlgo", new AlgoFactoryAdapter(systemResourceCollection));
             systemResourceCollection.register(new Scheduler(systemResourceCollection));
             systemResourceCollection.register(new MissionHistory());
             systemResourceCollection.register(new CredibilityBasedIncentiveImpl());
-            systemResourceCollection.register(new AlgoContainer(new PTMostFactory(systemResourceCollection)),"PTMost");
-            systemResourceCollection.register(new AlgoContainer(new T_MostFactory(systemResourceCollection)),"T_Most");
-            systemResourceCollection.register(new AlgoContainer(new T_RandomFactory(systemResourceCollection)),"T_Random");
-            systemResourceCollection.register(new AlgoContainer(new GGA_IFactory(systemResourceCollection)),"GGA_I");
+            registerBuiltInAlgo("PTMost", new PTMostFactory(systemResourceCollection));
+            registerBuiltInAlgo("T_Most", new T_MostFactory(systemResourceCollection));
+            registerBuiltInAlgo("T_Random", new T_RandomFactory(systemResourceCollection));
+            registerBuiltInAlgo("GGA_I", new GGA_IFactory(systemResourceCollection));
         } catch (DuplicateResourceNameException e) {
             throw new RuntimeException(e);
         }
         loadSpiAlgorithms();
         initialed = true;
+    }
+
+    private void registerBuiltInAlgo(String name, AlgoFactory factory) throws DuplicateResourceNameException {
+        systemResourceCollection.register(new AlgoContainer(factory), name);
+        synchronized (algorithmMetadataMap) {
+            algorithmMetadataMap.put(name, AlgorithmMetadata.resolve(name, factory.getClass()));
+        }
     }
 
     private void loadSpiAlgorithms() {
@@ -134,7 +148,14 @@ public class Kernel implements CrowdKernel {
             }
             AlgoFactory factory = provider.create(systemResourceCollection);
             if (factory != null) {
-                systemResourceCollection.registerOrReplace(new AlgoContainer(factory), name.trim());
+                String trimmedName = name.trim();
+                systemResourceCollection.registerOrReplace(new AlgoContainer(factory), trimmedName);
+                AlgorithmMetadata metadata = AlgorithmMetadata.resolve(
+                        trimmedName, factory.getClass(), provider.getClass()
+                );
+                synchronized (algorithmMetadataMap) {
+                    algorithmMetadataMap.put(trimmedName, metadata);
+                }
             }
         }
     }
@@ -166,7 +187,11 @@ public class Kernel implements CrowdKernel {
         if (factory == null) {
             throw new IllegalArgumentException("AlgoFactory must not be null");
         }
-        systemResourceCollection.registerOrReplace(new AlgoContainer(factory), name.trim());
+        String trimmedName = name.trim();
+        systemResourceCollection.registerOrReplace(new AlgoContainer(factory), trimmedName);
+        synchronized (algorithmMetadataMap) {
+            algorithmMetadataMap.put(trimmedName, AlgorithmMetadata.resolve(trimmedName, factory.getClass()));
+        }
     }
 
     @Override
@@ -178,6 +203,42 @@ public class Kernel implements CrowdKernel {
     public String getActiveAlgorithm() {
         Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
         return resource.getActiveAlgoName();
+    }
+
+    @Override
+    public AlgorithmMetadata getAlgorithmMetadata(String name) {
+        if (name == null) {
+            return null;
+        }
+        String trimmed = name.trim();
+        synchronized (algorithmMetadataMap) {
+            AlgorithmMetadata metadata = algorithmMetadataMap.get(trimmed);
+            if (metadata != null) {
+                return metadata;
+            }
+        }
+        SystemResourceHandler<AlgoFactory> handler =
+                systemResourceCollection.getResourceHandler(AlgoContainer.class, trimmed);
+        if (handler == null || handler.getResource() == null) {
+            return null;
+        }
+        AlgorithmMetadata resolved = AlgorithmMetadata.resolve(trimmed, handler.getResource().getClass());
+        synchronized (algorithmMetadataMap) {
+            algorithmMetadataMap.put(trimmed, resolved);
+        }
+        return resolved;
+    }
+
+    @Override
+    public Map<String, AlgorithmMetadata> getAllAlgorithmMetadata() {
+        Map<String, AlgorithmMetadata> result = new LinkedHashMap<>();
+        for (String name : getRegisteredAlgorithms()) {
+            AlgorithmMetadata metadata = getAlgorithmMetadata(name);
+            if (metadata != null) {
+                result.put(name, metadata);
+            }
+        }
+        return Collections.unmodifiableMap(result);
     }
 
     @Override
@@ -193,12 +254,18 @@ public class Kernel implements CrowdKernel {
     public boolean submitTask(Task task){
         TaskPool resource = systemResourceCollection.getResourceHandler(TaskPool.class).getResource();
         resource.add(task);
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("task", task);
+        eventBus.publish(KernelEventType.TASK_SUBMITTED, task, attrs);
         return true;
     }
     @Override
     public boolean registerParticipant(Participant participant) {
         ParticipantPool resource = systemResourceCollection.getResourceHandler(ParticipantPool.class).getResource();
         resource.add(participant);
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("participant", participant);
+        eventBus.publish(KernelEventType.PARTICIPANT_REGISTERED, participant, attrs);
         return true;
     }
 
@@ -210,7 +277,15 @@ public class Kernel implements CrowdKernel {
     @Override
     public List<Participant> getTaskAssignmentScheme(Task task){
         Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
-        return resource.taskAssignment(task);
+        List<Participant> assigned = resource.taskAssignment(task);
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("task", task);
+        attrs.put("participants", assigned == null
+                ? Collections.<Participant>emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(assigned)));
+        attrs.put("algorithm", resource.getActiveAlgoName());
+        eventBus.publish(KernelEventType.TASK_ASSIGNED, task, attrs);
+        return assigned;
     }
     @Override
     public Map<Participant, Double> getTaskIncentiveAssignmentScheme(Task task , Double rewards){
@@ -232,7 +307,16 @@ public class Kernel implements CrowdKernel {
         List<Participant> participants = firstMission.getParticipants();
 
         credibility.allocateRewards(rewards, task, firstSubmitParticipant, participants);
-        return credibility.IncentiveAssignment();
+        Map<Participant, Double> allocation = credibility.IncentiveAssignment();
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("task", task);
+        attrs.put("totalRewards", rewards);
+        attrs.put("firstSubmitParticipant", firstSubmitParticipant);
+        attrs.put("allocations", allocation == null
+                ? Collections.<Participant, Double>emptyMap()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(allocation)));
+        eventBus.publish(KernelEventType.REWARD_ALLOCATED, task, attrs);
+        return allocation;
     }
 
     /**
@@ -245,7 +329,23 @@ public class Kernel implements CrowdKernel {
     @Override
     public List<List<Participant>> getTaskAssignmentScheme(ArrayList<Task> tasks){
         Scheduler resource = systemResourceCollection.getResourceHandler(Scheduler.class).getResource();
-        return resource.taskAssignment(tasks);
+        List<List<Participant>> assignments = resource.taskAssignment(tasks);
+        if (tasks != null && assignments != null) {
+            String activeAlgo = resource.getActiveAlgoName();
+            int count = Math.min(tasks.size(), assignments.size());
+            for (int i = 0; i < count; i++) {
+                Task task = tasks.get(i);
+                List<Participant> assigned = assignments.get(i);
+                Map<String, Object> attrs = new LinkedHashMap<>();
+                attrs.put("task", task);
+                attrs.put("participants", assigned == null
+                        ? Collections.<Participant>emptyList()
+                        : Collections.unmodifiableList(new ArrayList<>(assigned)));
+                attrs.put("algorithm", activeAlgo);
+                eventBus.publish(KernelEventType.TASK_ASSIGNED, task, attrs);
+            }
+        }
+        return assignments;
     }
 
     @Override
@@ -300,6 +400,11 @@ public class Kernel implements CrowdKernel {
     @Override
     public SensorManager getSensorManager() {
         return sensorManager;
+    }
+
+    @Override
+    public KernelEventBus getEventBus() {
+        return eventBus;
     }
 
     /**
