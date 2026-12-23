@@ -16,6 +16,6 @@ package cn.crowdos.dataservice;
 
 public class DService {
     public static String version(){
-        return "CrowdOS DataService v1.0";
+        return "CrowdOS DataService v2.0";
     }
 }
