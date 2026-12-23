@@ -3,6 +3,11 @@
 (function () {
     const STORAGE_KEY_ID = 'crowdos_worker_id';
     const STORAGE_KEY_THEME = 'crowdos_theme';
+    const STORAGE_KEY_PASSCODE = 'crowdos_passcode';
+    const GPS_THROTTLE_MS = 3000;
+    const PHOTO_MAX_DIMENSION = 800;
+    const PHOTO_TARGET_BYTES = 220 * 1024;
+    const PHOTO_CEILING_BYTES = 480 * 1024;
 
     const NWPU_LANDMARKS = [
         { name: '图书馆', x: 50, y: 52 },
@@ -32,6 +37,8 @@
         'PARTICIPANT_UPDATED',
         'PARTICIPANT_RECHARGED',
         'PRIVACY_CONFIG_UPDATED',
+        'MEDIA_UPLOADED',
+        'TRAJECTORY_UPDATED',
         'HYBRID_STEP',
         'PRESET_LOADED',
         'SYSTEM_RESET'
@@ -63,19 +70,38 @@
 
     const state = {
         theme: 'dark',
+        passcode: '',
+        passcodeFromUrl: false,
+        authEnabled: false,
+        authAuthenticated: true,
+        authHeaderName: 'X-CrowdOS-Passcode',
+        authQueryParamName: 'passcode',
+        workspaceBootstrapped: false,
         workerId: null,
         participant: null,
         nodeType: 'HUMAN',
         privacyConfig: null,
         assignedTasks: [],
         recentSubmissions: [],
+        workerMedia: [],
+        pendingPhotos: new Map(),
+        draftInputs: new Map(),
+        trajectoryPoints: [],
+        trajectoryTotalPoints: 0,
+        gpsTracking: false,
+        gpsWatchId: null,
+        lastGpsSendAt: 0,
+        gpsPostInFlight: false,
+        gpsAnchor: null,
+        simWalkTargetIdx: 0,
         editingProfile: true,
         posX: 48.0,
         posY: 50.0,
         sse: null,
         sseRetryTimer: null,
         sseRetryDelay: 1500,
-        refreshTimer: null
+        refreshTimer: null,
+        trajRefreshTimer: null
     };
 
     function normalizeNodeType(nt) {
@@ -168,8 +194,153 @@
         }, 3200);
     }
 
+    function withPasscodeUrl(url) {
+        if (!url) return '';
+        const str = String(url);
+        if (!state.passcode) return str;
+        const paramName = state.authQueryParamName || 'passcode';
+        const encoded = encodeURIComponent(state.passcode);
+        const regex = new RegExp('([?&])' + paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=');
+        if (regex.test(str)) return str;
+        return str + (str.indexOf('?') >= 0 ? '&' : '?') + encodeURIComponent(paramName) + '=' + encoded;
+    }
+
+    function safeMediaUrl(rawUrl, fallbackId) {
+        let u = rawUrl ? String(rawUrl) : '';
+        if (!u && fallbackId) {
+            u = '/api/v1/media/' + encodeURIComponent(String(fallbackId));
+        }
+        if (!u) return '';
+        if (u.startsWith('/api/v1/media/') || u.startsWith('data:image/')) {
+            return u.startsWith('/api/v1/media/') ? withPasscodeUrl(u) : u;
+        }
+        return '';
+    }
+
+    function capturePasscodeFromUrl() {
+        try {
+            const params = new URLSearchParams(window.location.search || '');
+            const urlCode = params.get('passcode');
+            if (urlCode && urlCode.trim()) {
+                const code = urlCode.trim();
+                state.passcode = code;
+                state.passcodeFromUrl = true;
+                try { sessionStorage.setItem(STORAGE_KEY_PASSCODE, code); } catch (_se) { /* ignore */ }
+                params.delete('passcode');
+                const qs = params.toString();
+                const cleanUrl = window.location.pathname + (qs ? ('?' + qs) : '') + (window.location.hash || '');
+                if (window.history && typeof window.history.replaceState === 'function') {
+                    window.history.replaceState(null, '', cleanUrl);
+                }
+                return;
+            }
+        } catch (_e) { /* ignore */ }
+
+        try {
+            const saved = sessionStorage.getItem(STORAGE_KEY_PASSCODE);
+            if (saved && saved.trim()) {
+                state.passcode = saved.trim();
+            }
+        } catch (_e) { /* ignore */ }
+    }
+
+    function updateAuthPill() {
+        const pill = $('wAuthPill');
+        if (!pill) return;
+        if (state.authEnabled && state.authAuthenticated) {
+            pill.classList.remove('hidden');
+            pill.textContent = '🔓 已解锁';
+        } else {
+            pill.classList.add('hidden');
+        }
+    }
+
+    function showAuthModal(errMsg) {
+        const backdrop = $('workerAuthModalBackdrop');
+        const errBox = $('workerAuthError');
+        const input = $('workerPasscodeInput');
+        if (!backdrop) return;
+        if (errBox) {
+            if (errMsg) {
+                errBox.textContent = errMsg;
+                errBox.classList.remove('hidden');
+            } else {
+                errBox.textContent = '';
+                errBox.classList.add('hidden');
+            }
+        }
+        backdrop.classList.remove('hidden');
+        if (input) {
+            setTimeout(() => {
+                try { input.focus(); } catch (_e) { /* ignore */ }
+            }, 60);
+        }
+    }
+
+    function hideAuthModal() {
+        const backdrop = $('workerAuthModalBackdrop');
+        const errBox = $('workerAuthError');
+        if (backdrop) backdrop.classList.add('hidden');
+        if (errBox) {
+            errBox.textContent = '';
+            errBox.classList.add('hidden');
+        }
+    }
+
+    async function checkAuthStatus(candidatePasscode) {
+        const testCode = candidatePasscode !== undefined ? String(candidatePasscode || '').trim() : state.passcode;
+        const headers = {};
+        if (testCode) {
+            headers[state.authHeaderName || 'X-CrowdOS-Passcode'] = testCode;
+        }
+        try {
+            const status = await apiFetch('/api/v1/auth/status', {
+                headers: headers,
+                skipAuthRedirect: true
+            });
+            state.authEnabled = Boolean(status && status.enabled);
+            state.authAuthenticated = !state.authEnabled || Boolean(status && status.authenticated);
+            if (status && status.headerName) state.authHeaderName = status.headerName;
+            if (status && status.queryParamName) state.authQueryParamName = status.queryParamName;
+
+            if (state.authEnabled && state.authAuthenticated && testCode) {
+                state.passcode = testCode;
+                try { sessionStorage.setItem(STORAGE_KEY_PASSCODE, testCode); } catch (_se) { /* ignore */ }
+            }
+            updateAuthPill();
+            return status;
+        } catch (err) {
+            if (candidatePasscode !== undefined) {
+                return { enabled: true, authenticated: false, networkError: err && err.message ? err.message : '网络请求失败' };
+            }
+            // If endpoint unavailable (legacy server), keep unlocked
+            state.authEnabled = false;
+            state.authAuthenticated = true;
+            updateAuthPill();
+            return { enabled: false, authenticated: true };
+        }
+    }
+
+    function closeSseConnection() {
+        if (state.sse) {
+            try { state.sse.close(); } catch (_e) { /* ignore */ }
+            state.sse = null;
+        }
+        if (state.sseRetryTimer) {
+            clearTimeout(state.sseRetryTimer);
+            state.sseRetryTimer = null;
+        }
+    }
+
     async function apiFetch(url, options) {
-        const opts = Object.assign({ headers: {} }, options || {});
+        const opts = Object.assign({}, options || {});
+        const skipAuthRedirect = Boolean(opts.skipAuthRedirect);
+        delete opts.skipAuthRedirect;
+        opts.headers = Object.assign({}, opts.headers || {});
+        const headerName = state.authHeaderName || 'X-CrowdOS-Passcode';
+        if (state.passcode && !opts.headers[headerName]) {
+            opts.headers[headerName] = state.passcode;
+        }
         if (opts.body && typeof opts.body === 'object') {
             opts.headers['Content-Type'] = 'application/json';
             opts.body = JSON.stringify(opts.body);
@@ -183,6 +354,15 @@
             } catch (_e) {
                 json = { raw: text };
             }
+        }
+        if (res.status === 401 && !skipAuthRedirect) {
+            state.authEnabled = true;
+            state.authAuthenticated = false;
+            state.passcode = '';
+            try { sessionStorage.removeItem(STORAGE_KEY_PASSCODE); } catch (_se) { /* ignore */ }
+            updateAuthPill();
+            closeSseConnection();
+            showAuthModal('访问口令未提供或已失效，请重新输入外场访问口令');
         }
         if (!res.ok) {
             const err = new Error((json && (json.message || json.error)) || ('HTTP ' + res.status));
@@ -261,6 +441,47 @@
             ctx.fillText(lm.name, pt.sx + 5, pt.sy + 3);
         });
 
+        // Worker's own recorded trajectory polyline
+        if (Array.isArray(state.trajectoryPoints) && state.trajectoryPoints.length > 0) {
+            const pts = state.trajectoryPoints;
+            ctx.save();
+            if (pts.length >= 2) {
+                ctx.beginPath();
+                pts.forEach((p, idx) => {
+                    const px = toPx(Number(p.x || 0), Number(p.y || 0));
+                    if (idx === 0) ctx.moveTo(px.sx, px.sy);
+                    else ctx.lineTo(px.sx, px.sy);
+                });
+                ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.85)' : 'rgba(2, 132, 199, 0.85)';
+                ctx.lineWidth = 2.4;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+
+                // Start point marker
+                const startPx = toPx(Number(pts[0].x || 0), Number(pts[0].y || 0));
+                ctx.beginPath();
+                ctx.arc(startPx.sx, startPx.sy, 4, 0, Math.PI * 2);
+                ctx.fillStyle = '#34d399';
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+
+            pts.forEach((p, idx) => {
+                const px = toPx(Number(p.x || 0), Number(p.y || 0));
+                const alpha = pts.length === 1 ? 0.9 : (0.28 + 0.65 * (idx / (pts.length - 1)));
+                ctx.beginPath();
+                ctx.arc(px.sx, px.sy, idx === pts.length - 1 ? 3.5 : 2.3, 0, Math.PI * 2);
+                ctx.fillStyle = isDark
+                    ? ('rgba(56, 189, 248, ' + alpha.toFixed(2) + ')')
+                    : ('rgba(2, 132, 199, ' + alpha.toFixed(2) + ')');
+                ctx.fill();
+            });
+            ctx.restore();
+        }
+
         // Worker pin (and Geo-DP perturbed preview if enabled)
         const pin = toPx(state.posX, state.posY);
         const pert = getMyPerturbedCoords();
@@ -332,6 +553,10 @@
         if (!canvas) return;
 
         const pickFromClient = (clientX, clientY) => {
+            if (state.participant && !state.editingProfile) {
+                showToast('如需手动修改位置，请点击「📍 修改位置或技能」或使用下方连续轨迹上报', 'info');
+                return;
+            }
             const rect = canvas.getBoundingClientRect();
             const pad = 20;
             const bw = Math.max(10, rect.width - pad * 2);
@@ -349,7 +574,271 @@
         }, { passive: true });
     }
 
-    /* ================= Geolocation Mapping ================= */
+    /* ================= Geolocation Mapping & Continuous Trajectory ================= */
+    function gpsToCampusCoords(lat, lng) {
+        let wx, wy;
+        if (lat >= 34.01 && lat <= 34.06 && lng >= 108.73 && lng <= 108.80) {
+            wx = ((lng - 108.756) / (108.774 - 108.756)) * 100;
+            wy = ((lat - 34.025) / (34.039 - 34.025)) * 100;
+        } else if (lat >= 34.22 && lat <= 34.27 && lng >= 108.88 && lng <= 108.94) {
+            wx = ((lng - 108.906) / (108.918 - 108.906)) * 100;
+            wy = ((lat - 34.238) / (34.248 - 34.238)) * 100;
+        } else {
+            // Smooth local-anchor projection so arbitrary real GPS tracks draw smoothly on 0-100 canvas
+            if (!state.gpsAnchor) {
+                state.gpsAnchor = {
+                    lat: lat,
+                    lng: lng,
+                    x: Math.max(15, Math.min(85, state.posX || 50)),
+                    y: Math.max(15, Math.min(85, state.posY || 50))
+                };
+            }
+            wx = state.gpsAnchor.x + (lng - state.gpsAnchor.lng) * 8000;
+            wy = state.gpsAnchor.y + (lat - state.gpsAnchor.lat) * 9500;
+        }
+        return {
+            x: Math.max(0, Math.min(100, Math.round(wx * 100) / 100)),
+            y: Math.max(0, Math.min(100, Math.round(wy * 100) / 100))
+        };
+    }
+
+    function campusCoordsToGps(x, y) {
+        const cx = Math.max(0, Math.min(100, Number(x || 0)));
+        const cy = Math.max(0, Math.min(100, Number(y || 0)));
+        return {
+            lat: Number((34.025 + (cy / 100) * (34.039 - 34.025)).toFixed(6)),
+            lng: Number((108.756 + (cx / 100) * (108.774 - 108.756)).toFixed(6))
+        };
+    }
+
+    function updateHttpsGpsHint() {
+        const box = $('wHttpsGpsHint');
+        if (!box) return;
+        const needsHttpsHint = !window.isSecureContext && window.location.hostname !== 'localhost';
+        box.classList.toggle('hidden', !needsHttpsHint);
+    }
+
+    function renderTrajectoryPanel() {
+        const badge = $('wTrajCountBadge');
+        const info = $('wTrajLastInfo');
+        const btn = $('btnToggleGpsTrack');
+        const count = Math.max(state.trajectoryTotalPoints || 0, state.trajectoryPoints.length);
+
+        if (badge) {
+            badge.textContent = count + ' 点';
+            badge.className = 'badge mono ' + (state.gpsTracking ? 'badge-success' : (count > 0 ? 'badge-info' : 'badge-neutral'));
+        }
+        if (btn) {
+            if (state.gpsTracking) {
+                btn.textContent = '停止 GPS 上报';
+                btn.classList.remove('btn-primary');
+                btn.classList.add('btn-danger-active');
+            } else {
+                btn.textContent = '开始连续 GPS 上报';
+                btn.classList.remove('btn-danger-active');
+                btn.classList.add('btn-primary');
+            }
+        }
+        if (info) {
+            if (state.trajectoryPoints.length > 0) {
+                const last = state.trajectoryPoints[state.trajectoryPoints.length - 1];
+                const srcLabel = String(last.source || 'GPS').toUpperCase() === 'SIMULATED' ? '🚶 模拟漫步' : '🛰 GPS';
+                const gpsText = (last.lat != null && last.lng != null)
+                    ? (' · WGS84 (' + Number(last.lat).toFixed(5) + ', ' + Number(last.lng).toFixed(5) + ')')
+                    : '';
+                const accText = last.accuracy != null ? (' · ±' + fmtNum(last.accuracy, 0) + 'm') : '';
+                info.textContent = srcLabel + ' · 坐标 (' + fmtNum(last.x, 1) + ', ' + fmtNum(last.y, 1) + ')' + gpsText + accText + ' · ' + fmtTime(last.timestamp);
+            } else if (state.gpsTracking) {
+                info.textContent = '🛰 正在持续监听手机 GPS 位置，等待首个定位点上报...';
+            } else {
+                info.textContent = '上线后可开启真机连续 GPS 上报（≥3秒节流），或点击模拟漫步在上方地图实时绘制个人轨迹。';
+            }
+        }
+    }
+
+    async function loadWorkerTrajectory() {
+        if (!state.workerId) {
+            state.trajectoryPoints = [];
+            state.trajectoryTotalPoints = 0;
+            renderTrajectoryPanel();
+            drawMiniMap();
+            return;
+        }
+        try {
+            const resp = await apiFetch('/api/v1/participants/' + encodeURIComponent(state.workerId) + '/trajectory?limit=200');
+            state.trajectoryPoints = Array.isArray(resp.points) ? resp.points : [];
+            state.trajectoryTotalPoints = resp.pointCount != null ? Number(resp.pointCount) : state.trajectoryPoints.length;
+            renderTrajectoryPanel();
+            drawMiniMap();
+        } catch (_err) {
+            // Keep existing points on transient failure
+        }
+    }
+
+    function scheduleTrajectoryRefresh() {
+        if (state.trajRefreshTimer) clearTimeout(state.trajRefreshTimer);
+        state.trajRefreshTimer = setTimeout(() => {
+            loadWorkerTrajectory();
+        }, 300);
+    }
+
+    async function postTrajectoryPoint(pointBody) {
+        if (!state.workerId) {
+            showToast('请先在上方确认上线，再上报轨迹', 'warn');
+            return null;
+        }
+        const resp = await apiFetch('/api/v1/participants/' + encodeURIComponent(state.workerId) + '/trajectory', {
+            method: 'POST',
+            body: pointBody
+        });
+        if (resp && resp.point) {
+            state.trajectoryPoints.push(resp.point);
+            if (state.trajectoryPoints.length > 200) {
+                state.trajectoryPoints = state.trajectoryPoints.slice(state.trajectoryPoints.length - 200);
+            }
+            state.trajectoryTotalPoints = resp.totalPoints != null ? Number(resp.totalPoints) : state.trajectoryPoints.length;
+        }
+        if (resp && resp.participant) {
+            state.participant = resp.participant;
+            state.posX = Number(resp.participant.x != null ? resp.participant.x : state.posX);
+            state.posY = Number(resp.participant.y != null ? resp.participant.y : state.posY);
+            if ($('wPosX')) $('wPosX').value = state.posX.toFixed(1);
+            if ($('wPosY')) $('wPosY').value = state.posY.toFixed(1);
+            renderProfileView();
+        }
+        renderTrajectoryPanel();
+        drawMiniMap();
+        return resp;
+    }
+
+    function stopGpsTracking(silent) {
+        if (state.gpsWatchId !== null && navigator.geolocation) {
+            try { navigator.geolocation.clearWatch(state.gpsWatchId); } catch (_e) { /* ignore */ }
+        }
+        state.gpsWatchId = null;
+        const wasTracking = state.gpsTracking;
+        state.gpsTracking = false;
+        state.gpsPostInFlight = false;
+        renderTrajectoryPanel();
+        if (wasTracking && !silent) {
+            showToast('已停止连续 GPS 轨迹上报', 'info');
+        }
+    }
+
+    function startGpsTracking() {
+        if (!state.workerId) {
+            showToast('请先在上方确认上线，再开启连续 GPS 上报', 'warn');
+            return;
+        }
+        if (!navigator.geolocation) {
+            showToast('当前浏览器不支持 GPS 定位，请点击「🚶 模拟校园漫步上报」', 'warn');
+            return;
+        }
+        stopGpsTracking(true);
+        state.gpsTracking = true;
+        state.lastGpsSendAt = 0;
+        renderTrajectoryPanel();
+        showToast('🛰 已开启连续 GPS 轨迹上报（每 ≥3 秒自动上传一次）', 'success');
+
+        state.gpsWatchId = navigator.geolocation.watchPosition(
+            async (pos) => {
+                if (!state.gpsTracking || !state.workerId) return;
+                const now = Date.now();
+                if (state.gpsPostInFlight || (state.lastGpsSendAt && now - state.lastGpsSendAt < GPS_THROTTLE_MS)) {
+                    return;
+                }
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                const accuracy = pos.coords.accuracy;
+                const speed = pos.coords.speed;
+                const mapped = gpsToCampusCoords(lat, lng);
+
+                state.gpsPostInFlight = true;
+                state.lastGpsSendAt = now;
+                try {
+                    await postTrajectoryPoint({
+                        lat: lat,
+                        lng: lng,
+                        accuracy: Number.isFinite(accuracy) ? Number(accuracy.toFixed(1)) : null,
+                        speed: (speed !== null && speed !== undefined && Number.isFinite(speed) && speed >= 0) ? Number(speed.toFixed(2)) : null,
+                        x: mapped.x,
+                        y: mapped.y,
+                        source: 'GPS',
+                        updateLocation: true
+                    });
+                } catch (err) {
+                    showToast('GPS 轨迹上报失败: ' + err.message, 'error');
+                } finally {
+                    state.gpsPostInFlight = false;
+                }
+            },
+            (err) => {
+                if (!state.gpsTracking) return;
+                if (err && err.code === 1) {
+                    stopGpsTracking(true);
+                    showToast('GPS 权限被拒绝或需 HTTPS 安全上下文，可使用「🚶 模拟校园漫步上报」', 'warn');
+                } else {
+                    const info = $('wTrajLastInfo');
+                    if (info) {
+                        info.textContent = '⚠ 暂未获取到卫星定位（' + (err && err.message ? err.message : '信号弱') + '），可移至室外或使用模拟漫步上报。';
+                    }
+                }
+            },
+            { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+        );
+    }
+
+    async function simulateCampusWalkStep() {
+        if (!state.workerId) {
+            showToast('请先在上方确认上线，再进行模拟校园漫步上报', 'warn');
+            return;
+        }
+        const btn = $('btnSimulateCampusWalk');
+        if (btn) btn.disabled = true;
+        try {
+            const target = NWPU_LANDMARKS[state.simWalkTargetIdx % NWPU_LANDMARKS.length];
+            const curX = state.participant && state.participant.x != null ? Number(state.participant.x) : state.posX;
+            const curY = state.participant && state.participant.y != null ? Number(state.participant.y) : state.posY;
+            let dx = target.x - curX;
+            let dy = target.y - curY;
+            let dist = Math.hypot(dx, dy);
+            if (dist < 6) {
+                state.simWalkTargetIdx = (state.simWalkTargetIdx + 1) % NWPU_LANDMARKS.length;
+                const nextLm = NWPU_LANDMARKS[state.simWalkTargetIdx];
+                dx = nextLm.x - curX;
+                dy = nextLm.y - curY;
+                dist = Math.max(0.01, Math.hypot(dx, dy));
+            }
+            const step = Math.min(dist, 4.2 + Math.random() * 2.4);
+            const jitterX = (Math.random() - 0.5) * 1.4;
+            const jitterY = (Math.random() - 0.5) * 1.4;
+            const nx = Math.max(4, Math.min(96, Math.round((curX + (dx / dist) * step + jitterX) * 100) / 100));
+            const ny = Math.max(4, Math.min(96, Math.round((curY + (dy / dist) * step + jitterY) * 100) / 100));
+            const gps = campusCoordsToGps(nx, ny);
+            const speed = Number((1.2 + Math.random() * 0.7).toFixed(2));
+            const accuracy = Number((4.5 + Math.random() * 4.0).toFixed(1));
+
+            const resp = await postTrajectoryPoint({
+                lat: gps.lat,
+                lng: gps.lng,
+                accuracy: accuracy,
+                speed: speed,
+                x: nx,
+                y: ny,
+                source: 'SIMULATED',
+                updateLocation: true
+            });
+            if (resp) {
+                const aimName = NWPU_LANDMARKS[state.simWalkTargetIdx % NWPU_LANDMARKS.length].name;
+                showToast('🚶 已上报模拟漫步轨迹 #' + resp.totalPoints + '（朝向' + aimName + ' ' + fmtNum(nx, 1) + ', ' + fmtNum(ny, 1) + '）', 'success');
+            }
+        } catch (err) {
+            showToast('模拟漫步上报失败: ' + err.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     function readBrowserGeolocation() {
         const applyFallback = (reason) => {
             const lm = NWPU_LANDMARKS[Math.floor(Math.random() * NWPU_LANDMARKS.length)];
@@ -365,30 +854,185 @@
         }
 
         navigator.geolocation.getCurrentPosition(
-            (pos) => {
+            async (pos) => {
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
-                // Map Chang'an Campus [34.025..34.039, 108.756..108.774] or Youyi [34.238..34.248, 108.906..108.918]
-                let wx, wy;
-                if (lat >= 34.01 && lat <= 34.06 && lng >= 108.73 && lng <= 108.80) {
-                    wx = ((lng - 108.756) / (108.774 - 108.756)) * 100;
-                    wy = ((lat - 34.025) / (34.039 - 34.025)) * 100;
-                } else if (lat >= 34.22 && lat <= 34.27 && lng >= 108.88 && lng <= 108.94) {
-                    wx = ((lng - 108.906) / (108.918 - 108.906)) * 100;
-                    wy = ((lat - 34.238) / (34.248 - 34.238)) * 100;
-                } else {
-                    // Graceful deterministic fold of arbitrary GPS coordinate into 10..90 campus grid
-                    wx = 10 + (Math.abs(Math.sin(lng * 100)) * 80);
-                    wy = 10 + (Math.abs(Math.cos(lat * 100)) * 80);
+                const mapped = gpsToCampusCoords(lat, lng);
+                setSelectedCoords(mapped.x, mapped.y);
+                if (state.participant && !state.editingProfile) {
+                    try {
+                        await postTrajectoryPoint({
+                            lat: lat,
+                            lng: lng,
+                            accuracy: Number.isFinite(pos.coords.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : null,
+                            speed: (pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0) ? Number(pos.coords.speed.toFixed(2)) : null,
+                            x: mapped.x,
+                            y: mapped.y,
+                            source: 'GPS',
+                            updateLocation: true
+                        });
+                        showToast('浏览器定位成功，已同步更新坐标与轨迹点 (' + state.posX.toFixed(1) + ', ' + state.posY.toFixed(1) + ')', 'success');
+                        return;
+                    } catch (_syncErr) { /* fall through to local toast */ }
                 }
-                setSelectedCoords(wx, wy);
                 showToast('浏览器定位成功，已映射至校园坐标 (' + state.posX.toFixed(1) + ', ' + state.posY.toFixed(1) + ')', 'success');
             },
             () => {
-                applyFallback('定位权限未授予或无法获取 GPS');
+                applyFallback('定位权限未授予或需 HTTPS 才能获取真实 GPS');
             },
             { enableHighAccuracy: false, timeout: 4000, maximumAge: 60000 }
         );
+    }
+
+    /* ================= Client-Side Canvas Photo Compression ================= */
+    function estimateBase64Bytes(base64Str) {
+        if (!base64Str) return 0;
+        let padding = 0;
+        if (base64Str.endsWith('==')) padding = 2;
+        else if (base64Str.endsWith('=')) padding = 1;
+        return Math.max(0, Math.floor((base64Str.length * 3) / 4) - padding);
+    }
+
+    function loadImageElementFromFile(file) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            const objUrl = window.URL && window.URL.createObjectURL ? window.URL.createObjectURL(file) : null;
+            if (objUrl) {
+                img.onload = () => {
+                    window.URL.revokeObjectURL(objUrl);
+                    resolve(img);
+                };
+                img.onerror = () => {
+                    window.URL.revokeObjectURL(objUrl);
+                    reject(new Error('无法解析所选图片文件'));
+                };
+                img.src = objUrl;
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error('无法解析所选图片文件'));
+                img.src = reader.result;
+            };
+            reader.onerror = () => reject(new Error('读取图片文件失败'));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function renderCanvasJpeg(img, width, height, quality) {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const prefix = 'data:image/jpeg;base64,';
+        const dataBase64 = dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl.replace(/^data:[^;]+;base64,/, '');
+        const sizeBytes = estimateBase64Bytes(dataBase64);
+        return { dataUrl, dataBase64, sizeBytes, width, height, quality };
+    }
+
+    async function compressImageFile(file) {
+        if (!file) throw new Error('未选择图片');
+        if (file.type && !file.type.startsWith('image/')) {
+            throw new Error('请选择图片格式文件（JPG/PNG/WebP）');
+        }
+        const img = await loadImageElementFromFile(file);
+        const origW = img.naturalWidth || img.width || 1;
+        const origH = img.naturalHeight || img.height || 1;
+        const maxSide = Math.max(origW, origH);
+        const scale = maxSide > PHOTO_MAX_DIMENSION ? (PHOTO_MAX_DIMENSION / maxSide) : 1;
+        let w = Math.max(1, Math.round(origW * scale));
+        let h = Math.max(1, Math.round(origH * scale));
+
+        const qualityLadder = [0.72, 0.55, 0.42];
+        let result = renderCanvasJpeg(img, w, h, qualityLadder[0]);
+        for (let i = 1; i < qualityLadder.length && result.sizeBytes > PHOTO_TARGET_BYTES; i++) {
+            result = renderCanvasJpeg(img, w, h, qualityLadder[i]);
+        }
+
+        // Strict safety ceiling <= 480 KB
+        let safetyTries = 0;
+        while (result.sizeBytes > PHOTO_CEILING_BYTES && safetyTries < 4) {
+            safetyTries++;
+            w = Math.max(160, Math.round(w * 0.78));
+            h = Math.max(160, Math.round(h * 0.78));
+            const q = safetyTries >= 3 ? 0.34 : 0.42;
+            result = renderCanvasJpeg(img, w, h, q);
+        }
+
+        if (result.sizeBytes > PHOTO_CEILING_BYTES) {
+            throw new Error('图片压缩后仍超过 480 KB 安全上限，请重新拍摄或选择较小图片');
+        }
+
+        const rawName = (file.name || 'field-photo.jpg').replace(/\.[^.]+$/, '');
+        const cleanBase = rawName.replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '_').slice(0, 48) || 'field-photo';
+        return {
+            fileName: cleanBase + '.jpg',
+            contentType: 'image/jpeg',
+            dataUrl: result.dataUrl,
+            dataBase64: result.dataBase64,
+            width: result.width,
+            height: result.height,
+            sizeBytes: result.sizeBytes,
+            quality: result.quality
+        };
+    }
+
+    function formatPhotoBadgeText(photo) {
+        if (!photo) return '';
+        const kb = Math.max(1, Math.round((photo.sizeBytes || 0) / 1024));
+        const dim = (photo.width && photo.height) ? (' · ' + photo.width + '×' + photo.height) : '';
+        return '已压缩 ' + kb + ' KB' + dim;
+    }
+
+    function openWorkerMediaPreview(media) {
+        if (!media) return;
+        const backdrop = $('workerMediaPreviewBackdrop');
+        const img = $('workerMediaPreviewImg');
+        const title = $('workerMediaPreviewTitle');
+        const meta = $('workerMediaPreviewMeta');
+        if (!backdrop || !img) return;
+        const src = safeMediaUrl(media.url || media.dataUrl, media.id);
+        if (!src) return;
+        img.src = src;
+        if (title) {
+            title.textContent = media.caption ? ('📷 ' + media.caption) : '📷 现场照片预览';
+        }
+        if (meta) {
+            const parts = [];
+            if (media.taskId) parts.push('任务 ' + media.taskId);
+            if (media.width && media.height) parts.push(media.width + '×' + media.height);
+            if (media.sizeBytes) parts.push(Math.max(1, Math.round(media.sizeBytes / 1024)) + ' KB');
+            if (media.createdAt) parts.push(fmtTime(media.createdAt));
+            meta.textContent = parts.join(' · ') || '现场上传图片';
+        }
+        backdrop.classList.remove('hidden');
+    }
+
+    function closeWorkerMediaPreview() {
+        const backdrop = $('workerMediaPreviewBackdrop');
+        const img = $('workerMediaPreviewImg');
+        if (backdrop) backdrop.classList.add('hidden');
+        if (img) img.src = '';
+    }
+
+    async function loadWorkerMedia() {
+        if (!state.workerId) {
+            state.workerMedia = [];
+            renderCredibility();
+            return;
+        }
+        try {
+            const items = await apiFetch('/api/v1/media?participantId=' + encodeURIComponent(state.workerId) + '&limit=50');
+            state.workerMedia = Array.isArray(items) ? items : [];
+            renderCredibility();
+        } catch (_err) {
+            // Keep existing media cache on transient failure
+        }
     }
 
     /* ================= Web Audio API Microphone Sampling ================= */
@@ -570,13 +1214,20 @@
             renderPrivacyPreview();
         } catch (err) {
             if (err.status === 404) {
+                stopGpsTracking(true);
                 localStorage.removeItem(STORAGE_KEY_ID);
                 state.workerId = null;
                 state.participant = null;
                 state.assignedTasks = [];
                 state.recentSubmissions = [];
+                state.workerMedia = [];
+                state.trajectoryPoints = [];
+                state.trajectoryTotalPoints = 0;
+                state.pendingPhotos.clear();
+                state.draftInputs.clear();
                 state.editingProfile = true;
                 renderProfileView();
+                renderTrajectoryPanel();
                 renderInbox();
                 renderCredibility();
                 renderPrivacyPreview();
@@ -593,6 +1244,7 @@
         if (state.refreshTimer) clearTimeout(state.refreshTimer);
         state.refreshTimer = setTimeout(() => {
             loadWorkerAssignments(true);
+            loadWorkerMedia();
             loadPrivacyConfig();
         }, 220);
     }
@@ -622,7 +1274,9 @@
     function renderProfileView() {
         const badge = $('profileStateBadge');
         const connectedBox = $('connectedProfileView');
-        const form = $('workerProfileForm');
+        const idFields = $('workerFormIdentityFields');
+        const coordSubmitFields = $('workerFormCoordSubmitFields');
+        const mapLabel = $('miniMapLabel');
         const submitBtn = $('btnSubmitProfile');
 
         if (state.participant) {
@@ -635,7 +1289,13 @@
             badge.className = 'badge badge-success';
             badge.textContent = '已上线 · ' + ntMeta.label;
             connectedBox.classList.remove('hidden');
-            form.classList.toggle('hidden', !state.editingProfile);
+            if (idFields) idFields.classList.toggle('hidden', !state.editingProfile);
+            if (coordSubmitFields) coordSubmitFields.classList.toggle('hidden', !state.editingProfile);
+            if (mapLabel) {
+                mapLabel.textContent = state.editingProfile
+                    ? '点一下校园地图修改你的位置'
+                    : '🗺 实时位置与个人采集轨迹图';
+            }
 
             $('profName').textContent = state.participant.name || state.participant.id;
             if ($('profNodeTypeBadge')) {
@@ -668,12 +1328,34 @@
             badge.className = 'badge badge-neutral';
             badge.textContent = '未上线';
             connectedBox.classList.add('hidden');
-            form.classList.remove('hidden');
+            if (idFields) idFields.classList.remove('hidden');
+            if (coordSubmitFields) coordSubmitFields.classList.remove('hidden');
+            if (mapLabel) mapLabel.textContent = '点一下校园地图选你的位置';
             submitBtn.textContent = '🚀 确认上线，开始接单';
         }
         updateWorkerStepper();
         renderPrivacyPreview();
+        renderTrajectoryPanel();
         drawMiniMap();
+    }
+
+    function snapshotTaskDraftInputs() {
+        const box = $('assignedTasksList');
+        if (!box) return;
+        box.querySelectorAll('.task-card[data-task-id]').forEach((card) => {
+            const tid = card.dataset.taskId;
+            if (!tid) return;
+            const numInput = card.querySelector('.js-num-input');
+            const catInput = card.querySelector('.js-cat-input');
+            const noteInput = card.querySelector('.js-payload-input');
+            const capInput = card.querySelector('.js-photo-caption');
+            state.draftInputs.set(tid, {
+                num: numInput ? numInput.value : '',
+                cat: catInput ? catInput.value : '',
+                note: noteInput ? noteInput.value : '',
+                caption: capInput ? capInput.value : ''
+            });
+        });
     }
 
     function renderInbox() {
@@ -681,6 +1363,8 @@
         const countEl = $('inboxCount');
         if (countEl) countEl.textContent = String(state.assignedTasks.length);
         if (!box) return;
+
+        snapshotTaskDraftInputs();
 
         if (!state.participant) {
             box.innerHTML = '<div class="empty-box">第 ① 步：先在上方确认昵称并点击「🚀 确认上线，开始接单」。</div>';
@@ -701,6 +1385,46 @@
             const statusCls = status === 'COMPLETED' ? 'badge-success' : 'badge-warn';
             const statusZh = status === 'COMPLETED' ? '已完成' : '待采集';
             const skills = Array.isArray(t.requiredSkills) ? t.requiredSkills : [];
+            const attachments = Array.isArray(t.mediaAttachments) ? t.mediaAttachments : [];
+            const pending = state.pendingPhotos.get(t.id) || null;
+            const draft = state.draftInputs.get(t.id) || {};
+
+            const existingMediaHtml = attachments.length
+                ? (
+                    '<div class="task-media-strip">' +
+                    attachments.slice(0, 4).map((m) => {
+                        const imgUrl = safeMediaUrl(m.url, m.id);
+                        if (!imgUrl) return '';
+                        const cap = m.caption || m.fileName || '现场照片';
+                        return (
+                            '<button type="button" class="task-media-chip js-preview-media" data-media-id="' + escapeHtml(m.id || '') + '" data-media-url="' + escapeHtml(m.url || '') + '" data-media-caption="' + escapeHtml(cap) + '" data-media-task="' + escapeHtml(t.id) + '" data-media-size="' + escapeHtml(m.sizeBytes || '') + '" data-media-w="' + escapeHtml(m.width || '') + '" data-media-h="' + escapeHtml(m.height || '') + '">' +
+                            '  <img src="' + escapeHtml(imgUrl) + '" alt="' + escapeHtml(cap) + '">' +
+                            '  <span>' + escapeHtml(cap.length > 10 ? cap.slice(0, 10) + '…' : cap) + '</span>' +
+                            '</button>'
+                        );
+                    }).join('') +
+                    '</div>'
+                )
+                : '';
+
+            const photoBlockHtml =
+                '<div class="photo-capture-box">' +
+                '  <div class="photo-picker-row">' +
+                '    <label class="photo-file-label">' +
+                '      <span>📷 拍照 / 选图</span>' +
+                '      <input type="file" class="photo-file-input js-photo-input" accept="image/*" capture="environment">' +
+                '    </label>' +
+                '    <input type="text" class="photo-caption-input js-photo-caption" maxlength="200" placeholder="照片说明 (可选，支持纯照片提交)" value="' + escapeHtml(draft.caption || '') + '">' +
+                '  </div>' +
+                '  <div class="photo-preview-box js-photo-preview' + (pending ? '' : ' hidden') + '">' +
+                '    <img class="photo-thumb js-photo-thumb js-preview-pending" src="' + (pending ? escapeHtml(pending.dataUrl) : '') + '" alt="已压缩照片预览">' +
+                '    <div class="photo-preview-info">' +
+                '      <span class="photo-meta-badge mono js-photo-meta">' + (pending ? escapeHtml(formatPhotoBadgeText(pending)) : '') + '</span>' +
+                '      <span class="muted small js-photo-name">' + (pending ? escapeHtml(pending.fileName) : '') + '</span>' +
+                '    </div>' +
+                '    <button type="button" class="btn btn-ghost btn-xs js-photo-clear">✕ 移除</button>' +
+                '  </div>' +
+                '</div>';
 
             return (
                 '<article class="task-card" data-task-id="' + escapeHtml(t.id) + '" data-task-type="' + escapeHtml(t.taskType || 'NUMERIC') + '">' +
@@ -717,24 +1441,26 @@
                 '    <span class="mono">提交 ' + (t.submissionCount || 0) + '/' + (t.minSubmissions || 1) + '</span>' +
                 '  </div>' +
                 (skills.length ? '<div class="chip-inline">' + skills.map((s) => '<span class="badge badge-info">#' + escapeHtml(s) + '</span>').join('') + '</div>' : '') +
+                existingMediaHtml +
+                photoBlockHtml +
                 (isCat
                     ? (
                         '  <div class="cat-chips-row">' +
                         CATEGORY_QUICK_LABELS.map((lbl) => '<button type="button" class="cat-chip js-pick-cat" data-val="' + escapeHtml(lbl) + '">' + escapeHtml(lbl) + '</button>').join('') +
                         '  </div>' +
                         '  <div class="submit-row">' +
-                        '    <input type="text" class="js-cat-input" placeholder="输入或点选分类标签...">' +
-                        '    <button type="button" class="btn btn-primary btn-sm js-submit-task">提交标签</button>' +
+                        '    <input type="text" class="js-cat-input" placeholder="输入/点选分类标签（或仅附照片提交）" value="' + escapeHtml(draft.cat || '') + '">' +
+                        '    <button type="button" class="btn btn-primary btn-sm js-submit-task">提交采集</button>' +
                         '  </div>'
                     )
                     : (
                         '  <div class="submit-row">' +
-                        '    <input type="number" step="0.1" class="js-num-input" placeholder="输入观测数值 (如 58.2)">' +
+                        '    <input type="number" step="0.1" class="js-num-input" placeholder="输入观测数值（可空仅提交照片）" value="' + escapeHtml(draft.num || '') + '">' +
                         '    <button type="button" class="btn btn-mic btn-sm js-mic-sample">🎤 麦克风采样 (dB)</button>' +
                         '  </div>' +
                         '  <div class="mic-meter-bar hidden js-mic-meter"><div class="mic-meter-fill"></div></div>' +
                         '  <div class="submit-row">' +
-                        '    <input type="text" class="js-payload-input" placeholder="备注信息 (可选)">' +
+                        '    <input type="text" class="js-payload-input" placeholder="备注信息 (可选)" value="' + escapeHtml(draft.note || '') + '">' +
                         '    <button type="button" class="btn btn-primary btn-sm js-submit-task">提交采集数据</button>' +
                         '  </div>'
                     )
@@ -742,6 +1468,27 @@
                 '</article>'
             );
         }).join('');
+    }
+
+    function findMediaForSubmission(sub, usedIds) {
+        if (!sub || !Array.isArray(state.workerMedia) || state.workerMedia.length === 0) return null;
+        const candidates = state.workerMedia.filter((m) => m && m.taskId === sub.taskId && !usedIds.has(m.id));
+        if (candidates.length === 0) return null;
+        let best = null;
+        let bestDelta = Infinity;
+        const subTs = Number(sub.timestamp || 0);
+        candidates.forEach((m) => {
+            const delta = Math.abs(Number(m.createdAt || 0) - subTs);
+            if (delta < bestDelta) {
+                bestDelta = delta;
+                best = m;
+            }
+        });
+        if (best && (bestDelta <= 60000 || (sub.numericValue == null && !sub.categoryValue))) {
+            usedIds.add(best.id);
+            return best;
+        }
+        return null;
     }
 
     function renderCredibility() {
@@ -766,23 +1513,61 @@
         updateWorkerStepper();
 
         const body = $('recentSubsBody');
-        if (!body) return;
-        if (state.recentSubmissions.length === 0) {
-            body.innerHTML = '<tr><td colspan="3" class="muted center">暂无提交记录</td></tr>';
-            return;
+        if (body) {
+            if (state.recentSubmissions.length === 0) {
+                body.innerHTML = '<tr><td colspan="3" class="muted center">暂无提交记录</td></tr>';
+            } else {
+                const usedMediaIds = new Set();
+                body.innerHTML = state.recentSubmissions.slice(0, 15).map((sub) => {
+                    const matchedMedia = findMediaForSubmission(sub, usedMediaIds);
+                    const val = sub.numericValue != null
+                        ? fmtNum(sub.numericValue, 2)
+                        : (sub.categoryValue || sub.payload || (matchedMedia ? '现场照片' : '—'));
+                    let mediaBadgeHtml = '';
+                    if (matchedMedia) {
+                        const imgUrl = safeMediaUrl(matchedMedia.url, matchedMedia.id);
+                        if (imgUrl) {
+                            const kb = Math.max(1, Math.round((matchedMedia.sizeBytes || 0) / 1024));
+                            mediaBadgeHtml =
+                                '<button type="button" class="sub-media-btn js-preview-media" data-media-id="' + escapeHtml(matchedMedia.id || '') + '" data-media-url="' + escapeHtml(matchedMedia.url || '') + '" data-media-caption="' + escapeHtml(matchedMedia.caption || '现场照片') + '" data-media-task="' + escapeHtml(matchedMedia.taskId || '') + '" data-media-size="' + escapeHtml(matchedMedia.sizeBytes || '') + '" data-media-w="' + escapeHtml(matchedMedia.width || '') + '" data-media-h="' + escapeHtml(matchedMedia.height || '') + '">' +
+                                '  <img src="' + escapeHtml(imgUrl) + '" alt="照片缩略图">' +
+                                '  <span>📷 ' + escapeHtml(kb + 'KB') + '</span>' +
+                                '</button>';
+                        }
+                    }
+                    return (
+                        '<tr>' +
+                        '  <td class="mono">' + escapeHtml(sub.taskId) + '</td>' +
+                        '  <td class="mono"><div class="sub-val-wrap"><span>' + escapeHtml(val) + '</span>' + mediaBadgeHtml + '</div></td>' +
+                        '  <td class="mono muted">' + escapeHtml(fmtTime(sub.timestamp)) + '</td>' +
+                        '</tr>'
+                    );
+                }).join('');
+            }
         }
-        body.innerHTML = state.recentSubmissions.slice(0, 15).map((sub) => {
-            const val = sub.numericValue != null
-                ? fmtNum(sub.numericValue, 2)
-                : (sub.categoryValue || sub.payload || '—');
-            return (
-                '<tr>' +
-                '  <td class="mono">' + escapeHtml(sub.taskId) + '</td>' +
-                '  <td class="mono">' + escapeHtml(val) + '</td>' +
-                '  <td class="mono muted">' + escapeHtml(fmtTime(sub.timestamp)) + '</td>' +
-                '</tr>'
-            );
-        }).join('');
+
+        const galWrap = $('myMediaGalleryWrap');
+        const gal = $('myMediaGallery');
+        if (galWrap && gal) {
+            if (!state.workerMedia || state.workerMedia.length === 0) {
+                galWrap.classList.add('hidden');
+                gal.innerHTML = '';
+            } else {
+                galWrap.classList.remove('hidden');
+                gal.innerHTML = state.workerMedia.slice(0, 12).map((m) => {
+                    const imgUrl = safeMediaUrl(m.url, m.id);
+                    if (!imgUrl) return '';
+                    const kb = Math.max(1, Math.round((m.sizeBytes || 0) / 1024));
+                    const label = m.caption || m.taskId || (kb + ' KB');
+                    return (
+                        '<button type="button" class="my-media-tile js-preview-media" data-media-id="' + escapeHtml(m.id || '') + '" data-media-url="' + escapeHtml(m.url || '') + '" data-media-caption="' + escapeHtml(m.caption || '') + '" data-media-task="' + escapeHtml(m.taskId || '') + '" data-media-size="' + escapeHtml(m.sizeBytes || '') + '" data-media-w="' + escapeHtml(m.width || '') + '" data-media-h="' + escapeHtml(m.height || '') + '">' +
+                        '  <img src="' + escapeHtml(imgUrl) + '" alt="' + escapeHtml(label) + '">' +
+                        '  <span>' + escapeHtml(label) + '</span>' +
+                        '</button>'
+                    );
+                }).join('');
+            }
+        }
     }
 
     function showSubmissionAck(ack) {
@@ -807,25 +1592,34 @@
                 (myReward != null ? (' · 结算奖励 <strong>¥' + escapeHtml(myReward) + '</strong>') : '') +
                 (flagged ? ' · <span style="color:#fb7185">⚠ 偏差过大被标记离群</span>' : '');
         }
+        if (ack.media) {
+            const m = ack.media;
+            const imgUrl = safeMediaUrl(m.url, m.id);
+            const kb = Math.max(1, Math.round((m.sizeBytes || 0) / 1024));
+            const dim = (m.width && m.height) ? (' · ' + m.width + '×' + m.height) : '';
+            if (imgUrl) {
+                html += '<div class="ack-media-row">' +
+                    '<img class="ack-media-thumb js-preview-media" src="' + escapeHtml(imgUrl) + '" alt="已上传现场照片" data-media-id="' + escapeHtml(m.id || '') + '" data-media-url="' + escapeHtml(m.url || '') + '" data-media-caption="' + escapeHtml(m.caption || '') + '" data-media-task="' + escapeHtml(m.taskId || '') + '" data-media-size="' + escapeHtml(m.sizeBytes || '') + '" data-media-w="' + escapeHtml(m.width || '') + '" data-media-h="' + escapeHtml(m.height || '') + '">' +
+                    '<div><div><strong>📷 现场照片已归档</strong> <span class="mono small">(' + escapeHtml(kb + ' KB' + dim) + ')</span></div>' +
+                    (m.caption ? '<div class="muted small">' + escapeHtml(m.caption) + '</div>' : '') +
+                    '</div></div>';
+            }
+        }
         banner.innerHTML = html;
         banner.classList.remove('hidden');
     }
 
     /* ================= SSE Auto-Refresh ================= */
     function connectSse() {
-        if (state.sse) {
-            try { state.sse.close(); } catch (_e) { /* ignore */ }
-            state.sse = null;
-        }
-        if (state.sseRetryTimer) {
-            clearTimeout(state.sseRetryTimer);
-            state.sseRetryTimer = null;
+        closeSseConnection();
+        if (state.authEnabled && !state.authAuthenticated) {
+            return;
         }
 
         const dot = $('wSseDot');
         const txt = $('wSseText');
         try {
-            const es = new EventSource('/api/v1/events/stream');
+            const es = new EventSource(withPasscodeUrl('/api/v1/events/stream'));
             state.sse = es;
 
             es.onopen = () => {
@@ -843,6 +1637,37 @@
                 if (ev.type === 'PRIVACY_CONFIG_UPDATED') {
                     loadPrivacyConfig();
                 }
+                if (ev.type === 'SYSTEM_RESET') {
+                    stopGpsTracking(true);
+                    state.trajectoryPoints = [];
+                    state.trajectoryTotalPoints = 0;
+                    state.workerMedia = [];
+                    state.pendingPhotos.clear();
+                    state.draftInputs.clear();
+                    renderTrajectoryPanel();
+                }
+                if (ev.type === 'TRAJECTORY_UPDATED') {
+                    if (state.workerId) {
+                        let matchesMe = true;
+                        if (ev.data) {
+                            try {
+                                const parsed = JSON.parse(ev.data);
+                                const pid = parsed.participantId || (parsed.payload && parsed.payload.participantId);
+                                if (pid && pid !== state.workerId) matchesMe = false;
+                            } catch (_pe) { /* ignore */ }
+                        }
+                        if (matchesMe) {
+                            scheduleTrajectoryRefresh();
+                        }
+                    }
+                    return;
+                }
+                if (ev.type === 'MEDIA_UPLOADED') {
+                    if (state.workerId) {
+                        scheduleRefresh();
+                    }
+                    return;
+                }
                 if (state.workerId) {
                     scheduleRefresh();
                 }
@@ -856,6 +1681,9 @@
                 if (txt) txt.textContent = '重连中';
                 try { es.close(); } catch (_e) { /* ignore */ }
                 state.sse = null;
+                if (state.authEnabled && !state.authAuthenticated) {
+                    return;
+                }
                 const delay = state.sseRetryDelay;
                 state.sseRetryDelay = Math.min(state.sseRetryDelay * 1.8, 10000);
                 state.sseRetryTimer = setTimeout(connectSse, delay);
@@ -917,18 +1745,101 @@
         });
 
         $('btnSwitchAccount').addEventListener('click', () => {
+            stopGpsTracking(true);
             localStorage.removeItem(STORAGE_KEY_ID);
             state.workerId = null;
             state.participant = null;
             state.assignedTasks = [];
             state.recentSubmissions = [];
+            state.workerMedia = [];
+            state.trajectoryPoints = [];
+            state.trajectoryTotalPoints = 0;
+            state.gpsAnchor = null;
+            state.pendingPhotos.clear();
+            state.draftInputs.clear();
             state.editingProfile = true;
             $('lastSubmissionBanner').classList.add('hidden');
             renderProfileView();
+            renderTrajectoryPanel();
             renderInbox();
             renderCredibility();
             showToast('已切换身份，可注册新工人上线', 'info');
         });
+
+        // Auth modal submission
+        if ($('workerAuthForm')) {
+            $('workerAuthForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const input = $('workerPasscodeInput');
+                const btn = $('btnWorkerAuthSubmit');
+                const code = input ? input.value.trim() : '';
+                if (!code) {
+                    showAuthModal('请输入外场访问口令');
+                    return;
+                }
+                if (btn) btn.disabled = true;
+                try {
+                    const status = await checkAuthStatus(code);
+                    if (!status.enabled || status.authenticated) {
+                        hideAuthModal();
+                        if (input) input.value = '';
+                        showToast('🔓 口令验证通过，已解锁采集端', 'success');
+                        await initializeAuthenticatedWorkspace();
+                    } else if (status.networkError) {
+                        showAuthModal('连接服务端失败：' + status.networkError);
+                    } else {
+                        showAuthModal('口令不正确，请向现场管理员确认后重试');
+                    }
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            });
+        }
+
+        // Photo preview lightbox controls
+        if ($('btnCloseWorkerMediaPreview')) {
+            $('btnCloseWorkerMediaPreview').addEventListener('click', closeWorkerMediaPreview);
+        }
+        if ($('workerMediaPreviewBackdrop')) {
+            $('workerMediaPreviewBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('workerMediaPreviewBackdrop')) closeWorkerMediaPreview();
+            });
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeWorkerMediaPreview();
+        });
+
+        const delegateMediaPreview = (e) => {
+            const trigger = e.target.closest('.js-preview-media');
+            if (!trigger) return;
+            openWorkerMediaPreview({
+                id: trigger.dataset.mediaId || '',
+                url: trigger.dataset.mediaUrl || '',
+                caption: trigger.dataset.mediaCaption || '',
+                taskId: trigger.dataset.mediaTask || '',
+                sizeBytes: trigger.dataset.mediaSize ? Number(trigger.dataset.mediaSize) : null,
+                width: trigger.dataset.mediaW ? Number(trigger.dataset.mediaW) : null,
+                height: trigger.dataset.mediaH ? Number(trigger.dataset.mediaH) : null
+            });
+        };
+        if ($('lastSubmissionBanner')) $('lastSubmissionBanner').addEventListener('click', delegateMediaPreview);
+        if ($('recentSubsBody')) $('recentSubsBody').addEventListener('click', delegateMediaPreview);
+        if ($('myMediaGallery')) $('myMediaGallery').addEventListener('click', delegateMediaPreview);
+
+        // Continuous GPS & Simulated Campus Walk buttons
+        if ($('btnToggleGpsTrack')) {
+            $('btnToggleGpsTrack').addEventListener('click', () => {
+                if (state.gpsTracking) {
+                    stopGpsTracking(false);
+                } else {
+                    startGpsTracking();
+                }
+            });
+        }
+        if ($('btnSimulateCampusWalk')) {
+            $('btnSimulateCampusWalk').addEventListener('click', simulateCampusWalkStep);
+        }
+        window.addEventListener('beforeunload', () => stopGpsTracking(true));
 
         const handleStatusSwitch = async (nextStatus) => {
             if (!state.workerId) return;
@@ -986,16 +1897,55 @@
                     state.workerId = created.id;
                     state.participant = created;
                     state.editingProfile = false;
+                    state.trajectoryPoints = [];
+                    state.trajectoryTotalPoints = 0;
+                    state.gpsAnchor = null;
                     localStorage.setItem(STORAGE_KEY_ID, created.id);
                     showToast('上线成功！工人 ID: ' + created.id + ' (' + getNodeTypeMeta(created.nodeType).label + ')', 'success');
-                    await Promise.all([loadWorkerAssignments(true), loadPrivacyConfig()]);
+                    await Promise.all([loadWorkerAssignments(true), loadWorkerTrajectory(), loadWorkerMedia(), loadPrivacyConfig()]);
                 }
             } catch (err) {
                 showToast('保存失败: ' + err.message, 'error');
             }
         });
 
-        $('btnRefreshInbox').addEventListener('click', () => loadWorkerAssignments(false));
+        $('btnRefreshInbox').addEventListener('click', () => {
+            loadWorkerAssignments(false);
+            loadWorkerMedia();
+            loadWorkerTrajectory();
+        });
+
+        // Task inbox photo file picker (change event bubbles)
+        $('assignedTasksList').addEventListener('change', async (e) => {
+            const input = e.target.closest('.js-photo-input');
+            if (!input) return;
+            const card = input.closest('.task-card');
+            if (!card) return;
+            const taskId = card.dataset.taskId;
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+
+            const previewBox = card.querySelector('.js-photo-preview');
+            const thumb = card.querySelector('.js-photo-thumb');
+            const metaBadge = card.querySelector('.js-photo-meta');
+            const nameEl = card.querySelector('.js-photo-name');
+            if (previewBox) previewBox.classList.remove('hidden');
+            if (metaBadge) metaBadge.textContent = '⏳ 正在压缩图片...';
+
+            try {
+                const compressed = await compressImageFile(file);
+                state.pendingPhotos.set(taskId, compressed);
+                if (thumb) thumb.src = compressed.dataUrl;
+                if (metaBadge) metaBadge.textContent = formatPhotoBadgeText(compressed);
+                if (nameEl) nameEl.textContent = compressed.fileName;
+                showToast('📷 ' + formatPhotoBadgeText(compressed), 'success');
+            } catch (err) {
+                state.pendingPhotos.delete(taskId);
+                if (previewBox) previewBox.classList.add('hidden');
+                showToast('照片处理失败: ' + err.message, 'error');
+            }
+        });
 
         // Task inbox delegation
         $('assignedTasksList').addEventListener('click', async (e) => {
@@ -1003,6 +1953,48 @@
             if (!card) return;
             const taskId = card.dataset.taskId;
             const taskType = String(card.dataset.taskType || 'NUMERIC').toUpperCase();
+
+            const mediaChip = e.target.closest('.js-preview-media');
+            if (mediaChip) {
+                openWorkerMediaPreview({
+                    id: mediaChip.dataset.mediaId || '',
+                    url: mediaChip.dataset.mediaUrl || '',
+                    caption: mediaChip.dataset.mediaCaption || '',
+                    taskId: mediaChip.dataset.mediaTask || taskId,
+                    sizeBytes: mediaChip.dataset.mediaSize ? Number(mediaChip.dataset.mediaSize) : null,
+                    width: mediaChip.dataset.mediaW ? Number(mediaChip.dataset.mediaW) : null,
+                    height: mediaChip.dataset.mediaH ? Number(mediaChip.dataset.mediaH) : null
+                });
+                return;
+            }
+
+            const pendingPreview = e.target.closest('.js-preview-pending');
+            if (pendingPreview) {
+                const pending = state.pendingPhotos.get(taskId);
+                if (pending) {
+                    const cap = ((card.querySelector('.js-photo-caption') || {}).value || '').trim();
+                    openWorkerMediaPreview({
+                        dataUrl: pending.dataUrl,
+                        caption: cap || pending.fileName,
+                        taskId: taskId,
+                        sizeBytes: pending.sizeBytes,
+                        width: pending.width,
+                        height: pending.height
+                    });
+                }
+                return;
+            }
+
+            const clearPhotoBtn = e.target.closest('.js-photo-clear');
+            if (clearPhotoBtn) {
+                state.pendingPhotos.delete(taskId);
+                const previewBox = card.querySelector('.js-photo-preview');
+                const thumb = card.querySelector('.js-photo-thumb');
+                if (previewBox) previewBox.classList.add('hidden');
+                if (thumb) thumb.src = '';
+                showToast('已移除待上传照片', 'info');
+                return;
+            }
 
             const pickCat = e.target.closest('.js-pick-cat');
             if (pickCat) {
@@ -1039,43 +2031,92 @@
                     showToast('请先上线接单', 'warn');
                     return;
                 }
+                const pendingPhoto = state.pendingPhotos.get(taskId) || null;
+                const caption = ((card.querySelector('.js-photo-caption') || {}).value || '').trim();
                 const payload = {
                     participantId: state.workerId,
                     autoEvaluate: true,
                     evaluationMethod: taskType === 'CATEGORICAL' ? 'majority' : 'truth-discovery'
                 };
                 if (taskType === 'CATEGORICAL') {
-                    const catVal = (card.querySelector('.js-cat-input') || {}).value;
-                    if (!catVal || !catVal.trim()) {
-                        showToast('请输入或选择一个分类标签', 'warn');
+                    const catVal = ((card.querySelector('.js-cat-input') || {}).value || '').trim();
+                    if (!catVal && !pendingPhoto) {
+                        showToast('请输入或选择分类标签，或拍摄上传现场照片', 'warn');
                         return;
                     }
-                    payload.categoryValue = catVal.trim();
+                    if (catVal) payload.categoryValue = catVal;
+                    if (!catVal && caption) payload.payload = caption;
                 } else {
-                    const rawNum = (card.querySelector('.js-num-input') || {}).value;
-                    const num = Number(rawNum);
-                    if (rawNum === '' || Number.isNaN(num)) {
-                        showToast('请输入有效数值或使用麦克风采样', 'warn');
+                    const rawNum = ((card.querySelector('.js-num-input') || {}).value || '').trim();
+                    if (rawNum !== '') {
+                        const num = Number(rawNum);
+                        if (Number.isNaN(num)) {
+                            showToast('请输入有效数值', 'warn');
+                            return;
+                        }
+                        payload.numericValue = num;
+                    } else if (!pendingPhoto) {
+                        showToast('请输入有效数值、麦克风采样，或拍摄上传现场照片', 'warn');
                         return;
                     }
-                    payload.numericValue = num;
-                    const note = (card.querySelector('.js-payload-input') || {}).value;
-                    if (note && note.trim()) payload.payload = note.trim();
+                    const note = ((card.querySelector('.js-payload-input') || {}).value || '').trim();
+                    if (note) {
+                        payload.payload = note;
+                    } else if (caption && pendingPhoto) {
+                        payload.payload = caption;
+                    }
                 }
 
                 submitBtn.disabled = true;
+                const origLabel = submitBtn.textContent;
                 try {
+                    let uploadedMedia = null;
+                    if (pendingPhoto) {
+                        submitBtn.textContent = '📤 上传照片...';
+                        uploadedMedia = await apiFetch('/api/v1/media/upload', {
+                            method: 'POST',
+                            body: {
+                                participantId: state.workerId,
+                                taskId: taskId,
+                                fileName: pendingPhoto.fileName,
+                                contentType: pendingPhoto.contentType || 'image/jpeg',
+                                dataBase64: pendingPhoto.dataBase64,
+                                width: pendingPhoto.width,
+                                height: pendingPhoto.height,
+                                caption: caption || ''
+                            }
+                        });
+                        if (uploadedMedia && uploadedMedia.id) {
+                            payload.mediaId = uploadedMedia.id;
+                        }
+                    }
+
+                    submitBtn.textContent = '⏳ 提交中...';
                     const ack = await apiFetch('/api/v1/tasks/' + encodeURIComponent(taskId) + '/submissions', {
                         method: 'POST',
                         body: payload
                     });
+                    if (uploadedMedia && ack && !ack.media) {
+                        ack.media = uploadedMedia;
+                    }
+                    state.pendingPhotos.delete(taskId);
+                    state.draftInputs.delete(taskId);
+                    if (ack && ack.media) {
+                        state.workerMedia = [ack.media].concat(state.workerMedia.filter((m) => m && m.id !== ack.media.id));
+                    }
                     showSubmissionAck(ack);
-                    showToast('任务 ' + taskId + ' 数据提交成功！', 'success');
-                    await loadWorkerAssignments(true);
+                    if (uploadedMedia) {
+                        const kb = Math.max(1, Math.round((uploadedMedia.sizeBytes || pendingPhoto.sizeBytes || 0) / 1024));
+                        showToast('📷 任务 ' + taskId + ' 现场照片（' + kb + ' KB）与采集数据已提交！', 'success');
+                    } else {
+                        showToast('任务 ' + taskId + ' 数据提交成功！', 'success');
+                    }
+                    await Promise.all([loadWorkerAssignments(true), loadWorkerMedia()]);
                 } catch (err) {
                     showToast('提交失败: ' + err.message, 'error');
                 } finally {
                     submitBtn.disabled = false;
+                    submitBtn.textContent = origLabel;
                 }
             }
         });
@@ -1150,24 +2191,52 @@
         });
     }
 
+    async function initializeAuthenticatedWorkspace() {
+        const savedId = localStorage.getItem(STORAGE_KEY_ID);
+        selectNodeType('HUMAN');
+        if (savedId) {
+            state.workerId = savedId;
+            await Promise.all([
+                loadWorkerAssignments(true),
+                loadWorkerTrajectory(),
+                loadWorkerMedia(),
+                loadPrivacyConfig()
+            ]);
+        } else {
+            renderProfileView();
+            renderTrajectoryPanel();
+            renderInbox();
+            renderCredibility();
+            await loadPrivacyConfig();
+        }
+        state.workspaceBootstrapped = true;
+        connectSse();
+    }
+
     async function bootstrap() {
         applyTheme(localStorage.getItem(STORAGE_KEY_THEME) === 'light' ? 'light' : 'dark');
         $('wNickname').value = '西工大观测员-' + Math.floor(10 + Math.random() * 89);
         initMiniMapEvents();
         bindEvents();
+        updateHttpsGpsHint();
+        renderTrajectoryPanel();
 
-        const savedId = localStorage.getItem(STORAGE_KEY_ID);
-        selectNodeType('HUMAN');
-        if (savedId) {
-            state.workerId = savedId;
-            await Promise.all([loadWorkerAssignments(true), loadPrivacyConfig()]);
-        } else {
+        // Capture ?passcode=... from QR URL into sessionStorage and clean URL before checking auth
+        capturePasscodeFromUrl();
+        const hadCandidate = Boolean(state.passcode);
+        const authStatus = await checkAuthStatus();
+
+        if (authStatus && authStatus.enabled && !authStatus.authenticated) {
+            state.passcode = '';
+            try { sessionStorage.removeItem(STORAGE_KEY_PASSCODE); } catch (_se) { /* ignore */ }
             renderProfileView();
             renderInbox();
             renderCredibility();
-            await loadPrivacyConfig();
+            showAuthModal(hadCandidate ? '链接或缓存中的口令无效，请重新输入外场访问口令' : '');
+            return;
         }
-        connectSse();
+
+        await initializeAuthenticatedWorkspace();
     }
 
     document.addEventListener('DOMContentLoaded', bootstrap);
