@@ -73,6 +73,15 @@
     ];
 
     const PASSCODE_STORAGE_KEY = 'crowdos_passcode';
+    const AGENT_LLM_SESSION_KEY = 'crowdos_agent_llm_session';
+
+    const ANALYSIS_SOURCE_LABELS = {
+        BENCHMARK: '多算法横评 (BENCHMARK)',
+        SWEEP: '参数敏感性扫描 (SWEEP)',
+        INCENTIVE: '博弈激励 IR/IC 审计 (INCENTIVE)',
+        PRIVACY_TRADEOFF: 'Geo-DP 隐私-效用权衡 (PRIVACY_TRADEOFF)',
+        LIVE_SNAPSHOT: '实景运行状态快照 (LIVE_SNAPSHOT)'
+    };
 
     const BENCHMARK_METRICS = {
         assignmentRate: {
@@ -287,6 +296,20 @@
             queryParamName: 'passcode',
             passcode: '',
             initialized: false
+        },
+        agentLlm: {
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            maxSteps: 6,
+            language: 'auto'
+        },
+        agentInlineAnalyses: new Map(),
+        analysis: {
+            language: 'zh',
+            lastContext: null,
+            lastResponse: null,
+            requestSeq: 0
         },
         canvas: {
             zoom: 1,
@@ -4318,36 +4341,267 @@
         }).join('');
     }
 
-    /* ================= Tab 5: Web AI Agent ================= */
+    /* ================= Tab 4: Multi-Step Web AI Agent & Session LLM Config ================= */
+    function clampAgentMaxSteps(val) {
+        const n = parseInt(val, 10);
+        if (!Number.isFinite(n)) return 6;
+        return Math.max(1, Math.min(8, n));
+    }
+
+    function updateAgentModePill() {
+        const pill = $('agentModePill');
+        if (!pill) return;
+        const configured = Boolean(state.agentLlm.apiKey && state.agentLlm.apiKey.trim());
+        pill.className = 'badge agent-mode-pill ' + (configured ? 'badge-success' : 'badge-neutral');
+        pill.textContent = configured ? '已配置外部 LLM（仅本会话生效）' : '离线多步编排';
+    }
+
+    function persistAgentLlmToSession() {
+        try {
+            const hasAny = Boolean(
+                state.agentLlm.baseUrl ||
+                state.agentLlm.apiKey ||
+                state.agentLlm.model ||
+                state.agentLlm.maxSteps !== 6 ||
+                state.agentLlm.language !== 'auto'
+            );
+            if (!hasAny) {
+                sessionStorage.removeItem(AGENT_LLM_SESSION_KEY);
+                return;
+            }
+            sessionStorage.setItem(AGENT_LLM_SESSION_KEY, JSON.stringify({
+                baseUrl: state.agentLlm.baseUrl,
+                apiKey: state.agentLlm.apiKey,
+                model: state.agentLlm.model,
+                maxSteps: state.agentLlm.maxSteps,
+                language: state.agentLlm.language
+            }));
+        } catch (_err) {
+            // ignore sessionStorage quota/privacy errors; JS memory copy remains active
+        }
+    }
+
+    function syncAgentLlmInputsFromState() {
+        if ($('agentLlmBaseUrl')) $('agentLlmBaseUrl').value = state.agentLlm.baseUrl || '';
+        if ($('agentLlmApiKey')) $('agentLlmApiKey').value = state.agentLlm.apiKey || '';
+        if ($('agentLlmModel')) $('agentLlmModel').value = state.agentLlm.model || '';
+        if ($('agentMaxSteps')) $('agentMaxSteps').value = String(clampAgentMaxSteps(state.agentLlm.maxSteps));
+        if ($('agentLangSelect')) $('agentLangSelect').value = state.agentLlm.language || 'auto';
+        updateAgentModePill();
+    }
+
+    function initAgentLlmConfig() {
+        try {
+            const raw = sessionStorage.getItem(AGENT_LLM_SESSION_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    state.agentLlm.baseUrl = typeof parsed.baseUrl === 'string' ? parsed.baseUrl.trim() : '';
+                    state.agentLlm.apiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+                    state.agentLlm.model = typeof parsed.model === 'string' ? parsed.model.trim() : '';
+                    state.agentLlm.maxSteps = clampAgentMaxSteps(parsed.maxSteps);
+                    state.agentLlm.language = (parsed.language === 'zh' || parsed.language === 'en') ? parsed.language : 'auto';
+                }
+            }
+        } catch (_err) {
+            // ignore corrupt sessionStorage payload
+        }
+        syncAgentLlmInputsFromState();
+    }
+
+    function readAgentLlmInputsToState() {
+        state.agentLlm.baseUrl = ($('agentLlmBaseUrl') ? $('agentLlmBaseUrl').value : '').trim();
+        state.agentLlm.apiKey = ($('agentLlmApiKey') ? $('agentLlmApiKey').value : '').trim();
+        state.agentLlm.model = ($('agentLlmModel') ? $('agentLlmModel').value : '').trim();
+        state.agentLlm.maxSteps = clampAgentMaxSteps($('agentMaxSteps') ? $('agentMaxSteps').value : 6);
+        const langVal = $('agentLangSelect') ? $('agentLangSelect').value : 'auto';
+        state.agentLlm.language = (langVal === 'zh' || langVal === 'en') ? langVal : 'auto';
+        persistAgentLlmToSession();
+        updateAgentModePill();
+    }
+
+    function clearAgentLlmSession() {
+        state.agentLlm.baseUrl = '';
+        state.agentLlm.apiKey = '';
+        state.agentLlm.model = '';
+        state.agentLlm.maxSteps = 6;
+        try {
+            sessionStorage.removeItem(AGENT_LLM_SESSION_KEY);
+        } catch (_err) {
+            // ignore
+        }
+        syncAgentLlmInputsFromState();
+        showToast('已清除本会话外部 LLM 配置，已恢复离线多步编排模式', 'info');
+    }
+
+    function attachSessionLlmFields(body) {
+        if (!body || typeof body !== 'object') return body;
+        if (state.agentLlm.baseUrl) body.baseUrl = state.agentLlm.baseUrl;
+        if (state.agentLlm.apiKey) body.apiKey = state.agentLlm.apiKey;
+        if (state.agentLlm.model) body.model = state.agentLlm.model;
+        return body;
+    }
+
+    function renderAgentModeBadgeHtml(resp) {
+        const mode = String((resp && resp.mode) || '').toUpperCase();
+        if (mode === 'LLM_TOOL_CALLING' || (!mode && resp && resp.usedLlm)) {
+            return '<span class="badge badge-purple">🧠 LLM_TOOL_CALLING</span>';
+        }
+        if (mode === 'OFFLINE_WORKFLOW') {
+            return '<span class="badge badge-info">⚙️ OFFLINE_WORKFLOW</span>';
+        }
+        if (mode === 'OFFLINE_SINGLE') {
+            return '<span class="badge badge-neutral">⚡ OFFLINE_SINGLE</span>';
+        }
+        return resp && resp.usedLlm
+            ? '<span class="badge badge-purple">🧠 LLM</span>'
+            : '<span class="badge badge-neutral">⚡ 离线编排</span>';
+    }
+
+    function renderAgentToolStepsHtml(toolSteps) {
+        if (!Array.isArray(toolSteps) || toolSteps.length === 0) {
+            return '';
+        }
+        const totalMs = toolSteps.reduce((acc, s) => acc + (Number(s && s.durationMs) || 0), 0);
+        const okCount = toolSteps.filter((s) => s && s.success !== false).length;
+
+        const cardsHtml = toolSteps.map((step, idx) => {
+            const stepNum = (step && step.stepIndex != null) ? step.stepIndex : (idx + 1);
+            const toolName = (step && step.toolName) || 'tool';
+            const ok = !step || step.success !== false;
+            const durMs = (step && step.durationMs != null && Number.isFinite(Number(step.durationMs)))
+                ? Math.round(Number(step.durationMs))
+                : 0;
+            const summary = (step && step.summary) ? String(step.summary) : '';
+            const hasArgs = step && step.arguments && typeof step.arguments === 'object' && Object.keys(step.arguments).length > 0;
+            const argsJson = hasArgs ? JSON.stringify(step.arguments, null, 2) : '{}';
+
+            return (
+                '<details class="agent-step-card ' + (ok ? 'step-ok' : 'step-fail') + '">' +
+                '  <summary class="agent-step-summary">' +
+                '    <span class="step-idx-pill">#' + escapeHtml(stepNum) + '</span>' +
+                '    <code class="step-tool-name">' + escapeHtml(toolName) + '</code>' +
+                '    <span class="step-duration mono">· ' + escapeHtml(durMs) + 'ms ·</span>' +
+                '    <span class="step-status" aria-label="' + (ok ? '成功' : '失败') + '">' + (ok ? '✅' : '❌') + '</span>' +
+                (summary ? ('    <span class="step-summary-preview">' + escapeHtml(summary) + '</span>') : '') +
+                '  </summary>' +
+                '  <div class="agent-step-body">' +
+                (summary ? ('    <p class="step-full-summary">' + escapeHtml(summary) + '</p>') : '') +
+                '    <div class="step-args-label">调用参数 (arguments):</div>' +
+                '    <pre class="json-pre step-args-pre">' + escapeHtml(argsJson) + '</pre>' +
+                '  </div>' +
+                '</details>'
+            );
+        }).join('');
+
+        return (
+            '<div class="agent-steps-timeline">' +
+            '  <div class="agent-steps-head">' +
+            '    <span>🔧 工具调用时间线（' + okCount + '/' + toolSteps.length + ' 步成功）</span>' +
+            '    <span class="mono">' + escapeHtml(Math.round(totalMs)) + ' ms</span>' +
+            '  </div>' +
+            cardsHtml +
+            '</div>'
+        );
+    }
+
+    function isExperimentAnalysisPayload(obj) {
+        return Boolean(
+            obj &&
+            typeof obj === 'object' &&
+            typeof obj.executiveSummary === 'string' &&
+            (typeof obj.latexDiscussionSnippet === 'string' || typeof obj.markdownReport === 'string')
+        );
+    }
+
+    function extractInlineAnalysisPayload(actionResult) {
+        if (isExperimentAnalysisPayload(actionResult)) {
+            return actionResult;
+        }
+        if (actionResult && typeof actionResult === 'object') {
+            if (isExperimentAnalysisPayload(actionResult.analysis)) {
+                return actionResult.analysis;
+            }
+            if (isExperimentAnalysisPayload(actionResult.experimentAnalysis)) {
+                return actionResult.experimentAnalysis;
+            }
+        }
+        return null;
+    }
+
+    async function syncLiveMapAfterAgentChange(stepCount) {
+        try {
+            await Promise.all([
+                refreshSnapshot(),
+                loadPrivacyConfig(),
+                loadTrajectories()
+            ]);
+            renderCanvas();
+            if (state.viewMode === 'map' && state.leaflet.loaded) {
+                renderLeafletMarkers();
+            }
+            const suffix = stepCount > 0 ? ('（已执行 ' + stepCount + ' 步工具调用）') : '';
+            showToast('🗺️ AI 智能体已自动联动刷新地图、隐私图层与轨迹' + suffix, 'success');
+        } catch (_err) {
+            scheduleSnapshotRefresh();
+        }
+    }
+
     function appendChatMessage(role, contentHtml) {
         const timeline = $('chatTimeline');
-        if (!timeline) return;
+        if (!timeline) return null;
         const wrap = document.createElement('div');
         wrap.className = 'chat-msg ' + role;
         wrap.innerHTML = '<div class="chat-bubble">' + contentHtml + '</div>';
         timeline.appendChild(wrap);
         timeline.scrollTop = timeline.scrollHeight;
+        return wrap;
     }
 
     async function sendAgentPrompt(promptText) {
         const prompt = (promptText || '').trim();
         if (!prompt) return;
 
+        readAgentLlmInputsToState();
+
         const resetMemoEl = $('chkResetMemo');
         const resetMemo = Boolean(resetMemoEl && resetMemoEl.checked);
         const sendBtn = $('btnAgentSend');
+        const origBtnText = sendBtn ? sendBtn.textContent : '发送';
 
         appendChatMessage('user', '<p>' + escapeHtml(prompt) + '</p>');
-        if (sendBtn) sendBtn.disabled = true;
+        const pendingBubble = appendChatMessage(
+            'assistant',
+            '<div class="agent-thinking-row"><span class="analysis-spinner" aria-hidden="true"></span><span>AI 智能体正在规划并执行工具链...</span></div>'
+        );
+
+        if (sendBtn) {
+            sendBtn.disabled = true;
+            sendBtn.textContent = '执行中...';
+        }
+
+        const body = attachSessionLlmFields({
+            prompt: prompt,
+            resetMemo: resetMemo,
+            maxSteps: clampAgentMaxSteps(state.agentLlm.maxSteps)
+        });
+        if (state.agentLlm.language && state.agentLlm.language !== 'auto') {
+            body.language = state.agentLlm.language;
+        }
 
         try {
             const resp = await apiFetch('/api/v1/agent/chat', {
                 method: 'POST',
-                body: { prompt: prompt, resetMemo: resetMemo }
+                body: body
             });
+            if (pendingBubble) pendingBubble.remove();
             if (resetMemoEl) resetMemoEl.checked = false;
 
             const badges = [];
+            badges.push(renderAgentModeBadgeHtml(resp));
+            if (resp.stateChanged === true) {
+                badges.push('<span class="badge badge-success">🗺️ 已自动联动地图</span>');
+            }
             if (resp.memoHit) {
                 badges.push('<span class="badge badge-success">⚡ MeCo 记忆命中 (hits: ' + escapeHtml(resp.memoHits) + ')</span>');
             } else if (resp.memoHits > 0) {
@@ -4360,11 +4614,30 @@
                 badges.push('<span class="badge badge-info">🔧 ' + escapeHtml(resp.toolUsed) + '</span>');
             }
 
-            let actionHtml = '';
+            const stepsHtml = renderAgentToolStepsHtml(resp.toolSteps);
+
+            let inlineAnalysisKey = '';
+            const inlineAnalysis = extractInlineAnalysisPayload(resp.actionResult);
+            if (inlineAnalysis) {
+                inlineAnalysisKey = 'agent-ana-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+                state.agentInlineAnalyses.set(inlineAnalysisKey, inlineAnalysis);
+            }
+
+            const actionBtns = [];
             if (resp.recommendedAlgorithm) {
-                actionHtml += '<div class="chat-action-bar">' +
-                    '<button type="button" class="btn btn-secondary btn-sm js-apply-rec-algo" data-algo="' + escapeHtml(resp.recommendedAlgorithm) + '">一键切换为 ' + escapeHtml(resp.recommendedAlgorithm) + '</button>' +
-                    '</div>';
+                actionBtns.push(
+                    '<button type="button" class="btn btn-secondary btn-sm js-apply-rec-algo" data-algo="' + escapeHtml(resp.recommendedAlgorithm) + '">一键切换为 ' + escapeHtml(resp.recommendedAlgorithm) + '</button>'
+                );
+            }
+            if (inlineAnalysisKey) {
+                actionBtns.push(
+                    '<button type="button" class="btn btn-primary-soft btn-sm js-open-inline-analysis" data-analysis-key="' + escapeHtml(inlineAnalysisKey) + '">📝 打开论文结论弹窗 / 复制 LaTeX</button>'
+                );
+            }
+
+            let actionHtml = '';
+            if (actionBtns.length > 0) {
+                actionHtml += '<div class="chat-action-bar">' + actionBtns.join('') + '</div>';
             }
             if (resp.actionResult != null) {
                 actionHtml += '<details class="event-json-details"><summary>查看工具返回结果 (actionResult)</summary>' +
@@ -4374,17 +4647,279 @@
 
             appendChatMessage(
                 'assistant',
-                '<div class="chat-meta"><strong>CrowdOS AI Agent</strong>' + badges.join('') + '</div>' +
+                '<div class="chat-meta"><strong>🤖 CrowdOS AI 智能体</strong>' + badges.join('') + '</div>' +
                 '<p>' + escapeHtml(resp.reply || '(无回复内容)') + '</p>' +
+                stepsHtml +
                 actionHtml
             );
 
-            scheduleSnapshotRefresh();
+            if (resp.stateChanged === true) {
+                const stepCount = Array.isArray(resp.toolSteps) ? resp.toolSteps.length : 0;
+                await syncLiveMapAfterAgentChange(stepCount);
+            } else {
+                scheduleSnapshotRefresh();
+            }
         } catch (err) {
+            if (pendingBubble) pendingBubble.remove();
             appendChatMessage('assistant', '<div class="chat-meta"><span class="badge badge-danger">请求失败</span></div><p>' + escapeHtml(err.message) + '</p>');
-            showToast('AI 助手调用失败: ' + err.message, 'error');
+            showToast('AI 智能体调用失败: ' + err.message, 'error');
         } finally {
-            if (sendBtn) sendBtn.disabled = false;
+            if (sendBtn) {
+                sendBtn.disabled = false;
+                sendBtn.textContent = origBtnText;
+            }
+        }
+    }
+
+    /* ================= Reusable AI Paper Experiment Conclusion Modal ================= */
+    function setAnalysisLanguage(lang) {
+        const normalized = lang === 'en' ? 'en' : 'zh';
+        state.analysis.language = normalized;
+        if ($('analysisLangSelect')) {
+            $('analysisLangSelect').value = normalized;
+        }
+        if ($('btnAnalysisLangZh')) {
+            $('btnAnalysisLangZh').classList.toggle('active', normalized === 'zh');
+        }
+        if ($('btnAnalysisLangEn')) {
+            $('btnAnalysisLangEn').classList.toggle('active', normalized === 'en');
+        }
+    }
+
+    function openPaperAnalysisModal() {
+        const modal = $('paperAnalysisModalBackdrop');
+        if (modal) modal.classList.remove('hidden');
+    }
+
+    function closePaperAnalysisModal() {
+        const modal = $('paperAnalysisModalBackdrop');
+        if (modal) modal.classList.add('hidden');
+    }
+
+    function buildCompactAnalysisPayload(sourceType, rawData) {
+        if (!rawData || typeof rawData !== 'object') {
+            return null;
+        }
+        const clone = Object.assign({}, rawData);
+        delete clone.svg;
+        delete clone.svgByMetric;
+        delete clone.latexByMetric;
+        return clone;
+    }
+
+    function resolveAnalysisContext(sourceType) {
+        const type = String(sourceType || 'LIVE_SNAPSHOT').toUpperCase();
+        if (type === 'BENCHMARK') {
+            if (!state.benchmarkResponse) {
+                showToast('请先运行一次多算法横评，再生成 AI 论文结论', 'warn');
+                return null;
+            }
+            return {
+                sourceType: 'BENCHMARK',
+                focusMetric: state.benchMetric || 'completionRate',
+                title: (state.benchmarkResponse.scenarioName || 'Multi-Algorithm Benchmark') + ' Benchmark Analysis',
+                payload: buildCompactAnalysisPayload('BENCHMARK', state.benchmarkResponse)
+            };
+        }
+        if (type === 'SWEEP') {
+            if (!state.sweepResponse) {
+                showToast('请先运行一次参数敏感性扫描，再生成 AI 论文结论', 'warn');
+                return null;
+            }
+            const rep = state.sweepResponse.report || {};
+            return {
+                sourceType: 'SWEEP',
+                focusMetric: state.sweepMetric || state.sweepResponse.metric || 'completionRate',
+                title: (rep.parameterLabel || rep.parameter || 'Parameter Sweep') + ' Sensitivity Analysis',
+                payload: buildCompactAnalysisPayload('SWEEP', state.sweepResponse)
+            };
+        }
+        if (type === 'INCENTIVE') {
+            if (!state.incentiveResponse) {
+                showToast('请先运行一次 IR/IC 博弈激励审计，再生成 AI 论文结论', 'warn');
+                return null;
+            }
+            return {
+                sourceType: 'INCENTIVE',
+                focusMetric: 'incentiveCompatible',
+                title: 'Game-Theoretic Incentive IR/IC Audit',
+                payload: buildCompactAnalysisPayload('INCENTIVE', state.incentiveResponse)
+            };
+        }
+        if (type === 'PRIVACY_TRADEOFF') {
+            if (!state.privacy.tradeoffResponse) {
+                showToast('请先运行 Geo-DP 隐私-效用权衡曲线评测，再生成 AI 论文结论', 'warn');
+                return null;
+            }
+            return {
+                sourceType: 'PRIVACY_TRADEOFF',
+                focusMetric: 'travelOverheadRatio',
+                title: 'Geo-DP Privacy-Utility Tradeoff (' + (state.privacy.tradeoffResponse.algorithm || 'HeteroCollab') + ')',
+                payload: buildCompactAnalysisPayload('PRIVACY_TRADEOFF', state.privacy.tradeoffResponse)
+            };
+        }
+        return {
+            sourceType: 'LIVE_SNAPSHOT',
+            focusMetric: null,
+            title: 'CrowdOS Live Runtime Snapshot',
+            payload: null
+        };
+    }
+
+    function renderPaperAnalysisResult(resp) {
+        if (!resp || typeof resp !== 'object') return;
+        state.analysis.lastResponse = resp;
+
+        const lang = resp.language === 'en' ? 'en' : 'zh';
+        setAnalysisLanguage(lang);
+
+        const srcType = String(resp.sourceType || 'LIVE_SNAPSHOT').toUpperCase();
+        if ($('paperAnalysisModalTitle')) {
+            $('paperAnalysisModalTitle').textContent = '📝 ' + (resp.title || 'AI 论文实验结论解读');
+        }
+        if ($('paperAnalysisSourceBadge')) {
+            $('paperAnalysisSourceBadge').textContent = ANALYSIS_SOURCE_LABELS[srcType] || srcType;
+        }
+        if ($('paperAnalysisModeBadge')) {
+            const usedLlm = Boolean(resp.usedLlm);
+            $('paperAnalysisModeBadge').className = 'badge ' + (usedLlm ? 'badge-purple' : 'badge-success');
+            $('paperAnalysisModeBadge').textContent = usedLlm
+                ? '🧠 LLM 润色 + 统计锚定'
+                : '📐 确定性统计引擎 · 零虚构核验';
+        }
+
+        if ($('paperAnalysisSummary')) {
+            $('paperAnalysisSummary').textContent = resp.executiveSummary || (lang === 'en' ? '(No executive summary returned)' : '（未返回核心摘要）');
+        }
+
+        const findingsEl = $('paperAnalysisFindings');
+        if (findingsEl) {
+            const findings = Array.isArray(resp.keyFindings) ? resp.keyFindings : [];
+            if (findings.length === 0) {
+                findingsEl.innerHTML = '<li class="muted">' + escapeHtml(lang === 'en' ? 'No structured key findings returned.' : '暂无结构化发现条目。') + '</li>';
+            } else {
+                findingsEl.innerHTML = findings.map((item) => '<li>' + escapeHtml(item) + '</li>').join('');
+            }
+        }
+
+        const citeBox = $('paperAnalysisCitations');
+        if (citeBox) {
+            const papers = Array.isArray(resp.citedPapers) ? resp.citedPapers : [];
+            if (papers.length === 0) {
+                const emptyNote = lang === 'en'
+                    ? 'No @PaperReference algorithms were cited in this experiment — zero fabricated citations generated.'
+                    : '本次实验未涉及带 @PaperReference 标注的论文算法，已严格遵守零虚构引用规范（未生成任何虚构参考文献）。';
+                citeBox.innerHTML = '<div class="citation-empty-note">✅ ' + escapeHtml(emptyNote) + '</div>';
+            } else {
+                citeBox.innerHTML = papers.map((p) => {
+                    const algo = (p && p.algorithmName) || '';
+                    const citeKey = (p && p.citeKey) || '';
+                    const venue = (p && p.venue) || '';
+                    const year = (p && p.year) ? String(p.year) : '';
+                    const title = (p && p.paperTitle) || '';
+                    const authors = (p && p.authors) || '';
+                    return (
+                        '<div class="citation-card">' +
+                        '  <div class="citation-card-top">' +
+                        (algo ? '<span class="badge badge-info">' + escapeHtml(algo) + '</span>' : '') +
+                        (venue ? '<span class="badge badge-purple">' + escapeHtml(venue + (year ? ' ' + year : '')) + '</span>' : '') +
+                        (citeKey ? '<span class="badge badge-neutral mono">\\cite{' + escapeHtml(citeKey) + '}</span>' : '') +
+                        '  </div>' +
+                        (title ? '<div class="citation-title">' + escapeHtml(title) + '</div>' : '') +
+                        (authors ? '<div class="citation-authors">' + escapeHtml(authors) + '</div>' : '') +
+                        '</div>'
+                    );
+                }).join('');
+            }
+        }
+
+        const metricsDetails = $('paperAnalysisMetricsDetails');
+        const metricsPre = $('paperAnalysisMetricsPre');
+        const hasMetrics = resp.groundedMetrics && typeof resp.groundedMetrics === 'object' && Object.keys(resp.groundedMetrics).length > 0;
+        if (metricsDetails) {
+            metricsDetails.classList.toggle('hidden', !hasMetrics);
+            metricsDetails.open = false;
+        }
+        if (metricsPre) {
+            metricsPre.textContent = hasMetrics ? JSON.stringify(resp.groundedMetrics, null, 2) : '';
+        }
+
+        if ($('paperAnalysisLatex')) {
+            $('paperAnalysisLatex').textContent = resp.latexDiscussionSnippet || '';
+        }
+        if ($('paperAnalysisMarkdown')) {
+            $('paperAnalysisMarkdown').textContent = resp.markdownReport || '';
+        }
+
+        if ($('paperAnalysisLoading')) $('paperAnalysisLoading').classList.add('hidden');
+        if ($('paperAnalysisError')) $('paperAnalysisError').classList.add('hidden');
+        if ($('paperAnalysisContent')) $('paperAnalysisContent').classList.remove('hidden');
+    }
+
+    async function runPaperAnalysis(sourceType, overrideLang, customContext) {
+        const ctx = customContext || resolveAnalysisContext(sourceType);
+        if (!ctx) return;
+
+        readAgentLlmInputsToState();
+
+        const lang = (overrideLang === 'en' || overrideLang === 'zh') ? overrideLang : (state.analysis.language || 'zh');
+        setAnalysisLanguage(lang);
+        state.analysis.lastContext = ctx;
+        state.analysis.requestSeq += 1;
+        const seq = state.analysis.requestSeq;
+
+        openPaperAnalysisModal();
+
+        if ($('paperAnalysisModalTitle')) {
+            $('paperAnalysisModalTitle').textContent = '📝 AI 论文实验结论解读';
+        }
+        if ($('paperAnalysisSourceBadge')) {
+            $('paperAnalysisSourceBadge').textContent = ANALYSIS_SOURCE_LABELS[ctx.sourceType] || ctx.sourceType;
+        }
+        if ($('paperAnalysisError')) {
+            $('paperAnalysisError').textContent = '';
+            $('paperAnalysisError').classList.add('hidden');
+        }
+        if ($('paperAnalysisContent')) {
+            $('paperAnalysisContent').classList.add('hidden');
+        }
+        if ($('paperAnalysisLoadingText')) {
+            $('paperAnalysisLoadingText').textContent = lang === 'en'
+                ? 'Analyzing grounded experiment metrics and drafting English academic conclusion...'
+                : '正在基于实验数据进行统计锚定并生成中文论文结论与 LaTeX 讨论片段...';
+        }
+        if ($('paperAnalysisLoading')) {
+            $('paperAnalysisLoading').classList.remove('hidden');
+        }
+
+        const body = attachSessionLlmFields({
+            sourceType: ctx.sourceType,
+            language: lang
+        });
+        if (ctx.focusMetric) body.focusMetric = ctx.focusMetric;
+        if (ctx.title) body.title = ctx.title;
+        if (ctx.payload) body.payload = ctx.payload;
+
+        try {
+            const resp = await apiFetch('/api/v1/agent/analyze-experiment', {
+                method: 'POST',
+                body: body
+            });
+            if (seq !== state.analysis.requestSeq) {
+                return;
+            }
+            renderPaperAnalysisResult(resp);
+            showToast(lang === 'en' ? 'English paper conclusion ready' : '论文实验结论与 LaTeX 讨论片段已生成', 'success');
+        } catch (err) {
+            if (seq !== state.analysis.requestSeq) {
+                return;
+            }
+            if ($('paperAnalysisLoading')) $('paperAnalysisLoading').classList.add('hidden');
+            if ($('paperAnalysisError')) {
+                $('paperAnalysisError').textContent = '生成实验结论失败：' + err.message;
+                $('paperAnalysisError').classList.remove('hidden');
+            }
+            showToast('AI 解读实验结论失败: ' + err.message, 'error');
         }
     }
 
@@ -4479,6 +5014,11 @@
         }
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                const anaModal = $('paperAnalysisModalBackdrop');
+                if (anaModal && !anaModal.classList.contains('hidden')) {
+                    closePaperAnalysisModal();
+                    return;
+                }
                 closeHelpModal();
                 closePrivacyTradeoffModal();
                 closeQrJoinModal();
@@ -5541,10 +6081,35 @@
             });
         }
 
-        // AI Agent controls
+        // AI Agent controls (Multi-Step Tool-Calling & Session LLM Config)
+        ['agentLlmBaseUrl', 'agentLlmApiKey', 'agentLlmModel', 'agentMaxSteps', 'agentLangSelect'].forEach((fieldId) => {
+            const el = $(fieldId);
+            if (!el) return;
+            el.addEventListener('input', readAgentLlmInputsToState);
+            el.addEventListener('change', readAgentLlmInputsToState);
+        });
+
+        if ($('agentMaxSteps')) {
+            $('agentMaxSteps').addEventListener('change', () => {
+                const clamped = clampAgentMaxSteps($('agentMaxSteps').value);
+                $('agentMaxSteps').value = String(clamped);
+                readAgentLlmInputsToState();
+            });
+        }
+
+        if ($('btnClearAgentLlm')) {
+            $('btnClearAgentLlm').addEventListener('click', clearAgentLlmSession);
+        }
+
+        if ($('btnAnalyzeLiveSnapshot')) {
+            $('btnAnalyzeLiveSnapshot').addEventListener('click', () => {
+                runPaperAnalysis('LIVE_SNAPSHOT');
+            });
+        }
+
         $('agentQuickPrompts').addEventListener('click', (e) => {
             const chip = e.target.closest('.prompt-chip');
-            if (!chip) return;
+            if (!chip || chip.id === 'btnAnalyzeLiveSnapshot' || !chip.dataset.prompt) return;
             $('agentPromptInput').value = chip.dataset.prompt;
             sendAgentPrompt(chip.dataset.prompt);
             $('agentPromptInput').value = '';
@@ -5561,13 +6126,117 @@
 
         $('btnClearChat').addEventListener('click', () => {
             $('chatTimeline').innerHTML = '';
+            state.agentInlineAnalyses.clear();
         });
 
         $('chatTimeline').addEventListener('click', (e) => {
-            const btn = e.target.closest('.js-apply-rec-algo');
-            if (!btn) return;
-            switchActiveAlgorithm(btn.dataset.algo);
+            const algoBtn = e.target.closest('.js-apply-rec-algo');
+            if (algoBtn) {
+                switchActiveAlgorithm(algoBtn.dataset.algo);
+                return;
+            }
+            const anaBtn = e.target.closest('.js-open-inline-analysis');
+            if (anaBtn) {
+                const cached = state.agentInlineAnalyses.get(anaBtn.dataset.analysisKey);
+                if (cached) {
+                    const srcType = String(cached.sourceType || 'LIVE_SNAPSHOT').toUpperCase();
+                    state.analysis.lastContext = {
+                        sourceType: srcType,
+                        focusMetric: null,
+                        title: cached.title || null,
+                        payload: srcType === 'LIVE_SNAPSHOT' ? null : (
+                            srcType === 'BENCHMARK' && state.benchmarkResponse
+                                ? buildCompactAnalysisPayload('BENCHMARK', state.benchmarkResponse)
+                                : (srcType === 'SWEEP' && state.sweepResponse
+                                    ? buildCompactAnalysisPayload('SWEEP', state.sweepResponse)
+                                    : (srcType === 'INCENTIVE' && state.incentiveResponse
+                                        ? buildCompactAnalysisPayload('INCENTIVE', state.incentiveResponse)
+                                        : (srcType === 'PRIVACY_TRADEOFF' && state.privacy.tradeoffResponse
+                                            ? buildCompactAnalysisPayload('PRIVACY_TRADEOFF', state.privacy.tradeoffResponse)
+                                            : null)))
+                        )
+                    };
+                    openPaperAnalysisModal();
+                    renderPaperAnalysisResult(cached);
+                }
+            }
         });
+
+        // Reusable Paper Conclusion Analysis Modal & One-Click Triggers
+        if ($('analysisLangSelect')) {
+            $('analysisLangSelect').addEventListener('change', (e) => {
+                setAnalysisLanguage(e.target.value);
+            });
+        }
+        if ($('btnAnalyzeBenchmark')) {
+            $('btnAnalyzeBenchmark').addEventListener('click', () => runPaperAnalysis('BENCHMARK'));
+        }
+        if ($('btnAnalyzeSweep')) {
+            $('btnAnalyzeSweep').addEventListener('click', () => runPaperAnalysis('SWEEP'));
+        }
+        if ($('btnAnalyzeIncentive')) {
+            $('btnAnalyzeIncentive').addEventListener('click', () => runPaperAnalysis('INCENTIVE'));
+        }
+        if ($('btnAnalyzeTradeoff')) {
+            $('btnAnalyzeTradeoff').addEventListener('click', () => runPaperAnalysis('PRIVACY_TRADEOFF'));
+        }
+        if ($('btnClosePaperAnalysis')) {
+            $('btnClosePaperAnalysis').addEventListener('click', closePaperAnalysisModal);
+        }
+        if ($('btnPaperAnalysisDone')) {
+            $('btnPaperAnalysisDone').addEventListener('click', closePaperAnalysisModal);
+        }
+        if ($('paperAnalysisModalBackdrop')) {
+            $('paperAnalysisModalBackdrop').addEventListener('click', (e) => {
+                if (e.target === $('paperAnalysisModalBackdrop')) closePaperAnalysisModal();
+            });
+        }
+        if ($('btnAnalysisLangZh')) {
+            $('btnAnalysisLangZh').addEventListener('click', () => {
+                if (state.analysis.lastContext) {
+                    runPaperAnalysis(state.analysis.lastContext.sourceType, 'zh', state.analysis.lastContext);
+                } else {
+                    setAnalysisLanguage('zh');
+                }
+            });
+        }
+        if ($('btnAnalysisLangEn')) {
+            $('btnAnalysisLangEn').addEventListener('click', () => {
+                if (state.analysis.lastContext) {
+                    runPaperAnalysis(state.analysis.lastContext.sourceType, 'en', state.analysis.lastContext);
+                } else {
+                    setAnalysisLanguage('en');
+                }
+            });
+        }
+        if ($('btnCopyAnalysisLatex')) {
+            $('btnCopyAnalysisLatex').addEventListener('click', () => {
+                copyTextToClipboard(
+                    state.analysis.lastResponse && state.analysis.lastResponse.latexDiscussionSnippet,
+                    '已复制 LaTeX 论文讨论片段到剪贴板'
+                );
+            });
+        }
+        if ($('btnCopyAnalysisMarkdown')) {
+            $('btnCopyAnalysisMarkdown').addEventListener('click', () => {
+                copyTextToClipboard(
+                    state.analysis.lastResponse && state.analysis.lastResponse.markdownReport,
+                    '已复制 Markdown 实验分析报告到剪贴板'
+                );
+            });
+        }
+        if ($('btnDownloadAnalysisMd')) {
+            $('btnDownloadAnalysisMd').addEventListener('click', () => {
+                const resp = state.analysis.lastResponse;
+                const src = sanitizeFilenamePart(resp && resp.sourceType || 'analysis').toLowerCase();
+                const lang = sanitizeFilenamePart(resp && resp.language || state.analysis.language || 'zh').toLowerCase();
+                downloadTextFile(
+                    resp && resp.markdownReport,
+                    'crowdos-analysis-' + src + '-' + lang + '.md',
+                    'text/markdown;charset=utf-8'
+                );
+            });
+        }
     }
 
     async function loadInitialData() {
@@ -5583,6 +6252,7 @@
 
     async function bootstrap() {
         initTheme();
+        initAgentLlmConfig();
         initCanvasInteractions();
         bindEvents();
         const candidatePasscode = extractInitialPasscode();

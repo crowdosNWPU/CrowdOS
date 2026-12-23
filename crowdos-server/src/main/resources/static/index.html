@@ -326,7 +326,7 @@
                     科研实验
                 </button>
                 <button type="button" class="tab-btn" data-tab="agent" role="tab" aria-selected="false">
-                    AI 助手
+                    🤖 AI 智能体
                 </button>
                 <button type="button" class="tab-btn" data-tab="events" role="tab" aria-selected="false">
                     运行日志 <span class="tab-count" id="tabCountEvents">0</span>
@@ -606,7 +606,16 @@
                             💰 博弈激励与真实性
                         </button>
                     </div>
-                    <span class="muted small research-mode-tag">异构协同 · Geo-DP · IR/IC 审计</span>
+                    <div class="research-mode-right">
+                        <label class="analysis-lang-inline" for="analysisLangSelect">
+                            <span class="muted small">AI 解读语言</span>
+                            <select id="analysisLangSelect" class="select-input select-sm analysis-lang-select" aria-label="AI 论文结论解读语言">
+                                <option value="zh">中文</option>
+                                <option value="en">EN</option>
+                            </select>
+                        </label>
+                        <span class="muted small research-mode-tag">异构协同 · Geo-DP · IR/IC 审计</span>
+                    </div>
                 </div>
 
                 <!-- Collapsible Real-World Dataset Importer -->
@@ -764,6 +773,7 @@
                             <button type="button" class="btn btn-secondary btn-xs" id="btnCopyLatex">📄 复制 LaTeX 三线表</button>
                             <button type="button" class="btn btn-secondary btn-xs" id="btnCopyBibtex">📚 复制 BibTeX 引用</button>
                             <button type="button" class="btn btn-primary-soft btn-xs" id="btnDownloadBenchSvg">🖼 下载出版级 SVG</button>
+                            <button type="button" class="btn btn-primary btn-xs btn-ai-analyze" id="btnAnalyzeBenchmark">📝 AI 解读实验结论 (中/英)</button>
                         </div>
 
                         <div class="chart-toolbar-row">
@@ -908,6 +918,7 @@
                             <button type="button" class="btn btn-secondary btn-xs" id="btnSweepCopyLatex">📄 复制 LaTeX 三线表</button>
                             <button type="button" class="btn btn-secondary btn-xs" id="btnSweepCopyBibtex">📚 复制 BibTeX</button>
                             <button type="button" class="btn btn-primary-soft btn-xs" id="btnSweepDownloadSvg">🖼 下载高清 SVG 折线图</button>
+                            <button type="button" class="btn btn-primary btn-xs btn-ai-analyze" id="btnAnalyzeSweep">📝 AI 解读实验结论 (中/英)</button>
                         </div>
 
                         <div class="metric-switcher" id="sweepMetricSwitcher">
@@ -975,7 +986,10 @@
                                 <strong id="incentiveSummaryTitle">博弈激励审计报告</strong>
                                 <span class="muted small" id="incentiveMetaInfo"></span>
                             </div>
-                            <button type="button" class="btn btn-primary-soft btn-xs" id="btnIncentiveDownloadSvg">🖼 下载对比 SVG</button>
+                            <div class="bench-export-btns">
+                                <button type="button" class="btn btn-primary-soft btn-xs" id="btnIncentiveDownloadSvg">🖼 下载对比 SVG</button>
+                                <button type="button" class="btn btn-primary btn-xs btn-ai-analyze" id="btnAnalyzeIncentive">📝 AI 解读实验结论 (中/英)</button>
+                            </div>
                         </div>
 
                         <div class="svg-chart-box pub-svg-paper" id="incentiveSvgChart"></div>
@@ -1006,21 +1020,68 @@
                 </div>
             </div>
 
-            <!-- TAB 4: Web AI Agent -->
+            <!-- TAB 4: Web AI Agent (Multi-Step Tool-Calling + Live Map Control) -->
             <div class="tab-pane" id="pane-agent" role="tabpanel">
                 <div class="agent-shell">
+                    <!-- Collapsible Session-Only LLM Configuration Drawer (closed by default) -->
+                    <details class="form-card agent-llm-drawer" id="agentLlmConfigDetails">
+                        <summary class="form-card-summary agent-llm-summary">
+                            <span>⚙️ 外部 LLM 配置（可选 · OpenAI 兼容）</span>
+                            <span class="badge badge-neutral agent-mode-pill" id="agentModePill">离线多步编排</span>
+                        </summary>
+                        <div class="compact-form agent-llm-form">
+                            <p class="muted small agent-llm-note">
+                                🔒 凭证仅存于当前浏览器标签页会话（<code>sessionStorage</code> / 内存），绝不写入 <code>localStorage</code> 或服务端日志；留空即可离线执行多步编排。
+                            </p>
+                            <div class="form-grid-2">
+                                <div class="field">
+                                    <label for="agentLlmBaseUrl">API Base URL（可选）</label>
+                                    <input type="text" id="agentLlmBaseUrl" placeholder="https://api.openai.com/v1" autocomplete="off">
+                                </div>
+                                <div class="field">
+                                    <label for="agentLlmModel">模型名称（可选）</label>
+                                    <input type="text" id="agentLlmModel" placeholder="gpt-4o-mini" autocomplete="off">
+                                </div>
+                                <div class="field">
+                                    <label for="agentLlmApiKey">API Key（仅本会话生效）</label>
+                                    <input type="password" id="agentLlmApiKey" placeholder="sk-...（留空走离线编排）" autocomplete="off">
+                                </div>
+                                <div class="field">
+                                    <label for="agentMaxSteps">最大工具调用步数 (1–8)</label>
+                                    <input type="number" id="agentMaxSteps" min="1" max="8" step="1" value="6">
+                                </div>
+                            </div>
+                            <div class="agent-llm-actions">
+                                <span class="muted small">支持 OpenAI / DeepSeek / Ollama 等兼容接口，多步工具调用自动联动左侧活地图。</span>
+                                <button type="button" class="btn btn-ghost btn-xs" id="btnClearAgentLlm">🗑 清除会话配置</button>
+                            </div>
+                        </div>
+                    </details>
+
                     <div class="agent-toolbar">
                         <div class="quick-prompts" id="agentQuickPrompts">
+                            <button type="button" class="prompt-chip prompt-chip-multi" data-prompt="加载异构场景并切换 HeteroCollab 派单推进 2 步并评估激励">🚀 异构场景+派单+推进2步+激励审计</button>
+                            <button type="button" class="prompt-chip prompt-chip-multi" data-prompt="开启 Geo-DP ε=0.5 创建空中巡检任务并派单">🛡️ 开启Geo-DP+建空中任务+派单</button>
+                            <button type="button" class="prompt-chip prompt-chip-multi" data-prompt="对比所有算法并生成论文中文分析">📊 多算法横评+生成中文论文结论</button>
+                            <button type="button" class="prompt-chip prompt-chip-analyze" id="btnAnalyzeLiveSnapshot">📝 解读当前实景运行状态</button>
                             <button type="button" class="prompt-chip" data-prompt="推荐抗工人爽约的顶刊算法">💡 推荐抗爽约算法</button>
-                            <button type="button" class="prompt-chip" data-prompt="运行多算法基准对比">📊 跑一次多算法对比</button>
                             <button type="button" class="prompt-chip" data-prompt="总结当前系统状态">📋 总结当前地图状态</button>
-                            <button type="button" class="prompt-chip" data-prompt="推荐支持隐私保护与真实性拍卖的论文算法">🔐 隐私拍卖算法推荐</button>
                         </div>
                         <div class="agent-options">
-                            <label class="mini-check">
-                                <input type="checkbox" id="chkResetMemo">
-                                <span>本次清空记忆重新思考</span>
-                            </label>
+                            <div class="agent-options-left">
+                                <label class="mini-check">
+                                    <input type="checkbox" id="chkResetMemo">
+                                    <span>本次清空记忆</span>
+                                </label>
+                                <label class="agent-lang-inline" for="agentLangSelect">
+                                    <span class="muted small">语言</span>
+                                    <select id="agentLangSelect" class="select-input select-sm" aria-label="智能体回复语言">
+                                        <option value="auto">自动</option>
+                                        <option value="zh">中文</option>
+                                        <option value="en">EN</option>
+                                    </select>
+                                </label>
+                            </div>
                             <button type="button" class="link-btn" id="btnClearChat">清屏</button>
                         </div>
                     </div>
@@ -1029,16 +1090,17 @@
                         <div class="chat-msg assistant">
                             <div class="chat-bubble">
                                 <div class="chat-meta">
-                                    <strong>CrowdOS AI 助手</strong>
-                                    <span class="badge badge-info">支持 MeCo 历史记忆</span>
+                                    <strong>🤖 CrowdOS AI 智能体</strong>
+                                    <span class="badge badge-info">11 工具多步编排</span>
+                                    <span class="badge badge-success">MeCo 记忆</span>
                                 </div>
-                                <p>你好！不清楚该选哪个调度算法？直接用中文问我，比如点击上方快捷问题。我可以为你推荐最合适的西工大顶刊算法并一键切换，还能帮你跑多算法评测。</p>
+                                <p>你好！我支持多步实景工具调用与论文结论解读。试试点击上方快捷指令，一句话即可自动加载异构场景、开启 Geo-DP、建任务派单、推进仿真并联动刷新左侧地图；也支持在上方折叠抽屉中临时配置外部 OpenAI 兼容 LLM。</p>
                             </div>
                         </div>
                     </div>
 
                     <form id="agentChatForm" class="chat-input-bar">
-                        <input type="text" id="agentPromptInput" placeholder="试试问我：工人经常爽约应该用哪个算法？" autocomplete="off" required>
+                        <input type="text" id="agentPromptInput" placeholder="试试：加载异构场景并切换 HeteroCollab 派单推进 2 步并评估激励" autocomplete="off" required>
                         <button type="submit" class="btn btn-primary" id="btnAgentSend">发送</button>
                     </form>
                 </div>
@@ -1165,6 +1227,7 @@
                 <div class="tradeoff-control-actions">
                     <button type="button" class="btn btn-primary btn-sm" id="btnRerunPrivacyTradeoff">▶ 重新运行</button>
                     <button type="button" class="btn btn-primary-soft btn-sm" id="btnDownloadTradeoffSvg">🖼 下载 SVG</button>
+                    <button type="button" class="btn btn-primary btn-sm btn-ai-analyze" id="btnAnalyzeTradeoff">📝 AI 解读结论</button>
                 </div>
             </div>
 
@@ -1193,6 +1256,89 @@
 
         <div class="modal-foot">
             <button type="button" class="btn btn-secondary" id="btnPrivacyTradeoffDone">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Reusable AI Paper Experiment Conclusion Modal -->
+<div class="modal-backdrop hidden" id="paperAnalysisModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="paperAnalysisModalTitle">
+    <div class="modal-card modal-card-wide modal-card-analysis">
+        <div class="modal-head">
+            <div class="analysis-head-main">
+                <h2 id="paperAnalysisModalTitle">📝 AI 论文实验结论解读</h2>
+                <div class="badge-row analysis-head-badges" id="paperAnalysisMetaBadges">
+                    <span class="badge badge-info" id="paperAnalysisSourceBadge">BENCHMARK</span>
+                    <span class="badge badge-success" id="paperAnalysisModeBadge">📐 确定性统计核验</span>
+                </div>
+            </div>
+            <div class="analysis-head-controls">
+                <div class="analysis-lang-switch" role="group" aria-label="切换论文结论语言">
+                    <button type="button" class="filter-pill active" id="btnAnalysisLangZh">中文</button>
+                    <button type="button" class="filter-pill" id="btnAnalysisLangEn">EN</button>
+                </div>
+                <button type="button" class="icon-btn" id="btnClosePaperAnalysis" aria-label="关闭论文解读弹窗">✕</button>
+            </div>
+        </div>
+
+        <div class="modal-body analysis-modal-body">
+            <div class="analysis-loading-box hidden" id="paperAnalysisLoading">
+                <span class="analysis-spinner" aria-hidden="true"></span>
+                <span id="paperAnalysisLoadingText">正在基于实验数据进行统计锚定与论文结论生成...</span>
+            </div>
+
+            <div class="auth-lock-error hidden" id="paperAnalysisError" role="alert"></div>
+
+            <div class="analysis-content" id="paperAnalysisContent">
+                <section class="analysis-section">
+                    <div class="analysis-section-head">
+                        <h3>📌 核心摘要 (Executive Summary)</h3>
+                    </div>
+                    <div class="analysis-summary-box" id="paperAnalysisSummary"></div>
+                </section>
+
+                <section class="analysis-section">
+                    <div class="analysis-section-head">
+                        <h3>🔍 关键实验发现 (Key Findings)</h3>
+                    </div>
+                    <ol class="analysis-findings-list" id="paperAnalysisFindings"></ol>
+                </section>
+
+                <section class="analysis-section">
+                    <div class="analysis-section-head">
+                        <h3>📚 已核验参考文献 (Verified Cited Papers)</h3>
+                        <span class="badge badge-success">仅引用 @PaperReference · 零虚构</span>
+                    </div>
+                    <div class="analysis-citations-box" id="paperAnalysisCitations"></div>
+                </section>
+
+                <details class="advanced-subcard" id="paperAnalysisMetricsDetails">
+                    <summary>▸ 统计锚点核验指标 (groundedMetrics)</summary>
+                    <pre class="json-pre" id="paperAnalysisMetricsPre"></pre>
+                </details>
+
+                <section class="analysis-section">
+                    <div class="analysis-section-head">
+                        <h3>📄 LaTeX 论文讨论片段 (Discussion Snippet)</h3>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnCopyAnalysisLatex">📋 复制 LaTeX</button>
+                    </div>
+                    <pre class="code-preview-pre mono" id="paperAnalysisLatex"></pre>
+                </section>
+
+                <section class="analysis-section">
+                    <div class="analysis-section-head">
+                        <h3>📝 Markdown 实验分析报告</h3>
+                        <div class="analysis-btn-group">
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnCopyAnalysisMarkdown">📋 复制 Markdown</button>
+                            <button type="button" class="btn btn-primary-soft btn-xs" id="btnDownloadAnalysisMd">⬇ 下载 .md</button>
+                        </div>
+                    </div>
+                    <pre class="code-preview-pre mono" id="paperAnalysisMarkdown"></pre>
+                </section>
+            </div>
+        </div>
+
+        <div class="modal-foot">
+            <button type="button" class="btn btn-secondary" id="btnPaperAnalysisDone">关闭</button>
         </div>
     </div>
 </div>
