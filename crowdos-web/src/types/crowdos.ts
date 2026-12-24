@@ -16,6 +16,8 @@ export type FormFieldType =
   | 'TEXT'
   | 'LOCATION_CHECK'
 export type TaskStatus = 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | string
+export type TaskGroupType = 'SINGLE' | 'POLYGON_AREA' | 'POLYLINE_ROUTE' | 'SCHEDULED'
+export type TaskBundleStatus = 'OPEN' | 'CLAIMED' | 'COMPLETED'
 export type VerificationMode = 'MANUAL_REVIEW' | 'TRO_CONSENSUS' | 'AUTO_RULE'
 export type SubmissionReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'AUTO_ACCEPTED'
 export type AssignmentResponseStatus = 'ASSIGNED' | 'ACCEPTED' | 'DECLINED'
@@ -288,6 +290,17 @@ export interface LiveTaskView {
   referenceMediaId?: string | null
   referenceImageUrl?: string | null
   requireWatermark?: boolean
+  parentTaskId?: string | null
+  groupId?: string | null
+  groupType?: TaskGroupType | string | null
+  bundleId?: string | null
+  slaMinutes?: number | null
+  expiresAt?: number | null
+  maxReassignCount?: number | null
+  reassignCount?: number
+  interruptedAt?: number | null
+  interruptReason?: string | null
+  reusedFromSubmissionId?: string | null
 }
 
 export interface CreateTaskRequest {
@@ -322,6 +335,13 @@ export interface CreateTaskRequest {
   verificationMode?: VerificationMode
   autoSettleOnMinSubmissions?: boolean | null
   openForClaim?: boolean | null
+  parentTaskId?: string | null
+  groupId?: string | null
+  groupType?: TaskGroupType | string | null
+  bundleId?: string | null
+  slaMinutes?: number | null
+  expiresAt?: number | null
+  maxReassignCount?: number | null
 }
 
 export interface LiveParticipantView {
@@ -655,6 +675,8 @@ export interface TaskSubmission {
   aiReviewScore?: number | null
   aiReviewSummary?: string | null
   aiReviewIssues?: string[] | null
+  sensorReadings?: Record<string, unknown> | null
+  reusedFromSubmissionId?: string | null
 }
 
 export interface VlmConfigView {
@@ -767,6 +789,8 @@ export interface SubmitDataRequest {
   submittedLng?: number | null
   gpsAccuracyMeters?: number | null
   clientTakenAt?: number | null
+  sensorReadings?: Record<string, unknown> | null
+  reusedFromSubmissionId?: string | null
 }
 
 export interface SubmissionAckResponse {
@@ -1193,4 +1217,202 @@ export interface ApiErrorPayload {
   message: string
   path?: string
   timestamp?: number
+}
+
+// =============================================================================
+// v1.5.0 IEEE TMC Paper OS Contracts: TRAF Decomposition & Schedules,
+// IRM Data Reuse & Task Bundling, Kernel InterruptManager SLA, IDW Heatmap
+// =============================================================================
+
+export interface GeoPointDto {
+  lat: number
+  lng: number
+}
+
+export interface PolygonDecomposeRequest {
+  title: string
+  description?: string
+  vertices: GeoPointDto[]
+  gridCols?: number | null
+  gridRows?: number | null
+  geofenceMeters?: number | null
+  rewardPerTask?: number | null
+  minSubmissions?: number | null
+  verificationMode?: VerificationMode | string
+  formTemplateId?: string | null
+  requiredSkills?: string[]
+  slaMinutes?: number | null
+  openForClaim?: boolean | null
+  requireWatermark?: boolean | null
+}
+
+export interface PolylineDecomposeRequest {
+  title: string
+  description?: string
+  waypoints: GeoPointDto[]
+  segmentLengthMeters?: number | null
+  maxSegments?: number | null
+  geofenceMeters?: number | null
+  rewardPerTask?: number | null
+  minSubmissions?: number | null
+  verificationMode?: VerificationMode | string
+  formTemplateId?: string | null
+  requiredSkills?: string[]
+  slaMinutes?: number | null
+  openForClaim?: boolean | null
+  requireWatermark?: boolean | null
+}
+
+export interface TaskGroupRecord {
+  groupId: string
+  campaignId?: string | null
+  name: string
+  description?: string | null
+  groupType: TaskGroupType | string
+  geometryJson?: string | null
+  childTaskIds: string[]
+  totalTasks: number
+  completedTasks: number
+  coverageRate: number
+  createdAt: number
+}
+
+export interface DecomposeTaskResponse {
+  group: TaskGroupRecord
+  createdTasks: LiveTaskView[]
+}
+
+export interface TaskScheduleRecord {
+  scheduleId: string
+  campaignId?: string | null
+  name: string
+  description?: string | null
+  intervalMinutes: number
+  enabled: boolean
+  taskTemplate?: CreateTaskRequest | null
+  polygonRequest?: PolygonDecomposeRequest | null
+  polylineRequest?: PolylineDecomposeRequest | null
+  lastTriggeredAt?: number | null
+  nextRunAt?: number | null
+  runCount: number
+  createdAt: number
+}
+
+export interface CreateScheduleRequest {
+  name: string
+  description?: string
+  intervalMinutes?: number | null
+  enabled?: boolean | null
+  taskTemplate?: CreateTaskRequest | null
+  polygonRequest?: PolygonDecomposeRequest | null
+  polylineRequest?: PolylineDecomposeRequest | null
+}
+
+export interface ReusableDataCandidate {
+  sourceTaskId: string
+  sourceTaskTitle: string
+  sourceSubmissionId: string
+  participantId: string
+  distanceMeters: number
+  ageMinutes: number
+  reviewStatus?: string | null
+  numericValue?: number | null
+  categoryValue?: string | null
+  payload?: string | null
+  mediaId?: string | null
+  formAnswers?: Record<string, unknown> | null
+  sensorReadings?: Record<string, unknown> | null
+  aiReviewScore?: number | null
+}
+
+export interface ReuseDataRequest {
+  sourceTaskId: string
+  sourceSubmissionId: string
+  note?: string
+}
+
+export interface BundleStopView {
+  order: number
+  taskId: string
+  title: string
+  latitude?: number | null
+  longitude?: number | null
+  rewardPool: number
+  distanceFromPrevMeters: number
+  status: TaskStatus
+}
+
+export interface TaskBundleRecord {
+  bundleId: string
+  campaignId?: string | null
+  name: string
+  taskIds: string[]
+  orderedStops: BundleStopView[]
+  totalReward: number
+  estimatedRouteMeters: number
+  status: TaskBundleStatus | string
+  claimedByParticipantId?: string | null
+  createdAt: number
+  claimedAt?: number | null
+}
+
+export interface AutoBundleRequest {
+  maxBundleSize?: number | null
+  maxDistanceMeters?: number | null
+  namePrefix?: string | null
+}
+
+export interface ClaimBundleRequest {
+  participantId: string
+}
+
+export interface InterruptTaskRequest {
+  reason?: string
+  requeue?: boolean | null
+  autoRedispatch?: boolean | null
+  excludeParticipantId?: string | null
+}
+
+export interface InterruptTaskResponse {
+  taskId: string
+  interrupted: boolean
+  requeued: boolean
+  redispatched: boolean
+  reassignCount: number
+  previousAssignees: string[]
+  newAssignees: string[]
+  reason?: string | null
+}
+
+export interface SlaSweepResponse {
+  checkedTasks: number
+  interruptedCount: number
+  redispatchedCount: number
+  events: InterruptTaskResponse[]
+}
+
+export interface SpatialHeatmapCell {
+  row: number
+  col: number
+  lat: number
+  lng: number
+  value: number
+  weightSum: number
+  sampleCount: number
+}
+
+export interface SpatialHeatmapResponse {
+  metric: string
+  sampleCount: number
+  gridSize: number
+  minLat: number
+  maxLat: number
+  minLng: number
+  maxLng: number
+  minValue: number
+  maxValue: number
+  meanValue: number
+  power: number
+  cells: SpatialHeatmapCell[]
+  samples: Record<string, unknown>[]
 }

@@ -62,6 +62,8 @@ public class TaskSubmission {
     private Double aiReviewScore;
     private String aiReviewSummary;
     private List<String> aiReviewIssues;
+    private Map<String, Object> sensorReadings;
+    private String reusedFromSubmissionId;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -371,6 +373,22 @@ public class TaskSubmission {
 
     public void setAiReviewIssues(List<String> aiReviewIssues) {
         this.aiReviewIssues = aiReviewIssues == null ? null : new ArrayList<>(aiReviewIssues);
+    }
+
+    public Map<String, Object> getSensorReadings() {
+        return sensorReadings;
+    }
+
+    public void setSensorReadings(Map<String, Object> sensorReadings) {
+        this.sensorReadings = sensorReadings == null ? null : new LinkedHashMap<>(sensorReadings);
+    }
+
+    public String getReusedFromSubmissionId() {
+        return reusedFromSubmissionId;
+    }
+
+    public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
+        this.reusedFromSubmissionId = reusedFromSubmissionId;
     }
 
     public boolean hasNumericValue() {

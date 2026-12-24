@@ -85,7 +85,7 @@ class V13AuthRbacTest {
         HttpResponse<String> healthRes = send("GET", base + "/api/v1/system/health", null, null);
         assertEquals(200, healthRes.statusCode());
         JsonNode healthJson = JSON.readTree(healthRes.body());
-        assertEquals("1.4.0", healthJson.path("version").asText());
+        assertEquals("1.5.0", healthJson.path("version").asText());
         assertTrue(healthJson.path("authEnabled").asBoolean());
         assertFalse(healthJson.path("researchEnabled").asBoolean());
 

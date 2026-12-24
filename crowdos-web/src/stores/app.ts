@@ -94,7 +94,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.4.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.5.0'
   })
 
   const activeTaskCount = computed<number>(

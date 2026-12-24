@@ -20,6 +20,7 @@ import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,7 +63,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(5, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(6, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
@@ -79,7 +80,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(5, rs.getInt(1));
+            assertEquals(6, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
@@ -469,5 +470,104 @@ class H2RuntimeDatabaseTest {
         assertEquals(1, hydrated.getMediaItems().size());
         assertEquals(1, hydrated.getReviews().size());
         assertEquals(1, hydrated.getExperimentRuns().size());
+    }
+
+    @Test
+    void schemaV6TaskGroupsSchedulesAndBundlesPersistAcrossReopenAndPostgresMode(@TempDir Path tempDir) {
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        assertEquals(6, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+
+        V15Models.TaskGroupRecord group = new V15Models.TaskGroupRecord();
+        group.setGroupId("GRP-1");
+        group.setName("Campus Polygon Patrol");
+        group.setDescription("2x2 polygon decomposition");
+        group.setGroupType("POLYGON_AREA");
+        group.setGeometryJson("{\"type\":\"Polygon\"}");
+        group.setChildTaskIds(Arrays.asList("T-1", "T-2", "T-3"));
+        group.setCreatedAt(1000L);
+        h2Store.saveTaskGroup(group);
+
+        V15Models.TaskScheduleRecord schedule = new V15Models.TaskScheduleRecord();
+        schedule.setScheduleId("SCH-1");
+        schedule.setName("Hourly Library Patrol");
+        schedule.setDescription("Runs every 60 minutes");
+        schedule.setIntervalMinutes(60);
+        schedule.setEnabled(true);
+        V15Models.PolygonDecomposeRequest polyReq = new V15Models.PolygonDecomposeRequest();
+        polyReq.setTitle("Library Grid");
+        polyReq.setGridCols(2);
+        polyReq.setGridRows(2);
+        polyReq.setVertices(Arrays.asList(
+                new V15Models.GeoPointDto(34.030, 108.760),
+                new V15Models.GeoPointDto(34.030, 108.768),
+                new V15Models.GeoPointDto(34.036, 108.768),
+                new V15Models.GeoPointDto(34.036, 108.760)
+        ));
+        schedule.setPolygonRequest(polyReq);
+        schedule.setRunCount(2);
+        schedule.setLastTriggeredAt(2000L);
+        schedule.setNextRunAt(5600L);
+        schedule.setCreatedAt(1500L);
+        h2Store.saveTaskSchedule(schedule);
+
+        V15Models.BundleStopView stop1 = new V15Models.BundleStopView();
+        stop1.setOrder(1);
+        stop1.setTaskId("T-1");
+        stop1.setTitle("Stop 1");
+        stop1.setLatitude(Double.valueOf(34.032));
+        stop1.setLongitude(Double.valueOf(108.765));
+        stop1.setRewardPool(30.0);
+        stop1.setDistanceFromPrevMeters(0.0);
+        stop1.setStatus("READY");
+
+        V15Models.TaskBundleRecord bundle = new V15Models.TaskBundleRecord();
+        bundle.setBundleId("BND-1");
+        bundle.setName("North Walk Bundle");
+        bundle.setTaskIds(Arrays.asList("T-1", "T-2"));
+        bundle.setOrderedStops(Collections.singletonList(stop1));
+        bundle.setTotalReward(60.0);
+        bundle.setEstimatedRouteMeters(420.5);
+        bundle.setStatus("CLAIMED");
+        bundle.setClaimedByParticipantId("W-1");
+        bundle.setCreatedAt(3000L);
+        bundle.setClaimedAt(Long.valueOf(3500L));
+        h2Store.saveTaskBundle(bundle);
+
+        // Reopen fresh handle on same directory
+        RuntimeStateStore reopened = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        V15Models.TaskGroupRecord loadedGroup = reopened.findTaskGroup("GRP-1").orElseThrow();
+        assertEquals("POLYGON_AREA", loadedGroup.getGroupType());
+        assertEquals(Arrays.asList("T-1", "T-2", "T-3"), loadedGroup.getChildTaskIds());
+
+        V15Models.TaskScheduleRecord loadedSchedule = reopened.findTaskSchedule("SCH-1").orElseThrow();
+        assertEquals(60, loadedSchedule.getIntervalMinutes());
+        assertEquals(2, loadedSchedule.getRunCount());
+        assertNotNull(loadedSchedule.getPolygonRequest());
+        assertEquals(4, loadedSchedule.getPolygonRequest().getVertices().size());
+
+        V15Models.TaskBundleRecord loadedBundle = reopened.findTaskBundle("BND-1").orElseThrow();
+        assertEquals("CLAIMED", loadedBundle.getStatus());
+        assertEquals("W-1", loadedBundle.getClaimedByParticipantId());
+        assertEquals(1, loadedBundle.getOrderedStops().size());
+        assertEquals(420.5, loadedBundle.getEstimatedRouteMeters(), 1e-6);
+        assertEquals(1, reopened.listTaskBundles(null, "CLAIMED").size());
+
+        assertTrue(reopened.deleteTaskGroup("GRP-1"));
+        assertTrue(reopened.deleteTaskSchedule("SCH-1"));
+        assertTrue(reopened.deleteTaskBundle("BND-1"));
+        assertTrue(reopened.listTaskGroups().isEmpty());
+        assertTrue(reopened.listTaskSchedules().isEmpty());
+        assertTrue(reopened.listTaskBundles().isEmpty());
+
+        // Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
+        String pgUrl = "jdbc:h2:mem:v15_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg"), pgUrl, "sa", "");
+        assertTrue(pgDb.isPostgresDialect());
+        pgDb.saveTaskGroup(group);
+        pgDb.saveTaskSchedule(schedule);
+        pgDb.saveTaskBundle(bundle);
+        assertEquals(1, pgDb.listTaskGroups().size());
+        assertEquals(1, pgDb.listTaskSchedules().size());
+        assertEquals(1, pgDb.listTaskBundles().size());
     }
 }

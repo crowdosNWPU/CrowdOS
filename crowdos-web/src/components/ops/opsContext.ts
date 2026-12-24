@@ -3,6 +3,7 @@ import type {
   LiveParticipantView,
   LiveTaskView,
   SubmissionReviewStatus,
+  TaskGroupRecord,
   TaskSubmission,
   VerificationMode,
   WorkerProfileResponse
@@ -153,4 +154,86 @@ export function formatFullDateTime(ts?: number | null): string {
   const dt = new Date(ts)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`
+}
+
+export function getTaskGroupTypeMeta(
+  groupType?: string | null
+): { label: string; icon: string; type: 'info' | 'warning' | 'success' | 'default' } | null {
+  if (!groupType || groupType === 'SINGLE') return null
+  if (groupType === 'POLYGON_AREA') {
+    return { label: '区域拆单', icon: '📐', type: 'info' }
+  }
+  if (groupType === 'POLYLINE_ROUTE') {
+    return { label: '路线拆单', icon: '🛣️', type: 'warning' }
+  }
+  if (groupType === 'SCHEDULED') {
+    return { label: '周期巡检', icon: '🔁', type: 'success' }
+  }
+  return { label: groupType, icon: '🗂️', type: 'default' }
+}
+
+export function normalizeCoveragePercent(group: Pick<TaskGroupRecord, 'coverageRate' | 'completedTasks' | 'totalTasks'>): number {
+  if (group.totalTasks > 0) {
+    const ratio = group.completedTasks / group.totalTasks
+    if (typeof group.coverageRate === 'number' && Number.isFinite(group.coverageRate)) {
+      if (Math.abs(group.coverageRate - ratio) <= 0.02) {
+        return Math.max(0, Math.min(100, Math.round(group.coverageRate * 100)))
+      }
+      if (Math.abs(group.coverageRate - ratio * 100) <= 2) {
+        return Math.max(0, Math.min(100, Math.round(group.coverageRate)))
+      }
+    }
+    return Math.max(0, Math.min(100, Math.round(ratio * 100)))
+  }
+  if (typeof group.coverageRate === 'number' && Number.isFinite(group.coverageRate)) {
+    const pct = group.coverageRate <= 1 ? group.coverageRate * 100 : group.coverageRate
+    return Math.max(0, Math.min(100, Math.round(pct)))
+  }
+  return 0
+}
+
+export function formatSlaBadge(
+  task: Pick<LiveTaskView, 'expiresAt' | 'slaMinutes' | 'status'>,
+  nowMs: number
+): { label: string; type: 'error' | 'warning' | 'info' | 'default'; expired: boolean } | null {
+  const closed = isClosedOrCompletedStatus(task.status)
+  if (typeof task.expiresAt === 'number' && Number.isFinite(task.expiresAt) && task.expiresAt > 0) {
+    if (closed) {
+      return task.slaMinutes
+        ? { label: `⏱️ SLA ${task.slaMinutes}m`, type: 'default', expired: false }
+        : null
+    }
+    const diffMs = task.expiresAt - nowMs
+    if (diffMs <= 0) {
+      const overMin = Math.max(1, Math.floor(Math.abs(diffMs) / 60_000))
+      return {
+        label: overMin >= 60 ? `⏱️ 已超SLA ${Math.floor(overMin / 60)}h` : `⏱️ 已超SLA ${overMin}m`,
+        type: 'error',
+        expired: true
+      }
+    }
+    const remainMin = Math.ceil(diffMs / 60_000)
+    if (remainMin < 60) {
+      return {
+        label: `⏱️ 剩 ${remainMin}m`,
+        type: remainMin <= 10 ? 'warning' : 'info',
+        expired: false
+      }
+    }
+    const hours = Math.floor(remainMin / 60)
+    const mins = remainMin % 60
+    return {
+      label: mins > 0 ? `⏱️ 剩 ${hours}h${mins}m` : `⏱️ 剩 ${hours}h`,
+      type: 'info',
+      expired: false
+    }
+  }
+  if (typeof task.slaMinutes === 'number' && task.slaMinutes > 0) {
+    return {
+      label: `⏱️ SLA ${task.slaMinutes}m`,
+      type: closed ? 'default' : 'info',
+      expired: false
+    }
+  }
+  return null
 }

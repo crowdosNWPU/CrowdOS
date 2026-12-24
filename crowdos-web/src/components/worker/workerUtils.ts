@@ -1,4 +1,5 @@
 import { withPasscodeQuery } from '@/api/client'
+import type { OfflineSubmissionDraft } from '@/utils/offlineQueue'
 import {
   NWPU_CAMPUSES,
   type CampusKey,
@@ -9,6 +10,10 @@ import {
   type ServerEventPayload,
   type TaskSubmission
 } from '@/types/crowdos'
+
+export type WorkerOfflineSubmissionDraft = OfflineSubmissionDraft & {
+  sensorReadings?: Record<string, unknown> | null
+}
 
 export const WORKER_ID_STORAGE_KEY = 'crowdos_worker_id'
 export const WORKER_PROFILE_CACHE_KEY = 'crowdos_worker_profile_cache'
@@ -319,6 +324,65 @@ export function formatDateTimeShort(ts?: number | null): string {
   return `${p(dt.getMonth() + 1)}-${p(dt.getDate())} ${p(dt.getHours())}:${p(dt.getMinutes())}:${p(dt.getSeconds())}`
 }
 
+export function normalizeHeadingDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0
+  return ((Math.round(deg) % 360) + 360) % 360
+}
+
+export function formatCompassBearing(deg: number): string {
+  const d = normalizeHeadingDeg(deg)
+  if (d === 0) return '正北 0°'
+  if (d < 90) return `北偏东 ${d}°`
+  if (d === 90) return '正东 90°'
+  if (d < 180) return `南偏东 ${180 - d}°`
+  if (d === 180) return '正南 180°'
+  if (d < 270) return `南偏西 ${d - 180}°`
+  if (d === 270) return '正西 270°'
+  return `北偏西 ${360 - d}°`
+}
+
+export function getTaskGroupTypeBadge(groupType?: string | null): BadgeMeta | null {
+  const g = String(groupType || '').trim().toUpperCase()
+  if (g === 'POLYGON_AREA') return { label: '📐 区域拆单', type: 'info' }
+  if (g === 'POLYLINE_ROUTE') return { label: '🛣️ 沿线巡检', type: 'primary' }
+  if (g === 'SCHEDULED') return { label: '🔁 周期巡检', type: 'warning' }
+  return null
+}
+
+function formatDurationCompact(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  const secs = totalSec % 60
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24)
+    const remH = hours % 24
+    return remH > 0 ? `${days}天${remH}时` : `${days}天`
+  }
+  if (hours > 0) return `${hours}时${mins}分`
+  if (mins > 0) return `${mins}分${secs > 0 && mins < 5 ? `${secs}秒` : ''}`
+  return `${secs}秒`
+}
+
+export function formatSlaCountdown(
+  expiresAt: number | null | undefined,
+  nowMs: number,
+  isFinished = false
+): BadgeMeta | null {
+  if (expiresAt == null || !Number.isFinite(expiresAt) || expiresAt <= 0) return null
+  if (isFinished) {
+    return { label: `⏱️ SLA ${formatTimeShort(expiresAt)}`, type: 'default' }
+  }
+  const diffMs = expiresAt - nowMs
+  if (diffMs <= 0) {
+    return { label: `⏱️ SLA 已超时 ${formatDurationCompact(-diffMs)}`, type: 'error' }
+  }
+  if (diffMs <= 10 * 60_000) {
+    return { label: `⏱️ SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'warning' }
+  }
+  return { label: `⏱️ SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'info' }
+}
+
 function estimateBase64Bytes(base64Str: string): number {
   if (!base64Str) return 0
   let padding = 0
@@ -564,8 +628,17 @@ export function isEventRelevantToWorker(
   const pid = typeof pidRaw === 'string' ? pidRaw : ''
   if (pid && pid === workerId) return true
 
+  const claimedByRaw = extractEventField(data, 'claimedByParticipantId')
+  if (typeof claimedByRaw === 'string' && claimedByRaw === workerId) return true
+
   const pids = extractEventField(data, 'participantIds')
   if (Array.isArray(pids) && pids.includes(workerId)) return true
+
+  const prevAssignees = extractEventField(data, 'previousAssignees')
+  if (Array.isArray(prevAssignees) && prevAssignees.includes(workerId)) return true
+
+  const newAssignees = extractEventField(data, 'newAssignees')
+  if (Array.isArray(newAssignees) && newAssignees.includes(workerId)) return true
 
   const rewardAllocs = extractEventField(data, 'rewardAllocations')
   if (rewardAllocs && typeof rewardAllocs === 'object' && workerId in (rewardAllocs as Record<string, unknown>)) {
@@ -594,7 +667,11 @@ export function isEventRelevantToWorker(
     'ASSIGNMENT_ACCEPTED',
     'ASSIGNMENT_DECLINED',
     'TASKS_DISPATCHED',
-    'DISPATCH_COMPLETED'
+    'DISPATCH_COMPLETED',
+    'BUNDLE_CLAIMED',
+    'TASK_INTERRUPTED',
+    'TASK_REASSIGNED',
+    'DATA_REUSED'
   ])
   if (taskId && myTaskIds.has(taskId) && relevantTaskTypes.has(ev.type)) {
     return true

@@ -179,11 +179,13 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return false;
         }
 
-        // WORKER role: read open/assigned tasks, templates, own media; claim/respond/submit/upload/trajectory
+        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media; claim/respond/submit/upload/trajectory
         if ("GET".equals(method)) {
             return path.equals("/api/v1/tasks")
                     || path.equals("/api/v1/tasks/open")
                     || (path.startsWith("/api/v1/tasks/") && !path.contains("/export"))
+                    || path.startsWith("/api/v1/bundles")
+                    || path.startsWith("/api/v1/task-groups")
                     || path.startsWith("/api/v1/form-templates")
                     || path.startsWith("/api/v1/participants")
                     || path.startsWith("/api/v1/media")
@@ -196,6 +198,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
                     && (path.endsWith("/claim")
                     || path.endsWith("/respond")
                     || path.endsWith("/submissions")))
+                    || (path.startsWith("/api/v1/bundles/") && path.endsWith("/claim"))
                     || path.equals("/api/v1/participants")
                     || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
                     || path.equals("/api/v1/media/upload")

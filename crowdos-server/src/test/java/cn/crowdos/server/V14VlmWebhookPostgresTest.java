@@ -426,7 +426,7 @@ class V14VlmWebhookPostgresTest {
         List<SubmissionReviewRecord> reviews = pgStore.listSubmissionReviews("CAMP-1", "T-1");
         assertEquals(1, reviews.size());
         assertEquals(88.5, reviews.get(0).getAiReviewScore(), 0.001);
-        assertEquals(H2RuntimeDatabase.CURRENT_SCHEMA_VERSION, 5);
+        assertEquals(6, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
     }
 
     private static MediaItemView uploadPhoto(

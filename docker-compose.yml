@@ -1,6 +1,6 @@
-# CrowdOS v1.4.0 — Self-Hosted Physical-World Field Collection & Verification Platform
+# CrowdOS v1.5.0 — Self-Hosted Physical-World Field Collection & Verification Platform
 #
-# Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v5):
+# Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v6):
 #   docker compose up -d
 #
 # Production / Mobile GPS & Camera HTTPS mode (automatic Caddy 2 HTTPS):
@@ -15,7 +15,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: crowdos/crowdos-server:1.4.0
+    image: crowdos/crowdos-server:1.5.0
     container_name: crowdos-server
     ports:
       - "${CROWDOS_PORT:-8080}:8080"

@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import {
   NAlert,
   NBadge,
   NButton,
   NCard,
   NCheckbox,
+  NDropdown,
   NEmpty,
   NModal,
+  NSelect,
   NSpace,
   NTabPane,
   NTabs,
   NTag,
-  useMessage
+  useMessage,
+  type DropdownOption,
+  type SelectOption
 } from 'naive-ui'
-import RealWorldMap from '@/components/RealWorldMap.vue'
+import { crowdosApi } from '@/api/client'
+import RealWorldMap, { type MapDrawMode } from '@/components/RealWorldMap.vue'
 import BulkImportModal from '@/components/ops/BulkImportModal.vue'
+import BundlesAndReuseModal, { type BundlesReuseTabKey } from '@/components/ops/BundlesAndReuseModal.vue'
 import CampaignArchivePanel from '@/components/ops/CampaignArchivePanel.vue'
+import ComplexTaskDecomposeModal, { type DecomposeTabKey } from '@/components/ops/ComplexTaskDecomposeModal.vue'
 import ExportDeliverablesModal from '@/components/ops/ExportDeliverablesModal.vue'
 import FormTemplateDrawer from '@/components/ops/FormTemplateDrawer.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
@@ -37,7 +44,12 @@ import {
   type PhotoPreviewPayload
 } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
-import type { LiveTaskView } from '@/types/crowdos'
+import type {
+  GeoPointDto,
+  LiveTaskView,
+  SpatialHeatmapResponse,
+  TaskBundleRecord
+} from '@/types/crowdos'
 
 type OpsTabKey = 'tasks' | 'review' | 'workers' | 'archive'
 
@@ -60,6 +72,48 @@ const formDrawerOpen = ref(false)
 const vlmConfigOpen = ref(false)
 const webhookModalOpen = ref(false)
 const pickedFormTemplateId = ref<string | null>(null)
+
+// v1.5.0 TRAF Decompose, IRM Bundles/Reuse, IDW Heatmap & SLA Watchdog state
+const mapRef = ref<InstanceType<typeof RealWorldMap> | null>(null)
+const mapDrawMode = ref<MapDrawMode>('none')
+const activeDrawVertices = ref<GeoPointDto[]>([])
+const polygonVertices = ref<GeoPointDto[]>([])
+const polylineWaypoints = ref<GeoPointDto[]>([])
+
+const decomposeModalOpen = ref(false)
+const decomposeInitialTab = ref<DecomposeTabKey>('polygon')
+
+const bundlesReuseModalOpen = ref(false)
+const bundlesReuseInitialTab = ref<BundlesReuseTabKey>('bundles')
+const reuseTargetTaskId = ref<string | null>(null)
+const activeBundles = ref<TaskBundleRecord[]>([])
+
+const showHeatmap = ref(false)
+const loadingHeatmap = ref(false)
+const heatmapData = ref<SpatialHeatmapResponse | null>(null)
+const heatmapMetric = ref<string>('numeric')
+const heatmapGridSize = ref<number>(12)
+const sweepingSla = ref(false)
+
+const mapDrawDropdownOptions: DropdownOption[] = [
+  { label: '📐 地图框选多边形（区域自动拆单）', key: 'polygon' },
+  { label: '🛣️ 地图绘制路线（沿线自动拆单）', key: 'polyline' }
+]
+
+const heatmapMetricOptions: SelectOption[] = [
+  { label: '默认数值读数 (numeric)', value: 'numeric' },
+  { label: '环境噪声 (noise_db)', value: 'noise_db' },
+  { label: 'PM2.5 浓度 (pm25)', value: 'pm25' },
+  { label: '环境温度 (temperature)', value: 'temperature' },
+  { label: '光照强度 (lux)', value: 'lux' }
+]
+
+const heatmapGridOptions: SelectOption[] = [
+  { label: '8×8 网格', value: 8 },
+  { label: '12×12 网格', value: 12 },
+  { label: '16×16 网格', value: 16 },
+  { label: '20×20 网格', value: 20 }
+]
 
 // Fallback invite modal if OpsView is rendered standalone
 const fallbackInviteOpen = ref(false)
@@ -202,6 +256,148 @@ async function handleRibbonQuickDispatch(): Promise<void> {
     dispatchingQuick.value = false
   }
 }
+
+async function refreshBundlesOverlay(): Promise<void> {
+  try {
+    activeBundles.value = (await crowdosApi.listBundles()) ?? []
+  } catch {
+    // Non-fatal on startup
+  }
+}
+
+function openDecomposeModal(tab: DecomposeTabKey = 'polygon'): void {
+  decomposeInitialTab.value = tab
+  decomposeModalOpen.value = true
+}
+
+function handleStartMapDraw(mode: 'polygon' | 'polyline'): void {
+  mapDrawMode.value = mode
+  activeDrawVertices.value =
+    mode === 'polygon'
+      ? polygonVertices.value.map((v) => ({ ...v }))
+      : polylineWaypoints.value.map((v) => ({ ...v }))
+  message.info(
+    mode === 'polygon'
+      ? '已进入多边形选区模式：点击地图依次放置至少 3 个顶点，然后点击顶部「完成拆单」'
+      : '已进入巡检路线模式：点击地图依次放置至少 2 个路径点，然后点击顶部「完成拆单」'
+  )
+}
+
+function handleDrawDropdownSelect(key: string | number): void {
+  if (key === 'polygon' || key === 'polyline') {
+    handleStartMapDraw(key)
+  }
+}
+
+function handleMapDrawComplete(payload: {
+  mode: 'polygon' | 'polyline'
+  vertices: GeoPointDto[]
+}): void {
+  if (payload.mode === 'polygon') {
+    polygonVertices.value = payload.vertices.map((v) => ({ ...v }))
+    decomposeInitialTab.value = 'polygon'
+  } else {
+    polylineWaypoints.value = payload.vertices.map((v) => ({ ...v }))
+    decomposeInitialTab.value = 'polyline'
+  }
+  mapDrawMode.value = 'none'
+  activeDrawVertices.value = []
+  decomposeModalOpen.value = true
+}
+
+function handleMapDrawCancel(): void {
+  mapDrawMode.value = 'none'
+  activeDrawVertices.value = []
+}
+
+function handleDecomposedSuccess(): void {
+  void refreshBundlesOverlay()
+  mapRef.value?.fitAllPoints()
+}
+
+function openBundlesAndReuse(tab: BundlesReuseTabKey = 'bundles', taskId: string | null = null): void {
+  bundlesReuseInitialTab.value = tab
+  reuseTargetTaskId.value = taskId
+  bundlesReuseModalOpen.value = true
+}
+
+async function fetchSpatialHeatmap(): Promise<void> {
+  loadingHeatmap.value = true
+  try {
+    const res = await crowdosApi.getSpatialHeatmap({
+      metric: heatmapMetric.value || 'numeric',
+      gridSize: heatmapGridSize.value,
+      power: 2
+    })
+    heatmapData.value = res
+    if (!res.cells || res.cells.length === 0 || res.sampleCount === 0) {
+      message.warning('当前指标暂无带经纬度的数值/传感器样本，IDW 空间热力图层为空')
+    } else {
+      message.success(
+        `IDW 空间热力插值已更新：${res.sampleCount} 个样本 → ${res.cells.length} 个网格（均值 ${res.meanValue.toFixed(2)}）`
+      )
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '空间 IDW 热力插值计算失败')
+  } finally {
+    loadingHeatmap.value = false
+  }
+}
+
+function handleToggleHeatmap(): void {
+  if (showHeatmap.value) {
+    showHeatmap.value = false
+    return
+  }
+  showHeatmap.value = true
+  void fetchSpatialHeatmap()
+}
+
+async function handleRunSlaSweep(): Promise<void> {
+  sweepingSla.value = true
+  try {
+    const res = await crowdosApi.runSlaSweep()
+    await store.refreshSnapshot()
+    if (res.interruptedCount > 0) {
+      message.warning(
+        `SLA 巡检完成：检查 ${res.checkedTasks} 个任务，中断超时 ${res.interruptedCount} 个，已自动重派 ${res.redispatchedCount} 个`
+      )
+    } else {
+      message.success(`SLA 巡检完成：共检查 ${res.checkedTasks} 个活跃任务，当前均在 SLA 时限内`)
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '执行 SLA 巡检失败')
+  } finally {
+    sweepingSla.value = false
+  }
+}
+
+onMounted(() => {
+  void refreshBundlesOverlay()
+})
+
+watch(
+  () => store.tasks.length,
+  () => {
+    void refreshBundlesOverlay()
+  }
+)
+
+watch(
+  () => store.recentEvents[0]?.eventId,
+  () => {
+    const latest = store.recentEvents[0]
+    if (
+      latest &&
+      (latest.type === 'BUNDLE_CREATED' ||
+        latest.type === 'BUNDLE_CLAIMED' ||
+        latest.type === 'TASK_GROUP_CREATED' ||
+        latest.type === 'SCHEDULE_TRIGGERED')
+    ) {
+      void refreshBundlesOverlay()
+    }
+  }
+)
 </script>
 
 <template>
@@ -350,6 +546,43 @@ async function handleRibbonQuickDispatch(): Promise<void> {
         </template>
 
         <div class="flex flex-wrap items-center gap-1.5 mb-2.5">
+          <NButton size="tiny" type="primary" secondary @click="openDecomposeModal('polygon')">
+            📐 区域/路线拆单
+          </NButton>
+          <NDropdown
+            trigger="click"
+            :options="mapDrawDropdownOptions"
+            @select="handleDrawDropdownSelect"
+          >
+            <NButton
+              size="tiny"
+              :type="mapDrawMode !== 'none' ? 'primary' : 'info'"
+              :secondary="mapDrawMode === 'none'"
+            >
+              🗺️ 地图选多边形/路线
+            </NButton>
+          </NDropdown>
+          <NButton size="tiny" type="info" secondary @click="openBundlesAndReuse('bundles')">
+            📦 顺路打包/复用
+          </NButton>
+          <NButton
+            size="tiny"
+            :type="showHeatmap ? 'warning' : 'default'"
+            :secondary="!showHeatmap"
+            :loading="loadingHeatmap"
+            @click="handleToggleHeatmap"
+          >
+            🌡️ 空间热力插值
+          </NButton>
+          <NButton
+            size="tiny"
+            type="warning"
+            secondary
+            :loading="sweepingSla"
+            @click="handleRunSlaSweep"
+          >
+            ⏱️ SLA 巡检
+          </NButton>
           <NButton size="tiny" type="info" secondary @click="bulkImportOpen = true">
             📥 批量导入点位
           </NButton>
@@ -367,12 +600,48 @@ async function handleRibbonQuickDispatch(): Promise<void> {
           </NButton>
         </div>
 
+        <!-- Compact IDW Spatial Heatmap Bar when Heatmap is Active -->
+        <div
+          v-if="showHeatmap"
+          class="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-2.5 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-600/50 text-xs"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-semibold text-amber-800 dark:text-amber-200">🌡️ TRO 空间 IDW 插值</span>
+            <NSelect
+              v-model:value="heatmapMetric"
+              :options="heatmapMetricOptions"
+              size="tiny"
+              class="w-44"
+              @update:value="fetchSpatialHeatmap"
+            />
+            <NSelect
+              v-model:value="heatmapGridSize"
+              :options="heatmapGridOptions"
+              size="tiny"
+              class="w-28"
+              @update:value="fetchSpatialHeatmap"
+            />
+          </div>
+          <NSpace :size="6" align="center">
+            <NButton size="tiny" type="warning" secondary :loading="loadingHeatmap" @click="fetchSpatialHeatmap">
+              ↻ 重新插值
+            </NButton>
+            <NButton size="tiny" quaternary @click="showHeatmap = false">隐藏</NButton>
+          </NSpace>
+        </div>
+
         <RealWorldMap
+          ref="mapRef"
+          v-model:draw-mode="mapDrawMode"
+          v-model:draw-vertices="activeDrawVertices"
           :base-map="store.baseMap"
           :tasks="store.tasks"
           :participants="mapParticipants"
           :assignments="store.assignments"
           :trajectories="mapTrajectories"
+          :bundles="activeBundles"
+          :heatmap="heatmapData"
+          :show-heatmap="showHeatmap"
           :selected-geo-point="selectedMapPoint ? { lat: selectedMapPoint.lat, lng: selectedMapPoint.lng } : null"
           :show-edges="showEdges"
           :show-trajectories="showTrajectories"
@@ -380,6 +649,8 @@ async function handleRibbonQuickDispatch(): Promise<void> {
           @update:base-map="store.setBaseMap"
           @pick="handleMapPick"
           @select-task="handleMapSelectTask"
+          @draw-complete="handleMapDrawComplete"
+          @draw-cancel="handleMapDrawCancel"
         />
       </NCard>
 
@@ -398,6 +669,7 @@ async function handleRibbonQuickDispatch(): Promise<void> {
               @open-invite="openInvite"
               @open-bulk-import="bulkImportOpen = true"
               @open-form-templates="formDrawerOpen = true"
+              @open-data-reuse="(tid) => openBundlesAndReuse('reuse', tid)"
               @select-task="(id) => (selectedTaskId = id)"
             />
           </NTabPane>
@@ -464,6 +736,23 @@ async function handleRibbonQuickDispatch(): Promise<void> {
     <!-- v1.4.0 VLM Visual Pre-Review & Multi-Channel Webhooks -->
     <VlmConfigModal v-model:show="vlmConfigOpen" />
     <WebhookManagerModal v-model:show="webhookModalOpen" />
+
+    <!-- v1.5.0 TRAF Complex Task Decomposition, Schedules, IRM Bundles & Data Reuse -->
+    <ComplexTaskDecomposeModal
+      v-model:show="decomposeModalOpen"
+      v-model:polygon-vertices="polygonVertices"
+      v-model:polyline-waypoints="polylineWaypoints"
+      :initial-tab="decomposeInitialTab"
+      @start-draw="handleStartMapDraw"
+      @decomposed="handleDecomposedSuccess"
+    />
+    <BundlesAndReuseModal
+      v-model:show="bundlesReuseModalOpen"
+      :initial-tab="bundlesReuseInitialTab"
+      :initial-task-id="reuseTargetTaskId"
+      @bundles-changed="(list) => (activeBundles = list)"
+      @data-reused="() => void refreshBundlesOverlay()"
+    />
 
     <!-- Pick Task for Quick Worker Assign Shortcut -->
     <NModal

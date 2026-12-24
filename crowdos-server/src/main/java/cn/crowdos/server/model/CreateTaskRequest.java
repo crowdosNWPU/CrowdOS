@@ -56,6 +56,13 @@ public class CreateTaskRequest {
     private String referenceMediaId;
     private String referenceImageUrl;
     private Boolean requireWatermark;
+    private String parentTaskId;
+    private String groupId;
+    private String groupType;
+    private String bundleId;
+    private Integer slaMinutes;
+    private Long expiresAt;
+    private Integer maxReassignCount;
 
     public CreateTaskRequest() {
     }
@@ -312,5 +319,61 @@ public class CreateTaskRequest {
 
     public void setRequireWatermark(Boolean requireWatermark) {
         this.requireWatermark = requireWatermark;
+    }
+
+    public String getParentTaskId() {
+        return parentTaskId;
+    }
+
+    public void setParentTaskId(String parentTaskId) {
+        this.parentTaskId = parentTaskId;
+    }
+
+    public String getGroupId() {
+        return groupId;
+    }
+
+    public void setGroupId(String groupId) {
+        this.groupId = groupId;
+    }
+
+    public String getGroupType() {
+        return groupType;
+    }
+
+    public void setGroupType(String groupType) {
+        this.groupType = groupType;
+    }
+
+    public String getBundleId() {
+        return bundleId;
+    }
+
+    public void setBundleId(String bundleId) {
+        this.bundleId = bundleId;
+    }
+
+    public Integer getSlaMinutes() {
+        return slaMinutes;
+    }
+
+    public void setSlaMinutes(Integer slaMinutes) {
+        this.slaMinutes = slaMinutes;
+    }
+
+    public Long getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Long expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Integer getMaxReassignCount() {
+        return maxReassignCount;
+    }
+
+    public void setMaxReassignCount(Integer maxReassignCount) {
+        this.maxReassignCount = maxReassignCount;
     }
 }

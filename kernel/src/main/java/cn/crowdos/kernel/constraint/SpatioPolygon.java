@@ -37,11 +37,20 @@ public class SpatioPolygon implements Constraint{
      * @throws InvalidConstraintException if the polygon is invalid.
      */
 
-    public SpatioPolygon(List<Coordinate> polygon) throws InvalidConstraintException{
-        this.polygon = polygon;
-        if(!PolygonValidityChecker(polygon)){
-            throw new InvalidConstraintException(String.format("polygon is invalid"));
+    public SpatioPolygon(List<Coordinate> polygon) throws InvalidConstraintException {
+        if (polygon == null || !PolygonValidityChecker(polygon)) {
+            throw new InvalidConstraintException("polygon is invalid");
         }
+        this.polygon = new ArrayList<>(polygon);
+    }
+
+    /**
+     * Returns an unmodifiable view of this polygon's ordered vertices.
+     *
+     * @return polygon vertices
+     */
+    public List<Coordinate> getPolygon() {
+        return Collections.unmodifiableList(polygon);
     }
 
     /**
@@ -73,15 +82,18 @@ public class SpatioPolygon implements Constraint{
 
             @Override
             public List<Constraint> scaleDecompose(int scale) throws DecomposeException {
-                if(scale<0) throw new DecomposeException("invalid decompose scale");
-                if(scale==1) return trivialDecompose();
-                List<Constraint> subConstraints = new ArrayList<>();
-                try {
-                     subConstraints = ComputeSubPolygon(polygon,(int) Math.sqrt(scale));
-                } catch (InvalidConstraintException e) {
-                    throw new RuntimeException(e);
+                if (scale <= 0) {
+                    throw new DecomposeException("invalid decompose scale");
                 }
-                return subConstraints;
+                if (scale == 1) {
+                    return trivialDecompose();
+                }
+                int copies = Math.max(1, (int) Math.ceil(Math.sqrt(scale)));
+                try {
+                    return ComputeSubPolygon(polygon, copies);
+                } catch (InvalidConstraintException e) {
+                    throw new DecomposeException("failed to decompose polygon: " + e.getMessage());
+                }
             }
         };
     }
@@ -207,6 +219,9 @@ public class SpatioPolygon implements Constraint{
      * @return true if the point is inside the polygon, false otherwise.
      */
     public static boolean PointInPolygon(Coordinate point, List<Coordinate> polygon) {
+        if (point == null || polygon == null || polygon.size() < 3) {
+            return false;
+        }
         int crossings = 0;
         for (int i = 0; i < polygon.size(); i++) {
             Coordinate vertex1 = polygon.get(i);
@@ -236,59 +251,61 @@ public class SpatioPolygon implements Constraint{
     }
 
     /**
-     *
-     * Divides a polygon into sub-polygons by dividing its bounding box into a grid of smaller rectangles and testing if each rectangle is inside the polygon.
+     * Divides a polygon into axis-aligned rectangular sub-polygons by partitioning its bounding box
+     * into a {@code copies x copies} grid and keeping every cell whose center lies inside {@code polygon}.
      *
      * @param polygon The polygon to divide into sub-polygons.
-     * @param copies The number of times to divide the bounding box in each direction.
-     * @return A list of sub-polygons that cover the area of the original polygon.
-     * @throws InvalidConstraintException if a sub-polygon could not be constructed from the given coordinates.
+     * @param copies  The number of grid partitions along each axis ({@code <= 0} returns an empty list).
+     * @return A list of 4-vertex rectangular {@link SpatioPolygon} constraints covering the polygon interior.
+     * @throws InvalidConstraintException if {@code polygon} is null/invalid or a sub-polygon is invalid.
      */
     public List<Constraint> ComputeSubPolygon(List<Coordinate> polygon, int copies) throws InvalidConstraintException {
-        List<Constraint>subPolygons = new ArrayList<>();
+        List<Constraint> subPolygons = new ArrayList<>();
+        if (polygon == null || polygon.size() < 3) {
+            throw new InvalidConstraintException("polygon is invalid");
+        }
+        if (copies <= 0) {
+            return subPolygons;
+        }
 
-        double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = Double.MIN_VALUE, maxY = Double.MIN_VALUE;
+        double minX = Double.MAX_VALUE;
+        double minY = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
         for (Coordinate point : polygon) {
+            if (point == null) {
+                throw new InvalidConstraintException("polygon contains null vertex");
+            }
             if (point.longitude < minX) minX = point.longitude;
             if (point.longitude > maxX) maxX = point.longitude;
             if (point.latitude < minY) minY = point.latitude;
             if (point.latitude > maxY) maxY = point.latitude;
         }
 
-        double xstep = (maxX - minX)/copies;
-        double ystep = (maxY - minY)/copies;
-
-
-        Coordinate topLeft = new Coordinate(minX, maxY);
-        Coordinate topRight = new Coordinate(maxX, maxY);
-        Coordinate bottomLeft = new Coordinate(minX, minY);
-        Coordinate bottomRight = new Coordinate(maxX, minY);
-
-        List<Coordinate[]> cells = new ArrayList<>();
-        for (double x = minX; x < maxX; x += xstep) {
-            for (double y = minY; y < maxY; y += ystep) {
-                Coordinate cellTopLeft = new Coordinate(x, y);
-                Coordinate cellBottomRight = new Coordinate(x + xstep, y - ystep);
-                cells.add(new Coordinate[]{cellTopLeft, cellBottomRight});
-            }
+        if (!(maxX > minX) || !(maxY > minY)) {
+            return subPolygons;
         }
 
-        List<Coordinate> result = new ArrayList<>();
-        for (Coordinate[] cell : cells) {
-            Coordinate cellCenter = new Coordinate(cell[0].longitude + xstep / 2, cell[1].latitude + ystep / 2);
-            if (PointInPolygon(cellCenter,polygon)) {
-                result.add(cell[0]);
-                result.add(new Coordinate(cell[0].longitude, cell[1].latitude));
-                result.add(cell[1]);
-                result.add(new Coordinate(cell[1].longitude, cell[0].latitude));
+        double xstep = (maxX - minX) / copies;
+        double ystep = (maxY - minY) / copies;
+
+        for (int col = 0; col < copies; col++) {
+            double x0 = minX + col * xstep;
+            double x1 = (col == copies - 1) ? maxX : (minX + (col + 1) * xstep);
+            double cx = (x0 + x1) * 0.5;
+            for (int row = 0; row < copies; row++) {
+                double y0 = minY + row * ystep;
+                double y1 = (row == copies - 1) ? maxY : (minY + (row + 1) * ystep);
+                double cy = (y0 + y1) * 0.5;
+                Coordinate cellCenter = new Coordinate(cx, cy);
+                if (PointInPolygon(cellCenter, polygon)) {
+                    Coordinate bottomLeft = new Coordinate(x0, y0);
+                    Coordinate bottomRight = new Coordinate(x1, y0);
+                    Coordinate topRight = new Coordinate(x1, y1);
+                    Coordinate topLeft = new Coordinate(x0, y1);
+                    subPolygons.add(new SpatioPolygon(bottomLeft, bottomRight, topRight, topLeft));
+                }
             }
-        }
-        for(int i=0;i<result.size();i++){
-            Coordinate firstPoint = result.get(i);
-            Coordinate secondPoint = new Coordinate(firstPoint.longitude,firstPoint.latitude+ystep);
-            Coordinate thirdPoint = new Coordinate(firstPoint.longitude+xstep,firstPoint.latitude+ystep);
-            SpatioPolygon subPolygon = new SpatioPolygon(firstPoint,secondPoint,thirdPoint);
-            subPolygons.add(subPolygon);
         }
         return subPolygons;
     }

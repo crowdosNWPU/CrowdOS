@@ -23,9 +23,11 @@ import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
+import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -70,7 +72,7 @@ public class H2RuntimeDatabase {
     public static final String DATABASE_BASE_NAME = "crowdos-h2";
     public static final String SNAPSHOT_KEY_CURRENT = "CURRENT";
     public static final String MEDIA_DIR_NAME = "media";
-    public static final int CURRENT_SCHEMA_VERSION = 5;
+    public static final int CURRENT_SCHEMA_VERSION = 6;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(H2RuntimeDatabase.class);
     private static final String H2_DRIVER_CLASS = "org.h2.Driver";
@@ -306,6 +308,60 @@ public class H2RuntimeDatabase {
                     + "prompt_template CLOB, "
                     + "updated_at BIGINT NOT NULL"
                     + ")";
+
+    private static final String DDL_TASK_GROUPS =
+            "CREATE TABLE IF NOT EXISTS crowdos_task_groups ("
+                    + "group_id VARCHAR(64) PRIMARY KEY, "
+                    + "campaign_id VARCHAR(64), "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "description VARCHAR(1024), "
+                    + "group_type VARCHAR(32) NOT NULL, "
+                    + "geometry_json CLOB, "
+                    + "child_task_ids_json CLOB, "
+                    + "created_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_TASK_GROUPS_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_task_groups_campaign "
+                    + "ON crowdos_task_groups (campaign_id, created_at)";
+
+    private static final String DDL_TASK_SCHEDULES =
+            "CREATE TABLE IF NOT EXISTS crowdos_task_schedules ("
+                    + "schedule_id VARCHAR(64) PRIMARY KEY, "
+                    + "campaign_id VARCHAR(64), "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "description VARCHAR(1024), "
+                    + "interval_minutes INT NOT NULL, "
+                    + "enabled BOOLEAN NOT NULL, "
+                    + "config_json CLOB, "
+                    + "last_triggered_at BIGINT, "
+                    + "next_run_at BIGINT, "
+                    + "run_count INT NOT NULL, "
+                    + "created_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_TASK_SCHEDULES_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_task_schedules_campaign "
+                    + "ON crowdos_task_schedules (campaign_id, created_at)";
+
+    private static final String DDL_TASK_BUNDLES =
+            "CREATE TABLE IF NOT EXISTS crowdos_task_bundles ("
+                    + "bundle_id VARCHAR(64) PRIMARY KEY, "
+                    + "campaign_id VARCHAR(64), "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "task_ids_json CLOB, "
+                    + "stops_json CLOB, "
+                    + "total_reward DOUBLE PRECISION NOT NULL, "
+                    + "estimated_route_meters DOUBLE PRECISION NOT NULL, "
+                    + "status VARCHAR(32) NOT NULL, "
+                    + "claimed_by VARCHAR(64), "
+                    + "created_at BIGINT NOT NULL, "
+                    + "claimed_at BIGINT"
+                    + ")";
+
+    private static final String DDL_TASK_BUNDLES_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_task_bundles_campaign "
+                    + "ON crowdos_task_bundles (campaign_id, created_at)";
 
     private final Path storageDir;
     private final Path mediaDir;
@@ -1608,6 +1664,8 @@ public class H2RuntimeDatabase {
                 st.executeUpdate("DELETE FROM crowdos_runtime_snapshot");
                 st.executeUpdate("DELETE FROM crowdos_media WHERE campaign_id IS NULL");
                 st.executeUpdate("DELETE FROM crowdos_trajectories");
+                st.executeUpdate("DELETE FROM crowdos_task_groups WHERE campaign_id IS NULL");
+                st.executeUpdate("DELETE FROM crowdos_task_bundles WHERE campaign_id IS NULL");
             }
         } catch (SQLException ex) {
             throw new IllegalStateException("Failed to clear H2 database tables: " + ex.getMessage(), ex);
@@ -1655,6 +1713,12 @@ public class H2RuntimeDatabase {
             st.execute(adaptDdl(DDL_WEBHOOK_DELIVERIES));
             st.execute(adaptDdl(DDL_WEBHOOK_DELIVERIES_IDX));
             st.execute(adaptDdl(DDL_VLM_CONFIG));
+            st.execute(adaptDdl(DDL_TASK_GROUPS));
+            st.execute(adaptDdl(DDL_TASK_GROUPS_IDX));
+            st.execute(adaptDdl(DDL_TASK_SCHEDULES));
+            st.execute(adaptDdl(DDL_TASK_SCHEDULES_IDX));
+            st.execute(adaptDdl(DDL_TASK_BUNDLES));
+            st.execute(adaptDdl(DDL_TASK_BUNDLES_IDX));
         } catch (SQLException ex) {
             throw new IllegalStateException(
                     "Failed to initialize runtime database schema (" + getDialectName() + ") at " + jdbcUrl + ": " + ex.getMessage(), ex
@@ -1968,6 +2032,525 @@ public class H2RuntimeDatabase {
         w.setLastStatusCode(readNullableInt(rs, "last_status_code"));
         w.setLastError(rs.getString("last_error"));
         return w;
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.5.0 Schema v6 Tables: crowdos_task_groups, crowdos_task_schedules, crowdos_task_bundles
+    // -------------------------------------------------------------------------
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class ScheduleConfigPayload {
+        public cn.crowdos.server.model.CreateTaskRequest taskTemplate;
+        public V15Models.PolygonDecomposeRequest polygonRequest;
+        public V15Models.PolylineDecomposeRequest polylineRequest;
+    }
+
+    public synchronized void saveTaskGroup(V15Models.TaskGroupRecord group) {
+        if (group == null || group.getGroupId() == null || group.getGroupId().trim().isEmpty()) {
+            throw new IllegalArgumentException("TaskGroupRecord with non-blank groupId is required");
+        }
+        String groupId = trimToMax(group.getGroupId(), 64);
+        String campaignId = trimToMax(group.getCampaignId(), 64);
+        String name = trimToMax(group.getName(), 255);
+        if (name == null) {
+            name = groupId;
+        }
+        String description = trimToMax(group.getDescription(), 1024);
+        String groupType = trimToMax(group.getGroupType(), 32);
+        if (groupType == null) {
+            groupType = "SINGLE";
+        }
+        String childIdsJson = serializeStringList(group.getChildTaskIds());
+        long createdAt = group.getCreatedAt() > 0L ? group.getCreatedAt() : System.currentTimeMillis();
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_task_groups "
+                            + "SET campaign_id = ?, name = ?, description = ?, group_type = ?, "
+                            + "geometry_json = ?, child_task_ids_json = ?, created_at = ? "
+                            + "WHERE group_id = ?")) {
+                setNullableString(ps, 1, campaignId);
+                ps.setString(2, name);
+                setNullableString(ps, 3, description);
+                ps.setString(4, groupType);
+                setNullableClob(ps, 5, group.getGeometryJson());
+                setNullableClob(ps, 6, childIdsJson);
+                ps.setLong(7, createdAt);
+                ps.setString(8, groupId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_task_groups "
+                                + "(group_id, campaign_id, name, description, group_type, geometry_json, "
+                                + "child_task_ids_json, created_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, groupId);
+                    setNullableString(ps, 2, campaignId);
+                    ps.setString(3, name);
+                    setNullableString(ps, 4, description);
+                    ps.setString(5, groupType);
+                    setNullableClob(ps, 6, group.getGeometryJson());
+                    setNullableClob(ps, 7, childIdsJson);
+                    ps.setLong(8, createdAt);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save task group " + groupId + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V15Models.TaskGroupRecord> findTaskGroup(String groupId) {
+        if (groupId == null || groupId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT group_id, campaign_id, name, description, group_type, geometry_json, "
+                             + "child_task_ids_json, created_at "
+                             + "FROM crowdos_task_groups WHERE group_id = ?")) {
+            ps.setString(1, groupId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapTaskGroup(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find task group: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<V15Models.TaskGroupRecord> listTaskGroups() {
+        return listTaskGroups(null);
+    }
+
+    public synchronized List<V15Models.TaskGroupRecord> listTaskGroups(String campaignId) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        String sql = cleanCampaign == null
+                ? "SELECT group_id, campaign_id, name, description, group_type, geometry_json, "
+                + "child_task_ids_json, created_at FROM crowdos_task_groups ORDER BY created_at DESC, group_id DESC"
+                : "SELECT group_id, campaign_id, name, description, group_type, geometry_json, "
+                + "child_task_ids_json, created_at FROM crowdos_task_groups WHERE campaign_id = ? "
+                + "ORDER BY created_at DESC, group_id DESC";
+        List<V15Models.TaskGroupRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (cleanCampaign != null) {
+                ps.setString(1, cleanCampaign);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapTaskGroup(rs));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list task groups: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteTaskGroup(String groupId) {
+        if (groupId == null || groupId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM crowdos_task_groups WHERE group_id = ?")) {
+            ps.setString(1, groupId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete task group: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized int assignCampaignToActiveTaskGroups(String campaignId) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        if (cleanCampaign == null) {
+            return 0;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_task_groups SET campaign_id = ? WHERE campaign_id IS NULL")) {
+            ps.setString(1, cleanCampaign);
+            return ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to assign campaign to task groups: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void saveTaskSchedule(V15Models.TaskScheduleRecord schedule) {
+        if (schedule == null || schedule.getScheduleId() == null || schedule.getScheduleId().trim().isEmpty()) {
+            throw new IllegalArgumentException("TaskScheduleRecord with non-blank scheduleId is required");
+        }
+        String scheduleId = trimToMax(schedule.getScheduleId(), 64);
+        String campaignId = trimToMax(schedule.getCampaignId(), 64);
+        String name = trimToMax(schedule.getName(), 255);
+        if (name == null) {
+            name = scheduleId;
+        }
+        String description = trimToMax(schedule.getDescription(), 1024);
+        ScheduleConfigPayload cfg = new ScheduleConfigPayload();
+        cfg.taskTemplate = schedule.getTaskTemplate();
+        cfg.polygonRequest = schedule.getPolygonRequest();
+        cfg.polylineRequest = schedule.getPolylineRequest();
+        String configJson = serializeObject(cfg);
+        long createdAt = schedule.getCreatedAt() > 0L ? schedule.getCreatedAt() : System.currentTimeMillis();
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_task_schedules "
+                            + "SET campaign_id = ?, name = ?, description = ?, interval_minutes = ?, "
+                            + "enabled = ?, config_json = ?, last_triggered_at = ?, next_run_at = ?, "
+                            + "run_count = ?, created_at = ? "
+                            + "WHERE schedule_id = ?")) {
+                setNullableString(ps, 1, campaignId);
+                ps.setString(2, name);
+                setNullableString(ps, 3, description);
+                ps.setInt(4, Math.max(1, schedule.getIntervalMinutes()));
+                ps.setBoolean(5, schedule.isEnabled());
+                setNullableClob(ps, 6, configJson);
+                setNullableLong(ps, 7, schedule.getLastTriggeredAt());
+                setNullableLong(ps, 8, schedule.getNextRunAt());
+                ps.setInt(9, Math.max(0, schedule.getRunCount()));
+                ps.setLong(10, createdAt);
+                ps.setString(11, scheduleId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_task_schedules "
+                                + "(schedule_id, campaign_id, name, description, interval_minutes, enabled, "
+                                + "config_json, last_triggered_at, next_run_at, run_count, created_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, scheduleId);
+                    setNullableString(ps, 2, campaignId);
+                    ps.setString(3, name);
+                    setNullableString(ps, 4, description);
+                    ps.setInt(5, Math.max(1, schedule.getIntervalMinutes()));
+                    ps.setBoolean(6, schedule.isEnabled());
+                    setNullableClob(ps, 7, configJson);
+                    setNullableLong(ps, 8, schedule.getLastTriggeredAt());
+                    setNullableLong(ps, 9, schedule.getNextRunAt());
+                    ps.setInt(10, Math.max(0, schedule.getRunCount()));
+                    ps.setLong(11, createdAt);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save task schedule " + scheduleId + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V15Models.TaskScheduleRecord> findTaskSchedule(String scheduleId) {
+        if (scheduleId == null || scheduleId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT schedule_id, campaign_id, name, description, interval_minutes, enabled, "
+                             + "config_json, last_triggered_at, next_run_at, run_count, created_at "
+                             + "FROM crowdos_task_schedules WHERE schedule_id = ?")) {
+            ps.setString(1, scheduleId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapTaskSchedule(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find task schedule: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<V15Models.TaskScheduleRecord> listTaskSchedules() {
+        return listTaskSchedules(null);
+    }
+
+    public synchronized List<V15Models.TaskScheduleRecord> listTaskSchedules(String campaignId) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        String sql = cleanCampaign == null
+                ? "SELECT schedule_id, campaign_id, name, description, interval_minutes, enabled, "
+                + "config_json, last_triggered_at, next_run_at, run_count, created_at "
+                + "FROM crowdos_task_schedules ORDER BY created_at DESC, schedule_id DESC"
+                : "SELECT schedule_id, campaign_id, name, description, interval_minutes, enabled, "
+                + "config_json, last_triggered_at, next_run_at, run_count, created_at "
+                + "FROM crowdos_task_schedules WHERE campaign_id = ? ORDER BY created_at DESC, schedule_id DESC";
+        List<V15Models.TaskScheduleRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (cleanCampaign != null) {
+                ps.setString(1, cleanCampaign);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapTaskSchedule(rs));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list task schedules: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteTaskSchedule(String scheduleId) {
+        if (scheduleId == null || scheduleId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM crowdos_task_schedules WHERE schedule_id = ?")) {
+            ps.setString(1, scheduleId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete task schedule: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized int assignCampaignToActiveTaskSchedules(String campaignId) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        if (cleanCampaign == null) {
+            return 0;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_task_schedules SET campaign_id = ? WHERE campaign_id IS NULL")) {
+            ps.setString(1, cleanCampaign);
+            return ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to assign campaign to task schedules: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void saveTaskBundle(V15Models.TaskBundleRecord bundle) {
+        if (bundle == null || bundle.getBundleId() == null || bundle.getBundleId().trim().isEmpty()) {
+            throw new IllegalArgumentException("TaskBundleRecord with non-blank bundleId is required");
+        }
+        String bundleId = trimToMax(bundle.getBundleId(), 64);
+        String campaignId = trimToMax(bundle.getCampaignId(), 64);
+        String name = trimToMax(bundle.getName(), 255);
+        if (name == null) {
+            name = bundleId;
+        }
+        String taskIdsJson = serializeStringList(bundle.getTaskIds());
+        String stopsJson = serializeObject(
+                bundle.getOrderedStops() == null ? Collections.emptyList() : bundle.getOrderedStops()
+        );
+        String status = trimToMax(bundle.getStatus(), 32);
+        if (status == null) {
+            status = "OPEN";
+        }
+        String claimedBy = trimToMax(bundle.getClaimedByParticipantId(), 64);
+        long createdAt = bundle.getCreatedAt() > 0L ? bundle.getCreatedAt() : System.currentTimeMillis();
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_task_bundles "
+                            + "SET campaign_id = ?, name = ?, task_ids_json = ?, stops_json = ?, "
+                            + "total_reward = ?, estimated_route_meters = ?, status = ?, claimed_by = ?, "
+                            + "created_at = ?, claimed_at = ? "
+                            + "WHERE bundle_id = ?")) {
+                setNullableString(ps, 1, campaignId);
+                ps.setString(2, name);
+                setNullableClob(ps, 3, taskIdsJson);
+                setNullableClob(ps, 4, stopsJson);
+                ps.setDouble(5, safeFinite(bundle.getTotalReward(), 0.0));
+                ps.setDouble(6, safeFinite(bundle.getEstimatedRouteMeters(), 0.0));
+                ps.setString(7, status);
+                setNullableString(ps, 8, claimedBy);
+                ps.setLong(9, createdAt);
+                setNullableLong(ps, 10, bundle.getClaimedAt());
+                ps.setString(11, bundleId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_task_bundles "
+                                + "(bundle_id, campaign_id, name, task_ids_json, stops_json, total_reward, "
+                                + "estimated_route_meters, status, claimed_by, created_at, claimed_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, bundleId);
+                    setNullableString(ps, 2, campaignId);
+                    ps.setString(3, name);
+                    setNullableClob(ps, 4, taskIdsJson);
+                    setNullableClob(ps, 5, stopsJson);
+                    ps.setDouble(6, safeFinite(bundle.getTotalReward(), 0.0));
+                    ps.setDouble(7, safeFinite(bundle.getEstimatedRouteMeters(), 0.0));
+                    ps.setString(8, status);
+                    setNullableString(ps, 9, claimedBy);
+                    ps.setLong(10, createdAt);
+                    setNullableLong(ps, 11, bundle.getClaimedAt());
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save task bundle " + bundleId + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V15Models.TaskBundleRecord> findTaskBundle(String bundleId) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT bundle_id, campaign_id, name, task_ids_json, stops_json, total_reward, "
+                             + "estimated_route_meters, status, claimed_by, created_at, claimed_at "
+                             + "FROM crowdos_task_bundles WHERE bundle_id = ?")) {
+            ps.setString(1, bundleId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapTaskBundle(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find task bundle: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<V15Models.TaskBundleRecord> listTaskBundles() {
+        return listTaskBundles(null, null);
+    }
+
+    public synchronized List<V15Models.TaskBundleRecord> listTaskBundles(String campaignId, String status) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        String cleanStatus = trimToMax(status, 32);
+        StringBuilder sql = new StringBuilder(
+                "SELECT bundle_id, campaign_id, name, task_ids_json, stops_json, total_reward, "
+                        + "estimated_route_meters, status, claimed_by, created_at, claimed_at "
+                        + "FROM crowdos_task_bundles WHERE 1=1"
+        );
+        List<String> params = new ArrayList<>();
+        if (cleanCampaign != null) {
+            sql.append(" AND campaign_id = ?");
+            params.add(cleanCampaign);
+        }
+        if (cleanStatus != null) {
+            sql.append(" AND status = ?");
+            params.add(cleanStatus);
+        }
+        sql.append(" ORDER BY created_at DESC, bundle_id DESC");
+        List<V15Models.TaskBundleRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                ps.setString(i + 1, params.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapTaskBundle(rs));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list task bundles: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteTaskBundle(String bundleId) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM crowdos_task_bundles WHERE bundle_id = ?")) {
+            ps.setString(1, bundleId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete task bundle: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized int assignCampaignToActiveTaskBundles(String campaignId) {
+        String cleanCampaign = trimToMax(campaignId, 64);
+        if (cleanCampaign == null) {
+            return 0;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_task_bundles SET campaign_id = ? WHERE campaign_id IS NULL")) {
+            ps.setString(1, cleanCampaign);
+            return ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to assign campaign to task bundles: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static V15Models.TaskGroupRecord mapTaskGroup(ResultSet rs) throws SQLException {
+        V15Models.TaskGroupRecord g = new V15Models.TaskGroupRecord();
+        g.setGroupId(rs.getString("group_id"));
+        g.setCampaignId(rs.getString("campaign_id"));
+        g.setName(rs.getString("name"));
+        g.setDescription(rs.getString("description"));
+        g.setGroupType(rs.getString("group_type"));
+        g.setGeometryJson(rs.getString("geometry_json"));
+        List<String> childIds = deserializeStringList(rs.getString("child_task_ids_json"));
+        g.setChildTaskIds(childIds);
+        g.setTotalTasks(childIds.size());
+        g.setCreatedAt(rs.getLong("created_at"));
+        return g;
+    }
+
+    private static V15Models.TaskScheduleRecord mapTaskSchedule(ResultSet rs) throws SQLException {
+        V15Models.TaskScheduleRecord s = new V15Models.TaskScheduleRecord();
+        s.setScheduleId(rs.getString("schedule_id"));
+        s.setCampaignId(rs.getString("campaign_id"));
+        s.setName(rs.getString("name"));
+        s.setDescription(rs.getString("description"));
+        s.setIntervalMinutes(rs.getInt("interval_minutes"));
+        s.setEnabled(rs.getBoolean("enabled"));
+        String configJson = rs.getString("config_json");
+        if (configJson != null && !configJson.trim().isEmpty()) {
+            try {
+                ScheduleConfigPayload cfg = JSON_MAPPER.readValue(configJson, ScheduleConfigPayload.class);
+                if (cfg != null) {
+                    s.setTaskTemplate(cfg.taskTemplate);
+                    s.setPolygonRequest(cfg.polygonRequest);
+                    s.setPolylineRequest(cfg.polylineRequest);
+                }
+            } catch (IOException ex) {
+                LOGGER.warn("Failed to deserialize task schedule config JSON for {}: {}",
+                        s.getScheduleId(), ex.getMessage());
+            }
+        }
+        s.setLastTriggeredAt(readNullableLong(rs, "last_triggered_at"));
+        s.setNextRunAt(readNullableLong(rs, "next_run_at"));
+        s.setRunCount(rs.getInt("run_count"));
+        s.setCreatedAt(rs.getLong("created_at"));
+        return s;
+    }
+
+    private static V15Models.TaskBundleRecord mapTaskBundle(ResultSet rs) throws SQLException {
+        V15Models.TaskBundleRecord b = new V15Models.TaskBundleRecord();
+        b.setBundleId(rs.getString("bundle_id"));
+        b.setCampaignId(rs.getString("campaign_id"));
+        b.setName(rs.getString("name"));
+        b.setTaskIds(deserializeStringList(rs.getString("task_ids_json")));
+        b.setOrderedStops(deserializeBundleStops(rs.getString("stops_json")));
+        b.setTotalReward(rs.getDouble("total_reward"));
+        b.setEstimatedRouteMeters(rs.getDouble("estimated_route_meters"));
+        b.setStatus(rs.getString("status"));
+        b.setClaimedByParticipantId(rs.getString("claimed_by"));
+        b.setCreatedAt(rs.getLong("created_at"));
+        b.setClaimedAt(readNullableLong(rs, "claimed_at"));
+        return b;
+    }
+
+    private static List<V15Models.BundleStopView> deserializeBundleStops(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            List<V15Models.BundleStopView> parsed = JSON_MAPPER.readValue(
+                    json, new TypeReference<List<V15Models.BundleStopView>>() {
+                    }
+            );
+            return parsed == null ? new ArrayList<>() : new ArrayList<>(parsed);
+        } catch (IOException ex) {
+            return new ArrayList<>();
+        }
     }
 
     private void ensureStorageDirectory() {

@@ -10,12 +10,12 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 1.4
+# CrowdOS 1.5
 
 **CrowdOS** is an open-source, self-hosted **physical-world crowdsourcing, field verification, and Mobile Crowdsensing (MCS) platform** developed by the **CrowdOS Group at Northwestern Polytechnical University (NWPU)** and hosted under the **OpenAtom Foundation**.
 
 Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC 2022* ubiquitous OS architecture):
-1. **Out-of-the-Box Field Platform (`/`, `/worker`)**: Deploy in 1 minute via `docker compose up` (or a single Fat JAR) to collect physical-world AI datasets, inspect campus/municipal facilities, and verify offline POIs — featuring a **Global WGS84 Map** (with OSM / Carto / Amap automatic GCJ-02 offset compensation), **Custom Collection Form Builder** + **3 Built-in Industry Templates**, **CSV / GeoJSON Bulk Point Import**, **Offline-Capable PWA Worker (`/worker`)** with **IndexedDB Draft Queue & Auto-Sync**, **Map Discovery & 1-Tap External Navigation**, **Reference Sample Photos & Optional Field Watermark Stamping**, **Multimodal VLM Visual Pre-Review** (OpenAI Vision / local `Qwen2.5-VL` + built-in deterministic anti-cheat forensics fallback), **High-Speed Keyboard & Batch Review**, **Multi-Channel Webhooks (Generic HMAC-SHA256 / Feishu / DingTalk / WeCom)**, **3-Role RBAC (`ADMIN` / `REVIEWER` / `WORKER`)**, **1-Click Standard Dataset `.zip` & Worker Payout `.csv` Deliverables Export**, **Embedded H2 Schema v5 or External PostgreSQL**, **Caddy Automatic HTTPS**, and the floating 3D **`CrowdBot`** AI Guide Drawer.
+1. **Out-of-the-Box Field Platform (`/`, `/worker`)**: Deploy in 1 minute via `docker compose up` (or a single Fat JAR) to collect physical-world AI datasets, inspect campus/municipal facilities, and verify offline POIs — featuring a **Global WGS84 Map** (with OSM / Carto / Amap automatic GCJ-02 offset compensation), **TRAF Polygon/Polyline Auto-Decomposition & Periodic Patrol Schedules**, **IRM Cross-Task Data Reuse & TSP Route Bundling**, **Kernel `InterruptManager` SLA Watchdog & Auto-Reassignment**, **Worker Multimodal Sensing (QR/Barcode, Audio Memo, Compass, Ambient Noise dB)**, **TRO IDW Spatial Heatmap Interpolation**, **Custom Collection Form Builder** + **3 Built-in Industry Templates**, **CSV / GeoJSON Bulk Point Import**, **Offline-Capable PWA Worker (`/worker`)** with **IndexedDB Draft Queue & Auto-Sync**, **Map Discovery & 1-Tap External Navigation**, **Reference Sample Photos & Optional Field Watermark Stamping**, **Multimodal VLM Visual Pre-Review** (OpenAI Vision / local `Qwen2.5-VL` + built-in deterministic anti-cheat forensics fallback), **High-Speed Keyboard & Batch Review**, **Multi-Channel Webhooks (Generic HMAC-SHA256 / Feishu / DingTalk / WeCom)**, **3-Role RBAC (`ADMIN` / `REVIEWER` / `WORKER`)**, **1-Click Standard Dataset `.zip` & Worker Payout `.csv` Deliverables Export**, **Embedded H2 Schema v6 or External PostgreSQL**, **Caddy Automatic HTTPS**, and the floating 3D **`CrowdBot`** AI Guide Drawer.
 2. **Developer & Research Engine (`crowdos-kernel`, `crowdos-spring-boot-starter`, `/research`)**: Embeddable **JDK 17 + Spring Boot 3.3.6** scheduling/quality kernel with OpenAPI 3.0.3, **13 built-in & Java SPI algorithms** (6 verified NWPU top-venue paper implementations), an isolated **Research Experiment Platform (`/research`, hideable via `CROWDOS_RESEARCH_ENABLED=false`)**, an **11-tool Stdio MCP Server**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain model & Hybrid RAG module.
 
 ---
@@ -23,6 +23,7 @@ Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC
 ## Navigation
 
 - [Quick Start (1-Minute Docker or Fat JAR)](#quick-start)
+- [What's New in v1.5.0 (Paper OS Core)](#whats-new-in-v150-paper-os-core)
 - [What's New in v1.3.0 (Practical Open-Source Edition)](#whats-new-in-v130-practical-open-source-edition)
 - [8-Module Architecture & Vue 3 Frontend](#8-module-architecture--vue-3-frontend)
 - [13 Built-in & SPI Algorithms](#13-built-in--spi-algorithms)
@@ -57,7 +58,7 @@ CROWDOS_STORAGE_TYPE=POSTGRES CROWDOS_DB_URL=jdbc:postgresql://postgres:5432/cro
 - **JDK 17 LTS+** (full JDK recommended, including `keytool` for local HTTPS)
 - **Maven 3.9+** (tested with Maven 3.9.9)
 - **Node.js 20 LTS** *(only required when editing `crowdos-web/`; compiled production SPA assets are bundled inside `crowdos-server`)*
-- Zero external MySQL or Redis installation required (embedded **H2 Schema v5** + disk media enabled by default; external **PostgreSQL** supported via `CROWDOS_STORAGE_TYPE=POSTGRES`)
+- Zero external MySQL or Redis installation required (embedded **H2 Schema v6** + disk media enabled by default; external **PostgreSQL** supported via `CROWDOS_STORAGE_TYPE=POSTGRES`)
 
 ```bash
 # (Optional) Rebuild the Vue 3 / TypeScript frontend into crowdos-server static resources
@@ -66,16 +67,16 @@ cd crowdos-web && npm ci && npm run build && cd ..
 # Build and test all 8 Maven modules under JDK 17
 mvn -B package
 
-# Launch runnable Fat JAR directly (H2 v5 + disk media enabled by default)
-java -jar crowdos-server/target/crowdos-server-1.4.0.jar
+# Launch runnable Fat JAR directly (H2 Schema v6 + disk media enabled by default)
+java -jar crowdos-server/target/crowdos-server-1.5.0.jar
 
 # Optional: Enable 3-role RBAC & hide /research tab in pure production ops mode
-java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.5.0.jar \
   --crowdos.auth.enabled=true \
   --crowdos.ui.research-enabled=false
 
 # Optional: Connect VLM visual pre-review (e.g. local Qwen2.5-VL or OpenAI GPT-4o-mini)
-java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.5.0.jar \
   --crowdos.vlm.base-url=http://127.0.0.1:8000/v1 \
   --crowdos.vlm.model=Qwen2.5-VL-7B-Instruct
 ```
@@ -123,19 +124,19 @@ Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline I
 ./crowdos-cli/bin/crowdos live action --action load_preset --params '{"preset":"HETERO_COLLAB"}'
 
 # Start the 11-tool Stdio JSON-RPC 2.0 MCP Server (for Antigravity / Claude Code / Cursor)
-java -jar crowdos-cli/target/crowdos-cli-1.3.0.jar mcp
+java -jar crowdos-cli/target/crowdos-cli-1.5.0.jar mcp
 ```
 
 ### 4. Maven Dependency (Embed `crowdos-kernel` or `crowdos-spring-boot-starter`)
 
-`crowdos-kernel` is published on Maven Central (v`1.0.4` for JDK 8; build `1.3.0` locally from this JDK 17 reactor):
+`crowdos-kernel` is published on Maven Central (v`1.0.4` for JDK 8; build `1.5.0` locally from this JDK 17 reactor):
 
 ```xml
 <dependencies>
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.3.0</version>
+        <version>1.5.0</version>
     </dependency>
 </dependencies>
 ```
@@ -158,12 +159,30 @@ The Maven reactor (`pom.xml` parent + 7 Java 17 child modules = **8 Maven reacto
 | `ALGO/` | `crowdos-aaas` | 6 verified NWPU `@PaperReference` SPI algorithms + 2 M5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`), `AlgorithmCatalog`, `StackelbergIncentiveMechanism`, `IncentiveEvaluator` (IR/IC audit), AaaS REST (`/api/v1/algorithms`, `/api/v1/assign`, `/api/v1/auction/settle`, `/api/v1/auction/stackelberg`) |
 | `SimulationSystem/` | `crowdos-simsys` | 6 seeded synthetic presets (`CAMPUS_MCS`..`HETERO_COLLAB`), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP/incentive `SimulationEngine`, `MultiSeedBenchmarkRunner`, 7-dimension `ParameterSweepRunner`, LaTeX / BibTeX / Okabe-Ito SVG exporters |
 | `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Zero-config Spring Boot 3.3.x auto-configuration (`crowdos.*` properties incl. `MEMORY`/`JSON`/`H2`), optional `ALGO` & `DataService` wiring, `CrowdOSPluginSupport` SPI validation SDK |
-| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.3.0.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
-| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.3.0.jar`) with REST/SSE/OpenAPI 3.0.3, H2 v3 + disk media + Campaign Archiving, HITL review & diagnostics, offline QR SVG encoder, CrowdBot AI Guide & zero-config `crowdos-slm` bridge, bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5), HTTP/HTTPS launch scripts & Docker |
-| `crowdos-web/` | *(Vue 3 / TS SPA)* | Production **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** SPA compiling directly into `crowdos-server/src/main/resources/static/` (Dual Workspaces `/`, `/research`, `/worker` + Floating 3D `CrowdBot` Drawer) |
+| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.5.0.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
+| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.5.0.jar`) with REST/SSE/OpenAPI 3.0.3, H2 Schema v6 / PostgreSQL 16 + disk media + Campaign Archiving, TRAF/IRM/SLA/IDW Paper OS engines, HITL/VLM review & diagnostics, offline QR SVG encoder, CrowdBot AI Guide & zero-config `crowdos-slm` bridge, bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5), HTTP/HTTPS launch scripts & Docker |
+| `crowdos-web/` | *(Vue 3 / TS SPA)* | Production **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** SPA compiling directly into `crowdos-server/src/main/resources/static/` (Dual Workspaces `/`, `/research`, `/worker` + Offline PWA + Floating 3D `CrowdBot` Drawer) |
 | `crowdos-plugin/` | *(AI Plugin Bundle)* | Antigravity / Claude Code / Cursor plugin package (`plugin.json`, `mcp_config.json`, `SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, `install-local.{ps1,sh}`). See [crowdos-plugin/README.md](crowdos-plugin/README.md) |
 | `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | Standalone domain small language model, verified arXiv MCS corpus collector, `bge-m3` + BM25 Hybrid RAG, OpenAI-compatible RAG proxy, 4-bit QLoRA trainer & 60-item `CrowdOS-Bench` (zero intrusion into the Java 17 Maven reactor). See [crowdos-slm/README.md](crowdos-slm/README.md) |
-| `scripts/` | *(Release Packager)* | Cross-platform local release scripts (`build-release.ps1`, `build-release.sh`) assembling `dist/crowdos-2.1/` with `crowdos-plugin-2.1.zip`, `RELEASE_NOTES.txt`, and verified `SHA256SUMS.txt` |
+| `scripts/` | *(Release Packager)* | Cross-platform local release scripts (`build-release.ps1`, `build-release.sh`) assembling `dist/crowdos-1.5/` with `crowdos-plugin-1.5.zip`, `RELEASE_NOTES.txt`, and verified `SHA256SUMS.txt` |
+
+---
+
+## What's New in v1.5.0 (Paper OS Core)
+
+**CrowdOS v1.5.0** brings the core OS subsystems of the *IEEE TMC 2022* CrowdOS paper into production field operations — backed by dual H2 / PostgreSQL **Schema v6** (`crowdos_task_groups`, `crowdos_task_schedules`, `crowdos_task_bundles`):
+
+- **TRAF Complex Task Auto-Decomposition & Periodic Patrol Schedules**:
+  - Repaired kernel `SpatioPolygon.ComputeSubPolygon` (exact axis-aligned 4-vertex sub-polygons, negative-coordinate & concave notch handling) and wired interactive WGS84 map drawing to **Polygon Area Decomposition** (`POST /api/v1/tasks/decompose/polygon`) and **Polyline Route Segmentation** (`POST /api/v1/tasks/decompose/polyline`).
+  - Live **Task Group** coverage progress bars (`GET/DELETE /api/v1/task-groups`) and **Periodic Patrol Schedules** (`GET/POST/PATCH/DELETE /api/v1/schedules`, `POST /api/v1/schedules/{id}/trigger`, 60s `@Scheduled` auto-trigger) automatically spawn recurring inspection rounds.
+- **IRM Cross-Task Data Reuse & TSP Route Bundling**:
+  - **Cross-Task Data Reuse** (`GET /api/v1/tasks/{id}/reusable-data`, `POST /api/v1/tasks/{id}/reuse-data`) matches fresh, approved nearby submissions across tasks by spatial radius and recency to eliminate redundant field trips while preserving full provenance (`reusedFromSubmissionId`).
+  - **TSP Task Bundling** (`POST /api/v1/bundles/auto`, `POST /api/v1/bundles/{id}/claim`) clusters nearby open tasks into greedy nearest-neighbor TSP routes rendered as map polylines, enabling 1-tap whole-bundle claiming and step-by-step navigation inside `/worker`.
+- **Kernel `InterruptManager` SLA Watchdog & Auto-Reassignment**:
+  - Activates `CrowdKernel.getInterruptManager()` for real-world task SLA deadlines (`slaMinutes` / `expiresAt`), running a 30s automated SLA watchdog plus on-demand sweep (`POST /api/v1/tasks/sla-sweep`) and manual interrupt-and-reassign (`POST /api/v1/tasks/{id}/interrupt`, bounded by `maxReassignCount`) when tasks expire or assigned workers drop offline / low battery, emitting `TASK_INTERRUPTED` and `TASK_REASSIGNED` SSE & Webhook notifications.
+- **Worker Multimodal Sensing & TRO IDW Spatial Heatmap**:
+  - Mobile Worker H5 (`/worker`) adds a collapsible **Multimodal Sensing Suite** — QR/Barcode scan (`BarcodeDetector` + manual fallback), up to 15s `MediaRecorder` field audio memo, live `DeviceOrientationEvent` compass bearing, and ambient noise dB meter — persisted in `TaskSubmission.sensorReadings` and offline IndexedDB drafts.
+  - Operations map (`/`) adds a toggleable **TRO IDW Spatial Heatmap** (`GET /api/v1/analytics/heatmap`) interpolating numeric & sensor metrics (`ambientNoiseDb` / `noise_db`, `pm25`, `temperature`, `lux`, `numeric`) across a configurable spatial grid with live color legend.
 
 ---
 
@@ -294,7 +313,7 @@ Full firewall, hotspot, certificate-trust, and field-ops handbook: **[docs/FIELD
 
 ### 3. `crowdos-mcp` 11-Tool Live Bridge & `crowdos live` CLI
 
-`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-1.3.0.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
+`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-1.5.0.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
 
 - `crowdos_live_snapshot` — query health or full live snapshot from a running `crowdos-server` (`CROWDOS_SERVER_URL` / `CROWDOS_SERVER_PASSCODE`).
 - `crowdos_live_action` — invoke live actions (`load_preset`, `create_task`, `spawn_workers`, `select_algorithm`, `dispatch`, `step`, `reset`, `configure_privacy`, `evaluate_incentives`, `privacy_tradeoff`, `agent_chat`).
@@ -304,10 +323,10 @@ Installation for Antigravity, Claude Code, and Cursor: **[crowdos-plugin/README.
 
 ### 4. Local Cross-Platform Release Packaging (`scripts/build-release.{ps1,sh}`)
 
-Assemble a self-contained, checksum-verified release folder in `dist/crowdos-2.1/` (gitignored):
+Assemble a self-contained, checksum-verified release folder in `dist/crowdos-1.5/` (gitignored):
 
 ```powershell
-# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-1.3.0.jar)
+# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-1.5.0.jar)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 ```
 
@@ -319,10 +338,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli
 Produced bundle layout:
 
 ```text
-dist/crowdos-2.1/
-├── crowdos-server-1.3.0.jar      # All-in-one Spring Boot 3.3.6 live server + Vue 3 SPA
-├── crowdos-cli-1.3.0.jar         # CLI + interactive agent + 11-tool MCP server
-├── crowdos-plugin-2.1.zip        # Cross-platform Antigravity / MCP plugin archive
+dist/crowdos-1.5/
+├── crowdos-server-1.5.0.jar      # All-in-one Spring Boot 3.3.6 live server + Vue 3 SPA
+├── crowdos-cli-1.5.0.jar         # CLI + interactive agent + 11-tool MCP server
+├── crowdos-plugin-1.5.zip        # Cross-platform Antigravity / MCP plugin archive
 ├── bin/                          # start-server.{cmd,sh}, start-server-https.{cmd,sh}, crowdos{,.cmd}
 ├── docs/                         # DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 ├── README.md / README_zh.md / LICENSE

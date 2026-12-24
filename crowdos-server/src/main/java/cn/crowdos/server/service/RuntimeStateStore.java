@@ -28,6 +28,7 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
+import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -88,6 +89,9 @@ public class RuntimeStateStore {
     private final Map<String, WebhookModels.WebhookRecord> memoryWebhooks = new LinkedHashMap<>();
     private final List<WebhookModels.WebhookDeliveryRecord> memoryWebhookDeliveries = new ArrayList<>();
     private VlmReviewModels.VlmConfigView memoryVlmConfig;
+    private final Map<String, V15Models.TaskGroupRecord> memoryTaskGroups = new LinkedHashMap<>();
+    private final Map<String, V15Models.TaskScheduleRecord> memoryTaskSchedules = new LinkedHashMap<>();
+    private final Map<String, V15Models.TaskBundleRecord> memoryTaskBundles = new LinkedHashMap<>();
 
     @Autowired
     public RuntimeStateStore(
@@ -340,6 +344,8 @@ public class RuntimeStateStore {
      */
     public synchronized void clear(String activeAlgorithm) {
         memoryMediaStore.clear();
+        memoryTaskGroups.entrySet().removeIf(e -> e.getValue() == null || e.getValue().getCampaignId() == null);
+        memoryTaskBundles.entrySet().removeIf(e -> e.getValue() == null || e.getValue().getCampaignId() == null);
         if (!enabled) {
             return;
         }
@@ -744,6 +750,9 @@ public class RuntimeStateStore {
             h2Database.assignCampaignToActiveMedia(cleanCampaign);
             h2Database.assignCampaignToActiveReviews(cleanCampaign);
             h2Database.assignCampaignToActiveExperimentRuns(cleanCampaign);
+            h2Database.assignCampaignToActiveTaskGroups(cleanCampaign);
+            h2Database.assignCampaignToActiveTaskSchedules(cleanCampaign);
+            h2Database.assignCampaignToActiveTaskBundles(cleanCampaign);
             return;
         }
         for (Map.Entry<String, StoredMediaPayload> entry : memoryMediaStore.entrySet()) {
@@ -762,6 +771,21 @@ public class RuntimeStateStore {
         for (ExperimentRunRecord r : memoryExperimentRuns.values()) {
             if (r.getCampaignId() == null || r.getCampaignId().trim().isEmpty()) {
                 r.setCampaignId(cleanCampaign);
+            }
+        }
+        for (V15Models.TaskGroupRecord g : memoryTaskGroups.values()) {
+            if (g.getCampaignId() == null || g.getCampaignId().trim().isEmpty()) {
+                g.setCampaignId(cleanCampaign);
+            }
+        }
+        for (V15Models.TaskScheduleRecord s : memoryTaskSchedules.values()) {
+            if (s.getCampaignId() == null || s.getCampaignId().trim().isEmpty()) {
+                s.setCampaignId(cleanCampaign);
+            }
+        }
+        for (V15Models.TaskBundleRecord b : memoryTaskBundles.values()) {
+            if (b.getCampaignId() == null || b.getCampaignId().trim().isEmpty()) {
+                b.setCampaignId(cleanCampaign);
             }
         }
     }
@@ -1036,6 +1060,170 @@ public class RuntimeStateStore {
         return Optional.ofNullable(memoryVlmConfig);
     }
 
+    // -------------------------------------------------------------------------
+    // v1.5.0 Task Groups, Periodic Schedules & Opportunistic Task Bundles
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveTaskGroup(V15Models.TaskGroupRecord group) {
+        if (group == null || group.getGroupId() == null || group.getGroupId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveTaskGroup(group);
+            return;
+        }
+        memoryTaskGroups.put(group.getGroupId().trim(), new V15Models.TaskGroupRecord(group));
+    }
+
+    public synchronized Optional<V15Models.TaskGroupRecord> findTaskGroup(String groupId) {
+        if (groupId == null || groupId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findTaskGroup(groupId);
+        }
+        V15Models.TaskGroupRecord found = memoryTaskGroups.get(groupId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V15Models.TaskGroupRecord(found));
+    }
+
+    public synchronized List<V15Models.TaskGroupRecord> listTaskGroups() {
+        return listTaskGroups(null);
+    }
+
+    public synchronized List<V15Models.TaskGroupRecord> listTaskGroups(String campaignId) {
+        if (isDatabaseMode()) {
+            return h2Database.listTaskGroups(campaignId);
+        }
+        String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+        List<V15Models.TaskGroupRecord> out = new ArrayList<>();
+        for (V15Models.TaskGroupRecord g : memoryTaskGroups.values()) {
+            if (cleanCampaign != null && !cleanCampaign.equals(g.getCampaignId())) {
+                continue;
+            }
+            out.add(new V15Models.TaskGroupRecord(g));
+        }
+        out.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        return out;
+    }
+
+    public synchronized boolean deleteTaskGroup(String groupId) {
+        if (groupId == null || groupId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteTaskGroup(groupId);
+        }
+        return memoryTaskGroups.remove(groupId.trim()) != null;
+    }
+
+    public synchronized void saveTaskSchedule(V15Models.TaskScheduleRecord schedule) {
+        if (schedule == null || schedule.getScheduleId() == null || schedule.getScheduleId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveTaskSchedule(schedule);
+            return;
+        }
+        memoryTaskSchedules.put(schedule.getScheduleId().trim(), new V15Models.TaskScheduleRecord(schedule));
+    }
+
+    public synchronized Optional<V15Models.TaskScheduleRecord> findTaskSchedule(String scheduleId) {
+        if (scheduleId == null || scheduleId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findTaskSchedule(scheduleId);
+        }
+        V15Models.TaskScheduleRecord found = memoryTaskSchedules.get(scheduleId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V15Models.TaskScheduleRecord(found));
+    }
+
+    public synchronized List<V15Models.TaskScheduleRecord> listTaskSchedules() {
+        return listTaskSchedules(null);
+    }
+
+    public synchronized List<V15Models.TaskScheduleRecord> listTaskSchedules(String campaignId) {
+        if (isDatabaseMode()) {
+            return h2Database.listTaskSchedules(campaignId);
+        }
+        String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+        List<V15Models.TaskScheduleRecord> out = new ArrayList<>();
+        for (V15Models.TaskScheduleRecord s : memoryTaskSchedules.values()) {
+            if (cleanCampaign != null && !cleanCampaign.equals(s.getCampaignId())) {
+                continue;
+            }
+            out.add(new V15Models.TaskScheduleRecord(s));
+        }
+        out.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        return out;
+    }
+
+    public synchronized boolean deleteTaskSchedule(String scheduleId) {
+        if (scheduleId == null || scheduleId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteTaskSchedule(scheduleId);
+        }
+        return memoryTaskSchedules.remove(scheduleId.trim()) != null;
+    }
+
+    public synchronized void saveTaskBundle(V15Models.TaskBundleRecord bundle) {
+        if (bundle == null || bundle.getBundleId() == null || bundle.getBundleId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveTaskBundle(bundle);
+            return;
+        }
+        memoryTaskBundles.put(bundle.getBundleId().trim(), new V15Models.TaskBundleRecord(bundle));
+    }
+
+    public synchronized Optional<V15Models.TaskBundleRecord> findTaskBundle(String bundleId) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findTaskBundle(bundleId);
+        }
+        V15Models.TaskBundleRecord found = memoryTaskBundles.get(bundleId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V15Models.TaskBundleRecord(found));
+    }
+
+    public synchronized List<V15Models.TaskBundleRecord> listTaskBundles() {
+        return listTaskBundles(null, null);
+    }
+
+    public synchronized List<V15Models.TaskBundleRecord> listTaskBundles(String campaignId, String status) {
+        if (isDatabaseMode()) {
+            return h2Database.listTaskBundles(campaignId, status);
+        }
+        String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+        String cleanStatus = (status == null || status.trim().isEmpty()) ? null : status.trim();
+        List<V15Models.TaskBundleRecord> out = new ArrayList<>();
+        for (V15Models.TaskBundleRecord b : memoryTaskBundles.values()) {
+            if (cleanCampaign != null && !cleanCampaign.equals(b.getCampaignId())) {
+                continue;
+            }
+            if (cleanStatus != null && !cleanStatus.equalsIgnoreCase(b.getStatus())) {
+                continue;
+            }
+            out.add(new V15Models.TaskBundleRecord(b));
+        }
+        out.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        return out;
+    }
+
+    public synchronized boolean deleteTaskBundle(String bundleId) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteTaskBundle(bundleId);
+        }
+        return memoryTaskBundles.remove(bundleId.trim()) != null;
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
         List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
@@ -1133,7 +1321,7 @@ public class RuntimeStateStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 5;
+        private int schemaVersion = 6;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

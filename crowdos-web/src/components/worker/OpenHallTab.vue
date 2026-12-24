@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import { NButton, NCard, NDropdown, NEmpty, NTag, useMessage, type DropdownOption } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
@@ -12,18 +12,27 @@ import {
   wgs84ToDisplay
 } from '@/utils/geo'
 import { useAppStore } from '@/stores/app'
-import type { CampusKey, LiveParticipantView, LiveTaskView } from '@/types/crowdos'
+import type {
+  BundleStopView,
+  CampusKey,
+  LiveParticipantView,
+  LiveTaskView,
+  TaskBundleRecord
+} from '@/types/crowdos'
 import {
   campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
+  formatSlaCountdown,
   getSkillShortDisplay,
+  getTaskGroupTypeBadge,
   getVerificationModeBadge
 } from './workerUtils'
 
 const props = defineProps<{
   worker: LiveParticipantView | null
   tasks: LiveTaskView[]
+  bundles?: TaskBundleRecord[]
   campus: CampusKey
   currentLatLng?: { lat: number; lng: number } | null
   loading?: boolean
@@ -32,18 +41,98 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'refresh'): void
   (e: 'claimed', task: LiveTaskView): void
+  (e: 'bundle-claimed', bundle: TaskBundleRecord): void
   (e: 'need-login'): void
 }>()
 
 const store = useAppStore()
 const message = useMessage()
 const claimingTaskId = ref<string | null>(null)
+const claimingBundleId = ref<string | null>(null)
 const sortMode = ref<'nearest' | 'reward' | 'matched'>('nearest')
 const viewMode = ref<'list' | 'map'>('list')
 const selectedMapTask = ref<LiveTaskView | null>(null)
 const mapEl = ref<HTMLElement | null>(null)
+const nowMs = ref(Date.now())
+let slaTimer: number | null = null
 let hallMap: L.Map | null = null
 let hallLayer: L.LayerGroup | null = null
+
+interface OpenBundleCardModel {
+  bundle: TaskBundleRecord
+  stops: BundleStopView[]
+  firstStopDistanceMeters: number | null
+}
+
+const openBundleCards = computed<OpenBundleCardModel[]>(() => {
+  const workerLat = props.currentLatLng?.lat ?? props.worker?.latitude
+  const workerLng = props.currentLatLng?.lng ?? props.worker?.longitude
+
+  const cards = (props.bundles ?? [])
+    .filter((b) => String(b.status || '').toUpperCase() === 'OPEN')
+    .map((bundle) => {
+      const stops: BundleStopView[] =
+        bundle.orderedStops && bundle.orderedStops.length > 0
+          ? [...bundle.orderedStops].sort((a, b) => a.order - b.order)
+          : (bundle.taskIds ?? []).map((tid, idx) => ({
+              order: idx + 1,
+              taskId: tid,
+              title: tid,
+              latitude: null,
+              longitude: null,
+              rewardPool: 0,
+              distanceFromPrevMeters: 0,
+              status: 'READY'
+            }))
+      const firstStop = stops[0]
+      const firstStopDistanceMeters =
+        firstStop &&
+        isValidLatLng(workerLat, workerLng) &&
+        isValidLatLng(firstStop.latitude, firstStop.longitude)
+          ? haversineMeters(
+              workerLat as number,
+              workerLng as number,
+              firstStop.latitude as number,
+              firstStop.longitude as number
+            )
+          : null
+      return { bundle, stops, firstStopDistanceMeters }
+    })
+    .filter((c) => c.stops.length > 0)
+
+  if (sortMode.value === 'reward') {
+    return [...cards].sort((a, b) => (b.bundle.totalReward || 0) - (a.bundle.totalReward || 0))
+  }
+  return [...cards].sort((a, b) => {
+    const da = a.firstStopDistanceMeters ?? Number.POSITIVE_INFINITY
+    const db = b.firstStopDistanceMeters ?? Number.POSITIVE_INFINITY
+    if (da !== db) return da - db
+    return (b.bundle.totalReward || 0) - (a.bundle.totalReward || 0)
+  })
+})
+
+async function handleClaimBundle(bundle: TaskBundleRecord): Promise<void> {
+  if (!props.worker) {
+    message.warning('请先在上方完成注册上线，即可一键抢整包！')
+    emit('need-login')
+    return
+  }
+  claimingBundleId.value = bundle.bundleId
+  try {
+    const claimed = await crowdosApi.claimBundle(bundle.bundleId, {
+      participantId: props.worker.id
+    })
+    const stopCount = claimed.orderedStops?.length || claimed.taskIds?.length || bundle.taskIds?.length || 0
+    message.success(
+      `📦 抢包成功！「${claimed.name || bundle.name}」（共 ${stopCount} 站）已加入「我的任务」顺路路线`
+    )
+    emit('bundle-claimed', claimed)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '抢整包失败，请刷新后重试')
+  } finally {
+    claimingBundleId.value = null
+  }
+}
 
 interface OpenTaskCardModel {
   task: LiveTaskView
@@ -54,6 +143,8 @@ interface OpenTaskCardModel {
   missingSkills: string[]
   allSkillsMatched: boolean
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
+  groupBadge: ReturnType<typeof getTaskGroupTypeBadge>
+  slaBadge: ReturnType<typeof formatSlaCountdown>
   navOptions: DropdownOption[]
 }
 
@@ -118,6 +209,8 @@ const openTaskRows = computed<OpenTaskCardModel[]>(() => {
       missingSkills,
       allSkillsMatched: missingSkills.length === 0,
       verificationBadge: getVerificationModeBadge(task.verificationMode),
+      groupBadge: getTaskGroupTypeBadge(task.groupType),
+      slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value),
       navOptions
     }
   })
@@ -226,7 +319,17 @@ watch(
   { deep: true }
 )
 
+onMounted(() => {
+  slaTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 15000)
+})
+
 onBeforeUnmount(() => {
+  if (slaTimer !== null) {
+    window.clearInterval(slaTimer)
+    slaTimer = null
+  }
   destroyHallMap()
 })
 
@@ -336,15 +439,115 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
     </div>
 
     <!-- Empty Hall -->
-    <NCard v-else-if="openTaskRows.length === 0" size="small" class="rounded-2xl">
+    <NCard
+      v-else-if="openTaskRows.length === 0 && openBundleCards.length === 0"
+      size="small"
+      class="rounded-2xl"
+    >
       <NEmpty
         description="公开大厅暂无可抢任务：管理员发布允许抢单的实景任务后将立刻出现在这里"
         class="py-6"
       />
     </NCard>
 
-    <!-- Open Claimable Task Cards -->
+    <!-- Highlighted IRM Spatial Route Bundles + Individual Open Tasks -->
     <div v-else class="space-y-3">
+      <!-- Highlighted Route Bundles Section (v1.5.0) -->
+      <div
+        v-if="openBundleCards.length > 0"
+        class="rounded-2xl p-3 border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/10 via-sky-500/5 to-emerald-500/10 space-y-2.5 shadow-sm"
+      >
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-sm font-bold text-slate-900 dark:text-slate-100">
+              📦 顺路巡检任务包
+            </span>
+            <NTag size="tiny" round type="warning">
+              推荐 {{ openBundleCards.length }} 包
+            </NTag>
+          </div>
+          <span class="text-[11px] text-slate-600 dark:text-slate-300">
+            一次接整包，按最短路线连采省步数
+          </span>
+        </div>
+
+        <div class="space-y-2">
+          <div
+            v-for="item in openBundleCards"
+            :key="item.bundle.bundleId"
+            class="rounded-xl p-3 bg-white/95 dark:bg-slate-900/90 border border-amber-300/60 dark:border-amber-500/40 space-y-2 shadow-sm"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <strong class="text-sm text-slate-900 dark:text-slate-100 break-words">
+                    {{ item.bundle.name }}
+                  </strong>
+                  <NTag size="tiny" round type="info" :bordered="false">
+                    共 {{ item.stops.length }} 站
+                  </NTag>
+                  <NTag size="tiny" round type="success" :bordered="false">
+                    🚶 约 {{ formatMeters(item.bundle.estimatedRouteMeters) }}
+                  </NTag>
+                </div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5">
+                  {{ item.bundle.bundleId }}
+                  <span v-if="item.firstStopDistanceMeters !== null">
+                    · 距起点 {{ formatMeters(item.firstStopDistanceMeters) }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="shrink-0 text-right">
+                <div class="text-base font-bold crowdos-mono text-amber-500">
+                  ¥{{ Number(item.bundle.totalReward || 0).toFixed(0) }}
+                </div>
+                <div class="text-[10px] text-slate-400">整包总奖励</div>
+              </div>
+            </div>
+
+            <!-- Ordered Stop Preview Pills -->
+            <div class="flex flex-wrap items-center gap-1">
+              <template v-for="(stop, sIdx) in item.stops" :key="`${item.bundle.bundleId}-${stop.taskId}`">
+                <span
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700"
+                >
+                  <span class="w-4 h-4 rounded-full bg-sky-500 text-white text-[10px] font-bold inline-flex items-center justify-center">
+                    {{ stop.order || sIdx + 1 }}
+                  </span>
+                  <span class="max-w-[130px] truncate">{{ stop.title }}</span>
+                  <span v-if="stop.rewardPool" class="text-amber-600 dark:text-amber-400 crowdos-mono text-[10px]">
+                    ¥{{ stop.rewardPool }}
+                  </span>
+                </span>
+                <span
+                  v-if="sIdx < item.stops.length - 1"
+                  class="text-[10px] text-slate-400 font-bold"
+                >
+                  →
+                </span>
+              </template>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                一键领取全部 {{ item.stops.length }} 个顺路站点，进入「我的任务」按路线逐站打卡
+              </span>
+              <NButton
+                type="warning"
+                size="small"
+                class="shrink-0"
+                :loading="claimingBundleId === item.bundle.bundleId"
+                @click="handleClaimBundle(item.bundle)"
+              >
+                ⚡ 一键抢整包
+              </NButton>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Open Claimable Individual Task Cards -->
       <NCard
         v-for="row in openTaskRows"
         :key="row.task.id"
@@ -361,6 +564,33 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
                 </strong>
                 <NTag size="tiny" round :type="row.verificationBadge.type" :bordered="false">
                   {{ row.verificationBadge.label }}
+                </NTag>
+                <NTag
+                  v-if="row.groupBadge"
+                  size="tiny"
+                  round
+                  :type="row.groupBadge.type"
+                  :bordered="false"
+                >
+                  {{ row.groupBadge.label }}
+                </NTag>
+                <NTag
+                  v-if="row.task.bundleId"
+                  size="tiny"
+                  round
+                  type="warning"
+                  :bordered="false"
+                >
+                  📦 顺路包
+                </NTag>
+                <NTag
+                  v-if="row.slaBadge"
+                  size="tiny"
+                  round
+                  :type="row.slaBadge.type"
+                  :bordered="false"
+                >
+                  {{ row.slaBadge.label }}
                 </NTag>
               </div>
               <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5">
