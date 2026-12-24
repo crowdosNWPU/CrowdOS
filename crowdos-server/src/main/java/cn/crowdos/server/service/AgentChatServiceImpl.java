@@ -2502,7 +2502,7 @@ public class AgentChatServiceImpl implements AgentChatService {
             skills.add("gps");
             args.put("minBatteryLevel", Double.valueOf(20.0));
         } else if (isPhotoTask) {
-            skills.add("camera");
+            skills.add(resolveLivePhotoSkillTag(lower));
         }
         if (containsAny(lower, "gps", "定位", "轨迹")) {
             skills.add("gps");
@@ -2549,7 +2549,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         Map<String, Object> args = new LinkedHashMap<>();
         List<String> skills = new ArrayList<>();
         if (containsAny(lower, "拍照", "照片", "photo", "camera")) {
-            skills.add("camera");
+            skills.add(resolveLivePhotoSkillTag(lower));
         }
         if (containsAny(lower, "gps", "定位")) {
             skills.add("gps");
@@ -2983,11 +2983,43 @@ public class AgentChatServiceImpl implements AgentChatService {
         return null;
     }
 
+    private String resolveLivePhotoSkillTag(String lowerPrompt) {
+        if (lowerPrompt != null && lowerPrompt.contains("camera")) {
+            return "camera";
+        }
+        if (lowerPrompt != null && lowerPrompt.contains("photo")) {
+            return "photo";
+        }
+        boolean hasPhotoWorker = false;
+        boolean hasCameraWorker = false;
+        for (LiveParticipantView w : liveCrowdService.listParticipants()) {
+            if ("DISABLED".equalsIgnoreCase(w.getStatus())) {
+                continue;
+            }
+            if (w.getSkills().contains("photo")) {
+                hasPhotoWorker = true;
+            }
+            if (w.getSkills().contains("camera")) {
+                hasCameraWorker = true;
+            }
+        }
+        if (hasPhotoWorker && !hasCameraWorker) {
+            return "photo";
+        }
+        if (hasCameraWorker && !hasPhotoWorker) {
+            return "camera";
+        }
+        return hasPhotoWorker ? "photo" : "camera";
+    }
+
     private static String cleanExtractedTitle(String raw) {
         if (raw == null) return null;
         String t = raw.trim();
         t = t.replaceFirst("^[：:、\\s]+", "");
         t = t.replaceFirst("^(?:去|到|在)", "");
+        while (t.endsWith("的")) {
+            t = t.substring(0, t.length() - 1);
+        }
         t = t.trim();
         if (t.length() < 2) return null;
         return t.length() > 36 ? t.substring(0, 36) : t;

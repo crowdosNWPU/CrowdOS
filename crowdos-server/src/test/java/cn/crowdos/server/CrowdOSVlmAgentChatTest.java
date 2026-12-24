@@ -228,6 +228,7 @@ class CrowdOSVlmAgentChatTest {
         List<LiveTaskView> tasks = live.listTasks();
         assertEquals(1, tasks.size());
         LiveTaskView created = tasks.get(0);
+        assertEquals("长安校区图书馆门口拍积水照片", created.getTitle());
         assertEquals("GEO", created.getCoordinateMode());
         assertEquals(34.0325, created.getLatitude(), 1e-4);
         assertEquals(108.7648, created.getLongitude(), 1e-4);
@@ -243,6 +244,35 @@ class CrowdOSVlmAgentChatTest {
         assertTrue(issueResp.getReply().contains("可用工人数：2"));
         assertTrue(issueResp.getReply().contains("小王"));
         assertTrue(issueResp.getReply().contains("小李"));
+    }
+
+    @Test
+    void testPlainLanguagePhotoTaskMatchesMobileWorkerPhotoSkillCatalog(@TempDir Path tempDir) {
+        AgentChatService agent = bootAgentService(tempDir, "", "");
+        LiveCrowdService live = ctx.getBean(LiveCrowdService.class);
+
+        // Mobile /worker onboarding registers with ["photo", "gps", "noise", "air"]
+        RegisterParticipantRequest mobileWorker = new RegisterParticipantRequest();
+        mobileWorker.setName("手机采集员");
+        mobileWorker.setKind("HUMAN");
+        mobileWorker.setLatitude(34.0325);
+        mobileWorker.setLongitude(108.7649);
+        mobileWorker.setSkills(Arrays.asList("photo", "gps", "noise", "air"));
+        live.registerParticipant(mobileWorker);
+
+        AgentChatRequest req = new AgentChatRequest();
+        req.setPrompt("帮我发一个长安校区图书馆门口拍积水照片的任务，奖励40元，直接下发");
+        req.setWorkspaceMode("FIELD_OPS");
+        AgentChatResponse resp = agent.chat(req);
+
+        assertTrue(resp.isStateChanged());
+        assertEquals(3, resp.getToolSteps().size());
+        LiveTaskView task = live.listTasks().get(0);
+        assertEquals("长安校区图书馆门口拍积水照片", task.getTitle());
+        assertTrue(task.getRequiredSkills().contains("photo"));
+        assertEquals(1, task.getAssignedParticipantIds().size());
+        assertTrue(resp.getReply().contains("可用工人数：1"));
+        assertTrue(resp.getReply().contains("手机采集员"));
     }
 
     @Test
