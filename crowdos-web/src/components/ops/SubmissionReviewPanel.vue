@@ -20,9 +20,11 @@ import type { LiveTaskView, MediaItemView, TaskSubmission } from '@/types/crowdo
 import {
   countTaskPendingReviews,
   formatShortTime,
+  getMinWorkerTierBadge,
   getReviewStatusMeta,
   getTaskStatusMeta,
   getVerificationModeMeta,
+  getWorkerTierMeta,
   isClosedOrCompletedStatus,
   isManualReviewTask,
   normalizeVerificationMode,
@@ -309,6 +311,24 @@ function getWorkerCredibility(participantId: string): number | null {
   if (live) return live.credibility
   const prof = store.workerProfiles.find((p) => p.participantId === participantId)
   return prof ? prof.cumulativeCredibility : null
+}
+
+function getWorkerTierForSubmission(participantId: string) {
+  const live = store.participants.find((p) => p.id === participantId)
+  const prof = store.workerProfiles.find((p) => p.participantId === participantId)
+  const tier = live?.workerTier ?? prof?.workerTier
+  return tier ? getWorkerTierMeta(tier) : null
+}
+
+function isGoldGraded(sub: TaskSubmission): boolean {
+  return Boolean(sub.goldEvaluated) || sub.goldPassed !== null && sub.goldPassed !== undefined
+}
+
+function getGoldScoreDisplay(sub: TaskSubmission): number {
+  if (typeof sub.goldScore === 'number' && Number.isFinite(sub.goldScore)) {
+    return Math.round(sub.goldScore)
+  }
+  return sub.goldPassed ? 100 : 0
 }
 
 function findMediaItem(task: LiveTaskView, mediaId?: string | null): MediaItemView | undefined {
@@ -615,6 +635,18 @@ async function handleConfirmClose(): Promise<void> {
                 >
                   {{ getVerificationModeMeta(task.verificationMode).label }}
                 </NTag>
+                <NTag v-if="task.goldStandard" size="tiny" type="warning" round>
+                  🏆 暗桩题
+                </NTag>
+                <NTag
+                  v-if="getMinWorkerTierBadge(task.minWorkerTier)"
+                  size="tiny"
+                  :type="getMinWorkerTierBadge(task.minWorkerTier)!.type"
+                  :bordered="false"
+                  round
+                >
+                  {{ getMinWorkerTierBadge(task.minWorkerTier)!.label }}
+                </NTag>
                 <NTag v-if="task.settled" size="tiny" type="success" :bordered="false">
                   💰 已结单发奖
                 </NTag>
@@ -654,6 +686,15 @@ async function handleConfirmClose(): Promise<void> {
                     👤 {{ getWorkerName(sub.participantId) }}
                   </strong>
                   <NTag
+                    v-if="getWorkerTierForSubmission(sub.participantId)"
+                    size="tiny"
+                    round
+                    :type="getWorkerTierForSubmission(sub.participantId)!.type"
+                    :bordered="false"
+                  >
+                    {{ getWorkerTierForSubmission(sub.participantId)!.shortLabel }}
+                  </NTag>
+                  <NTag
                     v-if="getWorkerCredibility(sub.participantId) !== null"
                     size="tiny"
                     :bordered="false"
@@ -668,6 +709,18 @@ async function handleConfirmClose(): Promise<void> {
                     round
                   >
                     {{ getReviewStatusMeta(sub.reviewStatus).label }}
+                  </NTag>
+                  <NTag
+                    v-if="isGoldGraded(sub)"
+                    size="tiny"
+                    round
+                    :type="sub.goldPassed ? 'success' : 'error'"
+                  >
+                    {{
+                      sub.goldPassed
+                        ? `🏆 暗桩通过 ${getGoldScoreDisplay(sub)}分`
+                        : `❌ 暗桩未过 ${getGoldScoreDisplay(sub)}分`
+                    }}
                   </NTag>
                 </div>
                 <span class="text-[11px] text-slate-400 crowdos-mono">

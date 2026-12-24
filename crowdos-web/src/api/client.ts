@@ -7,10 +7,12 @@ import type {
   AlgorithmListResponse,
   AllTrajectoriesResponse,
   ApiErrorPayload,
+  AppApiKeyView,
   ArchiveCampaignRequest,
   ArchiveCampaignResponse,
   AuthLoginResponse,
   AuthStatusResponse,
+  AutoBundleRequest,
   BatchReviewRequest,
   BatchReviewResponse,
   BenchmarkRunRequest,
@@ -19,11 +21,17 @@ import type {
   BulkImportResponse,
   CampaignDetail,
   CampaignSummary,
+  ClaimBundleRequest,
   CloseTaskRequest,
+  CreateApiKeyRequest,
+  CreateApiKeyResponse,
+  CreateScheduleRequest,
   CreateTaskRequest,
+  CreateWorkspaceRequest,
   DatasetImportRequest,
   DatasetImportResponse,
   DatasetSummary,
+  DecomposeTaskResponse,
   DispatchRequest,
   DispatchResponse,
   EvaluateTaskRequest,
@@ -38,25 +46,34 @@ import type {
   HybridStepResponse,
   IncentiveEvaluateRequest,
   IncentiveEvaluateResponse,
+  InterruptTaskRequest,
+  InterruptTaskResponse,
   LiveParticipantView,
   LiveTaskView,
   ManualAssignRequest,
   MediaItemView,
+  MediaStorageStatusView,
   MediaUploadRequest,
   NetworkInfoResponse,
   ParameterSweepRequest,
   ParameterSweepResponse,
   ParticipantTrajectoryResponse,
+  PolygonDecomposeRequest,
+  PolylineDecomposeRequest,
   PrivacyConfigRequest,
   PrivacyConfigResponse,
   PrivacyTradeoffRequest,
   PrivacyTradeoffResponse,
   RegisterParticipantRequest,
+  ReusableDataCandidate,
+  ReuseDataRequest,
   SensorIngestRequest,
   SensorIngestResult,
   SensorSummary,
   ServerEventPayload,
   SettleTaskRequest,
+  SlaSweepResponse,
+  SpatialHeatmapResponse,
   SseConnectionState,
   SubmissionAckResponse,
   SubmissionReviewRecord,
@@ -64,6 +81,9 @@ import type {
   SubmitDataRequest,
   SystemHealthResponse,
   SystemSnapshotResponse,
+  TaskBundleRecord,
+  TaskGroupRecord,
+  TaskScheduleRecord,
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
@@ -76,13 +96,18 @@ import type {
   WorkerAssignmentsResponse,
   WorkerClaimRequest,
   WorkerProfileResponse,
-  WorkerRespondRequest
+  WorkerRespondRequest,
+  WorkspaceRecord
 } from '@/types/crowdos'
 
 const PASSCODE_STORAGE_KEY = 'crowdos_passcode'
 const JWT_TOKEN_STORAGE_KEY = 'crowdos_jwt_token'
+const WORKSPACE_STORAGE_KEY = 'crowdos_active_workspace'
+const API_KEY_STORAGE_KEY = 'crowdos_api_key'
 const DEFAULT_PASSCODE_HEADER = 'X-CrowdOS-Passcode'
 const DEFAULT_PASSCODE_QUERY = 'passcode'
+const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
+const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 
 export const SSE_NAMED_EVENTS = [
   'connected',
@@ -120,7 +145,17 @@ export const SSE_NAMED_EVENTS = [
   'TASK_CLOSED',
   'CAMPAIGN_ARCHIVED',
   'EXPERIMENT_RECORDED',
-  'AI_REVIEW_COMPLETED'
+  'AI_REVIEW_COMPLETED',
+  'TASK_GROUP_CREATED',
+  'SCHEDULE_TRIGGERED',
+  'DATA_REUSED',
+  'BUNDLE_CREATED',
+  'BUNDLE_CLAIMED',
+  'TASK_INTERRUPTED',
+  'TASK_REASSIGNED',
+  'WORKSPACE_UPDATED',
+  'WORKER_TIER_CHANGED',
+  'GOLD_STANDARD_EVALUATED'
 ] as const
 
 export class ApiError extends Error {
@@ -139,9 +174,65 @@ export class ApiError extends Error {
 
 let activePasscode = ''
 let activeJwtToken = ''
+let activeWorkspaceId = ''
+let activeApiKey = ''
 let passcodeHeaderName = DEFAULT_PASSCODE_HEADER
 let passcodeQueryParamName = DEFAULT_PASSCODE_QUERY
 let unauthorizedListener: (() => void) | null = null
+
+export function getActiveWorkspaceId(): string {
+  if (activeWorkspaceId) return activeWorkspaceId
+  try {
+    const saved = localStorage.getItem(WORKSPACE_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      activeWorkspaceId = saved.trim()
+      return activeWorkspaceId
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return ''
+}
+
+export function setActiveWorkspaceId(workspaceId: string): void {
+  activeWorkspaceId = workspaceId.trim()
+  try {
+    if (activeWorkspaceId) {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, activeWorkspaceId)
+    } else {
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getStoredApiKey(): string {
+  if (activeApiKey) return activeApiKey
+  try {
+    const saved = sessionStorage.getItem(API_KEY_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      activeApiKey = saved.trim()
+      return activeApiKey
+    }
+  } catch {
+    // Ignore restricted sessionStorage environments
+  }
+  return ''
+}
+
+export function setStoredApiKey(apiKey: string): void {
+  activeApiKey = apiKey.trim()
+  try {
+    if (activeApiKey) {
+      sessionStorage.setItem(API_KEY_STORAGE_KEY, activeApiKey)
+    } else {
+      sessionStorage.removeItem(API_KEY_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function getStoredJwtToken(): string {
   if (activeJwtToken) return activeJwtToken
@@ -273,6 +364,16 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const code = getStoredPasscode()
   if (code) {
     headers[passcodeHeaderName] = code
+  }
+
+  const workspaceId = getActiveWorkspaceId()
+  if (workspaceId && !headers[WORKSPACE_HEADER]) {
+    headers[WORKSPACE_HEADER] = workspaceId
+  }
+
+  const apiKey = getStoredApiKey()
+  if (apiKey && !headers[API_KEY_HEADER]) {
+    headers[API_KEY_HEADER] = apiKey
   }
 
   let body: BodyInit | undefined
@@ -804,7 +905,164 @@ export const crowdosApi = {
     if (webhookId) params.set('webhookId', webhookId)
     params.set('limit', String(limit))
     return apiRequest<WebhookDeliveryRecord[]>(`/api/v1/webhooks/deliveries?${params.toString()}`)
-  }
+  },
+
+  // v1.5.0 TRAF Spatial Decomposition & Periodic Patrol Schedules
+  decomposePolygon: (request: PolygonDecomposeRequest) =>
+    apiRequest<DecomposeTaskResponse>('/api/v1/tasks/decompose/polygon', {
+      method: 'POST',
+      body: request
+    }),
+  decomposePolyline: (request: PolylineDecomposeRequest) =>
+    apiRequest<DecomposeTaskResponse>('/api/v1/tasks/decompose/polyline', {
+      method: 'POST',
+      body: request
+    }),
+  listTaskGroups: (campaignId?: string) => {
+    const qs = campaignId ? `?campaignId=${encodeURIComponent(campaignId)}` : ''
+    return apiRequest<TaskGroupRecord[]>(`/api/v1/task-groups${qs}`)
+  },
+  getTaskGroup: (groupId: string) =>
+    apiRequest<TaskGroupRecord>(`/api/v1/task-groups/${encodeURIComponent(groupId)}`),
+  deleteTaskGroup: (groupId: string) =>
+    apiRequest<{ groupId: string; deleted: boolean }>(
+      `/api/v1/task-groups/${encodeURIComponent(groupId)}`,
+      { method: 'DELETE' }
+    ),
+  listSchedules: (campaignId?: string) => {
+    const qs = campaignId ? `?campaignId=${encodeURIComponent(campaignId)}` : ''
+    return apiRequest<TaskScheduleRecord[]>(`/api/v1/schedules${qs}`)
+  },
+  createSchedule: (request: CreateScheduleRequest) =>
+    apiRequest<TaskScheduleRecord>('/api/v1/schedules', {
+      method: 'POST',
+      body: request
+    }),
+  updateSchedule: (scheduleId: string, request: Partial<CreateScheduleRequest>) =>
+    apiRequest<TaskScheduleRecord>(`/api/v1/schedules/${encodeURIComponent(scheduleId)}`, {
+      method: 'PATCH',
+      body: request
+    }),
+  deleteSchedule: (scheduleId: string) =>
+    apiRequest<{ scheduleId: string; deleted: boolean }>(
+      `/api/v1/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: 'DELETE' }
+    ),
+  triggerSchedule: (scheduleId: string) =>
+    apiRequest<DecomposeTaskResponse>(
+      `/api/v1/schedules/${encodeURIComponent(scheduleId)}/trigger`,
+      { method: 'POST' }
+    ),
+
+  // v1.5.0 IRM Cross-Task Data Reuse & Opportunistic Task Bundling
+  findReusableData: (
+    taskId: string,
+    params: { maxDistanceMeters?: number; maxAgeMinutes?: number } = {}
+  ) => {
+    const query = new URLSearchParams()
+    if (params.maxDistanceMeters !== undefined) {
+      query.set('maxDistanceMeters', String(params.maxDistanceMeters))
+    }
+    if (params.maxAgeMinutes !== undefined) {
+      query.set('maxAgeMinutes', String(params.maxAgeMinutes))
+    }
+    const qs = query.toString()
+    return apiRequest<ReusableDataCandidate[]>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/reusable-data${qs ? `?${qs}` : ''}`
+    )
+  },
+  reuseTaskData: (taskId: string, request: ReuseDataRequest) =>
+    apiRequest<SubmissionAckResponse>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/reuse-data`,
+      { method: 'POST', body: request }
+    ),
+  listBundles: (params: { status?: string; campaignId?: string } = {}) => {
+    const query = new URLSearchParams()
+    if (params.status) query.set('status', params.status)
+    if (params.campaignId) query.set('campaignId', params.campaignId)
+    const qs = query.toString()
+    return apiRequest<TaskBundleRecord[]>(`/api/v1/bundles${qs ? `?${qs}` : ''}`)
+  },
+  getBundle: (bundleId: string) =>
+    apiRequest<TaskBundleRecord>(`/api/v1/bundles/${encodeURIComponent(bundleId)}`),
+  autoGenerateBundles: (request: AutoBundleRequest = {}) =>
+    apiRequest<TaskBundleRecord[]>('/api/v1/bundles/auto', {
+      method: 'POST',
+      body: request
+    }),
+  claimBundle: (bundleId: string, request: ClaimBundleRequest) =>
+    apiRequest<TaskBundleRecord>(`/api/v1/bundles/${encodeURIComponent(bundleId)}/claim`, {
+      method: 'POST',
+      body: request
+    }),
+  deleteBundle: (bundleId: string) =>
+    apiRequest<{ bundleId: string; deleted: boolean }>(
+      `/api/v1/bundles/${encodeURIComponent(bundleId)}`,
+      { method: 'DELETE' }
+    ),
+
+  // v1.5.0 Kernel InterruptManager SLA Watchdog & Reassignment
+  interruptTask: (taskId: string, request: InterruptTaskRequest = {}) =>
+    apiRequest<InterruptTaskResponse>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/interrupt`,
+      { method: 'POST', body: request }
+    ),
+  runSlaSweep: () =>
+    apiRequest<SlaSweepResponse>('/api/v1/tasks/sla-sweep', {
+      method: 'POST'
+    }),
+
+  // v1.5.0 TRO Spatial IDW Heatmap Interpolation
+  getSpatialHeatmap: (
+    params: { metric?: string; gridSize?: number; power?: number; campaignId?: string } = {}
+  ) => {
+    const query = new URLSearchParams()
+    if (params.metric) query.set('metric', params.metric)
+    if (params.gridSize !== undefined) query.set('gridSize', String(params.gridSize))
+    if (params.power !== undefined) query.set('power', String(params.power))
+    if (params.campaignId) query.set('campaignId', params.campaignId)
+    const qs = query.toString()
+    return apiRequest<SpatialHeatmapResponse>(`/api/v1/analytics/heatmap${qs ? `?${qs}` : ''}`)
+  },
+
+  // v1.6.0 Multi-Tenant Workspaces, Scoped Developer API Keys & Media Storage Status
+  listWorkspaces: () => apiRequest<WorkspaceRecord[]>('/api/v1/workspaces'),
+  createWorkspace: (req: CreateWorkspaceRequest) =>
+    apiRequest<WorkspaceRecord>('/api/v1/workspaces', {
+      method: 'POST',
+      body: req
+    }),
+  updateWorkspace: (workspaceId: string, req: Partial<CreateWorkspaceRequest>) =>
+    apiRequest<WorkspaceRecord>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
+      method: 'PUT',
+      body: req
+    }),
+  deleteWorkspace: (workspaceId: string) =>
+    apiRequest<{ workspaceId: string; deleted: boolean }>(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: 'DELETE' }
+    ),
+  listApiKeys: (workspaceId?: string) => {
+    const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''
+    return apiRequest<AppApiKeyView[]>(`/api/v1/api-keys${qs}`)
+  },
+  createApiKey: (req: CreateApiKeyRequest) =>
+    apiRequest<CreateApiKeyResponse>('/api/v1/api-keys', {
+      method: 'POST',
+      body: req
+    }),
+  toggleApiKey: (keyId: string, enabled: boolean) =>
+    apiRequest<AppApiKeyView>(`/api/v1/api-keys/${encodeURIComponent(keyId)}`, {
+      method: 'PATCH',
+      body: { enabled }
+    }),
+  deleteApiKey: (keyId: string) =>
+    apiRequest<{ keyId: string; deleted: boolean }>(
+      `/api/v1/api-keys/${encodeURIComponent(keyId)}`,
+      { method: 'DELETE' }
+    ),
+  getMediaStorageStatus: () =>
+    apiRequest<MediaStorageStatusView>('/api/v1/system/media-storage')
 }
 
 export interface SseClientCallbacks {

@@ -77,6 +77,23 @@ public class LiveTaskView {
     private String referenceMediaId;
     private String referenceImageUrl;
     private boolean requireWatermark;
+    private String parentTaskId;
+    private String groupId;
+    private String groupType = "SINGLE";
+    private String bundleId;
+    private Integer slaMinutes;
+    private Long expiresAt;
+    private Integer maxReassignCount;
+    private int reassignCount;
+    private Long interruptedAt;
+    private String interruptReason;
+    private String reusedFromSubmissionId;
+    private String workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
+    private boolean goldStandard;
+    private Double goldExpectedNumeric;
+    private Double goldNumericTolerance = V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE;
+    private String goldExpectedCategory;
+    private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
 
     public LiveTaskView() {
     }
@@ -483,5 +500,147 @@ public class LiveTaskView {
 
     public void setRequireWatermark(boolean requireWatermark) {
         this.requireWatermark = requireWatermark;
+    }
+
+    public String getParentTaskId() {
+        return parentTaskId;
+    }
+
+    public void setParentTaskId(String parentTaskId) {
+        this.parentTaskId = parentTaskId;
+    }
+
+    public String getGroupId() {
+        return groupId;
+    }
+
+    public void setGroupId(String groupId) {
+        this.groupId = groupId;
+    }
+
+    public String getGroupType() {
+        return groupType;
+    }
+
+    public void setGroupType(String groupType) {
+        this.groupType = (groupType == null || groupType.trim().isEmpty())
+                ? "SINGLE"
+                : groupType.trim();
+    }
+
+    public String getBundleId() {
+        return bundleId;
+    }
+
+    public void setBundleId(String bundleId) {
+        this.bundleId = bundleId;
+    }
+
+    public Integer getSlaMinutes() {
+        return slaMinutes;
+    }
+
+    public void setSlaMinutes(Integer slaMinutes) {
+        this.slaMinutes = slaMinutes;
+    }
+
+    public Long getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Long expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Integer getMaxReassignCount() {
+        return maxReassignCount;
+    }
+
+    public void setMaxReassignCount(Integer maxReassignCount) {
+        this.maxReassignCount = maxReassignCount;
+    }
+
+    public int getReassignCount() {
+        return reassignCount;
+    }
+
+    public void setReassignCount(int reassignCount) {
+        this.reassignCount = Math.max(0, reassignCount);
+    }
+
+    public Long getInterruptedAt() {
+        return interruptedAt;
+    }
+
+    public void setInterruptedAt(Long interruptedAt) {
+        this.interruptedAt = interruptedAt;
+    }
+
+    public String getInterruptReason() {
+        return interruptReason;
+    }
+
+    public void setInterruptReason(String interruptReason) {
+        this.interruptReason = interruptReason;
+    }
+
+    public String getReusedFromSubmissionId() {
+        return reusedFromSubmissionId;
+    }
+
+    public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
+        this.reusedFromSubmissionId = reusedFromSubmissionId;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = (workspaceId == null || workspaceId.trim().isEmpty())
+                ? V16Models.DEFAULT_WORKSPACE_ID
+                : workspaceId.trim();
+    }
+
+    public boolean isGoldStandard() {
+        return goldStandard;
+    }
+
+    public void setGoldStandard(boolean goldStandard) {
+        this.goldStandard = goldStandard;
+    }
+
+    public Double getGoldExpectedNumeric() {
+        return goldExpectedNumeric;
+    }
+
+    public void setGoldExpectedNumeric(Double goldExpectedNumeric) {
+        this.goldExpectedNumeric = goldExpectedNumeric;
+    }
+
+    public Double getGoldNumericTolerance() {
+        return goldNumericTolerance;
+    }
+
+    public void setGoldNumericTolerance(Double goldNumericTolerance) {
+        this.goldNumericTolerance = (goldNumericTolerance == null || !Double.isFinite(goldNumericTolerance) || goldNumericTolerance < 0.0)
+                ? V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE
+                : goldNumericTolerance;
+    }
+
+    public String getGoldExpectedCategory() {
+        return goldExpectedCategory;
+    }
+
+    public void setGoldExpectedCategory(String goldExpectedCategory) {
+        this.goldExpectedCategory = goldExpectedCategory;
+    }
+
+    public String getMinWorkerTier() {
+        return minWorkerTier;
+    }
+
+    public void setMinWorkerTier(String minWorkerTier) {
+        this.minWorkerTier = V16Models.WorkerTier.fromString(minWorkerTier, V16Models.WorkerTier.TRAINEE).name();
     }
 }

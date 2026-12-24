@@ -8,7 +8,7 @@ import {
   type NodeType,
   type WorkerProfileResponse
 } from '@/types/crowdos'
-import { formatShortTime } from './opsContext'
+import { formatShortTime, getWorkerTierMeta } from './opsContext'
 
 const emit = defineEmits<{
   (e: 'quick-assign-worker', participantId: string): void
@@ -44,6 +44,42 @@ function getMedal(index: number): string {
   if (index === 1) return '🥈'
   if (index === 2) return '🥉'
   return `#${index + 1}`
+}
+
+function resolveWorkerTierAndGold(worker: LiveParticipantView): {
+  tierMeta: ReturnType<typeof getWorkerTierMeta>
+  goldPassed: number
+  goldAttempts: number
+  goldAccuracyPct: number | null
+} {
+  const prof = store.workerProfiles.find((p) => p.participantId === worker.id)
+  const tierMeta = getWorkerTierMeta(worker.workerTier ?? prof?.workerTier)
+  const goldAttempts = Math.max(worker.goldAttempts ?? 0, prof?.goldAttempts ?? 0)
+  const goldPassed = Math.max(worker.goldPassed ?? 0, prof?.goldPassed ?? 0)
+  const rawAcc =
+    goldAttempts > 0
+      ? (goldPassed / goldAttempts) * 100
+      : typeof worker.goldAccuracy === 'number' && worker.goldAccuracy > 0
+        ? worker.goldAccuracy <= 1
+          ? worker.goldAccuracy * 100
+          : worker.goldAccuracy
+        : null
+  return {
+    tierMeta,
+    goldPassed,
+    goldAttempts,
+    goldAccuracyPct: rawAcc !== null ? Math.round(rawAcc) : null
+  }
+}
+
+function formatProfileGoldPct(prof: WorkerProfileResponse): number | null {
+  const attempts = prof.goldAttempts ?? 0
+  const passed = prof.goldPassed ?? 0
+  if (attempts > 0) return Math.round((passed / attempts) * 100)
+  if (typeof prof.goldAccuracy === 'number' && prof.goldAccuracy > 0) {
+    return Math.round(prof.goldAccuracy <= 1 ? prof.goldAccuracy * 100 : prof.goldAccuracy)
+  }
+  return null
 }
 
 onMounted(() => {
@@ -133,8 +169,21 @@ onMounted(() => {
                         : '离线'
                   }}
                 </NTag>
+                <NTag
+                  size="tiny"
+                  round
+                  :type="resolveWorkerTierAndGold(worker).tierMeta.type"
+                >
+                  {{ resolveWorkerTierAndGold(worker).tierMeta.label }}
+                </NTag>
                 <NTag v-if="worker.trusted" size="tiny" type="info" :bordered="false">
                   ⭐ 可信采集员
+                </NTag>
+                <NTag size="tiny" round type="warning" :bordered="false" class="crowdos-mono">
+                  🏆 暗桩通过 {{ resolveWorkerTierAndGold(worker).goldPassed }}/{{ resolveWorkerTierAndGold(worker).goldAttempts }}
+                  <span v-if="resolveWorkerTierAndGold(worker).goldAccuracyPct !== null">
+                    ({{ resolveWorkerTierAndGold(worker).goldAccuracyPct }}%)
+                  </span>
                 </NTag>
               </div>
               <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5 flex flex-wrap gap-2.5">
@@ -228,6 +277,13 @@ onMounted(() => {
                   <NTag
                     size="tiny"
                     round
+                    :type="getWorkerTierMeta(prof.workerTier).type"
+                  >
+                    {{ getWorkerTierMeta(prof.workerTier).label }}
+                  </NTag>
+                  <NTag
+                    size="tiny"
+                    round
                     :type="isCurrentlyOnline(prof.participantId) ? 'success' : 'default'"
                     :bordered="false"
                   >
@@ -250,23 +306,32 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 text-center text-[11px]">
-            <div class="py-1.5 px-2 rounded-lg bg-slate-50 dark:bg-slate-900/50">
+          <div class="grid grid-cols-4 gap-1.5 text-center text-[11px]">
+            <div class="py-1.5 px-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/50">
               <div class="text-slate-400">完成任务</div>
               <div class="font-bold crowdos-mono text-slate-800 dark:text-slate-100">
                 {{ prof.totalCompletedTasks }}
               </div>
             </div>
-            <div class="py-1.5 px-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30">
+            <div class="py-1.5 px-1.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30">
               <div class="text-emerald-600 dark:text-emerald-400">审核通过</div>
               <div class="font-bold crowdos-mono text-emerald-700 dark:text-emerald-300">
                 {{ prof.totalApprovedSubmissions }}
               </div>
             </div>
-            <div class="py-1.5 px-2 rounded-lg bg-rose-50/70 dark:bg-rose-950/30">
+            <div class="py-1.5 px-1.5 rounded-lg bg-rose-50/70 dark:bg-rose-950/30">
               <div class="text-rose-500">审核驳回</div>
               <div class="font-bold crowdos-mono text-rose-600 dark:text-rose-400">
                 {{ prof.totalRejectedSubmissions }}
+              </div>
+            </div>
+            <div class="py-1.5 px-1.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30">
+              <div class="text-amber-700 dark:text-amber-300">🏆 暗桩通过</div>
+              <div class="font-bold crowdos-mono text-amber-600 dark:text-amber-300">
+                {{ prof.goldPassed ?? 0 }}/{{ prof.goldAttempts ?? 0 }}
+                <span v-if="formatProfileGoldPct(prof) !== null" class="text-[10px] font-normal">
+                  ({{ formatProfileGoldPct(prof) }}%)
+                </span>
               </div>
             </div>
           </div>

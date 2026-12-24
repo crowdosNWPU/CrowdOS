@@ -1,0 +1,360 @@
+# Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Stdlib unittest suite for CrowdOSClient using a local ThreadingHTTPServer mock."""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.parse
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+_SDK_ROOT = str(Path(__file__).resolve().parents[1])
+if _SDK_ROOT not in sys.path:
+    sys.path.insert(0, _SDK_ROOT)
+
+from crowdos_sdk import CrowdOSClient, CrowdOSError, GeoPoint
+
+
+def _build_sample_zip_bytes() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("README.txt", "CrowdOS v1.6.1 dataset export\n")
+        zf.writestr("manifest.jsonl", '{"taskId":"t-1","numericValue":46.5}\n')
+    return buf.getvalue()
+
+
+SAMPLE_ZIP_BYTES = _build_sample_zip_bytes()
+SAMPLE_CSV_BYTES = "\ufeffparticipantId,displayName,totalReward\np-1,Alice,12.50\n".encode("utf-8")
+
+
+class _MockState:
+    def __init__(self) -> None:
+        self.requests: List[Dict[str, Any]] = []
+
+
+class _MockCrowdOSHandler(BaseHTTPRequestHandler):
+    state: _MockState
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def _record_and_read_json(self) -> Optional[Dict[str, Any]]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw = self.rfile.read(length) if length > 0 else b""
+        body = json.loads(raw.decode("utf-8")) if raw else None
+        parsed_url = urllib.parse.urlsplit(self.path)
+        self.state.requests.append(
+            {
+                "method": self.command,
+                "path": parsed_url.path,
+                "query": urllib.parse.parse_qs(parsed_url.query),
+                "api_key": self.headers.get("X-CrowdOS-Api-Key"),
+                "workspace": self.headers.get("X-CrowdOS-Workspace"),
+                "body": body,
+            }
+        )
+        return body
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        encoded = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        self._record_and_read_json()
+        parsed_url = urllib.parse.urlsplit(self.path)
+        path = parsed_url.path
+
+        if self.headers.get("X-CrowdOS-Api-Key") == "invalid-key":
+            self._send_json(401, {"status": 401, "error": "Unauthorized", "message": "Invalid or disabled API key"})
+            return
+
+        if path == "/api/v1/system/health":
+            self._send_json(200, {"status": "UP", "version": "1.6.1", "totalTasks": 2})
+        elif path == "/api/v1/system/snapshot":
+            self._send_json(200, {"health": {"status": "UP", "version": "1.6.1"}, "tasks": [], "participants": []})
+        elif path == "/api/v1/system/media-storage":
+            self._send_json(
+                200,
+                {
+                    "storageType": "S3",
+                    "endpoint": "http://minio:9000",
+                    "bucket": "crowdos-media",
+                    "region": "us-east-1",
+                    "keyPrefix": "crowdos-media",
+                    "healthy": True,
+                },
+            )
+        elif path == "/api/v1/workspaces":
+            self._send_json(
+                200,
+                [
+                    {
+                        "workspaceId": "ws-default",
+                        "name": "Default Workspace",
+                        "slug": "default",
+                        "defaultWorkspace": True,
+                        "taskCount": 2,
+                        "campaignCount": 1,
+                    }
+                ],
+            )
+        elif path == "/api/v1/tasks":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(200, [{"id": "t-1", "title": "Task 1", "workspaceId": ws, "status": "READY"}])
+        elif path == "/api/v1/tasks/t-1":
+            self._send_json(200, {"id": "t-1", "title": "Task 1", "status": "IN_PROGRESS"})
+        elif path == "/api/v1/tasks/missing":
+            self._send_json(404, {"status": 404, "error": "Not Found", "message": "Task not found: missing"})
+        elif path == "/api/v1/campaigns/current/export/dataset.zip":
+            self._send_bytes(200, "application/zip", SAMPLE_ZIP_BYTES)
+        elif path == "/api/v1/campaigns/current/export/payout.csv":
+            self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_CSV_BYTES)
+        else:
+            self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
+
+    def do_POST(self) -> None:
+        body = self._record_and_read_json() or {}
+        path = urllib.parse.urlsplit(self.path).path
+
+        if path == "/api/v1/workspaces":
+            self._send_json(
+                201,
+                {
+                    "workspaceId": "ws-campus",
+                    "name": body.get("name"),
+                    "slug": body.get("slug"),
+                    "description": body.get("description", ""),
+                    "defaultWorkspace": False,
+                },
+            )
+        elif path == "/api/v1/tasks":
+            self._send_json(201, {"id": "t-100", "status": "READY", **body})
+        elif path == "/api/v1/tasks/dispatch":
+            self._send_json(
+                200,
+                {
+                    "algorithm": body.get("algorithm", "DefaultAlgo"),
+                    "dispatchedTaskCount": 1,
+                    "totalAssignedWorkers": 1,
+                    "edges": [{"taskId": "t-100", "participantId": "p-1"}],
+                },
+            )
+        elif path == "/api/v1/participants":
+            self._send_json(201, {"id": "p-1", "status": "ONLINE", **body})
+        elif path == "/api/v1/tasks/t-100/submissions":
+            self._send_json(201, {"taskSubmissionCount": 1, "autoEvaluated": False, "submission": body})
+        elif path == "/api/v1/tasks/decompose/polygon":
+            self._send_json(
+                201,
+                {
+                    "group": {"groupId": "grp-1", "name": body.get("title"), "totalTasks": 4},
+                    "createdTasks": [{"id": "t-p1"}, {"id": "t-p2"}],
+                },
+            )
+        else:
+            self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
+
+
+class CrowdOSClientTest(unittest.TestCase):
+    server: ThreadingHTTPServer
+    thread: threading.Thread
+    state: _MockState
+    base_url: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.state = _MockState()
+
+        class BoundHandler(_MockCrowdOSHandler):
+            state = cls.state
+
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), BoundHandler)
+        host, port = cls.server.server_address
+        cls.base_url = f"http://{host}:{port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self) -> None:
+        self.state.requests.clear()
+        self.client = CrowdOSClient(
+            base_url=self.base_url,
+            api_key="crdos_live_test_secret",
+            workspace_id="ws-lab",
+            timeout=5.0,
+        )
+
+    def test_headers_and_system_endpoints(self) -> None:
+        health = self.client.health()
+        self.assertEqual(health["version"], "1.6.1")
+        self.assertEqual(self.state.requests[-1]["api_key"], "crdos_live_test_secret")
+        self.assertEqual(self.state.requests[-1]["workspace"], "ws-lab")
+
+        snapshot = self.client.get_snapshot()
+        self.assertEqual(snapshot["health"]["status"], "UP")
+
+        storage = self.client.get_media_storage_status()
+        self.assertEqual(storage["storageType"], "S3")
+        self.assertTrue(storage["healthy"])
+
+    def test_omits_api_key_header_when_unset(self) -> None:
+        anon = CrowdOSClient(base_url=self.base_url)
+        anon.health()
+        rec = self.state.requests[-1]
+        self.assertIsNone(rec["api_key"])
+        self.assertEqual(rec["workspace"], "ws-default")
+
+    def test_workspaces_crud(self) -> None:
+        workspaces = self.client.list_workspaces()
+        self.assertEqual(workspaces[0]["workspaceId"], "ws-default")
+
+        created = self.client.create_workspace("Campus Patrol", "campus-patrol", "NWPU noise study")
+        self.assertEqual(created["workspaceId"], "ws-campus")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {"name": "Campus Patrol", "slug": "campus-patrol", "description": "NWPU noise study"},
+        )
+
+    def test_create_list_get_and_dispatch_tasks(self) -> None:
+        created = self.client.create_task(
+            "Gold Calibration",
+            x=25.5,
+            y=64.0,
+            task_type="NUMERIC",
+            latitude=34.0321,
+            longitude=108.7654,
+            reward=18.5,
+            min_worker_tier="VERIFIED",
+            gold_standard=True,
+            gold_expected_numeric=22.5,
+            gold_expected_category="QUIET",
+            required_abilities=["noise", "gps"],
+            form_template_id="tpl-noise",
+            workspace_id="ws-custom",
+        )
+        self.assertEqual(created["id"], "t-100")
+        req = self.state.requests[-1]
+        self.assertEqual(req["workspace"], "ws-custom")
+        self.assertEqual(req["body"]["title"], "Gold Calibration")
+        self.assertEqual(req["body"]["rewardPool"], 18.5)
+        self.assertEqual(req["body"]["minWorkerTier"], "VERIFIED")
+        self.assertTrue(req["body"]["goldStandard"])
+        self.assertEqual(req["body"]["goldExpectedNumeric"], 22.5)
+        self.assertEqual(req["body"]["goldExpectedCategory"], "QUIET")
+        self.assertEqual(req["body"]["requiredSkills"], ["noise", "gps"])
+        self.assertEqual(req["body"]["formTemplateId"], "tpl-noise")
+        self.assertEqual(req["body"]["workspaceId"], "ws-custom")
+
+        listed = self.client.list_tasks(workspace_id="ws-override")
+        self.assertEqual(listed[0]["workspaceId"], "ws-override")
+        self.assertEqual(self.state.requests[-1]["query"], {"workspaceId": ["ws-override"]})
+        self.assertEqual(self.state.requests[-1]["workspace"], "ws-override")
+
+        fetched = self.client.get_task("t-1")
+        self.assertEqual(fetched["status"], "IN_PROGRESS")
+
+        dispatched = self.client.dispatch(algorithm="PTAP")
+        self.assertEqual(dispatched["algorithm"], "PTAP")
+        self.assertEqual(self.state.requests[-1]["body"], {"algorithm": "PTAP"})
+
+    def test_participant_submission_and_polygon_decomposition(self) -> None:
+        worker = self.client.register_participant("Alice", x=45.0, y=55.0, abilities=["camera", "noise"])
+        self.assertEqual(worker["id"], "p-1")
+        self.assertEqual(self.state.requests[-1]["body"]["skills"], ["camera", "noise"])
+
+        num_ack = self.client.submit_data("t-100", "p-1", 46.5, sensor_readings={"ambientNoiseDb": 46.5})
+        self.assertEqual(num_ack["submission"]["numericValue"], 46.5)
+        self.assertEqual(num_ack["submission"]["sensorReadings"], {"ambientNoiseDb": 46.5})
+
+        cat_ack = self.client.submit_data("t-100", "p-1", "CLEAR")
+        self.assertEqual(cat_ack["submission"]["categoryValue"], "CLEAR")
+        self.assertEqual(cat_ack["submission"]["payload"], "CLEAR")
+
+        poly_resp = self.client.decompose_polygon(
+            "South Lawn Grid",
+            polygon=[
+                GeoPoint(34.030, 108.760),
+                {"lat": 34.030, "lng": 108.770},
+                (34.035, 108.770),
+                [34.035, 108.760],
+            ],
+            grid_rows=2,
+            grid_cols=3,
+            reward_per_task=10.0,
+        )
+        self.assertEqual(poly_resp["group"]["groupId"], "grp-1")
+        poly_body = self.state.requests[-1]["body"]
+        self.assertEqual(poly_body["title"], "South Lawn Grid")
+        self.assertEqual(poly_body["gridRows"], 2)
+        self.assertEqual(poly_body["gridCols"], 3)
+        self.assertEqual(poly_body["rewardPerTask"], 10.0)
+        self.assertEqual(len(poly_body["vertices"]), 4)
+        self.assertEqual(poly_body["vertices"][0], {"lat": 34.03, "lng": 108.76})
+
+    def test_binary_zip_and_payout_csv_downloads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            zip_out = Path(tmp_dir) / "exports" / "dataset.zip"
+            zip_bytes = self.client.download_dataset_zip(output_path=zip_out)
+            self.assertEqual(zip_bytes, SAMPLE_ZIP_BYTES)
+            self.assertTrue(zip_out.exists())
+            with zipfile.ZipFile(zip_out, "r") as zf:
+                self.assertIn("README.txt", zf.namelist())
+                self.assertIn("manifest.jsonl", zf.namelist())
+
+            csv_out = Path(tmp_dir) / "exports" / "payout.csv"
+            csv_text = self.client.download_payout_csv(output_path=csv_out)
+            self.assertIn("participantId,displayName,totalReward", csv_text)
+            self.assertIn("p-1,Alice,12.50", csv_text)
+            self.assertEqual(csv_out.read_bytes(), SAMPLE_CSV_BYTES)
+
+    def test_error_handling_raises_crowdos_error(self) -> None:
+        with self.assertRaises(CrowdOSError) as ctx_404:
+            self.client.get_task("missing")
+        self.assertEqual(ctx_404.exception.status_code, 404)
+        self.assertIn("Task not found", ctx_404.exception.message)
+        self.assertEqual(ctx_404.exception.body["error"], "Not Found")
+
+        bad_client = CrowdOSClient(base_url=self.base_url, api_key="invalid-key")
+        with self.assertRaises(CrowdOSError) as ctx_401:
+            bad_client.health()
+        self.assertEqual(ctx_401.exception.status_code, 401)
+        self.assertIn("Invalid or disabled API key", ctx_401.exception.message)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,6 @@
-# CrowdOS v1.4.0 — Self-Hosted Physical-World Field Collection & Verification Platform
+# CrowdOS v1.6.0 — Self-Hosted Physical-World Field Collection & Verification Platform
 #
-# Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v5):
+# Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v7):
 #   docker compose up -d
 #
 # Production / Mobile GPS & Camera HTTPS mode (automatic Caddy 2 HTTPS):
@@ -9,13 +9,16 @@
 #
 # Production external PostgreSQL mode:
 #   CROWDOS_STORAGE_TYPE=POSTGRES CROWDOS_DB_URL=jdbc:postgresql://postgres:5432/crowdos docker compose --profile postgres up -d
+#
+# Optional S3 / MinIO object storage mode (ports 9000 API / 9001 Console):
+#   CROWDOS_MEDIA_STORAGE_TYPE=S3 CROWDOS_MEDIA_S3_ENDPOINT=http://minio:9000 CROWDOS_MEDIA_S3_BUCKET=crowdos-media docker compose --profile minio up -d
 
 services:
   crowdos-server:
     build:
       context: .
       dockerfile: Dockerfile
-    image: crowdos/crowdos-server:1.4.0
+    image: crowdos/crowdos-server:1.6.0
     container_name: crowdos-server
     ports:
       - "${CROWDOS_PORT:-8080}:8080"
@@ -46,6 +49,15 @@ services:
       CROWDOS_VLM_MODEL: "${CROWDOS_VLM_MODEL:-}"
       CROWDOS_VLM_API_KEY: "${CROWDOS_VLM_API_KEY:-}"
       CROWDOS_VLM_MIN_PASS_SCORE: "${CROWDOS_VLM_MIN_PASS_SCORE:-70.0}"
+      # Optional S3/MinIO object storage for uploaded media assets (LOCAL or S3)
+      CROWDOS_MEDIA_STORAGE_TYPE: "${CROWDOS_MEDIA_STORAGE_TYPE:-LOCAL}"
+      CROWDOS_MEDIA_S3_ENDPOINT: "${CROWDOS_MEDIA_S3_ENDPOINT:-}"
+      CROWDOS_MEDIA_S3_BUCKET: "${CROWDOS_MEDIA_S3_BUCKET:-}"
+      CROWDOS_MEDIA_S3_REGION: "${CROWDOS_MEDIA_S3_REGION:-us-east-1}"
+      CROWDOS_MEDIA_S3_ACCESS_KEY: "${CROWDOS_MEDIA_S3_ACCESS_KEY:-}"
+      CROWDOS_MEDIA_S3_SECRET_KEY: "${CROWDOS_MEDIA_S3_SECRET_KEY:-}"
+      CROWDOS_MEDIA_S3_PATH_STYLE_ACCESS: "${CROWDOS_MEDIA_S3_PATH_STYLE_ACCESS:-true}"
+      CROWDOS_MEDIA_S3_KEY_PREFIX: "${CROWDOS_MEDIA_S3_KEY_PREFIX:-crowdos-media}"
       # Optional CrowdBot OpenAI-compatible LLM or local crowdos-slm RAG proxy
       CROWDOS_AGENT_BASE_URL: "${CROWDOS_AGENT_BASE_URL:-}"
       CROWDOS_AGENT_MODEL: "${CROWDOS_AGENT_MODEL:-}"
@@ -77,6 +89,28 @@ services:
       retries: 5
     restart: unless-stopped
 
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    container_name: crowdos-minio
+    profiles:
+      - minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-crowdosminio}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-crowdos_minio_change_me}"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
   caddy:
     image: caddy:2.8-alpine
     container_name: crowdos-https-proxy
@@ -101,3 +135,4 @@ volumes:
   caddy_data:
   caddy_config:
   postgres_data:
+  minio_data:

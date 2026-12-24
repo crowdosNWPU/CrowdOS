@@ -25,6 +25,7 @@ import cn.crowdos.kernel.resource.AbstractParticipant;
 import cn.crowdos.kernel.resource.ability;
 import cn.crowdos.kernel.wrapper.DateCondition;
 import cn.crowdos.server.model.LiveParticipantView;
+import cn.crowdos.server.model.V16Models;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,6 +59,10 @@ public class LiveParticipant extends AbstractParticipant {
     private volatile Double longitude;
     private volatile Double locationAccuracyMeters;
     private volatile String userId;
+    private volatile String workerTier = V16Models.WorkerTier.TRAINEE.name();
+    private volatile int goldAttempts;
+    private volatile int goldPassed;
+    private volatile double goldAccuracy;
 
     @ability
     private volatile Coordinate location;
@@ -236,6 +241,12 @@ public class LiveParticipant extends AbstractParticipant {
         lp.setLongitude(view.getLongitude());
         lp.setLocationAccuracyMeters(view.getLocationAccuracyMeters());
         lp.setUserId(view.getUserId());
+        lp.setWorkerTier(view.getWorkerTier());
+        lp.setGoldAttempts(view.getGoldAttempts());
+        lp.setGoldPassed(view.getGoldPassed());
+        if (view.getGoldAttempts() == 0 && view.getGoldAccuracy() > 0.0) {
+            lp.setGoldAccuracy(view.getGoldAccuracy());
+        }
         return lp;
     }
 
@@ -268,6 +279,10 @@ public class LiveParticipant extends AbstractParticipant {
         view.setLongitude(longitude);
         view.setLocationAccuracyMeters(locationAccuracyMeters);
         view.setUserId(userId);
+        view.setWorkerTier(workerTier);
+        view.setGoldAttempts(goldAttempts);
+        view.setGoldPassed(goldPassed);
+        view.setGoldAccuracy(LiveCrowdServiceImpl.round4(goldAccuracy));
         return view;
     }
 
@@ -549,6 +564,50 @@ public class LiveParticipant extends AbstractParticipant {
 
     public void setUserId(String userId) {
         this.userId = (userId == null || userId.trim().isEmpty()) ? null : userId.trim();
+    }
+
+    public String getWorkerTier() {
+        return workerTier;
+    }
+
+    public void setWorkerTier(String workerTier) {
+        this.workerTier = V16Models.WorkerTier.fromString(workerTier, V16Models.WorkerTier.TRAINEE).name();
+    }
+
+    public int getGoldAttempts() {
+        return goldAttempts;
+    }
+
+    public void setGoldAttempts(int goldAttempts) {
+        this.goldAttempts = Math.max(0, goldAttempts);
+        recomputeGoldAccuracy();
+    }
+
+    public int getGoldPassed() {
+        return goldPassed;
+    }
+
+    public void setGoldPassed(int goldPassed) {
+        this.goldPassed = Math.max(0, goldPassed);
+        recomputeGoldAccuracy();
+    }
+
+    public double getGoldAccuracy() {
+        return goldAccuracy;
+    }
+
+    public void setGoldAccuracy(double goldAccuracy) {
+        if (Double.isFinite(goldAccuracy)) {
+            this.goldAccuracy = Math.max(0.0, Math.min(1.0, goldAccuracy));
+        }
+    }
+
+    private void recomputeGoldAccuracy() {
+        if (this.goldAttempts > 0) {
+            this.goldAccuracy = Math.max(0.0, Math.min(1.0, (double) this.goldPassed / (double) this.goldAttempts));
+        } else {
+            this.goldAccuracy = 0.0;
+        }
     }
 
     public static ParticipantStatus parseStatus(String rawStatus) {

@@ -13,8 +13,13 @@ import {
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import DynamicFormRenderer from '@/components/worker/DynamicFormRenderer.vue'
+import MultimodalSensorBar from '@/components/worker/MultimodalSensorBar.vue'
 import { formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
-import { enqueueOfflineSubmission, type OfflineQueuedPhoto } from '@/utils/offlineQueue'
+import {
+  enqueueOfflineSubmission,
+  type OfflineQueuedPhoto,
+  type OfflineSubmissionDraft
+} from '@/utils/offlineQueue'
 import type {
   CampusKey,
   FormTemplate,
@@ -35,7 +40,8 @@ import {
   sampleAmbientNoiseDb,
   type CompressedPhoto,
   type MediaPreviewPayload,
-  type WatermarkOptions
+  type WatermarkOptions,
+  type WorkerOfflineSubmissionDraft
 } from './workerUtils'
 
 const props = defineProps<{
@@ -58,6 +64,7 @@ const emit = defineEmits<{
 const message = useMessage()
 const store = useAppStore()
 const dynamicFormRef = ref<InstanceType<typeof DynamicFormRenderer> | null>(null)
+const sensorBarRef = ref<InstanceType<typeof MultimodalSensorBar> | null>(null)
 const dynamicDirtyTick = ref(0)
 
 const pendingPhoto = ref<CompressedPhoto | null>(null)
@@ -71,21 +78,42 @@ const submitStageText = ref('')
 const samplingMic = ref(false)
 const micLevel = ref(0)
 const watermarkEnabled = ref(false)
+const multimodalReadings = ref<Record<string, unknown>>({})
+const legacyNoiseDb = ref<number | null>(null)
 
 watch(
   () => [props.show, props.task?.id] as const,
   ([isOpen]) => {
-    if (isOpen) {
-      pendingPhoto.value = null
-      photoCaption.value = ''
-      numericValue.value = null
-      categoryValue.value = ''
-      textNote.value = ''
-      micLevel.value = 0
-      submitStageText.value = ''
-      watermarkEnabled.value = Boolean(props.task?.requireWatermark)
+    if (!isOpen) {
+      sensorBarRef.value?.reset()
+      multimodalReadings.value = {}
+      legacyNoiseDb.value = null
+      return
     }
+    pendingPhoto.value = null
+    photoCaption.value = ''
+    numericValue.value = null
+    categoryValue.value = ''
+    textNote.value = ''
+    micLevel.value = 0
+    submitStageText.value = ''
+    watermarkEnabled.value = Boolean(props.task?.requireWatermark)
+    multimodalReadings.value = {}
+    legacyNoiseDb.value = null
+    sensorBarRef.value?.reset()
   }
+)
+
+const effectiveSensorReadings = computed<Record<string, unknown> | null>(() => {
+  const merged: Record<string, unknown> = { ...multimodalReadings.value }
+  if (legacyNoiseDb.value !== null && merged.ambientNoiseDb === undefined) {
+    merged.ambientNoiseDb = legacyNoiseDb.value
+  }
+  return Object.keys(merged).length > 0 ? merged : null
+})
+
+const sensorReadingsCount = computed<number>(() =>
+  effectiveSensorReadings.value ? Object.keys(effectiveSensorReadings.value).length : 0
 )
 
 const referencePhotoSrc = computed<string>(() => {
@@ -156,6 +184,7 @@ const canSubmit = computed<boolean>(() => {
   if (!props.task || !props.worker || compressing.value) return false
   if (activeFormTemplate.value) return true
   if (pendingPhoto.value) return true
+  if (effectiveSensorReadings.value) return true
   if (isCategorical.value) {
     return categoryValue.value.trim().length > 0 || textNote.value.trim().length > 0
   }
@@ -205,7 +234,9 @@ async function handleMicSample(): Promise<void> {
     const res = await sampleAmbientNoiseDb((pct) => {
       micLevel.value = pct
     })
-    numericValue.value = Number(res.db.toFixed(1))
+    const sampled = Number(res.db.toFixed(1))
+    numericValue.value = sampled
+    legacyNoiseDb.value = sampled
     if (res.simulated) {
       message.warning(`麦克风不可用，已生成模拟环境音量 ${res.db.toFixed(1)} dB`)
     } else {
@@ -213,6 +244,12 @@ async function handleMicSample(): Promise<void> {
     }
   } finally {
     samplingMic.value = false
+  }
+}
+
+function handleMultimodalNoiseSampled(db: number): void {
+  if (!activeFormTemplate.value && !isCategorical.value && numericValue.value === null) {
+    numericValue.value = db
   }
 }
 
@@ -243,6 +280,14 @@ async function handleSubmit(): Promise<void> {
     activeFormTemplate.value && dynamicFormRef.value ? dynamicFormRef.value.getAllPhotos() : []
   const capturedFormAnswers =
     activeFormTemplate.value && dynamicFormRef.value ? dynamicFormRef.value.getFormAnswers() : null
+  const freshSensorMap: Record<string, unknown> = {
+    ...(sensorBarRef.value?.getSensorReadings() ?? multimodalReadings.value)
+  }
+  if (legacyNoiseDb.value !== null && freshSensorMap.ambientNoiseDb === undefined) {
+    freshSensorMap.ambientNoiseDb = legacyNoiseDb.value
+  }
+  const capturedSensorReadings: Record<string, unknown> | null =
+    Object.keys(freshSensorMap).length > 0 ? freshSensorMap : null
 
   const saveToOfflineQueue = async (reasonMsg?: string): Promise<void> => {
     const queuedPhotos: OfflineQueuedPhoto[] = capturedFormPhotos.length > 0
@@ -272,13 +317,14 @@ async function handleSubmit(): Promise<void> {
           ]
         : []
 
-    const draft = await enqueueOfflineSubmission({
+    const offlinePayload: Omit<WorkerOfflineSubmissionDraft, 'id' | 'createdAt' | 'retryCount'> = {
       taskId: props.task!.id,
       taskTitle: props.task!.title,
       participantId: props.worker!.id,
       participantName: props.worker!.name,
       photos: queuedPhotos,
       formAnswers: capturedFormAnswers,
+      sensorReadings: capturedSensorReadings,
       numericValue:
         !activeFormTemplate.value && !isCategorical.value && numericValue.value !== null
           ? numericValue.value
@@ -294,7 +340,10 @@ async function handleSubmit(): Promise<void> {
       y: Number(props.worker!.y.toFixed(2)),
       clientTakenAt: queuedPhotos[0]?.fileLastModified ?? Date.now(),
       lastError: reasonMsg ?? null
-    })
+    }
+    const draft = await enqueueOfflineSubmission(
+      offlinePayload as Omit<OfflineSubmissionDraft, 'id' | 'createdAt' | 'retryCount'>
+    )
     message.warning('📦 当前离线或弱网，已自动存入本机离线草稿箱，恢复网络后将自动同步！')
     emit('offline-queued', { task: props.task!, draftId: draft.id })
     emit('update:show', false)
@@ -372,6 +421,7 @@ async function handleSubmit(): Promise<void> {
       mediaId: uploadedMedia?.id ?? null,
       mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : null,
       formAnswers,
+      sensorReadings: capturedSensorReadings,
       autoEvaluate: shouldAutoEval,
       evaluationMethod: isCategorical.value ? 'majority' : 'truth-discovery',
       submittedX: Number(props.worker.x.toFixed(2)),
@@ -663,6 +713,14 @@ async function handleSubmit(): Promise<void> {
       </div>
       </template>
 
+      <!-- Multimodal Terminal Sensing Suite (v1.5.0: Works for BOTH dynamic forms & free-form tasks) -->
+      <MultimodalSensorBar
+        ref="sensorBarRef"
+        :disabled="submitting"
+        @update:readings="(r) => (multimodalReadings = r)"
+        @noise-sampled="handleMultimodalNoiseSampled"
+      />
+
       <!-- Mode Explanation -->
       <div class="text-[11px] text-slate-500 dark:text-slate-400">
         <template v-if="isManualReview">
@@ -680,7 +738,14 @@ async function handleSubmit(): Promise<void> {
     <template #footer>
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs text-slate-400 truncate">
-          {{ submitStageText || (pendingPhoto ? '已附照片，可直接提交' : '支持纯照片 / 数值 / 备注提交') }}
+          {{
+            submitStageText ||
+            (sensorReadingsCount > 0
+              ? `已附 ${sensorReadingsCount} 项传感读数${pendingPhoto ? ' + 现场照片' : ''}`
+              : pendingPhoto
+                ? '已附照片，可直接提交'
+                : '支持纯照片 / 数值 / 传感 / 备注提交')
+          }}
         </span>
         <div class="flex items-center gap-2 shrink-0">
           <NButton size="medium" :disabled="submitting" @click="emit('update:show', false)">

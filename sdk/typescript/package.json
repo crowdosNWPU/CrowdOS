@@ -1,0 +1,40 @@
+{
+  "name": "@crowdos/sdk",
+  "version": "1.6.1",
+  "description": "Official zero-dependency TypeScript/ESM SDK for CrowdOS v1.6.1 REST APIs",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node test/smoke.mjs"
+  },
+  "keywords": [
+    "crowdos",
+    "crowdsensing",
+    "crowdsourcing",
+    "sdk",
+    "typescript",
+    "spatial"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/crowdosNWPU/CrowdOS.git",
+    "directory": "sdk/typescript"
+  }
+}

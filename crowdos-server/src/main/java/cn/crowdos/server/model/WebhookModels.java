@@ -34,7 +34,9 @@ public final class WebhookModels {
             "REVIEW_APPROVED",
             "REVIEW_REJECTED",
             "TASK_SETTLED",
-            "AI_REVIEW_FLAGGED"
+            "AI_REVIEW_FLAGGED",
+            "TASK_INTERRUPTED",
+            "TASK_REASSIGNED"
     ));
 
     private WebhookModels() {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { NButton, NInput, NInputNumber, NTag, useMessage } from 'naive-ui'
 import type { FormFieldSpec, FormTemplate } from '@/types/crowdos'
 import {
@@ -99,8 +99,129 @@ function removePhoto(fieldId: string, idx: number): void {
   emit('change')
 }
 
+function isNonEmptyValue(val: unknown): boolean {
+  if (val === null || val === undefined) return false
+  if (Array.isArray(val)) return val.length > 0
+  if (typeof val === 'number') return Number.isFinite(val)
+  if (typeof val === 'string') return val.trim().length > 0
+  return Boolean(val)
+}
+
+function normalizeText(val: unknown): string {
+  if (val === null || val === undefined) return ''
+  return String(val).trim()
+}
+
+function toNumericValue(val: unknown): number | null {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null
+  if (Array.isArray(val)) return val.length
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function scalarMatchesTarget(item: unknown, target: string): boolean {
+  const itemText = normalizeText(item)
+  if (itemText === target) return true
+  const nItem = toNumericValue(item)
+  const nTarget = toNumericValue(target)
+  if (nItem !== null && nTarget !== null && nItem === nTarget) return true
+  return false
+}
+
+function getFieldValueForRule(fieldId: string, visited: Set<string>): unknown {
+  const refField = props.template.fields.find((f) => f.id === fieldId)
+  if (refField && !isFieldVisible(refField, visited)) {
+    return null
+  }
+  if (refField?.type === 'PHOTO') {
+    return photosByField[fieldId] ?? []
+  }
+  return answers[fieldId]
+}
+
+function isFieldVisible(field: FormFieldSpec, visited = new Set<string>()): boolean {
+  const rule = field.visibleWhen
+  if (!rule || !rule.fieldId) return true
+  if (visited.has(field.id)) return true
+  const nextVisited = new Set(visited)
+  nextVisited.add(field.id)
+
+  const raw = getFieldValueForRule(rule.fieldId, nextVisited)
+  const op = String(rule.operator || 'EQUALS').trim().toUpperCase()
+  const target = normalizeText(rule.value)
+
+  switch (op) {
+    case 'NON_EMPTY':
+      return isNonEmptyValue(raw)
+
+    case 'EQUALS': {
+      if (!isNonEmptyValue(raw)) return target === ''
+      if (Array.isArray(raw)) {
+        return raw.some((item) => scalarMatchesTarget(item, target))
+      }
+      return scalarMatchesTarget(raw, target)
+    }
+
+    case 'NOT_EQUALS': {
+      if (!isNonEmptyValue(raw)) return false
+      if (Array.isArray(raw)) {
+        return !raw.some((item) => scalarMatchesTarget(item, target))
+      }
+      return !scalarMatchesTarget(raw, target)
+    }
+
+    case 'IN': {
+      const allowedList =
+        Array.isArray(rule.values) && rule.values.length > 0
+          ? rule.values.map((v) => normalizeText(v)).filter(Boolean)
+          : target
+              .split(/[,，\n]+/)
+              .map((v) => v.trim())
+              .filter(Boolean)
+      if (allowedList.length === 0 || !isNonEmptyValue(raw)) return false
+      if (Array.isArray(raw)) {
+        return raw.some((item) => allowedList.some((allowed) => scalarMatchesTarget(item, allowed)))
+      }
+      return allowedList.some((allowed) => scalarMatchesTarget(raw, allowed))
+    }
+
+    case 'CONTAINS': {
+      if (!target || !isNonEmptyValue(raw)) return false
+      const lowerTarget = target.toLowerCase()
+      if (Array.isArray(raw)) {
+        return raw.some((item) => normalizeText(item).toLowerCase().includes(lowerTarget))
+      }
+      return normalizeText(raw).toLowerCase().includes(lowerTarget)
+    }
+
+    case 'GT': {
+      const lhs = toNumericValue(raw)
+      const rhs = toNumericValue(rule.value)
+      return lhs !== null && rhs !== null && lhs > rhs
+    }
+
+    case 'LT': {
+      const lhs = toNumericValue(raw)
+      const rhs = toNumericValue(rule.value)
+      return lhs !== null && rhs !== null && lhs < rhs
+    }
+
+    default:
+      return true
+  }
+}
+
+const visibleFields = computed<FormFieldSpec[]>(() =>
+  props.template.fields.filter((field) => isFieldVisible(field))
+)
+
 function validate(): string | null {
-  for (const field of props.template.fields) {
+  for (const field of visibleFields.value) {
     if (field.type === 'PHOTO') {
       const list = photosByField[field.id] ?? []
       const minRequired = field.minPhotos ?? (field.required ? 1 : 0)
@@ -123,7 +244,7 @@ function validate(): string | null {
 
 function getAllPhotos(): CapturedFieldPhoto[] {
   const all: CapturedFieldPhoto[] = []
-  for (const field of props.template.fields) {
+  for (const field of visibleFields.value) {
     if (field.type === 'PHOTO') {
       all.push(...(photosByField[field.id] ?? []))
     }
@@ -133,7 +254,7 @@ function getAllPhotos(): CapturedFieldPhoto[] {
 
 function getFormAnswers(): Record<string, unknown> {
   const out: Record<string, unknown> = {}
-  for (const field of props.template.fields) {
+  for (const field of visibleFields.value) {
     if (field.type === 'PHOTO') continue
     const val = answers[field.id]
     if (val !== null && val !== undefined && !(Array.isArray(val) && val.length === 0) && String(val).trim() !== '') {
@@ -143,7 +264,7 @@ function getFormAnswers(): Record<string, unknown> {
   return out
 }
 
-defineExpose({ validate, getAllPhotos, getFormAnswers })
+defineExpose({ validate, getAllPhotos, getFormAnswers, isFieldVisible })
 </script>
 
 <template>
@@ -155,20 +276,31 @@ defineExpose({ validate, getAllPhotos, getFormAnswers })
       <span class="text-[11px] text-slate-400">带 * 为必填项</span>
     </div>
 
-    <div
-      v-for="field in template.fields"
-      :key="field.id"
-      class="rounded-xl p-2.5 border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/50 space-y-2"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-          {{ field.label }}
-          <span v-if="field.required" class="text-rose-500 ml-0.5">*</span>
-        </span>
-        <NTag v-if="field.type === 'PHOTO' && field.cameraOnly" size="tiny" type="warning" :bordered="false">
-          强制现场实拍
-        </NTag>
-      </div>
+    <TransitionGroup name="crowdos-field-fade" tag="div" class="space-y-3">
+      <div
+        v-for="field in visibleFields"
+        :key="field.id"
+        class="rounded-xl p-2.5 border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/50 space-y-2"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
+            {{ field.label }}
+            <span v-if="field.required" class="text-rose-500 ml-0.5">*</span>
+          </span>
+          <div class="flex items-center gap-1">
+            <NTag
+              v-if="field.visibleWhen?.fieldId"
+              size="tiny"
+              type="info"
+              :bordered="false"
+            >
+              🔀 条件展开
+            </NTag>
+            <NTag v-if="field.type === 'PHOTO' && field.cameraOnly" size="tiny" type="warning" :bordered="false">
+              强制现场实拍
+            </NTag>
+          </div>
+        </div>
 
       <!-- PHOTO -->
       <template v-if="field.type === 'PHOTO'">
@@ -282,6 +414,19 @@ defineExpose({ validate, getAllPhotos, getFormAnswers })
           "
         />
       </template>
-    </div>
+      </div>
+    </TransitionGroup>
   </div>
 </template>
+
+<style scoped>
+.crowdos-field-fade-enter-active,
+.crowdos-field-fade-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.crowdos-field-fade-enter-from,
+.crowdos-field-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+</style>

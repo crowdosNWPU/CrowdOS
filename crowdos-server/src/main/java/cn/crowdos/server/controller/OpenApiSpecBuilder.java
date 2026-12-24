@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.4.0";
+    private static final String API_VERSION = "1.6.1";
 
     private OpenApiSpecBuilder() {
     }
@@ -79,6 +79,8 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Privacy & Incentives", "Geo-Indistinguishability location privacy controls, tradeoff curves, and IR/IC game-theoretic audits"));
         tags.add(tag("Field Deployment & Multimodal", "LAN network discovery, field passcode status, multimodal photo upload/retrieval, and GPS/simulated trajectories"));
         tags.add(tag("Campaigns & History", "Field collection campaign archiving, persistent cross-campaign human worker profiles, and experiment run history"));
+        tags.add(tag("Paper OS (v1.5.0)", "TRAF polygon/polyline task decomposition, periodic patrol schedules, IRM cross-task data reuse & TSP bundling, Kernel InterruptManager SLA watchdog, and TRO IDW spatial heatmaps"));
+        tags.add(tag("Open Ecosystem (v1.6.0)", "Multi-tenant workspaces, scoped developer API keys (X-CrowdOS-Api-Key), S3/MinIO object storage status, Gold Standard honeypots, and WorkerTier qualification gating"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
@@ -100,9 +102,19 @@ final class OpenApiSpecBuilder {
                         responses("200", jsonResponse("Healthy server summary", schemaRef("SystemHealthResponse"))))
         ));
         paths.put("/api/v1/system/snapshot", pathItem(
-                "get", operation("System", "getSystemSnapshot", "Get full point-in-time live system snapshot",
-                        null, null,
+                "get", operation("System", "getSystemSnapshot", "Get full point-in-time live system snapshot scoped by workspace",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional workspace ID filter ('all' or '*' for all workspaces)", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false),
+                                headerParam("X-CrowdOS-Api-Key", "Optional scoped developer API key", false)
+                        ), null,
                         responses("200", jsonResponse("System snapshot", schemaRef("SystemSnapshotResponse"))))
+        ));
+        paths.put("/api/v1/system/media-storage", pathItem(
+                "get", operation("Open Ecosystem (v1.6.0)", "getMediaStorageStatus",
+                        "Inspect active binary media storage provider status (LOCAL disk or S3/MinIO object storage)",
+                        null, null,
+                        responses("200", jsonResponse("Sanitized media storage status", schemaRef("MediaStorageStatusView"))))
         ));
         paths.put("/api/v1/events/stream", pathItem(
                 "get", operation("System", "streamEvents", "Subscribe to real-time Server-Sent Events (SSE) stream",
@@ -207,11 +219,18 @@ final class OpenApiSpecBuilder {
 
         // Task endpoints
         Map<String, Object> tasksItem = new LinkedHashMap<>();
-        tasksItem.put("get", operation("Tasks", "listTasks", "List all live crowdsensing tasks",
-                null, null,
+        tasksItem.put("get", operation("Tasks", "listTasks", "List live crowdsensing tasks scoped to the active workspace",
+                Arrays.asList(
+                        queryParam("workspaceId", "Optional workspace ID filter ('all' or '*' for all workspaces)", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false),
+                        headerParam("X-CrowdOS-Api-Key", "Optional scoped developer API key", false)
+                ), null,
                 responses("200", jsonResponse("Ordered list of tasks", arrayOfRef("LiveTaskView")))));
-        tasksItem.put("post", operation("Tasks", "createTask", "Create a new live crowdsensing task",
-                null, jsonRequestBody(schemaRef("CreateTaskRequest"), true),
+        tasksItem.put("post", operation("Tasks", "createTask", "Create a new live crowdsensing task (supports Gold Standard & minWorkerTier)",
+                Arrays.asList(
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false),
+                        headerParam("X-CrowdOS-Api-Key", "Optional scoped developer API key", false)
+                ), jsonRequestBody(schemaRef("CreateTaskRequest"), true),
                 responses(
                         "201", jsonResponse("Task created", schemaRef("LiveTaskView")),
                         "400", errorResponse("Invalid task creation payload"))));
@@ -811,6 +830,228 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Grounded experiment analysis, LaTeX snippet, Markdown report, and verified citations", schemaRef("ExperimentAnalysisResponse")),
                                 "400", errorResponse("Invalid sourceType or missing experiment payload")))
+        ));
+
+        // v1.5.0 Paper OS: TRAF Complex Task Resolution & Periodic Schedules
+        paths.put("/api/v1/tasks/decompose/polygon", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "decomposePolygon",
+                        "Decompose a WGS84 polygon region into a grid of spatial child tasks using Kernel SpatioPolygon",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses(
+                                "201", jsonResponse("Created task group and child tasks", schemaObj("object")),
+                                "400", errorResponse("Invalid polygon geometry")))
+        ));
+        paths.put("/api/v1/tasks/decompose/polyline", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "decomposePolyline",
+                        "Decompose a WGS84 polyline route into evenly spaced spatial child tasks along Haversine segments",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses(
+                                "201", jsonResponse("Created route task group and child tasks", schemaObj("object")),
+                                "400", errorResponse("Invalid polyline waypoints")))
+        ));
+        paths.put("/api/v1/task-groups", pathItem(
+                "get", operation("Paper OS (v1.5.0)", "listTaskGroups",
+                        "List polygon/polyline/scheduled task groups with live coverage metrics",
+                        Collections.singletonList(queryParam("campaignId", "Optional campaign ID filter", "string", false)),
+                        null,
+                        responses("200", jsonResponse("Task group list", schemaObj("array"))))
+        ));
+        Map<String, Object> taskGroupByIdItem = new LinkedHashMap<>();
+        taskGroupByIdItem.put("get", operation("Paper OS (v1.5.0)", "getTaskGroup",
+                "Get a single task group with live completion coverage",
+                Collections.singletonList(pathParam("groupId", "Task group identifier")), null,
+                responses("200", jsonResponse("Task group details", schemaObj("object")), "404", errorResponse("Task group not found"))));
+        taskGroupByIdItem.put("delete", operation("Paper OS (v1.5.0)", "deleteTaskGroup",
+                "Delete a task group record",
+                Collections.singletonList(pathParam("groupId", "Task group identifier")), null,
+                responses("200", jsonResponse("Deletion confirmation", schemaObj("object")), "404", errorResponse("Task group not found"))));
+        paths.put("/api/v1/task-groups/{groupId}", taskGroupByIdItem);
+
+        Map<String, Object> schedulesItem = new LinkedHashMap<>();
+        schedulesItem.put("get", operation("Paper OS (v1.5.0)", "listSchedules",
+                "List periodic patrol task schedules",
+                Collections.singletonList(queryParam("campaignId", "Optional campaign ID filter", "string", false)),
+                null,
+                responses("200", jsonResponse("Schedule list", schemaObj("array")))));
+        schedulesItem.put("post", operation("Paper OS (v1.5.0)", "createSchedule",
+                "Create a periodic patrol task schedule",
+                null, jsonRequestBody(schemaObj("object"), true),
+                responses("201", jsonResponse("Created task schedule", schemaObj("object")), "400", errorResponse("Invalid schedule configuration"))));
+        paths.put("/api/v1/schedules", schedulesItem);
+
+        Map<String, Object> scheduleByIdItem = new LinkedHashMap<>();
+        scheduleByIdItem.put("patch", operation("Paper OS (v1.5.0)", "updateSchedule",
+                "Update a periodic patrol schedule",
+                Collections.singletonList(pathParam("scheduleId", "Schedule identifier")),
+                jsonRequestBody(schemaObj("object"), true),
+                responses("200", jsonResponse("Updated task schedule", schemaObj("object")), "404", errorResponse("Schedule not found"))));
+        scheduleByIdItem.put("delete", operation("Paper OS (v1.5.0)", "deleteSchedule",
+                "Delete a periodic patrol schedule",
+                Collections.singletonList(pathParam("scheduleId", "Schedule identifier")), null,
+                responses("200", jsonResponse("Deletion confirmation", schemaObj("object")), "404", errorResponse("Schedule not found"))));
+        paths.put("/api/v1/schedules/{scheduleId}", scheduleByIdItem);
+
+        paths.put("/api/v1/schedules/{scheduleId}/trigger", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "triggerSchedule",
+                        "Manually trigger a periodic patrol schedule to generate a fresh task batch",
+                        Collections.singletonList(pathParam("scheduleId", "Schedule identifier")), null,
+                        responses("201", jsonResponse("Generated task batch and group", schemaObj("object")), "404", errorResponse("Schedule not found")))
+        ));
+
+        // v1.5.0 Paper OS: IRM Cross-Task Data Reuse & Opportunistic Task Bundling
+        paths.put("/api/v1/tasks/{taskId}/reusable-data", pathItem(
+                "get", operation("Paper OS (v1.5.0)", "findReusableData",
+                        "Find nearby recent verified submissions from other tasks eligible for cross-task data reuse",
+                        Arrays.asList(
+                                pathParam("taskId", "Target task identifier"),
+                                queryParam("maxDistanceMeters", "Maximum spatial radius in meters (default 200)", "number", false),
+                                queryParam("maxAgeMinutes", "Maximum submission age in minutes (default 180)", "number", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Ranked reusable data candidates", schemaObj("array")), "404", errorResponse("Task not found")))
+        ));
+        paths.put("/api/v1/tasks/{taskId}/reuse-data", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "reuseTaskData",
+                        "Apply a verified submission from another task onto the target task via IRM data reuse",
+                        Collections.singletonList(pathParam("taskId", "Target task identifier")),
+                        jsonRequestBody(schemaObj("object"), true),
+                        responses("200", jsonResponse("Reused submission acknowledgement", schemaRef("SubmissionAckResponse")), "404", errorResponse("Task or submission not found")))
+        ));
+        paths.put("/api/v1/bundles", pathItem(
+                "get", operation("Paper OS (v1.5.0)", "listBundles",
+                        "List spatial task bundles with refreshed stop statuses",
+                        Arrays.asList(
+                                queryParam("status", "Optional bundle status filter (OPEN/CLAIMED/COMPLETED)", "string", false),
+                                queryParam("campaignId", "Optional campaign ID filter", "string", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Task bundle list", schemaObj("array"))))
+        ));
+        paths.put("/api/v1/bundles/auto", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "autoGenerateBundles",
+                        "Automatically cluster open unbundled GEO tasks into TSP-ordered opportunistic route bundles",
+                        null, jsonRequestBody(schemaObj("object"), false),
+                        responses("201", jsonResponse("Generated task bundles", schemaObj("array"))))
+        ));
+        Map<String, Object> bundleByIdItem = new LinkedHashMap<>();
+        bundleByIdItem.put("get", operation("Paper OS (v1.5.0)", "getBundle",
+                "Get a single spatial task bundle with live stop statuses",
+                Collections.singletonList(pathParam("bundleId", "Bundle identifier")), null,
+                responses("200", jsonResponse("Task bundle details", schemaObj("object")), "404", errorResponse("Bundle not found"))));
+        bundleByIdItem.put("delete", operation("Paper OS (v1.5.0)", "deleteBundle",
+                "Delete a task bundle and release its child tasks' bundle tags",
+                Collections.singletonList(pathParam("bundleId", "Bundle identifier")), null,
+                responses("200", jsonResponse("Deletion confirmation", schemaObj("object")), "404", errorResponse("Bundle not found"))));
+        paths.put("/api/v1/bundles/{bundleId}", bundleByIdItem);
+
+        paths.put("/api/v1/bundles/{bundleId}/claim", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "claimBundle",
+                        "Atomically claim all open child tasks in a spatial task bundle for a participant",
+                        Collections.singletonList(pathParam("bundleId", "Bundle identifier")),
+                        jsonRequestBody(schemaObj("object"), true),
+                        responses("200", jsonResponse("Claimed task bundle", schemaObj("object")), "404", errorResponse("Bundle or participant not found"), "409", errorResponse("Bundle already claimed")))
+        ));
+
+        // v1.5.0 Paper OS: Kernel InterruptManager SLA Watchdog & Reassignment
+        paths.put("/api/v1/tasks/{taskId}/interrupt", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "interruptTask",
+                        "Interrupt an active task via Kernel InterruptManager, release assignees, and optionally requeue/auto-redispatch",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaObj("object"), false),
+                        responses("200", jsonResponse("Interrupt and reassignment result", schemaObj("object")), "404", errorResponse("Task not found"), "409", errorResponse("Task already completed or closed")))
+        ));
+        paths.put("/api/v1/tasks/sla-sweep", pathItem(
+                "post", operation("Paper OS (v1.5.0)", "runSlaSweep",
+                        "Sweep IN_PROGRESS tasks for SLA timeouts, offline workers, or critically low battery and auto-reassign via Kernel InterruptManager",
+                        null, null,
+                        responses("200", jsonResponse("SLA sweep summary and interrupt events", schemaObj("object"))))
+        ));
+
+        // v1.5.0 Paper OS: TRO Spatial IDW Heatmap Interpolation
+        paths.put("/api/v1/analytics/heatmap", pathItem(
+                "get", operation("Paper OS (v1.5.0)", "getSpatialHeatmap",
+                        "Compute an Inverse Distance Weighting (IDW) spatial heatmap grid across verified WGS84 submissions",
+                        Arrays.asList(
+                                queryParam("metric", "Numeric metric name (default 'numeric', or key in sensorReadings/formAnswers)", "string", false),
+                                queryParam("gridSize", "Grid resolution per axis (4..24, default 12)", "integer", false),
+                                queryParam("power", "IDW distance decay exponent (0.5..6.0, default 2.0)", "number", false),
+                                queryParam("campaignId", "Optional campaign ID filter", "string", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Interpolated IDW spatial heatmap grid and raw samples", schemaObj("object"))))
+        ));
+
+        // v1.6.0 Open Ecosystem: Multi-Tenant Workspaces & Scoped Developer API Keys
+        Map<String, Object> workspacesItem = new LinkedHashMap<>();
+        workspacesItem.put("get", operation("Open Ecosystem (v1.6.0)", "listWorkspaces",
+                "List all project workspaces (automatically ensures ws-default exists)",
+                null, null,
+                responses("200", jsonResponse("Workspace list", arrayOfRef("WorkspaceRecord")))));
+        workspacesItem.put("post", operation("Open Ecosystem (v1.6.0)", "createWorkspace",
+                "Create a new isolated project workspace with unique slug",
+                null, jsonRequestBody(schemaRef("CreateWorkspaceRequest"), true),
+                responses(
+                        "201", jsonResponse("Created workspace record", schemaRef("WorkspaceRecord")),
+                        "400", errorResponse("Invalid or duplicate workspace slug"))));
+        paths.put("/api/v1/workspaces", workspacesItem);
+
+        Map<String, Object> workspaceByIdItem = new LinkedHashMap<>();
+        workspaceByIdItem.put("put", operation("Open Ecosystem (v1.6.0)", "updateWorkspace",
+                "Update a workspace's name, description, or slug",
+                Collections.singletonList(pathParam("id", "Workspace identifier")),
+                jsonRequestBody(schemaRef("CreateWorkspaceRequest"), true),
+                responses(
+                        "200", jsonResponse("Updated workspace record", schemaRef("WorkspaceRecord")),
+                        "400", errorResponse("Invalid or duplicate workspace slug"),
+                        "404", errorResponse("Workspace not found"))));
+        workspaceByIdItem.put("delete", operation("Open Ecosystem (v1.6.0)", "deleteWorkspace",
+                "Delete a non-default workspace and revoke its API keys (ws-default cannot be deleted)",
+                Collections.singletonList(pathParam("id", "Workspace identifier")), null,
+                responses(
+                        "200", jsonResponse("Deletion confirmation", schemaObj("object")),
+                        "400", errorResponse("Cannot delete default workspace ws-default"),
+                        "404", errorResponse("Workspace not found"))));
+        paths.put("/api/v1/workspaces/{id}", workspaceByIdItem);
+
+        Map<String, Object> apiKeysItem = new LinkedHashMap<>();
+        apiKeysItem.put("get", operation("Open Ecosystem (v1.6.0)", "listApiKeys",
+                "List scoped developer API keys (never exposes keyHash)",
+                Collections.singletonList(queryParam("workspaceId", "Optional workspace ID filter", "string", false)),
+                null,
+                responses("200", jsonResponse("API key views", arrayOfRef("AppApiKeyView")))));
+        apiKeysItem.put("post", operation("Open Ecosystem (v1.6.0)", "createApiKey",
+                "Issue a scoped developer API key (crdos_live_*) returning the plaintext key exactly once",
+                null, jsonRequestBody(schemaRef("CreateApiKeyRequest"), true),
+                responses(
+                        "201", jsonResponse("Issued API key view and one-time plaintextKey", schemaRef("CreateApiKeyResponse")),
+                        "400", errorResponse("Invalid API key request"),
+                        "404", errorResponse("Workspace not found"))));
+        paths.put("/api/v1/api-keys", apiKeysItem);
+
+        Map<String, Object> apiKeyByIdItem = new LinkedHashMap<>();
+        apiKeyByIdItem.put("patch", operation("Open Ecosystem (v1.6.0)", "toggleApiKeyPatch",
+                "Enable or disable an existing developer API key",
+                Collections.singletonList(pathParam("id", "API key identifier")),
+                jsonRequestBody(schemaObj("object"), true),
+                responses(
+                        "200", jsonResponse("Updated API key view", schemaRef("AppApiKeyView")),
+                        "404", errorResponse("API key not found"))));
+        apiKeyByIdItem.put("delete", operation("Open Ecosystem (v1.6.0)", "deleteApiKey",
+                "Permanently delete a developer API key",
+                Collections.singletonList(pathParam("id", "API key identifier")), null,
+                responses(
+                        "200", jsonResponse("Deletion confirmation", schemaObj("object")),
+                        "404", errorResponse("API key not found"))));
+        paths.put("/api/v1/api-keys/{id}", apiKeyByIdItem);
+
+        paths.put("/api/v1/api-keys/{id}/toggle", pathItem(
+                "put", operation("Open Ecosystem (v1.6.0)", "toggleApiKey",
+                        "Enable or disable an existing developer API key via PUT /toggle",
+                        Collections.singletonList(pathParam("id", "API key identifier")),
+                        jsonRequestBody(schemaObj("object"), true),
+                        responses(
+                                "200", jsonResponse("Updated API key view", schemaRef("AppApiKeyView")),
+                                "404", errorResponse("API key not found")))
         ));
 
         return paths;
@@ -1511,9 +1752,76 @@ final class OpenApiSpecBuilder {
                 prop("memoEntryCount", "integer"),
                 prop("totalTools", "integer")
         ));
+        schemas.put("WorkspaceRecord", objectWithProps(
+                prop("workspaceId", "string"),
+                prop("name", "string"),
+                prop("slug", "string"),
+                prop("description", "string"),
+                prop("defaultWorkspace", "boolean"),
+                prop("createdAt", "integer"),
+                prop("updatedAt", "integer"),
+                prop("taskCount", "integer"),
+                prop("campaignCount", "integer")
+        ));
+        schemas.put("CreateWorkspaceRequest", objectWithProps(
+                prop("name", "string"),
+                prop("slug", "string"),
+                prop("description", "string")
+        ));
+        schemas.put("AppApiKeyView", objectWithProps(
+                prop("keyId", "string"),
+                prop("workspaceId", "string"),
+                prop("name", "string"),
+                prop("keyPrefix", "string"),
+                prop("role", "string"),
+                propArray("scopes", "string"),
+                prop("enabled", "boolean"),
+                prop("createdAt", "integer"),
+                prop("lastUsedAt", "integer"),
+                prop("expiresAt", "integer")
+        ));
+        schemas.put("CreateApiKeyRequest", objectWithProps(
+                prop("workspaceId", "string"),
+                prop("name", "string"),
+                prop("role", "string"),
+                propArray("scopes", "string"),
+                prop("expiresInDays", "integer")
+        ));
+        schemas.put("CreateApiKeyResponse", objectWithProps(
+                propRef("apiKey", "AppApiKeyView"),
+                prop("plaintextKey", "string")
+        ));
+        schemas.put("MediaStorageStatusView", objectWithProps(
+                prop("storageType", "string"),
+                prop("endpoint", "string"),
+                prop("bucket", "string"),
+                prop("region", "string"),
+                prop("keyPrefix", "string"),
+                prop("healthy", "boolean")
+        ));
+
+        Map<String, Object> securitySchemes = new LinkedHashMap<>();
+        Map<String, Object> apiKeyAuth = new LinkedHashMap<>();
+        apiKeyAuth.put("type", "apiKey");
+        apiKeyAuth.put("in", "header");
+        apiKeyAuth.put("name", "X-CrowdOS-Api-Key");
+        apiKeyAuth.put("description", "Scoped developer API key (crdos_live_*)");
+        securitySchemes.put("ApiKeyAuth", apiKeyAuth);
+
+        Map<String, Object> bearerAuth = new LinkedHashMap<>();
+        bearerAuth.put("type", "http");
+        bearerAuth.put("scheme", "bearer");
+        bearerAuth.put("bearerFormat", "JWT");
+        securitySchemes.put("BearerAuth", bearerAuth);
+
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("WorkspaceHeader", headerParam("X-CrowdOS-Workspace", "Target project workspace ID (defaults to ws-default)", false));
+        parameters.put("ApiKeyHeader", headerParam("X-CrowdOS-Api-Key", "Scoped developer API key (crdos_live_*)", false));
 
         Map<String, Object> components = new LinkedHashMap<>();
         components.put("schemas", schemas);
+        components.put("securitySchemes", securitySchemes);
+        components.put("parameters", parameters);
         return components;
     }
 
@@ -1561,6 +1869,16 @@ final class OpenApiSpecBuilder {
         param.put("required", Boolean.valueOf(required));
         param.put("description", description);
         param.put("schema", simpleType(type));
+        return param;
+    }
+
+    private static Map<String, Object> headerParam(String name, String description, boolean required) {
+        Map<String, Object> param = new LinkedHashMap<>();
+        param.put("name", name);
+        param.put("in", "header");
+        param.put("required", Boolean.valueOf(required));
+        param.put("description", description);
+        param.put("schema", simpleType("string"));
         return param;
     }
 

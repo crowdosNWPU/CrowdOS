@@ -62,6 +62,11 @@ public class TaskSubmission {
     private Double aiReviewScore;
     private String aiReviewSummary;
     private List<String> aiReviewIssues;
+    private Map<String, Object> sensorReadings;
+    private String reusedFromSubmissionId;
+    private Boolean goldEvaluated;
+    private Boolean goldPassed;
+    private Double goldScore;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -371,6 +376,46 @@ public class TaskSubmission {
 
     public void setAiReviewIssues(List<String> aiReviewIssues) {
         this.aiReviewIssues = aiReviewIssues == null ? null : new ArrayList<>(aiReviewIssues);
+    }
+
+    public Map<String, Object> getSensorReadings() {
+        return sensorReadings;
+    }
+
+    public void setSensorReadings(Map<String, Object> sensorReadings) {
+        this.sensorReadings = sensorReadings == null ? null : new LinkedHashMap<>(sensorReadings);
+    }
+
+    public String getReusedFromSubmissionId() {
+        return reusedFromSubmissionId;
+    }
+
+    public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
+        this.reusedFromSubmissionId = reusedFromSubmissionId;
+    }
+
+    public Boolean getGoldEvaluated() {
+        return goldEvaluated;
+    }
+
+    public void setGoldEvaluated(Boolean goldEvaluated) {
+        this.goldEvaluated = goldEvaluated;
+    }
+
+    public Boolean getGoldPassed() {
+        return goldPassed;
+    }
+
+    public void setGoldPassed(Boolean goldPassed) {
+        this.goldPassed = goldPassed;
+    }
+
+    public Double getGoldScore() {
+        return goldScore;
+    }
+
+    public void setGoldScore(Double goldScore) {
+        this.goldScore = goldScore;
     }
 
     public boolean hasNumericValue() {

@@ -140,6 +140,35 @@ const feedItems = computed<WorkerFeedItem[]>(() => {
       badgeType = 'success'
       title = `成功抢到任务${taskId ? ` (${taskId})` : ''}`
       detail = ev.summary
+    } else if (ev.type === 'BUNDLE_CLAIMED') {
+      kind = 'assigned'
+      icon = '📦'
+      badgeText = '顺路整包'
+      badgeType = 'success'
+      title = '已领取顺路巡检任务包'
+      detail = ev.summary
+    } else if (ev.type === 'TASK_INTERRUPTED') {
+      kind = 'rejected'
+      icon = '⚠️'
+      badgeText = '任务中断'
+      badgeType = 'warning'
+      title = `任务触发中断/SLA 回收${taskId ? ` (${taskId})` : ''}`
+      detail = reason ? `中断原因：${reason}` : ev.summary
+    } else if (ev.type === 'TASK_REASSIGNED') {
+      kind = 'assigned'
+      icon = '🔄'
+      badgeText = '中断重派'
+      badgeType = 'primary'
+      title = `任务已重新调度派发${taskId ? ` (${taskId})` : ''}`
+      detail = ev.summary
+      actionLabel = taskId ? '📋 去查看' : undefined
+    } else if (ev.type === 'DATA_REUSED') {
+      kind = 'approved'
+      icon = '♻️'
+      badgeText = '数据复用'
+      badgeType = 'success'
+      title = `跨任务历史数据已复用${taskId ? ` (${taskId})` : ''}`
+      detail = ev.summary
     } else if (ev.type === 'CAMPAIGN_ARCHIVED') {
       kind = 'info'
       icon = '📦'
@@ -416,6 +445,26 @@ async function querySensorStats(): Promise<void> {
             </div>
             <div v-if="sub.reviewReason" class="text-[11px] text-rose-500 break-words">
               审语：{{ sub.reviewReason }}
+            </div>
+            <div
+              v-if="sub.reusedFromSubmissionId || (sub.sensorReadings && Object.keys(sub.sensorReadings).length > 0)"
+              class="flex flex-wrap gap-1 pt-0.5"
+            >
+              <NTag v-if="sub.reusedFromSubmissionId" size="tiny" round type="success" :bordered="false">
+                ♻️ 复用数据
+              </NTag>
+              <NTag v-if="sub.sensorReadings?.barcode" size="tiny" round type="info" :bordered="false">
+                📲 {{ String(sub.sensorReadings.barcode) }}
+              </NTag>
+              <NTag v-if="sub.sensorReadings?.audioDurationSec != null" size="tiny" round type="warning" :bordered="false">
+                🎙️ {{ Number(sub.sensorReadings.audioDurationSec).toFixed(1) }}s
+              </NTag>
+              <NTag v-if="sub.sensorReadings?.compassHeadingDeg != null" size="tiny" round type="primary" :bordered="false">
+                🧭 {{ sub.sensorReadings.compassHeadingDeg }}°
+              </NTag>
+              <NTag v-if="sub.sensorReadings?.ambientNoiseDb != null" size="tiny" round type="success" :bordered="false">
+                🔊 {{ sub.sensorReadings.ambientNoiseDb }} dB
+              </NTag>
             </div>
             <div class="text-[10px] text-slate-400 crowdos-mono">
               {{ formatTimeShort(sub.timestamp) }}

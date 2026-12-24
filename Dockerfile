@@ -1,7 +1,7 @@
-# Multi-stage Dockerfile for CrowdOS 1.4.0 (JDK 17 + Spring Boot 3.3 + Vue 3 SPA)
+# Multi-stage Dockerfile for CrowdOS 1.6.1 (JDK 17 + Spring Boot 3.3 + Vue 3 SPA)
 # Build and run from repository root:
-#   docker build -t crowdos/crowdos-server:1.4.0 .
-#   docker run --rm -p 8080:8080 -v "$(pwd)/crowdos-runtime-data:/app/data" crowdos/crowdos-server:1.4.0
+#   docker build -t crowdos/crowdos-server:1.6.1 .
+#   docker run --rm -p 8080:8080 -v "$(pwd)/crowdos-runtime-data:/app/data" crowdos/crowdos-server:1.6.1
 
 # Stage 1: Build Vue 3 / TypeScript SPA
 FROM node:20-alpine AS web-builder
@@ -39,9 +39,9 @@ RUN mvn -B -DskipTests package -pl crowdos-server -am
 # Stage 3: Minimal non-root JDK 17 JRE runtime
 FROM eclipse-temurin:17-jre-alpine AS runtime
 
-LABEL org.opencontainers.image.title="CrowdOS 1.4 Practical Field Collection & Crowdsensing Platform" \
+LABEL org.opencontainers.image.title="CrowdOS 1.6 Practical Field Collection & Crowdsensing Platform" \
       org.opencontainers.image.description="Self-hosted open-source physical-world crowdsourcing, field verification, and MCS scheduling engine" \
-      org.opencontainers.image.version="1.4.0" \
+      org.opencontainers.image.version="1.6.1" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 RUN addgroup -S crowdos && adduser -S crowdos -G crowdos \
@@ -49,7 +49,7 @@ RUN addgroup -S crowdos && adduser -S crowdos -G crowdos \
     && chown -R crowdos:crowdos /app
 
 WORKDIR /app
-COPY --from=java-builder --chown=crowdos:crowdos /build/crowdos-server/target/crowdos-server-1.4.0.jar /app/crowdos-server.jar
+COPY --from=java-builder --chown=crowdos:crowdos /build/crowdos-server/target/crowdos-server-1.6.1.jar /app/crowdos-server.jar
 
 ENV SERVER_PORT=8080 \
     CROWDOS_STORAGE_TYPE=H2 \

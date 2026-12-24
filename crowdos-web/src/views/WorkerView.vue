@@ -27,6 +27,7 @@ import {
   type NodeType,
   type ServerEventPayload,
   type SubmissionAckResponse,
+  type TaskBundleRecord,
   type TaskSubmission,
   type TrajectoryPoint,
   type WorkerProfileResponse
@@ -34,8 +35,7 @@ import {
 import {
   listOfflineSubmissions,
   removeOfflineSubmission,
-  updateOfflineSubmission,
-  type OfflineSubmissionDraft
+  updateOfflineSubmission
 } from '@/utils/offlineQueue'
 import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
 import AuthModal from '@/components/auth/AuthModal.vue'
@@ -52,6 +52,7 @@ import {
   formatTimeShort,
   getMyAssignmentResponse,
   getMyLatestSubmissionForTask,
+  getWorkerTierBadge,
   gpsToCampusCoords,
   isEventRelevantToWorker,
   loadCachedWorkerDraft,
@@ -61,7 +62,8 @@ import {
   saveLocalPasscode,
   type CachedWorkerDraft,
   type GpsAnchor,
-  type MediaPreviewPayload
+  type MediaPreviewPayload,
+  type WorkerOfflineSubmissionDraft
 } from '@/components/worker/workerUtils'
 
 type WorkerTabKey = 'my-tasks' | 'open-hall' | 'inbox'
@@ -83,6 +85,7 @@ const cachedDraft = ref<CachedWorkerDraft | null>(loadCachedWorkerDraft())
 const rejoinBannerText = ref('')
 const assignedTasks = ref<LiveTaskView[]>([])
 const openTasks = ref<LiveTaskView[]>([])
+const bundles = ref<TaskBundleRecord[]>([])
 const recentSubmissions = ref<TaskSubmission[]>([])
 const workerMedia = ref<MediaItemView[]>([])
 
@@ -116,16 +119,16 @@ const submitSheetTask = ref<LiveTaskView | null>(null)
 const submitSheetRejectedReason = ref<string | null>(null)
 const lightboxMedia = ref<MediaPreviewPayload | null>(null)
 const isOnline = ref<boolean>(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
-const offlineDrafts = ref<OfflineSubmissionDraft[]>([])
+const offlineDrafts = ref<WorkerOfflineSubmissionDraft[]>([])
 const syncingOffline = ref(false)
 
 async function refreshOfflineDrafts(): Promise<void> {
-  offlineDrafts.value = await listOfflineSubmissions()
+  offlineDrafts.value = (await listOfflineSubmissions()) as WorkerOfflineSubmissionDraft[]
 }
 
 async function flushOfflineQueue(silent = false): Promise<void> {
   if (syncingOffline.value || !isOnline.value) return
-  const drafts = await listOfflineSubmissions()
+  const drafts = (await listOfflineSubmissions()) as WorkerOfflineSubmissionDraft[]
   offlineDrafts.value = drafts
   if (drafts.length === 0) return
 
@@ -151,6 +154,10 @@ async function flushOfflineQueue(silent = false): Promise<void> {
           })
           uploadedIds.push(saved.id)
         }
+        const sensorPayload =
+          draft.sensorReadings && Object.keys(draft.sensorReadings).length > 0
+            ? draft.sensorReadings
+            : null
         await crowdosApi.submitTaskData(draft.taskId, {
           participantId: draft.participantId,
           numericValue: draft.numericValue ?? null,
@@ -159,6 +166,7 @@ async function flushOfflineQueue(silent = false): Promise<void> {
           mediaId: uploadedIds[0] ?? null,
           mediaIds: uploadedIds.length > 0 ? uploadedIds : null,
           formAnswers: draft.formAnswers ?? null,
+          sensorReadings: sensorPayload,
           submittedX: draft.x ?? null,
           submittedY: draft.y ?? null,
           submittedLat: draft.latitude ?? null,
@@ -229,6 +237,12 @@ const persistentProfile = computed<WorkerProfileResponse | null>(() => {
     ) ?? null
   )
 })
+
+const headerTierBadge = computed(() =>
+  profile.value
+    ? getWorkerTierBadge(profile.value.workerTier ?? persistentProfile.value?.workerTier)
+    : null
+)
 
 const myTaskIds = computed<Set<string>>(() => {
   const set = new Set<string>()
@@ -433,6 +447,20 @@ async function refreshOpenHall(silent = true): Promise<void> {
   }
 }
 
+async function handleRefreshOpenHall(): Promise<void> {
+  await Promise.all([refreshOpenHall(false), refreshBundles(true)])
+}
+
+async function refreshBundles(silent = true): Promise<void> {
+  try {
+    bundles.value = (await crowdosApi.listBundles()) ?? []
+  } catch (err) {
+    if (!silent) {
+      message.error(err instanceof Error ? err.message : '拉取顺路任务包失败')
+    }
+  }
+}
+
 async function refreshWorkerMedia(): Promise<void> {
   if (!workerId.value) {
     workerMedia.value = []
@@ -465,6 +493,7 @@ async function refreshAllWorkerData(silent = true): Promise<void> {
   await Promise.all([
     refreshMyTasks(silent),
     refreshOpenHall(silent),
+    refreshBundles(silent),
     refreshWorkerMedia(),
     refreshTrajectory(),
     store.refreshWorkerProfiles()
@@ -866,12 +895,26 @@ async function handleSubmitted(payload: {
 async function handleTaskClaimed(claimed: LiveTaskView): Promise<void> {
   highlightedTaskId.value = claimed.id
   activeTab.value = 'my-tasks'
-  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), store.refreshSnapshot()])
+  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), refreshBundles(true), store.refreshSnapshot()])
   window.setTimeout(() => {
     if (highlightedTaskId.value === claimed.id) {
       highlightedTaskId.value = null
     }
   }, 4500)
+}
+
+async function handleBundleClaimed(bundle: TaskBundleRecord): Promise<void> {
+  const firstStopId = bundle.orderedStops?.[0]?.taskId ?? bundle.taskIds?.[0] ?? null
+  highlightedTaskId.value = firstStopId
+  activeTab.value = 'my-tasks'
+  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), refreshBundles(true), store.refreshSnapshot()])
+  if (firstStopId) {
+    window.setTimeout(() => {
+      if (highlightedTaskId.value === firstStopId) {
+        highlightedTaskId.value = null
+      }
+    }, 4500)
+  }
 }
 
 function handleJumpToTask(taskId: string): void {
@@ -889,9 +932,9 @@ function switchTab(next: WorkerTabKey): void {
   if (next === 'inbox') {
     unreadInboxCount.value = 0
   } else if (next === 'open-hall') {
-    void refreshOpenHall(true)
+    void Promise.all([refreshOpenHall(true), refreshBundles(true)])
   } else if (next === 'my-tasks' && workerId.value) {
-    void refreshMyTasks(true)
+    void Promise.all([refreshMyTasks(true), refreshBundles(true)])
   }
 }
 
@@ -911,8 +954,26 @@ watch(
       if (!ev.eventId || seenEventIds.has(ev.eventId)) continue
       seenEventIds.add(ev.eventId)
 
-      if (ev.type === 'TASK_CREATED' || ev.type === 'TASK_DELETED' || ev.type === 'TASK_CLOSED') {
+      if (
+        ev.type === 'TASK_CREATED' ||
+        ev.type === 'TASK_DELETED' ||
+        ev.type === 'TASK_CLOSED' ||
+        ev.type === 'TASK_GROUP_CREATED' ||
+        ev.type === 'SCHEDULE_TRIGGERED'
+      ) {
         void refreshOpenHall(true)
+      }
+      if (
+        ev.type === 'BUNDLE_CREATED' ||
+        ev.type === 'BUNDLE_CLAIMED' ||
+        ev.type === 'TASK_INTERRUPTED' ||
+        ev.type === 'TASK_REASSIGNED'
+      ) {
+        void refreshBundles(true)
+        void refreshOpenHall(true)
+        if (workerId.value) {
+          shouldRefresh = true
+        }
       }
       if (ev.type === 'CAMPAIGN_ARCHIVED' || ev.type === 'SYSTEM_RESET') {
         shouldRefresh = true
@@ -962,6 +1023,16 @@ watch(
         const text = '📩 收到新派单！请前往「我的任务」查看并确认接单'
         inlineNotice.value = { type: 'info', text }
         message.info(text, { duration: 4500 })
+      } else if (ev.type === 'TASK_INTERRUPTED') {
+        const reasonRaw = extractEventField(data, 'reason')
+        const reasonText = typeof reasonRaw === 'string' && reasonRaw ? `（${reasonRaw}）` : ''
+        const text = `⚠️ 任务已触发中断/SLA 回收${reasonText}，列表已同步更新`
+        inlineNotice.value = { type: 'warning', text }
+        message.warning(text, { duration: 5000 })
+      } else if (ev.type === 'TASK_REASSIGNED') {
+        const text = '🔄 收到中断重派任务，请前往「我的任务」查看并确认接单！'
+        inlineNotice.value = { type: 'info', text }
+        message.info(text, { duration: 5000 })
       } else if (ev.type === 'TASK_SETTLED' || ev.type === 'REWARDS_SETTLED') {
         const allocs = extractEventField(data, 'rewardAllocations') as Record<string, number> | undefined
         const myPay = allocs && typeof allocs[workerId.value] === 'number' ? allocs[workerId.value] : null
@@ -971,6 +1042,23 @@ watch(
             : '💰 任务已结单并发放奖励，请查看最新收益！'
         inlineNotice.value = { type: 'success', text }
         message.success(text, { duration: 5000 })
+      } else if (ev.type === 'WORKER_TIER_CHANGED') {
+        const newTierRaw =
+          extractEventField(data, 'newTier') ?? extractEventField(data, 'workerTier')
+        const badge = getWorkerTierBadge(typeof newTierRaw === 'string' ? newTierRaw : undefined)
+        const text = `🎖️ 你的采集员等级已更新为「${badge.label}」！`
+        inlineNotice.value = { type: 'success', text }
+        message.success(text, { duration: 5500 })
+      } else if (ev.type === 'GOLD_STANDARD_EVALUATED') {
+        const passed = Boolean(extractEventField(data, 'goldPassed') ?? extractEventField(data, 'passed'))
+        const scoreRaw = extractEventField(data, 'goldScore') ?? extractEventField(data, 'score')
+        const score = typeof scoreRaw === 'number' ? Math.round(scoreRaw) : passed ? 100 : 0
+        const text = passed
+          ? `🏆 质检暗桩题自动评定通过（${score}分），暗桩准确度已更新！`
+          : `❌ 质检暗桩题未通过（${score}分），请认真核对现场数据后再提交`
+        inlineNotice.value = { type: passed ? 'success' : 'warning', text }
+        if (passed) message.success(text, { duration: 5000 })
+        else message.warning(text, { duration: 5500 })
       }
     }
 
@@ -992,6 +1080,7 @@ watch(
     taskSyncTimer = window.setTimeout(() => {
       taskSyncTimer = null
       void refreshOpenHall(true)
+      void refreshBundles(true)
       if (workerId.value) {
         void refreshMyTasks(true)
       }
@@ -1078,6 +1167,15 @@ onBeforeUnmount(() => {
                     : '未上线'
                 }}
               </span>
+              <NTag
+                v-if="headerTierBadge"
+                size="tiny"
+                round
+                :type="headerTierBadge.type"
+                :bordered="false"
+              >
+                {{ headerTierBadge.label }}
+              </NTag>
             </div>
           </div>
         </div>
@@ -1201,6 +1299,12 @@ onBeforeUnmount(() => {
             <div class="min-w-0 truncate">
               <strong>{{ d.taskTitle }}</strong>
               <span class="ml-1 opacity-75">({{ d.photos.length }} 图)</span>
+              <span
+                v-if="d.sensorReadings && Object.keys(d.sensorReadings).length > 0"
+                class="ml-1 text-indigo-600 dark:text-indigo-300"
+              >
+                · +{{ Object.keys(d.sensorReadings).length }} 传感
+              </span>
               <span v-if="d.lastError" class="ml-1 text-rose-500">· {{ d.lastError }}</span>
             </div>
             <NButton size="tiny" quaternary type="error" @click="handleDeleteOfflineDraft(d.id)">
@@ -1311,6 +1415,7 @@ onBeforeUnmount(() => {
         v-if="activeTab === 'my-tasks'"
         :worker="profile"
         :tasks="mergedAssignedTasks"
+        :bundles="bundles"
         :recent-submissions="recentSubmissions"
         :campus="store.campus"
         :current-lat-lng="currentLatLng"
@@ -1326,12 +1431,15 @@ onBeforeUnmount(() => {
       <OpenHallTab
         v-else-if="activeTab === 'open-hall'"
         :worker="profile"
+        :persistent-profile="persistentProfile"
         :tasks="openTasks"
+        :bundles="bundles"
         :campus="store.campus"
         :current-lat-lng="currentLatLng"
         :loading="loadingOpenHall"
-        @refresh="refreshOpenHall(false)"
+        @refresh="handleRefreshOpenHall"
         @claimed="handleTaskClaimed"
+        @bundle-claimed="handleBundleClaimed"
         @need-login="scrollToOnboarding"
       />
 

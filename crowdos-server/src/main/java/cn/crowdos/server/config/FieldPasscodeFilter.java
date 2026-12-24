@@ -16,7 +16,9 @@ package cn.crowdos.server.config;
 
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.UserRole;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.service.AuthService;
+import cn.crowdos.server.service.WorkspaceAndApiKeyService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -39,6 +41,11 @@ import java.util.Optional;
 public class FieldPasscodeFilter extends OncePerRequestFilter {
 
     public static final String ATTR_AUTH_USER = "crowdos.auth.user";
+    public static final String ATTR_API_KEY_WORKSPACE_ID = "crowdos.apiKeyWorkspaceId";
+    public static final String ATTR_API_KEY_ROLE = "crowdos.apiKeyRole";
+    public static final String ATTR_API_KEY_ID = "crowdos.apiKeyId";
+    public static final String HEADER_API_KEY = "X-CrowdOS-Api-Key";
+    public static final String HEADER_WORKSPACE = "X-CrowdOS-Workspace";
 
     private static final String API_PREFIX = "/api/v1/";
     private static final String HEALTH_PATH = "/api/v1/system/health";
@@ -52,18 +59,28 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
     private final CrowdOSAuthProperties authProperties;
     private final ObjectMapper objectMapper;
     private final AuthService authService;
+    private final WorkspaceAndApiKeyService workspaceAndApiKeyService;
 
     public FieldPasscodeFilter(CrowdOSAuthProperties authProperties, ObjectMapper objectMapper) {
-        this(authProperties, objectMapper, null);
+        this(authProperties, objectMapper, null, null);
     }
 
     public FieldPasscodeFilter(
             CrowdOSAuthProperties authProperties,
             ObjectMapper objectMapper,
             AuthService authService) {
+        this(authProperties, objectMapper, authService, null);
+    }
+
+    public FieldPasscodeFilter(
+            CrowdOSAuthProperties authProperties,
+            ObjectMapper objectMapper,
+            AuthService authService,
+            WorkspaceAndApiKeyService workspaceAndApiKeyService) {
         this.authProperties = authProperties != null ? authProperties : new CrowdOSAuthProperties();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.authService = authService;
+        this.workspaceAndApiKeyService = workspaceAndApiKeyService;
     }
 
     @Override
@@ -71,6 +88,44 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
+        String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(Locale.ROOT);
+        String path = resolveNormalizedPath(request);
+
+        // 0. Inspect X-CrowdOS-Api-Key header on /api/v1/** (enforced even when crowdos.auth.enabled=false)
+        String rawApiKey = extractApiKey(request);
+        if (!"OPTIONS".equals(method) && path.startsWith(API_PREFIX) && rawApiKey != null && !rawApiKey.isEmpty()) {
+            Optional<V16Models.AppApiKeyRecord> keyOpt = workspaceAndApiKeyService == null
+                    ? Optional.empty()
+                    : workspaceAndApiKeyService.authenticateApiKey(rawApiKey);
+            if (!keyOpt.isPresent()) {
+                writeErrorResponse(
+                        response,
+                        HttpServletResponse.SC_UNAUTHORIZED,
+                        "Invalid or disabled API key",
+                        "Invalid or disabled API key"
+                );
+                return;
+            }
+            V16Models.AppApiKeyRecord keyRecord = keyOpt.get();
+            String apiKeyRole = keyRecord.getRole() == null ? "ADMIN" : keyRecord.getRole().trim().toUpperCase(Locale.ROOT);
+            request.setAttribute(ATTR_API_KEY_WORKSPACE_ID, keyRecord.getWorkspaceId());
+            request.setAttribute(ATTR_API_KEY_ROLE, apiKeyRole);
+            request.setAttribute(ATTR_API_KEY_ID, keyRecord.getKeyId());
+            request.setAttribute(ATTR_AUTH_USER, syntheticApiKeyUser(keyRecord, apiKeyRole));
+
+            if (!isPublicApiRoute(method, path) && !isApiKeyRoleAuthorized(apiKeyRole, method, path)) {
+                writeErrorResponse(
+                        response,
+                        HttpServletResponse.SC_FORBIDDEN,
+                        "Forbidden",
+                        "API key role '" + apiKeyRole + "' is not permitted to access " + method + " " + path
+                );
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         // Always attach verified JWT user if present (even when auth.enabled=false) so UI/audit knows caller
         String bearer = extractBearerToken(request);
         UserAccountView verifiedUser = null;
@@ -87,13 +142,11 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return;
         }
 
-        String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(Locale.ROOT);
         if ("OPTIONS".equals(method)) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String path = resolveNormalizedPath(request);
         if (!path.startsWith(API_PREFIX)) {
             filterChain.doFilter(request, response);
             return;
@@ -179,14 +232,17 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return false;
         }
 
-        // WORKER role: read open/assigned tasks, templates, own media; claim/respond/submit/upload/trajectory
+        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media; claim/respond/submit/upload/trajectory
         if ("GET".equals(method)) {
             return path.equals("/api/v1/tasks")
                     || path.equals("/api/v1/tasks/open")
                     || (path.startsWith("/api/v1/tasks/") && !path.contains("/export"))
+                    || path.startsWith("/api/v1/bundles")
+                    || path.startsWith("/api/v1/task-groups")
                     || path.startsWith("/api/v1/form-templates")
                     || path.startsWith("/api/v1/participants")
                     || path.startsWith("/api/v1/media")
+                    || path.equals("/api/v1/workspaces")
                     || path.equals("/api/v1/events/stream")
                     || path.equals("/api/v1/system/snapshot")
                     || path.equals("/api/v1/agent/status");
@@ -196,6 +252,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
                     && (path.endsWith("/claim")
                     || path.endsWith("/respond")
                     || path.endsWith("/submissions")))
+                    || (path.startsWith("/api/v1/bundles/") && path.endsWith("/claim"))
                     || path.equals("/api/v1/participants")
                     || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
                     || path.equals("/api/v1/media/upload")
@@ -206,6 +263,40 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return path.startsWith("/api/v1/participants/");
         }
         return false;
+    }
+
+    private static boolean isApiKeyRoleAuthorized(String role, String method, String path) {
+        if ("ADMIN".equals(role)) {
+            return true;
+        }
+        if ("OPERATOR".equals(role)) {
+            return !path.startsWith("/api/v1/auth/users");
+        }
+        if ("READONLY".equals(role)) {
+            return "GET".equals(method) && !path.startsWith("/api/v1/auth/users");
+        }
+        if ("REVIEWER".equals(role)) {
+            return isRoleAuthorized(UserRole.REVIEWER, method, path);
+        }
+        return isRoleAuthorized(UserRole.WORKER, method, path);
+    }
+
+    private static UserAccountView syntheticApiKeyUser(V16Models.AppApiKeyRecord keyRecord, String apiKeyRole) {
+        UserAccountView view = new UserAccountView();
+        view.setUserId("apikey-" + keyRecord.getKeyId());
+        view.setUsername(keyRecord.getKeyPrefix() != null ? keyRecord.getKeyPrefix() : keyRecord.getKeyId());
+        view.setDisplayName(keyRecord.getName() != null ? keyRecord.getName() : "API Key");
+        view.setRole(apiKeyRole);
+        view.setEnabled(true);
+        return view;
+    }
+
+    public static String extractApiKey(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String headerVal = request.getHeader(HEADER_API_KEY);
+        return (headerVal == null || headerVal.trim().isEmpty()) ? null : headerVal.trim();
     }
 
     public static String extractCandidatePasscode(HttpServletRequest request, CrowdOSAuthProperties properties) {

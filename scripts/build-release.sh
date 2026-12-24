@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 1.4.0 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 1.6.1 on Linux / macOS.
 # Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
@@ -8,23 +8,23 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.4.0"
-OUTPUT_DIR="dist/crowdos-1.4"
+VERSION="1.6.1"
+OUTPUT_DIR="dist/crowdos-1.6"
 SKIP_TESTS=0
 SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.4.0.jar"
-CLI_JAR_NAME="crowdos-cli-1.4.0.jar"
+SERVER_JAR_NAME="crowdos-server-1.6.1.jar"
+CLI_JAR_NAME="crowdos-cli-1.6.1.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 1.4.0)
-  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.4)
+  --version <ver>    Release version label (default: 1.6.1)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.6)
   --skip-tests       Pass -DskipTests to Maven
   --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
   --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
@@ -33,7 +33,7 @@ Options:
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 1.4.0 --output dist/crowdos-1.4 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 1.6.1 --output dist/crowdos-1.6 --no-clean-cli --offline
 EOF
 }
 
@@ -354,26 +354,31 @@ Bundle Contents
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.4.0 Highlights (Modern Stack + Milestones 1-7)
+CrowdOS 1.6.1 Highlights (Open Multi-Tenant OS Ecosystem + Reliability Patch)
 ------------------------------------------------------------------------
-- Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,
-  embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
-  + Leaflet frontend compiled into a single zero-Node Fat JAR.
+- v1.6.1 Reliability Fixes: Enforce H2 WRITE_DELAY=0 synchronous durable
+  flushes so multi-version upgrades from legacy Schema v2-v4 H2 databases
+  to Schema v7 never drop metadata chunks on close; synchronize SPA browser
+  tab document titles to CrowdOS v1.6.1.
+- Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation
+  (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,
+  SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,
+  sdk/typescript), pure-JDK AWS SigV4 S3/MinIO media storage (--profile minio),
+  conditional form skip logic (visibleWhen), Gold Standard auto-grading +
+  WorkerTier (TRAINEE/VERIFIED/EXPERT) qualification gating, and decoupled
+  Capacitor 6 & WeChat Mini Program mobile wrapper templates.
+- Paper OS Core (v1.5.0): TRAF polygon/polyline task auto-decomposition &
+  periodic patrol schedules, IRM cross-task data reuse & TSP route bundling,
+  Kernel InterruptManager SLA watchdog, multimodal sensing & IDW heatmap.
+- Modernized Stack: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6, embedded
+  H2 2.2.224 / PostgreSQL 16, and Vue 3 + TypeScript + Vite + Naive UI +
+  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR.
 - 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU
   @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),
   and 2 SPI extensions (HeteroCollab, StackelbergIncentive).
-- Research & Publication Suite: GeoLife/Foursquare/Taxi adapters + samples,
-  multi-seed Mean +/- Std benchmarks, 7-dimension sweeps (incl. PRIVACY_EPSILON),
-  and 1-click LaTeX booktabs / verified BibTeX / Okabe-Ito SVG exports.
-- HMT Heterogeneous + Geo-DP + Game Incentives: Human/UAV/Vehicle battery &
-  range scheduling, interactive planar Laplace Geo-DP overlays & tradeoff curve,
-  and Stackelberg / online dynamic budget incentives with IR/IC auditing.
-- Campus Field Multimodal Deployment: Offline ISO/IEC 18004 SVG QR code,
-  1-click JDK keytool HTTPS scripts, mobile /worker photo compression & GPS
-  trajectories, optional embedded H2 persistence, and optional field passcode.
-- Full-Stack Live AI Agent & 11-Tool MCP Bridge: Multi-step Tool-Calling web
-  agent driving the live map, CN/EN paper experiment analysis API, crowdos live
-  CLI commands, and 11-tool crowdos-mcp live bridge.
+- Research, Field Multimodal & 11-Tool MCP Bridge: GeoLife/Foursquare/Taxi
+  adapters, multi-seed benchmarks, 7-dim sweeps, LaTeX/BibTeX/SVG exports,
+  VLM visual pre-review, offline PWA worker, webhooks, and 11-tool crowdos-mcp.
 
 Quick Start
 ------------------------------------------------------------------------

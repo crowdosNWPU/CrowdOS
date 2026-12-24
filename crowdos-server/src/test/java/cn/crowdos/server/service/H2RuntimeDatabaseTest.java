@@ -20,6 +20,8 @@ import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.V15Models;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,8 +64,9 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(5, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
+        assertTrue(db1.getJdbcUrl().contains("WRITE_DELAY=0"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
 
@@ -79,7 +82,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(5, rs.getInt(1));
+            assertEquals(7, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
@@ -469,5 +472,314 @@ class H2RuntimeDatabaseTest {
         assertEquals(1, hydrated.getMediaItems().size());
         assertEquals(1, hydrated.getReviews().size());
         assertEquals(1, hydrated.getExperimentRuns().size());
+    }
+
+    @Test
+    void schemaV6TaskGroupsSchedulesAndBundlesPersistAcrossReopenAndPostgresMode(@TempDir Path tempDir) {
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        assertEquals(7, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+
+        V15Models.TaskGroupRecord group = new V15Models.TaskGroupRecord();
+        group.setGroupId("GRP-1");
+        group.setName("Campus Polygon Patrol");
+        group.setDescription("2x2 polygon decomposition");
+        group.setGroupType("POLYGON_AREA");
+        group.setGeometryJson("{\"type\":\"Polygon\"}");
+        group.setChildTaskIds(Arrays.asList("T-1", "T-2", "T-3"));
+        group.setCreatedAt(1000L);
+        h2Store.saveTaskGroup(group);
+
+        V15Models.TaskScheduleRecord schedule = new V15Models.TaskScheduleRecord();
+        schedule.setScheduleId("SCH-1");
+        schedule.setName("Hourly Library Patrol");
+        schedule.setDescription("Runs every 60 minutes");
+        schedule.setIntervalMinutes(60);
+        schedule.setEnabled(true);
+        V15Models.PolygonDecomposeRequest polyReq = new V15Models.PolygonDecomposeRequest();
+        polyReq.setTitle("Library Grid");
+        polyReq.setGridCols(2);
+        polyReq.setGridRows(2);
+        polyReq.setVertices(Arrays.asList(
+                new V15Models.GeoPointDto(34.030, 108.760),
+                new V15Models.GeoPointDto(34.030, 108.768),
+                new V15Models.GeoPointDto(34.036, 108.768),
+                new V15Models.GeoPointDto(34.036, 108.760)
+        ));
+        schedule.setPolygonRequest(polyReq);
+        schedule.setRunCount(2);
+        schedule.setLastTriggeredAt(2000L);
+        schedule.setNextRunAt(5600L);
+        schedule.setCreatedAt(1500L);
+        h2Store.saveTaskSchedule(schedule);
+
+        V15Models.BundleStopView stop1 = new V15Models.BundleStopView();
+        stop1.setOrder(1);
+        stop1.setTaskId("T-1");
+        stop1.setTitle("Stop 1");
+        stop1.setLatitude(Double.valueOf(34.032));
+        stop1.setLongitude(Double.valueOf(108.765));
+        stop1.setRewardPool(30.0);
+        stop1.setDistanceFromPrevMeters(0.0);
+        stop1.setStatus("READY");
+
+        V15Models.TaskBundleRecord bundle = new V15Models.TaskBundleRecord();
+        bundle.setBundleId("BND-1");
+        bundle.setName("North Walk Bundle");
+        bundle.setTaskIds(Arrays.asList("T-1", "T-2"));
+        bundle.setOrderedStops(Collections.singletonList(stop1));
+        bundle.setTotalReward(60.0);
+        bundle.setEstimatedRouteMeters(420.5);
+        bundle.setStatus("CLAIMED");
+        bundle.setClaimedByParticipantId("W-1");
+        bundle.setCreatedAt(3000L);
+        bundle.setClaimedAt(Long.valueOf(3500L));
+        h2Store.saveTaskBundle(bundle);
+
+        // Reopen fresh handle on same directory
+        RuntimeStateStore reopened = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        V15Models.TaskGroupRecord loadedGroup = reopened.findTaskGroup("GRP-1").orElseThrow();
+        assertEquals("POLYGON_AREA", loadedGroup.getGroupType());
+        assertEquals(Arrays.asList("T-1", "T-2", "T-3"), loadedGroup.getChildTaskIds());
+
+        V15Models.TaskScheduleRecord loadedSchedule = reopened.findTaskSchedule("SCH-1").orElseThrow();
+        assertEquals(60, loadedSchedule.getIntervalMinutes());
+        assertEquals(2, loadedSchedule.getRunCount());
+        assertNotNull(loadedSchedule.getPolygonRequest());
+        assertEquals(4, loadedSchedule.getPolygonRequest().getVertices().size());
+
+        V15Models.TaskBundleRecord loadedBundle = reopened.findTaskBundle("BND-1").orElseThrow();
+        assertEquals("CLAIMED", loadedBundle.getStatus());
+        assertEquals("W-1", loadedBundle.getClaimedByParticipantId());
+        assertEquals(1, loadedBundle.getOrderedStops().size());
+        assertEquals(420.5, loadedBundle.getEstimatedRouteMeters(), 1e-6);
+        assertEquals(1, reopened.listTaskBundles(null, "CLAIMED").size());
+
+        assertTrue(reopened.deleteTaskGroup("GRP-1"));
+        assertTrue(reopened.deleteTaskSchedule("SCH-1"));
+        assertTrue(reopened.deleteTaskBundle("BND-1"));
+        assertTrue(reopened.listTaskGroups().isEmpty());
+        assertTrue(reopened.listTaskSchedules().isEmpty());
+        assertTrue(reopened.listTaskBundles().isEmpty());
+
+        // Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
+        String pgUrl = "jdbc:h2:mem:v15_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg"), pgUrl, "sa", "");
+        assertTrue(pgDb.isPostgresDialect());
+        pgDb.saveTaskGroup(group);
+        pgDb.saveTaskSchedule(schedule);
+        pgDb.saveTaskBundle(bundle);
+        assertEquals(1, pgDb.listTaskGroups().size());
+        assertEquals(1, pgDb.listTaskSchedules().size());
+        assertEquals(1, pgDb.listTaskBundles().size());
+    }
+
+    @Test
+    void schemaV7WorkspacesApiKeysWorkerTiersAndCampaignWorkspacePersistAcrossH2AndPostgres(@TempDir Path tempDir) {
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+
+        // 1. Workspaces CRUD
+        V16Models.WorkspaceRecord wsDefault = new V16Models.WorkspaceRecord();
+        wsDefault.setWorkspaceId(V16Models.DEFAULT_WORKSPACE_ID);
+        wsDefault.setName("Default Workspace");
+        wsDefault.setSlug("default");
+        wsDefault.setDescription("Built-in default workspace");
+        wsDefault.setDefaultWorkspace(true);
+        wsDefault.setCreatedAt(1000L);
+        wsDefault.setUpdatedAt(1000L);
+        h2Store.saveWorkspace(wsDefault);
+
+        V16Models.WorkspaceRecord wsLab = new V16Models.WorkspaceRecord();
+        wsLab.setWorkspaceId("ws-urban-noise");
+        wsLab.setName("Urban Noise Lab");
+        wsLab.setSlug("urban-noise");
+        wsLab.setDescription("Acoustic monitoring tenant");
+        wsLab.setDefaultWorkspace(false);
+        wsLab.setCreatedAt(2000L);
+        wsLab.setUpdatedAt(2000L);
+        h2Store.saveWorkspace(wsLab);
+
+        // 2. Scoped API keys CRUD + hash lookup + touchLastUsed
+        V16Models.AppApiKeyRecord apiKey = new V16Models.AppApiKeyRecord();
+        apiKey.setKeyId("KEY-001");
+        apiKey.setWorkspaceId("ws-urban-noise");
+        apiKey.setName("Python SDK Runner");
+        apiKey.setKeyPrefix("ck_live_abcd");
+        apiKey.setKeyHash("sha256-test-hash-001");
+        apiKey.setRole("ADMIN");
+        apiKey.setScopes(Arrays.asList("tasks:write", "media:read"));
+        apiKey.setEnabled(true);
+        apiKey.setCreatedAt(3000L);
+        apiKey.setExpiresAt(Long.valueOf(9999999999999L));
+        h2Store.saveApiKey(apiKey);
+        h2Store.touchApiKeyLastUsed("KEY-001", 4500L);
+
+        // 3. Worker profile v7 tier & gold stats + campaign workspace_id
+        WorkerProfileResponse wp = new WorkerProfileResponse();
+        wp.setParticipantId("W-GOLD-1");
+        wp.setDisplayName("Gold Specialist");
+        wp.setWorkerTier("EXPERT");
+        wp.setGoldAttempts(10);
+        wp.setGoldPassed(9);
+        wp.setFirstSeenAt(1000L);
+        wp.setLastSeenAt(5000L);
+        h2Store.saveWorkerProfile(wp);
+
+        CampaignSummary camp = new CampaignSummary();
+        camp.setCampaignId("CMP-WS-1");
+        camp.setName("Urban Noise Wave 1");
+        camp.setWorkspaceId("ws-urban-noise");
+        camp.setCreatedAt(6000L);
+        h2Store.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}", null);
+
+        // 4. Reopen fresh H2 handle and verify full Schema v7 recovery
+        RuntimeStateStore reopened = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        List<V16Models.WorkspaceRecord> workspaces = reopened.listWorkspaces();
+        assertEquals(2, workspaces.size());
+        assertEquals(V16Models.DEFAULT_WORKSPACE_ID, workspaces.get(0).getWorkspaceId());
+        assertTrue(reopened.findWorkspaceBySlug("URBAN-NOISE").isPresent());
+
+        V16Models.AppApiKeyRecord loadedKey = reopened.findApiKeyByHash("sha256-test-hash-001").orElseThrow();
+        assertEquals("KEY-001", loadedKey.getKeyId());
+        assertEquals("ws-urban-noise", loadedKey.getWorkspaceId());
+        assertEquals(Arrays.asList("tasks:write", "media:read"), loadedKey.getScopes());
+        assertEquals(Long.valueOf(4500L), loadedKey.getLastUsedAt());
+        assertEquals(1, reopened.listApiKeys("ws-urban-noise").size());
+        assertEquals(0, reopened.listApiKeys(V16Models.DEFAULT_WORKSPACE_ID).size());
+
+        WorkerProfileResponse loadedWp = reopened.findWorkerProfile("W-GOLD-1").orElseThrow();
+        assertEquals("EXPERT", loadedWp.getWorkerTier());
+        assertEquals(10, loadedWp.getGoldAttempts());
+        assertEquals(9, loadedWp.getGoldPassed());
+        assertEquals(0.9, loadedWp.getGoldAccuracy(), 1e-6);
+
+        CampaignDetail loadedCamp = reopened.findCampaign("CMP-WS-1").orElseThrow();
+        assertEquals("ws-urban-noise", loadedCamp.getWorkspaceId());
+
+        assertTrue(reopened.deleteApiKey("KEY-001"));
+        assertTrue(reopened.listApiKeys().isEmpty());
+        assertTrue(reopened.deleteWorkspace("ws-urban-noise"));
+        assertEquals(1, reopened.listWorkspaces().size());
+
+        // 5. Verify MEMORY mode fallback consistency
+        RuntimeStateStore memStore = new RuntimeStateStore((Path) null, cn.crowdos.starter.CrowdOSProperties.StorageType.MEMORY);
+        memStore.saveWorkspace(wsLab);
+        assertTrue(memStore.findWorkspaceBySlug("urban-noise").isPresent());
+        memStore.saveApiKey(apiKey);
+        memStore.touchApiKeyLastUsed("KEY-001", 7777L);
+        assertEquals(Long.valueOf(7777L), memStore.findApiKeyByHash("sha256-test-hash-001").orElseThrow().getLastUsedAt());
+        assertTrue(memStore.deleteApiKey("KEY-001"));
+        assertTrue(memStore.deleteWorkspace("ws-urban-noise"));
+
+        // 6. Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
+        String pgUrl = "jdbc:h2:mem:v16_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg16"), pgUrl, "sa", "");
+        assertTrue(pgDb.isPostgresDialect());
+        pgDb.saveWorkspace(wsDefault);
+        pgDb.saveWorkspace(wsLab);
+        pgDb.saveApiKey(apiKey);
+        pgDb.saveWorkerProfile(wp);
+        pgDb.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}");
+        assertEquals(2, pgDb.listWorkspaces().size());
+        assertTrue(pgDb.findApiKeyByHash("sha256-test-hash-001").isPresent());
+        assertEquals("EXPERT", pgDb.findWorkerProfile("W-GOLD-1").orElseThrow().getWorkerTier());
+        assertEquals("ws-urban-noise", pgDb.findCampaign("CMP-WS-1").orElseThrow().getWorkspaceId());
+    }
+
+    @Test
+    void schemaV4LegacyDatabaseUpgradesDurablyToSchemaV7InSingleOpen(@TempDir Path tempDir) throws Exception {
+        Class.forName("org.h2.Driver");
+        String normalizedBase = tempDir.toAbsolutePath().normalize()
+                .resolve(H2RuntimeDatabase.DATABASE_BASE_NAME)
+                .toString()
+                .replace('\\', '/');
+        String legacyUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE";
+
+        // Build an exact pre-v1.4 (Schema v4, 9 tables) database without WRITE_DELAY=0
+        try (Connection conn = DriverManager.getConnection(legacyUrl, "sa", "");
+             Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE crowdos_runtime_snapshot ("
+                    + "snapshot_key VARCHAR(64) PRIMARY KEY, schema_version INT NOT NULL, "
+                    + "saved_at BIGINT NOT NULL, state_json CLOB NOT NULL)");
+            st.execute("CREATE TABLE crowdos_media ("
+                    + "media_id VARCHAR(64) PRIMARY KEY, campaign_id VARCHAR(64), task_id VARCHAR(64), "
+                    + "participant_id VARCHAR(64), file_name VARCHAR(255), content_type VARCHAR(64) NOT NULL, "
+                    + "size_bytes INT NOT NULL, img_width INT, img_height INT, caption VARCHAR(512), "
+                    + "created_at BIGINT NOT NULL, file_path VARCHAR(512), payload_bytes BLOB, "
+                    + "sha256 VARCHAR(64), exif_taken_at BIGINT, exif_lat DOUBLE PRECISION, "
+                    + "exif_lng DOUBLE PRECISION, exif_device VARCHAR(128), exif_source VARCHAR(32))");
+            st.execute("CREATE TABLE crowdos_trajectories ("
+                    + "seq_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, "
+                    + "participant_id VARCHAR(64) NOT NULL, coord_x DOUBLE PRECISION NOT NULL, "
+                    + "coord_y DOUBLE PRECISION NOT NULL, gps_lat DOUBLE PRECISION, gps_lng DOUBLE PRECISION, "
+                    + "accuracy DOUBLE PRECISION, speed DOUBLE PRECISION, point_source VARCHAR(32) NOT NULL, "
+                    + "recorded_at BIGINT NOT NULL)");
+            st.execute("CREATE TABLE crowdos_campaigns ("
+                    + "campaign_id VARCHAR(64) PRIMARY KEY, name VARCHAR(255) NOT NULL, "
+                    + "description VARCHAR(1024), status VARCHAR(32) NOT NULL, created_at BIGINT NOT NULL, "
+                    + "archived_at BIGINT, task_count INT NOT NULL, completed_task_count INT NOT NULL, "
+                    + "submission_count INT NOT NULL, total_reward_paid DOUBLE PRECISION NOT NULL, "
+                    + "snapshot_json CLOB)");
+            st.execute("CREATE TABLE crowdos_worker_profiles ("
+                    + "participant_id VARCHAR(64) PRIMARY KEY, display_name VARCHAR(255) NOT NULL, "
+                    + "node_type VARCHAR(32) NOT NULL, skills_json CLOB, "
+                    + "cumulative_credibility DOUBLE PRECISION NOT NULL, "
+                    + "cumulative_reliability DOUBLE PRECISION NOT NULL, "
+                    + "cumulative_reward DOUBLE PRECISION NOT NULL, total_completed_tasks INT NOT NULL, "
+                    + "total_approved_submissions INT NOT NULL, total_rejected_submissions INT NOT NULL, "
+                    + "first_seen_at BIGINT NOT NULL, last_seen_at BIGINT NOT NULL)");
+            st.execute("CREATE TABLE crowdos_submission_reviews ("
+                    + "review_id VARCHAR(64) PRIMARY KEY, campaign_id VARCHAR(64), task_id VARCHAR(64) NOT NULL, "
+                    + "submission_id VARCHAR(64) NOT NULL, participant_id VARCHAR(64) NOT NULL, "
+                    + "decision VARCHAR(32) NOT NULL, reason VARCHAR(1024), "
+                    + "credibility_delta DOUBLE PRECISION NOT NULL, distance_to_task DOUBLE PRECISION, "
+                    + "distance_warning BOOLEAN NOT NULL, reviewer VARCHAR(128), reviewed_at BIGINT NOT NULL)");
+            st.execute("CREATE TABLE crowdos_experiment_runs ("
+                    + "run_id VARCHAR(64) PRIMARY KEY, campaign_id VARCHAR(64), kind VARCHAR(64) NOT NULL, "
+                    + "title VARCHAR(255) NOT NULL, summary_json CLOB, created_at BIGINT NOT NULL)");
+            st.execute("CREATE TABLE crowdos_form_templates ("
+                    + "template_id VARCHAR(64) PRIMARY KEY, name VARCHAR(255) NOT NULL, "
+                    + "category VARCHAR(64) NOT NULL, description VARCHAR(1024), builtin BOOLEAN NOT NULL, "
+                    + "default_geofence_meters DOUBLE PRECISION NOT NULL, "
+                    + "default_verification_mode VARCHAR(32) NOT NULL, fields_json CLOB NOT NULL, "
+                    + "created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)");
+            st.execute("CREATE TABLE crowdos_users ("
+                    + "user_id VARCHAR(64) PRIMARY KEY, username VARCHAR(128) NOT NULL UNIQUE, "
+                    + "display_name VARCHAR(255) NOT NULL, role VARCHAR(32) NOT NULL, "
+                    + "password_hash VARCHAR(256) NOT NULL, password_salt VARCHAR(128) NOT NULL, "
+                    + "bound_participant_id VARCHAR(64), enabled BOOLEAN NOT NULL, "
+                    + "created_at BIGINT NOT NULL, last_login_at BIGINT)");
+            st.execute("INSERT INTO crowdos_campaigns VALUES ("
+                    + "'CMP-V4-LEGACY', 'Legacy v1.3 Campaign', 'Pre-v1.6 archive', 'ACTIVE', "
+                    + "1000, NULL, 2, 1, 3, 50.0, '{\"health\":{\"status\":\"UP\"}}')");
+            st.execute("INSERT INTO crowdos_worker_profiles VALUES ("
+                    + "'W-V4-LEGACY', 'Legacy Worker', 'HUMAN', '[\"photo\"]', 70.0, 0.85, 50.0, "
+                    + "1, 2, 0, 1000, 2000)");
+        }
+
+        // Single-shot upgrade from Schema v4 -> Schema v7 must flush all 17 tables durably
+        H2RuntimeDatabase upgraded = new H2RuntimeDatabase(tempDir);
+        assertFalse(upgraded.findWorkspace(V16Models.DEFAULT_WORKSPACE_ID).isPresent());
+
+        V16Models.WorkspaceRecord ws = new V16Models.WorkspaceRecord();
+        ws.setWorkspaceId(V16Models.DEFAULT_WORKSPACE_ID);
+        ws.setName("Default Workspace");
+        ws.setSlug("default");
+        ws.setDefaultWorkspace(true);
+        ws.setCreatedAt(3000L);
+        ws.setUpdatedAt(3000L);
+        upgraded.saveWorkspace(ws);
+
+        // Verify all 17 tables and preserved legacy rows survive immediate fresh reopen
+        try (Connection conn = DriverManager.getConnection(upgraded.getJdbcUrl(), "sa", "");
+             ResultSet rs = conn.createStatement().executeQuery(
+                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'")) {
+            assertTrue(rs.next());
+            assertEquals(17, rs.getInt(1), "All 17 Schema v7 tables must persist after v4->v7 upgrade");
+        }
+        H2RuntimeDatabase reopened = new H2RuntimeDatabase(tempDir);
+        assertTrue(reopened.findWorkspace(V16Models.DEFAULT_WORKSPACE_ID).isPresent());
+        assertTrue(reopened.findCampaign("CMP-V4-LEGACY").isPresent());
+        assertTrue(reopened.findWorkerProfile("W-V4-LEGACY").isPresent());
     }
 }

@@ -4,14 +4,14 @@ setlocal enabledelayedexpansion
 set "SCRIPT_DIR=%~dp0"
 if defined CROWDOS_CLI_JAR (
     set "JAR_PATH=%CROWDOS_CLI_JAR%"
-) else if exist "%SCRIPT_DIR%..\target\crowdos-cli-1.4.0.jar" (
-    set "JAR_PATH=%SCRIPT_DIR%..\target\crowdos-cli-1.4.0.jar"
-) else if exist "%SCRIPT_DIR%..\crowdos-cli-1.4.0.jar" (
-    set "JAR_PATH=%SCRIPT_DIR%..\crowdos-cli-1.4.0.jar"
-) else if exist "%SCRIPT_DIR%crowdos-cli-1.4.0.jar" (
-    set "JAR_PATH=%SCRIPT_DIR%crowdos-cli-1.4.0.jar"
+) else if exist "%SCRIPT_DIR%..\target\crowdos-cli-1.6.1.jar" (
+    set "JAR_PATH=%SCRIPT_DIR%..\target\crowdos-cli-1.6.1.jar"
+) else if exist "%SCRIPT_DIR%..\crowdos-cli-1.6.1.jar" (
+    set "JAR_PATH=%SCRIPT_DIR%..\crowdos-cli-1.6.1.jar"
+) else if exist "%SCRIPT_DIR%crowdos-cli-1.6.1.jar" (
+    set "JAR_PATH=%SCRIPT_DIR%crowdos-cli-1.6.1.jar"
 ) else (
-    echo [ERROR] Could not locate crowdos-cli-1.4.0.jar. >&2
+    echo [ERROR] Could not locate crowdos-cli-1.6.1.jar. >&2
     echo         Build it first with: mvn -B package -pl crowdos-cli -am >&2
     exit /b 1
 )

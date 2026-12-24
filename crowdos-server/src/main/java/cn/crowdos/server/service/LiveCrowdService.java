@@ -86,11 +86,25 @@ public interface LiveCrowdService {
     SystemSnapshotResponse getSnapshot();
 
     /**
+     * Returns a workspace-scoped system snapshot ({@code "all"} or {@code "*"} returns across all workspaces).
+     */
+    default SystemSnapshotResponse getSnapshot(String workspaceId) {
+        return getSnapshot();
+    }
+
+    /**
      * Lists all live tasks managed by the server.
      *
      * @return ordered list of task views
      */
     List<LiveTaskView> listTasks();
+
+    /**
+     * Lists live tasks filtered by workspace ({@code "all"} or {@code "*"} returns across all workspaces).
+     */
+    default List<LiveTaskView> listTasks(String workspaceId) {
+        return listTasks();
+    }
 
     /**
      * Retrieves a single task by identifier.
@@ -337,6 +351,13 @@ public interface LiveCrowdService {
     List<LiveTaskView> listOpenTasks(String participantId);
 
     /**
+     * Lists active open tasks scoped to a workspace ({@code "all"} or {@code "*"} for all workspaces).
+     */
+    default List<LiveTaskView> listOpenTasks(String participantId, String workspaceId) {
+        return listOpenTasks(participantId);
+    }
+
+    /**
      * Allows a worker to self-claim an open task from the public task hall.
      *
      * @param taskId  task identifier
@@ -389,6 +410,13 @@ public interface LiveCrowdService {
      * @return list of campaign summaries
      */
     List<CampaignSummary> listCampaigns();
+
+    /**
+     * Lists campaigns filtered by workspace ({@code "all"} or {@code "*"} returns across all workspaces).
+     */
+    default List<CampaignSummary> listCampaigns(String workspaceId) {
+        return listCampaigns();
+    }
 
     /**
      * Retrieves full details (snapshot, media, reviews, experiment runs) for a single campaign.

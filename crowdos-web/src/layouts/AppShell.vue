@@ -6,22 +6,49 @@ import {
   NLayout,
   NLayoutContent,
   NLayoutHeader,
+  NSelect,
   NSpace,
   NTag,
-  NTooltip
+  NTooltip,
+  useMessage,
+  type SelectOption
 } from 'naive-ui'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import UserManagementModal from '@/components/auth/UserManagementModal.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
+import WorkspaceAndApiKeysModal from '@/components/ops/WorkspaceAndApiKeysModal.vue'
 import { OPEN_INVITE_MODAL_KEY } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
+const message = useMessage()
 
 const inviteModalOpen = ref(false)
 const userMgmtOpen = ref(false)
+const workspaceModalOpen = ref(false)
+
+const workspaceOptions = computed<SelectOption[]>(() => {
+  if (store.workspaces.length === 0) {
+    return [{ label: '🗂️ 默认空间', value: 'ws-default' }]
+  }
+  return store.workspaces.map((ws) => ({
+    label: `🗂️ ${ws.name}`,
+    value: ws.workspaceId
+  }))
+})
+
+async function handleWorkspaceChange(workspaceId: string): Promise<void> {
+  if (!workspaceId || workspaceId === store.activeWorkspaceId) return
+  try {
+    await store.switchWorkspace(workspaceId)
+    const matched = store.workspaces.find((w) => w.workspaceId === workspaceId)
+    message.success(`已切换工作空间：${matched?.name ?? workspaceId}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换工作空间失败')
+  }
+}
 
 function openInviteModal(): void {
   inviteModalOpen.value = true
@@ -95,11 +122,11 @@ onBeforeUnmount(() => {
   <NLayout class="min-h-screen bg-transparent">
     <NLayoutHeader
       bordered
-      class="sticky top-0 z-30 px-3 sm:px-5 py-2.5 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800"
+      class="sticky top-0 z-30 px-3 sm:px-4 py-2 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800"
     >
-      <div class="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
+      <div class="max-w-[1680px] mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
         <!-- Brand & Version -->
-        <div class="flex items-center gap-2.5 cursor-pointer select-none" @click="go('/')">
+        <div class="flex items-center gap-2 cursor-pointer select-none shrink-0" @click="go('/')">
           <svg
             viewBox="0 0 36 36"
             class="w-8 h-8 shrink-0"
@@ -154,7 +181,7 @@ onBeforeUnmount(() => {
                     round
                     type="default"
                     :bordered="false"
-                    class="hidden md:inline-flex max-w-[170px] truncate cursor-default"
+                    class="hidden 2xl:inline-flex max-w-[150px] truncate cursor-default"
                   >
                     📦 {{ store.activeCampaign.name }}
                   </NTag>
@@ -162,16 +189,16 @@ onBeforeUnmount(() => {
                 当前活跃场次：{{ store.activeCampaign.name }}（{{ store.activeCampaign.campaignId }}）
               </NTooltip>
             </div>
-            <p class="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 m-0">
+            <p class="hidden 2xl:block text-[11px] text-slate-500 dark:text-slate-400 m-0">
               开源物理世界众包采集与核查平台 · NWPU CrowdOS
             </p>
           </div>
         </div>
 
         <!-- Isolated Primary Workspaces + Quick Mobile Entry & QR Invite -->
-        <nav class="flex items-center gap-2 flex-wrap" aria-label="CrowdOS 工作区切换">
+        <nav class="flex items-center gap-1.5 flex-wrap lg:flex-nowrap shrink-0" aria-label="CrowdOS 工作区切换">
           <!-- Distinct Segmented Switcher for First-Class Workspaces -->
-          <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
+          <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-0.5 shrink-0">
             <NButton
               v-for="item in visibleWorkspaces"
               :key="item.key"
@@ -181,8 +208,8 @@ onBeforeUnmount(() => {
               class="rounded-lg"
               @click="go(item.path)"
             >
-              <span class="hidden sm:inline font-medium">{{ item.label }}</span>
-              <span class="sm:hidden font-medium">{{ item.shortLabel }}</span>
+              <span class="hidden xl:inline font-medium">{{ item.label }}</span>
+              <span class="xl:hidden font-medium">{{ item.shortLabel }}</span>
             </NButton>
           </div>
 
@@ -192,6 +219,7 @@ onBeforeUnmount(() => {
             size="small"
             :type="isWorkerRoute ? 'primary' : 'default'"
             :secondary="!isWorkerRoute"
+            class="shrink-0"
             @click="go('/worker')"
           >
             <span class="hidden sm:inline">📱 手机工人端</span>
@@ -202,21 +230,42 @@ onBeforeUnmount(() => {
             size="small"
             type="info"
             secondary
+            class="shrink-0"
             @click="openInviteModal"
           >
-            <span class="hidden sm:inline">📷 扫码邀请真人</span>
+            <span class="hidden 2xl:inline">📷 扫码邀请真人</span>
+            <span class="hidden sm:inline 2xl:hidden">📷 扫码邀人</span>
             <span class="sm:hidden">📷 扫码</span>
           </NButton>
         </nav>
 
-        <!-- Live Status Pills & Theme Toggle -->
-        <NSpace align="center" :size="6" :wrap="true">
+        <!-- Multi-Workspace Switcher, API Keys, Live Status Pills & Theme Toggle -->
+        <NSpace align="center" :size="6" :wrap="false" class="shrink-0">
+          <NSelect
+            :value="store.activeWorkspaceId"
+            :options="workspaceOptions"
+            :consistent-menu-width="false"
+            size="small"
+            class="w-[124px] 2xl:w-[144px] shrink-0"
+            aria-label="切换工作空间"
+            @update:value="handleWorkspaceChange"
+          />
+
+          <NButton
+            size="small"
+            secondary
+            class="shrink-0"
+            @click="workspaceModalOpen = true"
+          >
+            🔑 工作空间 / API Keys
+          </NButton>
+
           <NTag
             size="small"
             round
             type="default"
             :bordered="false"
-            class="hidden lg:inline-flex crowdos-mono"
+            class="hidden 2xl:inline-flex crowdos-mono"
           >
             任务 {{ store.activeTaskCount }}/{{ store.tasks.length }} · 真人 {{ store.humanWorkerCount }}
           </NTag>
@@ -228,16 +277,18 @@ onBeforeUnmount(() => {
                 round
                 :type="sseStatusMeta.type"
                 :bordered="false"
-                class="cursor-default"
+                class="cursor-default shrink-0"
               >
                 <span class="inline-flex items-center gap-1.5">
                   <span class="w-2 h-2 rounded-full inline-block" :class="sseStatusMeta.dotClass" />
-                  <span>{{ sseStatusMeta.text }}</span>
+                  <span class="hidden 2xl:inline">{{ sseStatusMeta.text }}</span>
+                  <span class="2xl:hidden">SSE</span>
                 </span>
               </NTag>
             </template>
             <div class="text-xs space-y-0.5">
               <div>服务状态：{{ store.health?.status ?? '检测中' }}</div>
+              <div>当前工作空间：{{ store.activeWorkspaceId }}</div>
               <div>持久化存储：{{ store.health?.storageType ?? 'H2' }}</div>
               <div>在线真人 / 总任务：{{ store.humanWorkerCount }} 人 / {{ store.tasks.length }} 项</div>
               <div>活跃场次：{{ store.activeCampaign?.name ?? '默认场次' }}</div>
@@ -310,5 +361,8 @@ onBeforeUnmount(() => {
 
     <!-- Admin User Management Modal -->
     <UserManagementModal v-model:show="userMgmtOpen" />
+
+    <!-- v1.6.0 Multi-Workspace & Scoped API Key Manager Modal -->
+    <WorkspaceAndApiKeysModal v-model:show="workspaceModalOpen" />
   </NLayout>
 </template>
