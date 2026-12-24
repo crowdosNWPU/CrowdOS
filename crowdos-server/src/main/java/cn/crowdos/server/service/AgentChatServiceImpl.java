@@ -138,33 +138,33 @@ public class AgentChatServiceImpl implements AgentChatService {
     private static final Pattern QUOTED_TITLE_PATTERN = Pattern.compile("[\"'「《]([^\"'」》]{2,60})[\"'」》]");
     private static final Pattern CN_TASK_TITLE_PATTERN = Pattern.compile("(?:创建|新建|发布|添加)(?:一个|一项)?([^，。,.;；\\s]{2,24}任务)");
     private static final Pattern CN_PLAIN_TASK_TITLE_PATTERN = Pattern.compile(
-            "(?:帮我|给我|请帮我|麻烦|我想|需要|自动)?(?:下发|发|发布|布置|发起|安排|创建|新建)(?:一个|一项|个)?([^，。,.;；!?！？]{2,42}?)(?:的任务|任务)"
+            "(?:下发|发|发布|布置|发起|安排|创建|新建)(?:一个|一项|个)?([^，。,.;；!?！？]{2,36})(?:的任务|任务)"
     );
     private static final Pattern LAT_LNG_LABELED_PATTERN = Pattern.compile(
-            "(?:lat|latitude)\\s*[=:：]?\\s*(-?[0-9]+\\.[0-9]+)[,\\s]+(?:lng|lon|longitude)\\s*[=:：]?\\s*(-?[0-9]+\\.[0-9]+)",
+            "(?:lat|latitude)[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})[,\\s]{1,4}(?:lng|lon|longitude)[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern CN_LAT_LNG_PATTERN = Pattern.compile(
-            "纬度\\s*[=:：]?\\s*(-?[0-9]+\\.[0-9]+)[,，\\s]*经度\\s*[=:：]?\\s*(-?[0-9]+\\.[0-9]+)"
+            "纬度[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})[,，\\s]{0,4}经度[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})"
     );
     private static final Pattern REWARD_LABELED_PATTERN = Pattern.compile(
-            "(?:奖励|赏金|报酬|悬赏|补贴|reward|bounty|prize)\\s*[=:：]?\\s*(?:¥|￥|\\$)?\\s*([0-9]+(?:\\.[0-9]+)?)",
+            "(?:奖励|赏金|报酬|悬赏|补贴|reward|bounty|prize)[=:\\s：¥￥\\$]{0,4}([0-9]{1,7}(?:\\.[0-9]{1,2})?)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern REWARD_CNY_PATTERN = Pattern.compile(
-            "([0-9]+(?:\\.[0-9]+)?)\\s*(?:元|块钱|块|rmb|cny)",
+            "(?<![0-9.])([0-9]{1,7}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:元|块钱|块|rmb|cny)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern GEOFENCE_METERS_PATTERN = Pattern.compile(
-            "(?:围栏|半径|范围|方圆|距离|geofence|radius)?\\s*[=:：]?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:米|meters?|m\\b)",
+            "(?<![0-9.])([0-9]{1,5}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:米|meters?|m\\b)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern GEOFENCE_KM_PATTERN = Pattern.compile(
-            "(?:围栏|半径|范围|方圆|geofence|radius)?\\s*[=:：]?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:公里|千米|km\\b)",
+            "(?<![0-9.])([0-9]{1,3}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:公里|千米|km\\b)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern MIN_SUBMISSIONS_PATTERN = Pattern.compile(
-            "(?:需要|招|找|收集|至少|minSubmissions\\s*[=:]?\\s*)(\\d+)\\s*(?:人|位|名|份|张|个工人|workers?|submissions?)?",
+            "(?:需要|招|找|收集|至少|minSubmissions)[=:\\s：]{0,4}([0-9]{1,2})(?:人|位|名|份|张|个工人|workers?|submissions?)?",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -2917,7 +2917,8 @@ public class AgentChatServiceImpl implements AgentChatService {
 
     private static double[] extractLatLng(String prompt) {
         if (prompt == null) return null;
-        Matcher m1 = LAT_LNG_LABELED_PATTERN.matcher(prompt);
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m1 = LAT_LNG_LABELED_PATTERN.matcher(bounded);
         if (m1.find()) {
             double lat = parseDoubleSafe(m1.group(1), Double.NaN);
             double lng = parseDoubleSafe(m1.group(2), Double.NaN);
@@ -2925,7 +2926,7 @@ public class AgentChatServiceImpl implements AgentChatService {
                 return new double[]{lat, lng};
             }
         }
-        Matcher m2 = CN_LAT_LNG_PATTERN.matcher(prompt);
+        Matcher m2 = CN_LAT_LNG_PATTERN.matcher(bounded);
         if (m2.find()) {
             double lat = parseDoubleSafe(m2.group(1), Double.NaN);
             double lng = parseDoubleSafe(m2.group(2), Double.NaN);
@@ -2938,37 +2939,43 @@ public class AgentChatServiceImpl implements AgentChatService {
 
     private static Double extractReward(String prompt) {
         if (prompt == null) return null;
-        Matcher m1 = REWARD_LABELED_PATTERN.matcher(prompt);
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m1 = REWARD_LABELED_PATTERN.matcher(bounded);
         if (m1.find()) {
             double v = parseDoubleSafe(m1.group(1), -1.0);
-            if (v >= 0.0) return Double.valueOf(v);
+            if (v >= 0.0 && v <= 1_000_000.0) return Double.valueOf(v);
         }
-        Matcher m2 = REWARD_CNY_PATTERN.matcher(prompt);
+        Matcher m2 = REWARD_CNY_PATTERN.matcher(bounded);
         if (m2.find()) {
             double v = parseDoubleSafe(m2.group(1), -1.0);
-            if (v >= 0.0) return Double.valueOf(v);
+            if (v >= 0.0 && v <= 1_000_000.0) return Double.valueOf(v);
         }
         return null;
     }
 
     private static Double extractGeofenceMeters(String prompt) {
         if (prompt == null) return null;
-        Matcher km = GEOFENCE_KM_PATTERN.matcher(prompt);
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher km = GEOFENCE_KM_PATTERN.matcher(bounded);
         if (km.find()) {
             double v = parseDoubleSafe(km.group(1), -1.0);
-            if (v > 0.0) return Double.valueOf(v * 1000.0);
+            if (v > 0.0 && v <= 50.0) {
+                double clampedKm = Math.max(0.005, Math.min(50.0, v));
+                return Double.valueOf(clampedKm * 1000.0);
+            }
         }
-        Matcher m = GEOFENCE_METERS_PATTERN.matcher(prompt);
+        Matcher m = GEOFENCE_METERS_PATTERN.matcher(bounded);
         if (m.find()) {
             double v = parseDoubleSafe(m.group(1), -1.0);
-            if (v >= 5.0) return Double.valueOf(v);
+            if (v >= 5.0 && v <= 50_000.0) return Double.valueOf(v);
         }
         return null;
     }
 
     private static Integer extractMinSubmissions(String prompt) {
         if (prompt == null) return null;
-        Matcher m = MIN_SUBMISSIONS_PATTERN.matcher(prompt);
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m = MIN_SUBMISSIONS_PATTERN.matcher(bounded);
         if (m.find()) {
             int v = parseIntSafe(m.group(1), -1);
             if (v >= 1 && v <= 50) return Integer.valueOf(v);
