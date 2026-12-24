@@ -112,9 +112,9 @@ async function run() {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/system/health') {
-        sendJson(200, { status: 'UP', version: '1.6.0', totalTasks: 1 })
+        sendJson(200, { status: 'UP', version: '1.6.1', totalTasks: 1 })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/snapshot') {
-        sendJson(200, { health: { status: 'UP', version: '1.6.0' }, tasks: [], participants: [] })
+        sendJson(200, { health: { status: 'UP', version: '1.6.1' }, tasks: [], participants: [] })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/media-storage') {
         sendJson(200, { storageType: 'S3', endpoint: 'http://minio:9000', bucket: 'crowdos-media', healthy: true })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/workspaces') {
@@ -158,7 +158,7 @@ async function run() {
 
     // 1. Health, snapshot & storage status + auth/workspace headers
     const health = await client.health()
-    assert.equal(health.version, '1.6.0')
+    assert.equal(health.version, '1.6.1')
     assert.equal(recorded.at(-1).apiKey, 'crdos_live_ts_key')
     assert.equal(recorded.at(-1).workspace, 'ws-field')
 

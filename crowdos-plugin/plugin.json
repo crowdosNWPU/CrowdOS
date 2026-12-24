@@ -1,8 +1,8 @@
 {
   "name": "crowdos",
   "displayName": "CrowdOS",
-  "version": "1.6.0",
-  "description": "Crowdsourcing and Mobile Crowd Sensing toolkit for NWPU CrowdOS v1.6.0 (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3/TypeScript): 13 algorithms (6 verified top-venue papers + HMT/Stackelberg extensions), real-world dataset sweeps, LaTeX/BibTeX/SVG publication export, TRO truth discovery, live crowdos-server MCP bridge, grounded AI experiment analysis, and Java 17 SPI plugin scaffolding.",
+  "version": "1.6.1",
+  "description": "Crowdsourcing and Mobile Crowd Sensing toolkit for NWPU CrowdOS v1.6.1 (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3/TypeScript): 13 algorithms (6 verified top-venue papers + HMT/Stackelberg extensions), real-world dataset sweeps, LaTeX/BibTeX/SVG publication export, TRO truth discovery, live crowdos-server MCP bridge, grounded AI experiment analysis, and Java 17 SPI plugin scaffolding.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "NWPU CrowdOS Group",
