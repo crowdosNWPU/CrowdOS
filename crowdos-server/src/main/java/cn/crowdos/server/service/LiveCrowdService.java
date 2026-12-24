@@ -19,6 +19,7 @@ import cn.crowdos.dataservice.sensor.SensorSummary;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
+import cn.crowdos.server.model.BatchReviewModels;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -54,6 +55,7 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -429,4 +431,19 @@ public interface LiveCrowdService {
      * @return persisted experiment run record
      */
     ExperimentRunRecord recordExperimentRun(String kind, String title, Object summary);
+
+    /**
+     * Triggers on-demand VLM multimodal visual pre-review (or built-in forensics heuristics)
+     * for a specific task submission and persists the result.
+     */
+    default VlmReviewModels.AiReviewResult runAiPreReview(String taskId, String submissionId) {
+        throw new UnsupportedOperationException("AI pre-review is not supported by this implementation");
+    }
+
+    /**
+     * Reviews multiple submissions in a single batch request ({@code APPROVE} or {@code REJECT}).
+     */
+    default BatchReviewModels.BatchReviewResponse batchReviewSubmissions(BatchReviewModels.BatchReviewRequest request) {
+        throw new UnsupportedOperationException("Batch review is not supported by this implementation");
+    }
 }

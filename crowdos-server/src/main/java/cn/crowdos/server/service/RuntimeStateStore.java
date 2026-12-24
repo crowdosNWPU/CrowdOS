@@ -15,6 +15,7 @@
 package cn.crowdos.server.service;
 
 import cn.crowdos.kernel.resource.TaskSubmission;
+import cn.crowdos.server.config.CrowdOSDatabaseProperties;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
@@ -27,6 +28,8 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
+import cn.crowdos.server.model.VlmReviewModels;
+import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import cn.crowdos.starter.CrowdOSProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -36,6 +39,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -81,9 +85,25 @@ public class RuntimeStateStore {
     private final Map<String, ExperimentRunRecord> memoryExperimentRuns = new LinkedHashMap<>();
     private final Map<String, FormTemplate> memoryFormTemplates = new LinkedHashMap<>();
     private final Map<String, UserAccountRecord> memoryUsers = new LinkedHashMap<>();
+    private final Map<String, WebhookModels.WebhookRecord> memoryWebhooks = new LinkedHashMap<>();
+    private final List<WebhookModels.WebhookDeliveryRecord> memoryWebhookDeliveries = new ArrayList<>();
+    private VlmReviewModels.VlmConfigView memoryVlmConfig;
 
     @Autowired
+    public RuntimeStateStore(
+            CrowdOSProperties properties,
+            ObjectProvider<CrowdOSDatabaseProperties> databasePropertiesProvider) {
+        this(
+                properties,
+                databasePropertiesProvider == null ? null : databasePropertiesProvider.getIfAvailable()
+        );
+    }
+
     public RuntimeStateStore(CrowdOSProperties properties) {
+        this(properties, (CrowdOSDatabaseProperties) null);
+    }
+
+    public RuntimeStateStore(CrowdOSProperties properties, CrowdOSDatabaseProperties dbProperties) {
         this.objectMapper = createObjectMapper();
         if (properties == null) {
             this.storageType = CrowdOSProperties.StorageType.JSON;
@@ -92,6 +112,23 @@ public class RuntimeStateStore {
             this.stateFile = this.storageDir.resolve(STATE_FILE_NAME);
             this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME);
             this.h2Database = null;
+        } else if (properties.isPostgresStorage()) {
+            if (dbProperties == null || !dbProperties.hasUrl()) {
+                throw new IllegalArgumentException(
+                        "crowdos.db.url must be configured when crowdos.storage-type=POSTGRES"
+                );
+            }
+            this.storageType = CrowdOSProperties.StorageType.POSTGRES;
+            this.enabled = true;
+            this.storageDir = properties.resolveStoragePath().toAbsolutePath().normalize();
+            this.h2Database = H2RuntimeDatabase.forPostgres(
+                    this.storageDir,
+                    dbProperties.getUrl(),
+                    dbProperties.getUsername(),
+                    dbProperties.getPassword()
+            );
+            this.stateFile = this.h2Database.getDatabaseFile();
+            this.mediaDir = this.h2Database.getMediaDir();
         } else if (properties.isH2Storage()) {
             this.storageType = CrowdOSProperties.StorageType.H2;
             this.enabled = true;
@@ -170,6 +207,20 @@ public class RuntimeStateStore {
         return storageType == CrowdOSProperties.StorageType.H2 && h2Database != null;
     }
 
+    public boolean isPostgresMode() {
+        return storageType == CrowdOSProperties.StorageType.POSTGRES && h2Database != null;
+    }
+
+    public boolean isDatabaseMode() {
+        return (storageType == CrowdOSProperties.StorageType.H2
+                || storageType == CrowdOSProperties.StorageType.POSTGRES)
+                && h2Database != null;
+    }
+
+    public String getDatabaseDialect() {
+        return h2Database == null ? storageType.name() : h2Database.getDialectName();
+    }
+
     public boolean isJsonMode() {
         return storageType == CrowdOSProperties.StorageType.JSON && stateFile != null;
     }
@@ -208,7 +259,7 @@ public class RuntimeStateStore {
         if (!enabled) {
             return Optional.empty();
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return loadFromH2();
         }
         if (stateFile == null || !Files.exists(stateFile)) {
@@ -241,7 +292,7 @@ public class RuntimeStateStore {
         long now = System.currentTimeMillis();
         state.setSavedAtEpochMs(now);
 
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             try {
                 String json = objectMapper.writeValueAsString(state);
                 h2Database.saveSnapshotJson(json, now);
@@ -292,7 +343,7 @@ public class RuntimeStateStore {
         if (!enabled) {
             return;
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.clearAll();
         } else {
             clearJsonMediaDirectory();
@@ -312,7 +363,7 @@ public class RuntimeStateStore {
         if (meta == null || meta.getId() == null || meta.getId().trim().isEmpty() || bytes == null) {
             throw new IllegalArgumentException("Media metadata and bytes must not be null");
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveMedia(meta, bytes);
             return;
         }
@@ -372,7 +423,7 @@ public class RuntimeStateStore {
             return Optional.empty();
         }
         String trimmed = mediaId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             Optional<StoredMediaPayload> loaded = h2Database.loadMedia(trimmed);
             return loaded.isPresent() ? Optional.of(loaded.get().getBytes()) : Optional.empty();
         }
@@ -406,7 +457,7 @@ public class RuntimeStateStore {
             return Optional.empty();
         }
         String trimmed = mediaId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.loadMedia(trimmed);
         }
         StoredMediaPayload mem = memoryMediaStore.get(trimmed);
@@ -425,7 +476,7 @@ public class RuntimeStateStore {
             return;
         }
         String trimmed = mediaId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.updateMediaAttachment(trimmed, taskId, participantId);
             return;
         }
@@ -448,7 +499,7 @@ public class RuntimeStateStore {
      * @param point trajectory point to persist
      */
     public synchronized void appendTrajectoryToDb(TrajectoryPoint point) {
-        if (isH2Mode() && point != null) {
+        if (isDatabaseMode() && point != null) {
             h2Database.appendTrajectoryPoint(point);
         }
     }
@@ -458,7 +509,7 @@ public class RuntimeStateStore {
      */
     public synchronized void clearFieldStorage() {
         memoryMediaStore.clear();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.clearFieldTables();
         } else if (isJsonMode()) {
             clearJsonMediaDirectory();
@@ -485,7 +536,7 @@ public class RuntimeStateStore {
         if (summary == null || summary.getCampaignId() == null || summary.getCampaignId().trim().isEmpty()) {
             throw new IllegalArgumentException("CampaignSummary with non-blank campaignId is required");
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveCampaign(summary, snapshotJson);
             return;
         }
@@ -496,7 +547,7 @@ public class RuntimeStateStore {
     }
 
     public synchronized List<CampaignSummary> listCampaigns() {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listCampaigns();
         }
         List<CampaignSummary> list = new ArrayList<>(memoryCampaigns.size());
@@ -517,7 +568,7 @@ public class RuntimeStateStore {
             return Optional.empty();
         }
         String trimmed = campaignId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             Optional<CampaignDetail> opt = h2Database.findCampaign(trimmed);
             if (!opt.isPresent()) {
                 return Optional.empty();
@@ -560,7 +611,7 @@ public class RuntimeStateStore {
         if (profile == null || profile.getParticipantId() == null || profile.getParticipantId().trim().isEmpty()) {
             throw new IllegalArgumentException("WorkerProfileResponse with non-blank participantId is required");
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveWorkerProfile(profile);
             return;
         }
@@ -571,7 +622,7 @@ public class RuntimeStateStore {
         if (participantId == null || participantId.trim().isEmpty()) {
             return Optional.empty();
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.findWorkerProfile(participantId.trim());
         }
         WorkerProfileResponse found = memoryWorkerProfiles.get(participantId.trim());
@@ -579,7 +630,7 @@ public class RuntimeStateStore {
     }
 
     public synchronized List<WorkerProfileResponse> listWorkerProfiles() {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listWorkerProfiles();
         }
         List<WorkerProfileResponse> list = new ArrayList<>(memoryWorkerProfiles.size());
@@ -601,7 +652,7 @@ public class RuntimeStateStore {
         if (record == null || record.getReviewId() == null || record.getReviewId().trim().isEmpty()) {
             throw new IllegalArgumentException("SubmissionReviewRecord with non-blank reviewId is required");
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveSubmissionReview(record);
             return;
         }
@@ -609,7 +660,7 @@ public class RuntimeStateStore {
     }
 
     public synchronized List<SubmissionReviewRecord> listSubmissionReviews(String campaignId, String taskId) {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listSubmissionReviews(campaignId, taskId);
         }
         String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
@@ -640,7 +691,7 @@ public class RuntimeStateStore {
                 // Keep summary map
             }
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveExperimentRun(record);
             return;
         }
@@ -661,7 +712,7 @@ public class RuntimeStateStore {
     }
 
     public synchronized List<ExperimentRunRecord> listExperimentRuns(String campaignId, String kind, int limit) {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listExperimentRuns(campaignId, kind, limit);
         }
         String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
@@ -689,7 +740,7 @@ public class RuntimeStateStore {
             return;
         }
         String cleanCampaign = campaignId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.assignCampaignToActiveMedia(cleanCampaign);
             h2Database.assignCampaignToActiveReviews(cleanCampaign);
             h2Database.assignCampaignToActiveExperimentRuns(cleanCampaign);
@@ -720,7 +771,7 @@ public class RuntimeStateStore {
             return new ArrayList<>();
         }
         String cleanCampaign = campaignId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listMediaMetadata(cleanCampaign, null);
         }
         List<MediaItemView> result = new ArrayList<>();
@@ -739,7 +790,7 @@ public class RuntimeStateStore {
         }
         String cleanHash = sha256.trim();
         String cleanExclude = (excludeMediaId == null || excludeMediaId.trim().isEmpty()) ? null : excludeMediaId.trim();
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.findFirstMediaBySha256(cleanHash, cleanExclude);
         }
         MediaItemView earliest = null;
@@ -762,7 +813,7 @@ public class RuntimeStateStore {
         if (template == null || template.getId() == null || template.getId().trim().isEmpty()) {
             return;
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveFormTemplate(template);
             return;
         }
@@ -773,7 +824,7 @@ public class RuntimeStateStore {
         if (templateId == null || templateId.trim().isEmpty()) {
             return Optional.empty();
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.findFormTemplate(templateId);
         }
         FormTemplate found = memoryFormTemplates.get(templateId.trim());
@@ -781,7 +832,7 @@ public class RuntimeStateStore {
     }
 
     public synchronized List<FormTemplate> listFormTemplates() {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listFormTemplates();
         }
         List<FormTemplate> out = new ArrayList<>();
@@ -801,7 +852,7 @@ public class RuntimeStateStore {
         if (templateId == null || templateId.trim().isEmpty()) {
             return false;
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.deleteFormTemplate(templateId);
         }
         return memoryFormTemplates.remove(templateId.trim()) != null;
@@ -811,7 +862,7 @@ public class RuntimeStateStore {
         if (user == null || user.getUserId() == null || user.getUserId().trim().isEmpty()) {
             return;
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             h2Database.saveUserAccount(user);
             return;
         }
@@ -833,7 +884,7 @@ public class RuntimeStateStore {
         if (username == null || username.trim().isEmpty()) {
             return Optional.empty();
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.findUserByUsername(username);
         }
         for (UserAccountRecord u : memoryUsers.values()) {
@@ -848,24 +899,141 @@ public class RuntimeStateStore {
         if (userId == null || userId.trim().isEmpty()) {
             return Optional.empty();
         }
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.findUserById(userId);
         }
         return Optional.ofNullable(memoryUsers.get(userId.trim()));
     }
 
     public synchronized List<UserAccountRecord> listUserAccounts() {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.listUserAccounts();
         }
         return new ArrayList<>(memoryUsers.values());
     }
 
     public synchronized int countUserAccounts() {
-        if (isH2Mode()) {
+        if (isDatabaseMode()) {
             return h2Database.countUserAccounts();
         }
         return memoryUsers.size();
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.4.0 Webhooks, VLM Config & AI Review Updates
+    // -------------------------------------------------------------------------
+
+    public synchronized void updateSubmissionAiReview(
+            String taskId,
+            String submissionId,
+            String aiStatus,
+            Double aiScore,
+            String aiSummary) {
+        if (isDatabaseMode()) {
+            h2Database.updateSubmissionAiReview(taskId, submissionId, aiStatus, aiScore, aiSummary);
+            return;
+        }
+        for (SubmissionReviewRecord rec : memorySubmissionReviews.values()) {
+            if (taskId != null && taskId.equals(rec.getTaskId())
+                    && submissionId != null && submissionId.equals(rec.getSubmissionId())) {
+                rec.setAiReviewStatus(aiStatus);
+                rec.setAiReviewScore(aiScore);
+                rec.setAiReviewSummary(aiSummary);
+            }
+        }
+    }
+
+    public synchronized void saveWebhook(WebhookModels.WebhookRecord webhook) {
+        if (webhook == null || webhook.getId() == null || webhook.getId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveWebhook(webhook);
+            return;
+        }
+        memoryWebhooks.put(webhook.getId().trim(), new WebhookModels.WebhookRecord(webhook));
+    }
+
+    public synchronized List<WebhookModels.WebhookRecord> listWebhooks() {
+        if (isDatabaseMode()) {
+            return h2Database.listWebhooks();
+        }
+        List<WebhookModels.WebhookRecord> out = new ArrayList<>();
+        for (WebhookModels.WebhookRecord rec : memoryWebhooks.values()) {
+            out.add(new WebhookModels.WebhookRecord(rec));
+        }
+        return out;
+    }
+
+    public synchronized Optional<WebhookModels.WebhookRecord> findWebhook(String webhookId) {
+        if (webhookId == null || webhookId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findWebhook(webhookId);
+        }
+        WebhookModels.WebhookRecord found = memoryWebhooks.get(webhookId.trim());
+        return found == null ? Optional.empty() : Optional.of(new WebhookModels.WebhookRecord(found));
+    }
+
+    public synchronized boolean deleteWebhook(String webhookId) {
+        if (webhookId == null || webhookId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteWebhook(webhookId);
+        }
+        return memoryWebhooks.remove(webhookId.trim()) != null;
+    }
+
+    public synchronized void recordWebhookDelivery(WebhookModels.WebhookDeliveryRecord delivery) {
+        if (delivery == null) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.recordWebhookDelivery(delivery);
+            return;
+        }
+        memoryWebhookDeliveries.add(0, delivery);
+        while (memoryWebhookDeliveries.size() > 200) {
+            memoryWebhookDeliveries.remove(memoryWebhookDeliveries.size() - 1);
+        }
+    }
+
+    public synchronized List<WebhookModels.WebhookDeliveryRecord> listWebhookDeliveries(String webhookId, int limit) {
+        int safeLimit = Math.max(1, Math.min(200, limit));
+        if (isDatabaseMode()) {
+            return h2Database.listWebhookDeliveries(webhookId, safeLimit);
+        }
+        List<WebhookModels.WebhookDeliveryRecord> out = new ArrayList<>();
+        String cleanId = webhookId == null ? null : webhookId.trim();
+        for (WebhookModels.WebhookDeliveryRecord rec : memoryWebhookDeliveries) {
+            if (cleanId == null || cleanId.isEmpty() || cleanId.equals(rec.getWebhookId())) {
+                out.add(rec);
+                if (out.size() >= safeLimit) {
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    public synchronized void saveVlmConfig(VlmReviewModels.VlmConfigView config) {
+        if (config == null) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveVlmConfig(config);
+            return;
+        }
+        memoryVlmConfig = config;
+    }
+
+    public synchronized Optional<VlmReviewModels.VlmConfigView> loadVlmConfig() {
+        if (isDatabaseMode()) {
+            return h2Database.loadVlmConfig();
+        }
+        return Optional.ofNullable(memoryVlmConfig);
     }
 
     private Optional<PersistedRuntimeState> loadFromH2() {
@@ -965,7 +1133,7 @@ public class RuntimeStateStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 4;
+        private int schemaVersion = 5;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

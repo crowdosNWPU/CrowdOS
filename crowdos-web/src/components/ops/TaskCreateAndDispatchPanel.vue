@@ -18,6 +18,7 @@ import {
 } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { compressImageFile } from '@/components/worker/workerUtils'
 import type { LiveTaskView, TaskType, UnassignedDiagnostic, VerificationMode } from '@/types/crowdos'
 import {
   countTaskPendingReviews,
@@ -77,8 +78,45 @@ const form = reactive({
   rewardPool: 30,
   minSubmissions: 1,
   skills: ['photo'] as string[],
-  openForClaim: true
+  openForClaim: true,
+  requireWatermark: false,
+  referenceMediaId: '' as string,
+  referenceImageUrl: '' as string
 })
+const uploadingRefPhoto = ref(false)
+
+async function handleRefPhotoSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  uploadingRefPhoto.value = true
+  try {
+    const compressed = await compressImageFile(file)
+    const saved = await crowdosApi.uploadMedia({
+      participantId: 'ADMIN',
+      taskId: 'REF_SAMPLE',
+      fileName: compressed.fileName,
+      contentType: compressed.contentType,
+      dataBase64: compressed.dataBase64,
+      width: compressed.width,
+      height: compressed.height,
+      caption: '任务标准拍摄示范样张'
+    })
+    form.referenceMediaId = saved.id
+    form.referenceImageUrl = crowdosApi.getMediaUrl(saved.id)
+    message.success('已上传拍摄示范样张')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '样张上传失败')
+  } finally {
+    uploadingRefPhoto.value = false
+  }
+}
+
+function clearRefPhoto(): void {
+  form.referenceMediaId = ''
+  form.referenceImageUrl = ''
+}
 
 const formTemplateOptions = computed<SelectOption[]>(() => [
   { label: '不绑定表单（自由采集）', value: '' },
@@ -344,10 +382,15 @@ async function handleCreateTask(): Promise<void> {
       minSubmissions: form.minSubmissions,
       verificationMode: form.verificationMode,
       autoSettleOnMinSubmissions: autoSettle,
-      openForClaim: form.openForClaim
+      openForClaim: form.openForClaim,
+      referenceMediaId: form.referenceMediaId || null,
+      referenceImageUrl: form.referenceImageUrl || null,
+      requireWatermark: form.requireWatermark
     })
     form.title = ''
     form.description = ''
+    form.referenceMediaId = ''
+    form.referenceImageUrl = ''
     await store.refreshSnapshot()
     message.success(`任务「${created.title}」发布成功！`)
     emit('task-created', created)
@@ -683,6 +726,44 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               />
               <NButton size="tiny" secondary @click="addCustomSkill">添加</NButton>
             </div>
+          </div>
+
+          <!-- Reference Sample Photo & Field Watermark Options (v1.4.0) -->
+          <div class="p-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                📷 拍摄示范样张（可选，降低采集废片率）
+              </span>
+              <div class="flex items-center gap-1.5">
+                <label class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[11px] font-medium cursor-pointer hover:bg-sky-500/25">
+                  {{ uploadingRefPhoto ? '上传中...' : form.referenceMediaId ? '更换样张' : '+ 上传样张' }}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    class="hidden"
+                    :disabled="uploadingRefPhoto"
+                    @change="handleRefPhotoSelected"
+                  />
+                </label>
+                <NButton v-if="form.referenceMediaId" size="tiny" quaternary type="error" @click="clearRefPhoto">
+                  清除
+                </NButton>
+              </div>
+            </div>
+            <div v-if="form.referenceImageUrl" class="flex items-center gap-2">
+              <img
+                :src="form.referenceImageUrl"
+                alt="示范样张"
+                class="w-14 h-11 rounded-md object-cover border border-slate-300 dark:border-slate-600"
+              />
+              <span class="text-[11px] text-emerald-600 dark:text-emerald-400">
+                已绑定样张，手机端工人接单拍照时可直接对照角度
+              </span>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer text-[11px] text-slate-600 dark:text-slate-300">
+              <NSwitch v-model:value="form.requireWatermark" size="small" />
+              <span>🔏 要求照片叠加现场防伪水印（时间 + WGS84 坐标 + 工号）</span>
+            </label>
           </div>
 
           <!-- Open for Claim toggle & Submit -->

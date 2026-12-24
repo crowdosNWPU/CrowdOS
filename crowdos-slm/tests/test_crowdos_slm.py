@@ -38,7 +38,11 @@ from crowdos_slm.bench.crowdos_bench import (
 from crowdos_slm.bench.evaluate_models import evaluate_with_generators
 from crowdos_slm.rag.hybrid_index import build_hybrid_index, tokenize_bilingual
 from crowdos_slm.rag.retriever import HybridRetriever
-from crowdos_slm.serve.rag_openai_proxy import GenerationResult, create_app
+from crowdos_slm.serve.rag_openai_proxy import (
+    GenerationResult,
+    _extract_qwen_tool_calls,
+    create_app,
+)
 from crowdos_slm.train.train_qlora import (
     ChatSFTCollator,
     ChatSFTDataset,
@@ -526,6 +530,57 @@ class TestHybridRagAndOpenAiProxy(unittest.TestCase):
         self.assertTrue(chat_json["crowdos_rag_sources"])
         self.assertEqual(len(captured_messages), 1)
         self.assertIn("[Retrieved Evidence]", captured_messages[0][0]["content"])
+
+    def test_rag_proxy_json_fence_tool_calls_and_fast_qa_mode(self) -> None:
+        from fastapi.testclient import TestClient
+
+        cleaned, calls = _extract_qwen_tool_calls(
+            '好的，我来执行派单：\n```json\n{"name": "dispatch_tasks", "arguments": {"algorithm": "RobustTA"}}\n```'
+        )
+        self.assertIsNotNone(calls)
+        assert calls is not None
+        self.assertEqual(calls[0]["function"]["name"], "dispatch_tasks")
+        self.assertIn("RobustTA", calls[0]["function"]["arguments"])
+        self.assertIn("好的", cleaned)
+
+        seen_tools: List[Any] = []
+
+        class _CaptureToolsGenerator:
+            def generate(self, messages: List[Dict[str, Any]], tools: Any = None, **kwargs: Any) -> GenerationResult:
+                del messages, kwargs
+                seen_tools.append(tools)
+                return GenerationResult(content="Fast QA answer.")
+
+        app = create_app(
+            retriever=self.retriever,
+            generator=_CaptureToolsGenerator(),
+            model_name="crowdos-slm-fast-qa",
+            fast_qa_mode=True,
+        )
+        client = TestClient(app)
+        sample_tools = [{"type": "function", "function": {"name": "dispatch_tasks", "parameters": {}}}]
+
+        # Pure conceptual question -> fast_qa_mode omits verbose tools schema
+        r1 = client.post(
+            "/v1/chat/completions",
+            json={
+                "messages": [{"role": "user", "content": "什么是 CrowdOS 的 TRO 框架？"}],
+                "tools": sample_tools,
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertIsNone(seen_tools[0])
+
+        # Action prompt -> tools preserved
+        r2 = client.post(
+            "/v1/chat/completions",
+            json={
+                "messages": [{"role": "user", "content": "请用 RobustTA 一键派单"}],
+                "tools": sample_tools,
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(seen_tools[1], sample_tools)
 
 
 class TestCrowdOSBenchTrainerAndEvaluator(unittest.TestCase):

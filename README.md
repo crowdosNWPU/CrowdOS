@@ -10,12 +10,12 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 1.3
+# CrowdOS 1.4
 
 **CrowdOS** is an open-source, self-hosted **physical-world crowdsourcing, field verification, and Mobile Crowdsensing (MCS) platform** developed by the **CrowdOS Group at Northwestern Polytechnical University (NWPU)** and hosted under the **OpenAtom Foundation**.
 
 Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC 2022* ubiquitous OS architecture):
-1. **Out-of-the-Box Field Platform (`/`, `/worker`)**: Deploy in 1 minute via `docker compose up` (or a single Fat JAR) to collect physical-world AI datasets, inspect campus/municipal facilities, and verify offline POIs — featuring a **Global WGS84 Map** (with OSM / Carto / Amap automatic GCJ-02 offset compensation), **Custom Collection Form Builder** + **3 Built-in Industry Templates**, **CSV / GeoJSON Bulk Point Import**, **Real-World Anti-Cheat Forensics** (SHA-256 duplicate image detection, pure-JDK JPEG EXIF timestamp/device/GPS parsing, true-meter Haversine geofencing), **3-Role RBAC (`ADMIN` / `REVIEWER` / `WORKER`)**, **Human-in-the-Loop (HITL) Photo Review**, **1-Click Standard Dataset `.zip` & Worker Payout `.csv` Deliverables Export**, **Caddy Automatic HTTPS**, and the floating 3D **`CrowdBot`** AI Guide Drawer.
+1. **Out-of-the-Box Field Platform (`/`, `/worker`)**: Deploy in 1 minute via `docker compose up` (or a single Fat JAR) to collect physical-world AI datasets, inspect campus/municipal facilities, and verify offline POIs — featuring a **Global WGS84 Map** (with OSM / Carto / Amap automatic GCJ-02 offset compensation), **Custom Collection Form Builder** + **3 Built-in Industry Templates**, **CSV / GeoJSON Bulk Point Import**, **Offline-Capable PWA Worker (`/worker`)** with **IndexedDB Draft Queue & Auto-Sync**, **Map Discovery & 1-Tap External Navigation**, **Reference Sample Photos & Optional Field Watermark Stamping**, **Multimodal VLM Visual Pre-Review** (OpenAI Vision / local `Qwen2.5-VL` + built-in deterministic anti-cheat forensics fallback), **High-Speed Keyboard & Batch Review**, **Multi-Channel Webhooks (Generic HMAC-SHA256 / Feishu / DingTalk / WeCom)**, **3-Role RBAC (`ADMIN` / `REVIEWER` / `WORKER`)**, **1-Click Standard Dataset `.zip` & Worker Payout `.csv` Deliverables Export**, **Embedded H2 Schema v5 or External PostgreSQL**, **Caddy Automatic HTTPS**, and the floating 3D **`CrowdBot`** AI Guide Drawer.
 2. **Developer & Research Engine (`crowdos-kernel`, `crowdos-spring-boot-starter`, `/research`)**: Embeddable **JDK 17 + Spring Boot 3.3.6** scheduling/quality kernel with OpenAPI 3.0.3, **13 built-in & Java SPI algorithms** (6 verified NWPU top-venue paper implementations), an isolated **Research Experiment Platform (`/research`, hideable via `CROWDOS_RESEARCH_ENABLED=false`)**, an **11-tool Stdio MCP Server**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain model & Hybrid RAG module.
 
 ---
@@ -48,6 +48,8 @@ docker compose up -d
 # 2. Or enable automatic HTTPS via Caddy 2 (unlocks smartphone real GPS & camera APIs)
 cp .env.example .env   # edit CROWDOS_DOMAIN / CROWDOS_AUTH_ENABLED=true as needed
 docker compose --profile https up -d
+# 3. Or run with external PostgreSQL 16 (production multi-user persistence)
+CROWDOS_STORAGE_TYPE=POSTGRES CROWDOS_DB_URL=jdbc:postgresql://postgres:5432/crowdos docker compose --profile postgres up -d
 ```
 
 ### Option B: Build & Run from Source (JDK 17 LTS + Maven 3.9+)
@@ -55,7 +57,7 @@ docker compose --profile https up -d
 - **JDK 17 LTS+** (full JDK recommended, including `keytool` for local HTTPS)
 - **Maven 3.9+** (tested with Maven 3.9.9)
 - **Node.js 20 LTS** *(only required when editing `crowdos-web/`; compiled production SPA assets are bundled inside `crowdos-server`)*
-- Zero external MySQL or Redis installation required (embedded **H2 Schema v4** + disk media enabled by default)
+- Zero external MySQL or Redis installation required (embedded **H2 Schema v5** + disk media enabled by default; external **PostgreSQL** supported via `CROWDOS_STORAGE_TYPE=POSTGRES`)
 
 ```bash
 # (Optional) Rebuild the Vue 3 / TypeScript frontend into crowdos-server static resources
@@ -64,18 +66,18 @@ cd crowdos-web && npm ci && npm run build && cd ..
 # Build and test all 8 Maven modules under JDK 17
 mvn -B package
 
-# Launch runnable Fat JAR directly (H2 v4 + disk media enabled by default)
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar
+# Launch runnable Fat JAR directly (H2 v5 + disk media enabled by default)
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar
 
 # Optional: Enable 3-role RBAC & hide /research tab in pure production ops mode
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
   --crowdos.auth.enabled=true \
   --crowdos.ui.research-enabled=false
 
-# Optional: Connect CrowdBot to a local crowdos-slm RAG proxy with zero client config
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar \
-  --crowdos.agent.base-url=http://127.0.0.1:8000/v1 \
-  --crowdos.agent.model=crowdos-slm-rag
+# Optional: Connect VLM visual pre-review (e.g. local Qwen2.5-VL or OpenAI GPT-4o-mini)
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
+  --crowdos.vlm.base-url=http://127.0.0.1:8000/v1 \
+  --crowdos.vlm.model=Qwen2.5-VL-7B-Instruct
 ```
 
 Once started (~3 seconds), open:

@@ -3,6 +3,7 @@ import type {
   AgentChatRequest,
   AgentChatResponse,
   AgentStatusResponse,
+  AiReviewResult,
   AlgorithmListResponse,
   AllTrajectoriesResponse,
   ApiErrorPayload,
@@ -10,6 +11,8 @@ import type {
   ArchiveCampaignResponse,
   AuthLoginResponse,
   AuthStatusResponse,
+  BatchReviewRequest,
+  BatchReviewResponse,
   BenchmarkRunRequest,
   BenchmarkRunResponse,
   BulkImportRequest,
@@ -65,6 +68,11 @@ import type {
   TrajectoryReportResponse,
   UpdateParticipantRequest,
   UserAccountView,
+  VlmConfigUpdateRequest,
+  VlmConfigView,
+  WebhookDeliveryRecord,
+  WebhookUpsertRequest,
+  WebhookView,
   WorkerAssignmentsResponse,
   WorkerClaimRequest,
   WorkerProfileResponse,
@@ -111,7 +119,8 @@ export const SSE_NAMED_EVENTS = [
   'TASK_SETTLED',
   'TASK_CLOSED',
   'CAMPAIGN_ARCHIVED',
-  'EXPERIMENT_RECORDED'
+  'EXPERIMENT_RECORDED',
+  'AI_REVIEW_COMPLETED'
 ] as const
 
 export class ApiError extends Error {
@@ -749,7 +758,53 @@ export const crowdosApi = {
     apiRequest<UserAccountView>(`/api/v1/auth/users/${encodeURIComponent(userId)}`, {
       method: 'PATCH',
       body: payload
-    })
+    }),
+
+  // v1.4.0 VLM Visual Pre-Review & Batch Review
+  getVlmConfig: () => apiRequest<VlmConfigView>('/api/v1/ai-review/config'),
+  updateVlmConfig: (payload: VlmConfigUpdateRequest) =>
+    apiRequest<VlmConfigView>('/api/v1/ai-review/config', {
+      method: 'PUT',
+      body: payload
+    }),
+  triggerAiPreReview: (taskId: string, submissionId: string) =>
+    apiRequest<AiReviewResult>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/ai-review`,
+      { method: 'POST' }
+    ),
+  batchReviewSubmissions: (payload: BatchReviewRequest) =>
+    apiRequest<BatchReviewResponse>('/api/v1/reviews/batch', {
+      method: 'POST',
+      body: payload
+    }),
+
+  // v1.4.0 Multi-Channel Webhooks
+  listWebhooks: () => apiRequest<WebhookView[]>('/api/v1/webhooks'),
+  createWebhook: (payload: WebhookUpsertRequest) =>
+    apiRequest<WebhookView>('/api/v1/webhooks', {
+      method: 'POST',
+      body: payload
+    }),
+  updateWebhook: (webhookId: string, payload: WebhookUpsertRequest) =>
+    apiRequest<WebhookView>(`/api/v1/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: 'PUT',
+      body: payload
+    }),
+  deleteWebhook: (webhookId: string) =>
+    apiRequest<{ webhookId: string; deleted: boolean }>(
+      `/api/v1/webhooks/${encodeURIComponent(webhookId)}`,
+      { method: 'DELETE' }
+    ),
+  testWebhook: (webhookId: string) =>
+    apiRequest<WebhookDeliveryRecord>(`/api/v1/webhooks/${encodeURIComponent(webhookId)}/test`, {
+      method: 'POST'
+    }),
+  listWebhookDeliveries: (webhookId?: string, limit = 30) => {
+    const params = new URLSearchParams()
+    if (webhookId) params.set('webhookId', webhookId)
+    params.set('limit', String(limit))
+    return apiRequest<WebhookDeliveryRecord[]>(`/api/v1/webhooks/deliveries?${params.toString()}`)
+  }
 }
 
 export interface SseClientCallbacks {

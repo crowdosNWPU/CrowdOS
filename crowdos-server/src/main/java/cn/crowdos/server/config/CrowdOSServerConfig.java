@@ -47,7 +47,11 @@ import java.util.List;
  * or Spring Boot's default {@code ObjectMapper}.</p>
  */
 @Configuration
-@EnableConfigurationProperties(CrowdOSAuthProperties.class)
+@EnableConfigurationProperties({
+        CrowdOSAuthProperties.class,
+        CrowdOSDatabaseProperties.class,
+        CrowdOSVlmProperties.class
+})
 public class CrowdOSServerConfig implements WebMvcConfigurer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CrowdOSServerConfig.class);

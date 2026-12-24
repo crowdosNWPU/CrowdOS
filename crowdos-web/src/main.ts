@@ -10,3 +10,11 @@ app.use(createPinia())
 app.use(router)
 
 app.mount('#app')
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Ignore SW registration failure on insecure HTTP LAN origins
+    })
+  })
+}

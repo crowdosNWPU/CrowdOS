@@ -170,7 +170,9 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
                 return !path.endsWith("/export/payout.csv");
             }
             if ("POST".equals(method)) {
-                return (path.startsWith("/api/v1/tasks/") && path.endsWith("/review"))
+                return (path.startsWith("/api/v1/tasks/")
+                        && (path.endsWith("/review") || path.endsWith("/ai-review")))
+                        || path.equals("/api/v1/reviews/batch")
                         || path.equals("/api/v1/agent/chat")
                         || path.equals("/api/v1/agent/reset");
             }

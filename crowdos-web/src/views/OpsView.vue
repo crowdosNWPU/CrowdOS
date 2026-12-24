@@ -24,6 +24,8 @@ import ManualAssignModal from '@/components/ops/ManualAssignModal.vue'
 import PhotoLightboxModal from '@/components/ops/PhotoLightboxModal.vue'
 import SubmissionReviewPanel from '@/components/ops/SubmissionReviewPanel.vue'
 import TaskCreateAndDispatchPanel from '@/components/ops/TaskCreateAndDispatchPanel.vue'
+import VlmConfigModal from '@/components/ops/VlmConfigModal.vue'
+import WebhookManagerModal from '@/components/ops/WebhookManagerModal.vue'
 import WorkerProfilesPanel from '@/components/ops/WorkerProfilesPanel.vue'
 import {
   OPEN_INVITE_MODAL_KEY,
@@ -55,6 +57,8 @@ const dispatchingQuick = ref(false)
 const bulkImportOpen = ref(false)
 const exportModalOpen = ref(false)
 const formDrawerOpen = ref(false)
+const vlmConfigOpen = ref(false)
+const webhookModalOpen = ref(false)
 const pickedFormTemplateId = ref<string | null>(null)
 
 // Fallback invite modal if OpsView is rendered standalone
@@ -332,16 +336,7 @@ async function handleRibbonQuickDispatch(): Promise<void> {
         title="🌍 全球实景采集地图（WGS84）"
       >
         <template #header-extra>
-          <NSpace align="center" :size="8" :wrap="true">
-            <NButton size="tiny" type="info" secondary @click="bulkImportOpen = true">
-              📥 批量导入点位
-            </NButton>
-            <NButton size="tiny" secondary @click="formDrawerOpen = true">
-              📋 采集表单库 ({{ store.formTemplates.length }})
-            </NButton>
-            <NButton size="tiny" type="success" secondary @click="exportModalOpen = true">
-              📦 导出数据集/结算单
-            </NButton>
+          <NSpace align="center" :size="8">
             <NCheckbox v-model:checked="showEdges" size="small">派单连线</NCheckbox>
             <NCheckbox v-model:checked="showTrajectories" size="small">轨迹</NCheckbox>
             <NCheckbox
@@ -353,6 +348,24 @@ async function handleRibbonQuickDispatch(): Promise<void> {
             </NCheckbox>
           </NSpace>
         </template>
+
+        <div class="flex flex-wrap items-center gap-1.5 mb-2.5">
+          <NButton size="tiny" type="info" secondary @click="bulkImportOpen = true">
+            📥 批量导入点位
+          </NButton>
+          <NButton size="tiny" secondary @click="formDrawerOpen = true">
+            📋 采集表单库 ({{ store.formTemplates.length }})
+          </NButton>
+          <NButton size="tiny" type="success" secondary @click="exportModalOpen = true">
+            📦 导出数据集/结算单
+          </NButton>
+          <NButton size="tiny" type="warning" secondary @click="vlmConfigOpen = true">
+            🤖 AI 视觉预审
+          </NButton>
+          <NButton size="tiny" secondary @click="webhookModalOpen = true">
+            🔔 Webhook 推送
+          </NButton>
+        </div>
 
         <RealWorldMap
           :base-map="store.baseMap"
@@ -406,6 +419,7 @@ async function handleRibbonQuickDispatch(): Promise<void> {
               :focus-task-id="focusReviewTaskId"
               @clear-focus="focusReviewTaskId = null"
               @preview-photo="handlePreviewPhoto"
+              @open-vlm-config="vlmConfigOpen = true"
             />
           </NTabPane>
 
@@ -446,6 +460,10 @@ async function handleRibbonQuickDispatch(): Promise<void> {
       v-model:show="formDrawerOpen"
       @select-template="handleTemplateSelectedFromDrawer"
     />
+
+    <!-- v1.4.0 VLM Visual Pre-Review & Multi-Channel Webhooks -->
+    <VlmConfigModal v-model:show="vlmConfigOpen" />
+    <WebhookManagerModal v-model:show="webhookModalOpen" />
 
     <!-- Pick Task for Quick Worker Assign Shortcut -->
     <NModal

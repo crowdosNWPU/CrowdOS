@@ -44,7 +44,11 @@ public class CrowdOSProperties {
         /**
          * Embedded H2 database persistence (used by {@code crowdos-server}; starter repositories fall back to in-memory).
          */
-        H2
+        H2,
+        /**
+         * External PostgreSQL JDBC database persistence (used by {@code crowdos-server}; starter repositories fall back to in-memory).
+         */
+        POSTGRES
     }
 
     /**
@@ -175,13 +179,34 @@ public class CrowdOSProperties {
     }
 
     /**
-     * Returns {@code true} when a disk-backed persistent storage strategy ({@link StorageType#JSON}
-     * or {@link StorageType#H2}) is selected.
+     * Returns {@code true} when external PostgreSQL database storage is selected.
      *
-     * @return {@code true} if {@link #storageType} is {@link StorageType#JSON} or {@link StorageType#H2}
+     * @return {@code true} if {@link #storageType} is {@link StorageType#POSTGRES}
+     */
+    public boolean isPostgresStorage() {
+        return storageType == StorageType.POSTGRES;
+    }
+
+    /**
+     * Returns {@code true} when a relational JDBC database strategy ({@link StorageType#H2}
+     * or {@link StorageType#POSTGRES}) is selected.
+     *
+     * @return {@code true} if {@link #storageType} is {@link StorageType#H2} or {@link StorageType#POSTGRES}
+     */
+    public boolean isDatabaseStorage() {
+        return storageType == StorageType.H2 || storageType == StorageType.POSTGRES;
+    }
+
+    /**
+     * Returns {@code true} when a disk/database-backed persistent storage strategy
+     * ({@link StorageType#JSON}, {@link StorageType#H2}, or {@link StorageType#POSTGRES}) is selected.
+     *
+     * @return {@code true} if {@link #storageType} is persistent
      */
     public boolean isPersistentStorage() {
-        return storageType == StorageType.JSON || storageType == StorageType.H2;
+        return storageType == StorageType.JSON
+                || storageType == StorageType.H2
+                || storageType == StorageType.POSTGRES;
     }
 
     /**

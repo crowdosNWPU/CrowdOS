@@ -53,6 +53,7 @@ import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.AssignmentResponseStatus;
+import cn.crowdos.server.model.BatchReviewModels;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -99,6 +100,7 @@ import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.VerificationMode;
+import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -163,7 +165,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @Service
 public class LiveCrowdServiceImpl implements LiveCrowdService {
 
-    public static final String SERVER_VERSION = "1.3.0";
+    public static final String SERVER_VERSION = "1.4.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -211,6 +213,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private FormTemplateService formTemplateService;
     private CrowdOSAuthProperties authProperties;
     private Environment environment;
+    private VlmVisualReviewService vlmVisualReviewService;
+    private WebhookService webhookService;
 
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long startedAtMillis = System.currentTimeMillis();
@@ -245,6 +249,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider,
             ObjectProvider<FormTemplateService> formTemplateServiceProvider,
             ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
+            ObjectProvider<VlmVisualReviewService> vlmVisualReviewServiceProvider,
+            ObjectProvider<WebhookService> webhookServiceProvider,
             Environment environment) {
         this(
                 kernel,
@@ -263,7 +269,19 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 ? null : formTemplateServiceProvider.getIfAvailable();
         this.authProperties = authPropertiesProvider == null
                 ? null : authPropertiesProvider.getIfAvailable();
+        this.vlmVisualReviewService = vlmVisualReviewServiceProvider == null
+                ? null : vlmVisualReviewServiceProvider.getIfAvailable();
+        this.webhookService = webhookServiceProvider == null
+                ? null : webhookServiceProvider.getIfAvailable();
         this.environment = environment;
+    }
+
+    public void setVlmVisualReviewService(VlmVisualReviewService vlmVisualReviewService) {
+        this.vlmVisualReviewService = vlmVisualReviewService;
+    }
+
+    public void setWebhookService(WebhookService webhookService) {
+        this.webhookService = webhookService;
     }
 
     public LiveCrowdServiceImpl(
@@ -522,6 +540,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             }
             task.setFormTemplateId(resolvedTemplateId);
             task.setFormSchema(resolvedTemplate);
+            if (request.getReferenceMediaId() != null && !request.getReferenceMediaId().trim().isEmpty()) {
+                String refId = request.getReferenceMediaId().trim();
+                task.setReferenceMediaId(refId);
+                task.setReferenceImageUrl("/api/v1/media/" + refId);
+            } else if (request.getReferenceImageUrl() != null && !request.getReferenceImageUrl().trim().isEmpty()) {
+                task.setReferenceImageUrl(request.getReferenceImageUrl().trim());
+            }
+            if (Boolean.TRUE.equals(request.getRequireWatermark())) {
+                task.setRequireWatermark(true);
+            }
             ensureActiveCampaignInitializedLocked();
             task.setCampaignId(activeCampaign.getCampaignId());
 
@@ -1578,6 +1606,24 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
 
         publishEvents(events);
+        if (vlmVisualReviewService != null
+                && vlmVisualReviewService.isAutoReviewEnabled()
+                && ack != null
+                && ack.getSubmission() != null
+                && ack.getSubmission().getSubmissionId() != null) {
+            try {
+                VlmReviewModels.AiReviewResult aiRes = runAiPreReview(
+                        taskId,
+                        ack.getSubmission().getSubmissionId()
+                );
+                ack.getSubmission().setAiReviewStatus(aiRes.getAiReviewStatus());
+                ack.getSubmission().setAiReviewScore(Double.valueOf(aiRes.getAiReviewScore()));
+                ack.getSubmission().setAiReviewSummary(aiRes.getAiReviewSummary());
+                ack.getSubmission().setAiReviewIssues(aiRes.getIssues());
+            } catch (RuntimeException ex) {
+                LOGGER.warn("Auto AI pre-review skipped for task {}: {}", taskId, ex.getMessage());
+            }
+        }
         return ack;
     }
 
@@ -3355,6 +3401,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     lt.setCoordinateMode(tView.getCoordinateMode());
                     lt.setFormTemplateId(tView.getFormTemplateId());
                     lt.setFormSchema(tView.getFormSchema());
+                    lt.setReferenceMediaId(tView.getReferenceMediaId());
+                    lt.setReferenceImageUrl(tView.getReferenceImageUrl());
+                    lt.setRequireWatermark(tView.isRequireWatermark());
 
                     tasksById.put(lt.getId(), lt);
                     submissionsByTask.put(lt.getId(), new ArrayList<TaskSubmission>());
@@ -3899,6 +3948,29 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
         for (ServerEventPayload event : events) {
             sseEventHub.publish(event);
+            forwardToWebhooks(event);
+        }
+    }
+
+    private void forwardToWebhooks(ServerEventPayload event) {
+        if (webhookService == null || event == null || event.getType() == null) {
+            return;
+        }
+        String type = event.getType();
+        String webhookEvent = null;
+        if ("TASKS_DISPATCHED".equals(type)) {
+            webhookEvent = "TASK_DISPATCHED";
+        } else if ("SUBMISSION_RECEIVED".equals(type)) {
+            webhookEvent = "SUBMISSION_RECEIVED";
+        } else if ("TASK_SETTLED".equals(type)) {
+            webhookEvent = "TASK_SETTLED";
+        } else if ("SUBMISSION_REVIEWED".equals(type)) {
+            Object decisionObj = event.getData() == null ? null : event.getData().get("decision");
+            String dec = decisionObj == null ? "" : String.valueOf(decisionObj).toUpperCase(Locale.ROOT);
+            webhookEvent = "REJECT".equals(dec) ? "REVIEW_REJECTED" : "REVIEW_APPROVED";
+        }
+        if (webhookEvent != null) {
+            webhookService.dispatchEvent(webhookEvent, event.getSummary(), event.getData());
         }
     }
 
@@ -4063,6 +4135,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         copy.setExifSource(sub.getExifSource());
         copy.setExifDevice(sub.getExifDevice());
         copy.setExifTakenAt(sub.getExifTakenAt());
+        copy.setAiReviewStatus(sub.getAiReviewStatus());
+        copy.setAiReviewScore(sub.getAiReviewScore());
+        copy.setAiReviewSummary(sub.getAiReviewSummary());
+        copy.setAiReviewIssues(sub.getAiReviewIssues());
         return copy;
     }
 
@@ -4879,6 +4955,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             record.setDistanceWarning(Boolean.TRUE.equals(target.getDistanceWarning()));
             record.setReviewer(reviewer);
             record.setReviewedAt(now);
+            record.setAiReviewStatus(target.getAiReviewStatus());
+            record.setAiReviewScore(target.getAiReviewScore());
+            record.setAiReviewSummary(target.getAiReviewSummary());
 
             stateStore.saveSubmissionReview(record);
             syncTaskSubmissionsToRepo(task.getId(), subs);
@@ -4905,6 +4984,104 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         publishEvents(events);
         return record;
+    }
+
+    @Override
+    public VlmReviewModels.AiReviewResult runAiPreReview(String taskId, String submissionId) {
+        if (submissionId == null || submissionId.trim().isEmpty()) {
+            throw new IllegalArgumentException("submissionId must not be null or blank");
+        }
+        String targetSubId = submissionId.trim();
+        LiveTaskView taskView;
+        TaskSubmission submissionCopy;
+
+        lock.readLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            List<TaskSubmission> subs = submissionsByTask.get(task.getId());
+            TaskSubmission found = null;
+            if (subs != null) {
+                for (TaskSubmission s : subs) {
+                    if (s != null && targetSubId.equals(s.getSubmissionId())) {
+                        found = s;
+                        break;
+                    }
+                }
+            }
+            if (found == null) {
+                throw new NoSuchElementException("Submission not found: " + targetSubId);
+            }
+            taskView = toTaskViewLocked(task);
+            submissionCopy = copySubmission(found);
+        } finally {
+            lock.readLock().unlock();
+        }
+
+        VlmVisualReviewService engine = this.vlmVisualReviewService != null
+                ? this.vlmVisualReviewService
+                : new VlmVisualReviewService(null, stateStore, sseEventHub, webhookService, null);
+        VlmReviewModels.AiReviewResult result = engine.preReviewSubmission(
+                taskView,
+                submissionCopy,
+                taskView.getMediaAttachments()
+        );
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = tasksById.get(taskView.getId());
+            List<TaskSubmission> subs = task == null ? null : submissionsByTask.get(task.getId());
+            if (subs != null) {
+                for (TaskSubmission s : subs) {
+                    if (s != null && targetSubId.equals(s.getSubmissionId())) {
+                        s.setAiReviewStatus(result.getAiReviewStatus());
+                        s.setAiReviewScore(Double.valueOf(result.getAiReviewScore()));
+                        s.setAiReviewSummary(result.getAiReviewSummary());
+                        s.setAiReviewIssues(result.getIssues());
+                        break;
+                    }
+                }
+                syncTaskSubmissionsToRepo(task.getId(), subs);
+                persistLocked();
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+        return result;
+    }
+
+    @Override
+    public BatchReviewModels.BatchReviewResponse batchReviewSubmissions(
+            BatchReviewModels.BatchReviewRequest request) {
+        if (request == null || request.getItems() == null || request.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Batch review request must contain at least one item");
+        }
+        BatchReviewModels.BatchReviewResponse resp = new BatchReviewModels.BatchReviewResponse();
+        resp.setRequested(request.getItems().size());
+        List<SubmissionReviewRecord> records = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+
+        for (BatchReviewModels.BatchReviewItem item : request.getItems()) {
+            if (item == null || item.getTaskId() == null || item.getSubmissionId() == null) {
+                errors.add("Invalid item: taskId and submissionId are required");
+                continue;
+            }
+            try {
+                SubmissionReviewRequest single = new SubmissionReviewRequest();
+                single.setDecision(request.getDecision());
+                single.setReason(request.getReason());
+                single.setCredibilityDelta(request.getCredibilityDelta());
+                single.setReviewer(request.getReviewer());
+                SubmissionReviewRecord rec = reviewSubmission(item.getTaskId(), item.getSubmissionId(), single);
+                records.add(rec);
+            } catch (RuntimeException ex) {
+                errors.add(item.getTaskId() + "/" + item.getSubmissionId() + ": " + ex.getMessage());
+            }
+        }
+        resp.setRecords(records);
+        resp.setErrors(errors);
+        resp.setSucceeded(records.size());
+        resp.setFailed(errors.size());
+        return resp;
     }
 
     @Override

@@ -354,11 +354,20 @@ function loadImageElementFromFile(file: File): Promise<HTMLImageElement> {
   })
 }
 
+export interface WatermarkOptions {
+  enabled?: boolean
+  taskId?: string | null
+  workerName?: string | null
+  lat?: number | null
+  lng?: number | null
+}
+
 function renderCanvasJpeg(
   img: HTMLImageElement,
   width: number,
   height: number,
-  quality: number
+  quality: number,
+  watermark?: WatermarkOptions
 ): Omit<CompressedPhoto, 'fileName' | 'contentType'> {
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -370,6 +379,29 @@ function renderCanvasJpeg(
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
   ctx.drawImage(img, 0, 0, width, height)
+
+  if (watermark?.enabled) {
+    const dt = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const tsText = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`
+    const gpsText =
+      typeof watermark.lat === 'number' && typeof watermark.lng === 'number'
+        ? `WGS84 ${watermark.lat.toFixed(5)}, ${watermark.lng.toFixed(5)}`
+        : 'GPS Pending'
+    const line1 = `CrowdOS Field · ${tsText}`
+    const line2 = `${gpsText}${watermark.workerName ? ` · ${watermark.workerName}` : ''}${watermark.taskId ? ` · ${watermark.taskId}` : ''}`
+    const fontSize = Math.max(11, Math.min(18, Math.round(width / 36)))
+    const barHeight = Math.round(fontSize * 3.1)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.68)'
+    ctx.fillRect(0, height - barHeight, width, barHeight)
+    ctx.fillStyle = '#f8fafc'
+    ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`
+    ctx.fillText(line1, 10, height - barHeight + fontSize + 4, width - 20)
+    ctx.fillStyle = '#38bdf8'
+    ctx.font = `500 ${Math.max(10, fontSize - 2)}px monospace`
+    ctx.fillText(line2, 10, height - Math.round(fontSize * 0.65), width - 20)
+  }
+
   const dataUrl = canvas.toDataURL('image/jpeg', quality)
   const prefix = 'data:image/jpeg;base64,'
   const dataBase64 = dataUrl.startsWith(prefix)
@@ -379,7 +411,10 @@ function renderCanvasJpeg(
   return { dataUrl, dataBase64, sizeBytes, width, height, quality }
 }
 
-export async function compressImageFile(file: File): Promise<CompressedPhoto> {
+export async function compressImageFile(
+  file: File,
+  watermark?: WatermarkOptions
+): Promise<CompressedPhoto> {
   if (!file) throw new Error('未选择图片')
   if (file.type && !file.type.startsWith('image/')) {
     throw new Error('请选择图片格式文件（JPG/PNG/WebP）')
@@ -393,9 +428,9 @@ export async function compressImageFile(file: File): Promise<CompressedPhoto> {
   let h = Math.max(1, Math.round(origH * scale))
 
   const qualityLadder = [0.72, 0.55, 0.42]
-  let result = renderCanvasJpeg(img, w, h, qualityLadder[0])
+  let result = renderCanvasJpeg(img, w, h, qualityLadder[0], watermark)
   for (let i = 1; i < qualityLadder.length && result.sizeBytes > PHOTO_TARGET_BYTES; i++) {
-    result = renderCanvasJpeg(img, w, h, qualityLadder[i])
+    result = renderCanvasJpeg(img, w, h, qualityLadder[i], watermark)
   }
 
   let safetyTries = 0
@@ -404,7 +439,7 @@ export async function compressImageFile(file: File): Promise<CompressedPhoto> {
     w = Math.max(160, Math.round(w * 0.78))
     h = Math.max(160, Math.round(h * 0.78))
     const q = safetyTries >= 3 ? 0.34 : 0.42
-    result = renderCanvasJpeg(img, w, h, q)
+    result = renderCanvasJpeg(img, w, h, q, watermark)
   }
 
   if (result.sizeBytes > PHOTO_CEILING_BYTES) {

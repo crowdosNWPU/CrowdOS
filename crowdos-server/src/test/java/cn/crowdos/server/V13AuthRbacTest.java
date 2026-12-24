@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Full-stack Spring Boot HTTP verification for CrowdOS v1.3.0 3-role RBAC authentication
+ * Full-stack Spring Boot HTTP verification for CrowdOS v1.4.0 3-role RBAC authentication
  * ({@code ADMIN} / {@code REVIEWER} / {@code WORKER}), first-boot admin bootstrap,
  * persistent worker identity binding, user disablement, and legacy passcode compatibility.
  */
@@ -85,7 +85,7 @@ class V13AuthRbacTest {
         HttpResponse<String> healthRes = send("GET", base + "/api/v1/system/health", null, null);
         assertEquals(200, healthRes.statusCode());
         JsonNode healthJson = JSON.readTree(healthRes.body());
-        assertEquals("1.3.0", healthJson.path("version").asText());
+        assertEquals("1.4.0", healthJson.path("version").asText());
         assertTrue(healthJson.path("authEnabled").asBoolean());
         assertFalse(healthJson.path("researchEnabled").asBoolean());
 

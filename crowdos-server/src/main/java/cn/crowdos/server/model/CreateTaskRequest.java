@@ -53,6 +53,9 @@ public class CreateTaskRequest {
     private String coordinateMode;
     private String formTemplateId;
     private FormTemplate formSchema;
+    private String referenceMediaId;
+    private String referenceImageUrl;
+    private Boolean requireWatermark;
 
     public CreateTaskRequest() {
     }
@@ -285,5 +288,29 @@ public class CreateTaskRequest {
 
     public void setFormSchema(FormTemplate formSchema) {
         this.formSchema = formSchema;
+    }
+
+    public String getReferenceMediaId() {
+        return referenceMediaId;
+    }
+
+    public void setReferenceMediaId(String referenceMediaId) {
+        this.referenceMediaId = referenceMediaId;
+    }
+
+    public String getReferenceImageUrl() {
+        return referenceImageUrl;
+    }
+
+    public void setReferenceImageUrl(String referenceImageUrl) {
+        this.referenceImageUrl = referenceImageUrl;
+    }
+
+    public Boolean getRequireWatermark() {
+        return requireWatermark;
+    }
+
+    public void setRequireWatermark(Boolean requireWatermark) {
+        this.requireWatermark = requireWatermark;
     }
 }

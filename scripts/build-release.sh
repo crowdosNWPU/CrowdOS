@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 1.3.0 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 1.4.0 on Linux / macOS.
 # Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
@@ -8,23 +8,23 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.3.0"
-OUTPUT_DIR="dist/crowdos-2.1"
+VERSION="1.4.0"
+OUTPUT_DIR="dist/crowdos-1.4"
 SKIP_TESTS=0
 SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.3.0.jar"
-CLI_JAR_NAME="crowdos-cli-1.3.0.jar"
+SERVER_JAR_NAME="crowdos-server-1.4.0.jar"
+CLI_JAR_NAME="crowdos-cli-1.4.0.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 1.3.0)
-  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-2.1)
+  --version <ver>    Release version label (default: 1.4.0)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.4)
   --skip-tests       Pass -DskipTests to Maven
   --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
   --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
@@ -33,7 +33,7 @@ Options:
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 1.3.0 --output dist/crowdos-2.1 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 1.4.0 --output dist/crowdos-1.4 --no-clean-cli --offline
 EOF
 }
 
@@ -354,7 +354,7 @@ Bundle Contents
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.3.0 Highlights (Modern Stack + Milestones 1-7)
+CrowdOS 1.4.0 Highlights (Modern Stack + Milestones 1-7)
 ------------------------------------------------------------------------
 - Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,
   embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS

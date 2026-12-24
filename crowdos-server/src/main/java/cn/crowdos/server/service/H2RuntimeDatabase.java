@@ -23,6 +23,8 @@ import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
+import cn.crowdos.server.model.VlmReviewModels;
+import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -68,10 +70,11 @@ public class H2RuntimeDatabase {
     public static final String DATABASE_BASE_NAME = "crowdos-h2";
     public static final String SNAPSHOT_KEY_CURRENT = "CURRENT";
     public static final String MEDIA_DIR_NAME = "media";
-    public static final int CURRENT_SCHEMA_VERSION = 4;
+    public static final int CURRENT_SCHEMA_VERSION = 5;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(H2RuntimeDatabase.class);
     private static final String H2_DRIVER_CLASS = "org.h2.Driver";
+    private static final String POSTGRES_DRIVER_CLASS = "org.postgresql.Driver";
     private static final String DB_USER = "sa";
     private static final String DB_PASSWORD = "";
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
@@ -259,16 +262,64 @@ public class H2RuntimeDatabase {
             "CREATE INDEX IF NOT EXISTS idx_exp_runs_campaign "
                     + "ON crowdos_experiment_runs (campaign_id, created_at)";
 
+    private static final String DDL_WEBHOOKS =
+            "CREATE TABLE IF NOT EXISTS crowdos_webhooks ("
+                    + "webhook_id VARCHAR(64) PRIMARY KEY, "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "url VARCHAR(1024) NOT NULL, "
+                    + "channel_type VARCHAR(32) NOT NULL, "
+                    + "secret VARCHAR(256), "
+                    + "events_json CLOB NOT NULL, "
+                    + "enabled BOOLEAN NOT NULL, "
+                    + "created_at BIGINT NOT NULL, "
+                    + "updated_at BIGINT NOT NULL, "
+                    + "last_triggered_at BIGINT, "
+                    + "last_status_code INT, "
+                    + "last_error VARCHAR(1024)"
+                    + ")";
+
+    private static final String DDL_WEBHOOK_DELIVERIES =
+            "CREATE TABLE IF NOT EXISTS crowdos_webhook_deliveries ("
+                    + "delivery_id VARCHAR(64) PRIMARY KEY, "
+                    + "webhook_id VARCHAR(64) NOT NULL, "
+                    + "event_type VARCHAR(64) NOT NULL, "
+                    + "http_status INT NOT NULL, "
+                    + "success BOOLEAN NOT NULL, "
+                    + "latency_ms BIGINT NOT NULL, "
+                    + "response_snippet VARCHAR(1024), "
+                    + "error_message VARCHAR(1024), "
+                    + "delivered_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_WEBHOOK_DELIVERIES_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_time "
+                    + "ON crowdos_webhook_deliveries (delivered_at DESC)";
+
+    private static final String DDL_VLM_CONFIG =
+            "CREATE TABLE IF NOT EXISTS crowdos_vlm_config ("
+                    + "config_key VARCHAR(32) PRIMARY KEY, "
+                    + "enabled BOOLEAN NOT NULL, "
+                    + "auto_review_on_submit BOOLEAN NOT NULL, "
+                    + "base_url VARCHAR(1024), "
+                    + "model VARCHAR(255), "
+                    + "min_pass_score DOUBLE PRECISION NOT NULL, "
+                    + "prompt_template CLOB, "
+                    + "updated_at BIGINT NOT NULL"
+                    + ")";
+
     private final Path storageDir;
     private final Path mediaDir;
     private final Path databaseFile;
     private final String jdbcUrl;
+    private final String dbUsername;
+    private final String dbPassword;
+    private final boolean postgresDialect;
 
     public H2RuntimeDatabase(Path storageDir) {
         if (storageDir == null) {
             throw new IllegalArgumentException("storageDir must not be null for H2RuntimeDatabase");
         }
-        loadH2Driver();
+        loadDriver(false, null);
         this.storageDir = storageDir.toAbsolutePath().normalize();
         this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME).normalize();
         this.databaseFile = this.storageDir.resolve(DATABASE_BASE_NAME + ".mv.db");
@@ -276,7 +327,53 @@ public class H2RuntimeDatabase {
                 .toString()
                 .replace('\\', '/');
         this.jdbcUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE";
+        this.dbUsername = DB_USER;
+        this.dbPassword = DB_PASSWORD;
+        this.postgresDialect = false;
         initializeSchema();
+    }
+
+    /**
+     * Constructs a JDBC runtime database backed by an external PostgreSQL server or a custom
+     * JDBC URL (for example H2 in {@code MODE=PostgreSQL} for integration testing).
+     */
+    public H2RuntimeDatabase(
+            Path storageDir,
+            String jdbcUrl,
+            String username,
+            String password,
+            boolean postgresDialect) {
+        if (storageDir == null) {
+            throw new IllegalArgumentException("storageDir must not be null for runtime media directory");
+        }
+        if (jdbcUrl == null || jdbcUrl.trim().isEmpty()) {
+            throw new IllegalArgumentException("jdbcUrl must not be null or blank");
+        }
+        this.postgresDialect = postgresDialect
+                || jdbcUrl.trim().toLowerCase(Locale.ROOT).startsWith("jdbc:postgresql:");
+        loadDriver(this.postgresDialect, jdbcUrl.trim());
+        this.storageDir = storageDir.toAbsolutePath().normalize();
+        this.mediaDir = this.storageDir.resolve(MEDIA_DIR_NAME).normalize();
+        this.databaseFile = this.postgresDialect
+                ? this.storageDir
+                : this.storageDir.resolve(DATABASE_BASE_NAME + ".mv.db");
+        this.jdbcUrl = jdbcUrl.trim();
+        this.dbUsername = username == null ? "" : username;
+        this.dbPassword = password == null ? "" : password;
+        initializeSchema();
+    }
+
+    public static H2RuntimeDatabase forPostgres(
+            Path storageDir, String jdbcUrl, String username, String password) {
+        return new H2RuntimeDatabase(storageDir, jdbcUrl, username, password, true);
+    }
+
+    public boolean isPostgresDialect() {
+        return postgresDialect;
+    }
+
+    public String getDialectName() {
+        return postgresDialect ? "POSTGRES" : "H2";
     }
 
     public Path getStorageDir() {
@@ -1525,43 +1622,352 @@ public class H2RuntimeDatabase {
     private synchronized void initializeSchema() {
         ensureStorageDirectory();
         try (Connection conn = openConnection(); Statement st = conn.createStatement()) {
-            st.execute(DDL_RUNTIME_SNAPSHOT);
-            st.execute(DDL_MEDIA);
-            st.execute(DDL_MEDIA_MIGRATE_CAMPAIGN_ID);
-            st.execute(DDL_MEDIA_MIGRATE_FILE_PATH);
-            st.execute(DDL_MEDIA_MIGRATE_BLOB_NULLABLE);
-            st.execute(DDL_MEDIA_MIGRATE_SHA256);
-            st.execute(DDL_MEDIA_MIGRATE_EXIF_TAKEN);
-            st.execute(DDL_MEDIA_MIGRATE_EXIF_LAT);
-            st.execute(DDL_MEDIA_MIGRATE_EXIF_LNG);
-            st.execute(DDL_MEDIA_MIGRATE_EXIF_DEVICE);
-            st.execute(DDL_MEDIA_MIGRATE_EXIF_SOURCE);
-            st.execute(DDL_MEDIA_INDEX);
-            st.execute(DDL_MEDIA_SHA256_INDEX);
-            st.execute(DDL_TRAJECTORIES);
-            st.execute(DDL_TRAJECTORY_INDEX);
-            st.execute(DDL_CAMPAIGNS);
-            st.execute(DDL_WORKER_PROFILES);
-            st.execute(DDL_SUBMISSION_REVIEWS);
-            st.execute(DDL_REVIEWS_MIGRATE_AI_STATUS);
-            st.execute(DDL_REVIEWS_MIGRATE_AI_SCORE);
-            st.execute(DDL_REVIEWS_MIGRATE_AI_SUMMARY);
-            st.execute(DDL_SUBMISSION_REVIEWS_TASK_IDX);
-            st.execute(DDL_SUBMISSION_REVIEWS_CAMPAIGN_IDX);
-            st.execute(DDL_EXPERIMENT_RUNS);
-            st.execute(DDL_EXPERIMENT_RUNS_IDX);
-            st.execute(DDL_FORM_TEMPLATES);
-            st.execute(DDL_USERS);
+            st.execute(adaptDdl(DDL_RUNTIME_SNAPSHOT));
+            st.execute(adaptDdl(DDL_MEDIA));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_CAMPAIGN_ID));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_FILE_PATH));
+            st.execute(postgresDialect
+                    ? "ALTER TABLE crowdos_media ALTER COLUMN payload_bytes DROP NOT NULL"
+                    : DDL_MEDIA_MIGRATE_BLOB_NULLABLE);
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_SHA256));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_EXIF_TAKEN));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_EXIF_LAT));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_EXIF_LNG));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_EXIF_DEVICE));
+            st.execute(adaptDdl(DDL_MEDIA_MIGRATE_EXIF_SOURCE));
+            st.execute(adaptDdl(DDL_MEDIA_INDEX));
+            st.execute(adaptDdl(DDL_MEDIA_SHA256_INDEX));
+            st.execute(adaptDdl(DDL_TRAJECTORIES));
+            st.execute(adaptDdl(DDL_TRAJECTORY_INDEX));
+            st.execute(adaptDdl(DDL_CAMPAIGNS));
+            st.execute(adaptDdl(DDL_WORKER_PROFILES));
+            st.execute(adaptDdl(DDL_SUBMISSION_REVIEWS));
+            st.execute(adaptDdl(DDL_REVIEWS_MIGRATE_AI_STATUS));
+            st.execute(adaptDdl(DDL_REVIEWS_MIGRATE_AI_SCORE));
+            st.execute(adaptDdl(DDL_REVIEWS_MIGRATE_AI_SUMMARY));
+            st.execute(adaptDdl(DDL_SUBMISSION_REVIEWS_TASK_IDX));
+            st.execute(adaptDdl(DDL_SUBMISSION_REVIEWS_CAMPAIGN_IDX));
+            st.execute(adaptDdl(DDL_EXPERIMENT_RUNS));
+            st.execute(adaptDdl(DDL_EXPERIMENT_RUNS_IDX));
+            st.execute(adaptDdl(DDL_FORM_TEMPLATES));
+            st.execute(adaptDdl(DDL_USERS));
+            st.execute(adaptDdl(DDL_WEBHOOKS));
+            st.execute(adaptDdl(DDL_WEBHOOK_DELIVERIES));
+            st.execute(adaptDdl(DDL_WEBHOOK_DELIVERIES_IDX));
+            st.execute(adaptDdl(DDL_VLM_CONFIG));
         } catch (SQLException ex) {
             throw new IllegalStateException(
-                    "Failed to initialize H2 runtime database schema at " + jdbcUrl + ": " + ex.getMessage(), ex
+                    "Failed to initialize runtime database schema (" + getDialectName() + ") at " + jdbcUrl + ": " + ex.getMessage(), ex
             );
         }
     }
 
+    private String adaptDdl(String ddl) {
+        if (!postgresDialect) {
+            return ddl;
+        }
+        return ddl.replace(" CLOB", " TEXT")
+                .replace(" BLOB", " BYTEA");
+    }
+
     private Connection openConnection() throws SQLException {
         ensureStorageDirectory();
-        return DriverManager.getConnection(jdbcUrl, DB_USER, DB_PASSWORD);
+        return DriverManager.getConnection(jdbcUrl, dbUsername, dbPassword);
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.4.0 AI Visual Review Update, Webhooks & VLM Configuration
+    // -------------------------------------------------------------------------
+
+    public synchronized void updateSubmissionAiReview(
+            String taskId,
+            String submissionId,
+            String aiStatus,
+            Double aiScore,
+            String aiSummary) {
+        String cleanTask = trimToMax(taskId, 64);
+        String cleanSub = trimToMax(submissionId, 64);
+        if (cleanTask == null || cleanSub == null) {
+            return;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_submission_reviews "
+                             + "SET ai_review_status = ?, ai_review_score = ?, ai_review_summary = ? "
+                             + "WHERE task_id = ? AND submission_id = ?")) {
+            setNullableString(ps, 1, trimToMax(aiStatus, 32));
+            setNullableDouble(ps, 2, aiScore);
+            setNullableString(ps, 3, trimToMax(aiSummary, 1024));
+            ps.setString(4, cleanTask);
+            ps.setString(5, cleanSub);
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            LOGGER.warn("Failed to update AI review metadata for submission {}: {}", cleanSub, ex.getMessage());
+        }
+    }
+
+    public synchronized void saveWebhook(WebhookModels.WebhookRecord webhook) {
+        if (webhook == null || webhook.getId() == null || webhook.getId().trim().isEmpty()) {
+            throw new IllegalArgumentException("Webhook id must not be blank");
+        }
+        String id = trimToMax(webhook.getId(), 64);
+        String name = trimToMax(webhook.getName(), 255);
+        String url = trimToMax(webhook.getUrl(), 1024);
+        String channelType = trimToMax(webhook.getChannelType(), 32);
+        String secret = trimToMax(webhook.getSecret(), 256);
+        String eventsJson = serializeStringList(webhook.getEvents());
+        long now = System.currentTimeMillis();
+        long createdAt = webhook.getCreatedAt() > 0L ? webhook.getCreatedAt() : now;
+        long updatedAt = webhook.getUpdatedAt() > 0L ? webhook.getUpdatedAt() : now;
+        String lastError = trimToMax(webhook.getLastError(), 1024);
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_webhooks "
+                            + "SET name = ?, url = ?, channel_type = ?, secret = ?, events_json = ?, "
+                            + "enabled = ?, updated_at = ?, last_triggered_at = ?, last_status_code = ?, last_error = ? "
+                            + "WHERE webhook_id = ?")) {
+                ps.setString(1, name != null ? name : id);
+                ps.setString(2, url != null ? url : "");
+                ps.setString(3, channelType != null ? channelType : "GENERIC");
+                setNullableString(ps, 4, secret);
+                ps.setString(5, eventsJson);
+                ps.setBoolean(6, webhook.isEnabled());
+                ps.setLong(7, updatedAt);
+                setNullableLong(ps, 8, webhook.getLastTriggeredAt());
+                setNullableInt(ps, 9, webhook.getLastStatusCode());
+                setNullableString(ps, 10, lastError);
+                ps.setString(11, id);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_webhooks "
+                                + "(webhook_id, name, url, channel_type, secret, events_json, enabled, "
+                                + "created_at, updated_at, last_triggered_at, last_status_code, last_error) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, id);
+                    ps.setString(2, name != null ? name : id);
+                    ps.setString(3, url != null ? url : "");
+                    ps.setString(4, channelType != null ? channelType : "GENERIC");
+                    setNullableString(ps, 5, secret);
+                    ps.setString(6, eventsJson);
+                    ps.setBoolean(7, webhook.isEnabled());
+                    ps.setLong(8, createdAt);
+                    ps.setLong(9, updatedAt);
+                    setNullableLong(ps, 10, webhook.getLastTriggeredAt());
+                    setNullableInt(ps, 11, webhook.getLastStatusCode());
+                    setNullableString(ps, 12, lastError);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save webhook " + id + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<WebhookModels.WebhookRecord> listWebhooks() {
+        List<WebhookModels.WebhookRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT webhook_id, name, url, channel_type, secret, events_json, enabled, "
+                             + "created_at, updated_at, last_triggered_at, last_status_code, last_error "
+                             + "FROM crowdos_webhooks ORDER BY created_at ASC, webhook_id ASC");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapWebhook(rs));
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list webhooks: " + ex.getMessage(), ex);
+        }
+        return list;
+    }
+
+    public synchronized Optional<WebhookModels.WebhookRecord> findWebhook(String webhookId) {
+        if (webhookId == null || webhookId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT webhook_id, name, url, channel_type, secret, events_json, enabled, "
+                             + "created_at, updated_at, last_triggered_at, last_status_code, last_error "
+                             + "FROM crowdos_webhooks WHERE webhook_id = ?")) {
+            ps.setString(1, webhookId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapWebhook(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find webhook: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteWebhook(String webhookId) {
+        if (webhookId == null || webhookId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM crowdos_webhooks WHERE webhook_id = ?")) {
+            ps.setString(1, webhookId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete webhook: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void recordWebhookDelivery(WebhookModels.WebhookDeliveryRecord delivery) {
+        if (delivery == null || delivery.getDeliveryId() == null || delivery.getWebhookId() == null) {
+            return;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "INSERT INTO crowdos_webhook_deliveries "
+                             + "(delivery_id, webhook_id, event_type, http_status, success, latency_ms, "
+                             + "response_snippet, error_message, delivered_at) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, trimToMax(delivery.getDeliveryId(), 64));
+            ps.setString(2, trimToMax(delivery.getWebhookId(), 64));
+            ps.setString(3, trimToMax(delivery.getEventType(), 64));
+            ps.setInt(4, delivery.getHttpStatus());
+            ps.setBoolean(5, delivery.isSuccess());
+            ps.setLong(6, Math.max(0L, delivery.getLatencyMs()));
+            setNullableString(ps, 7, trimToMax(delivery.getResponseSnippet(), 1024));
+            setNullableString(ps, 8, trimToMax(delivery.getErrorMessage(), 1024));
+            ps.setLong(9, delivery.getDeliveredAt() > 0L ? delivery.getDeliveredAt() : System.currentTimeMillis());
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            LOGGER.warn("Failed to persist webhook delivery log: {}", ex.getMessage());
+        }
+    }
+
+    public synchronized List<WebhookModels.WebhookDeliveryRecord> listWebhookDeliveries(String webhookId, int limit) {
+        int safeLimit = Math.max(1, Math.min(200, limit));
+        String cleanWebhook = trimToMax(webhookId, 64);
+        String sql = cleanWebhook == null
+                ? "SELECT delivery_id, webhook_id, event_type, http_status, success, latency_ms, "
+                + "response_snippet, error_message, delivered_at "
+                + "FROM crowdos_webhook_deliveries ORDER BY delivered_at DESC, delivery_id DESC LIMIT ?"
+                : "SELECT delivery_id, webhook_id, event_type, http_status, success, latency_ms, "
+                + "response_snippet, error_message, delivered_at "
+                + "FROM crowdos_webhook_deliveries WHERE webhook_id = ? "
+                + "ORDER BY delivered_at DESC, delivery_id DESC LIMIT ?";
+        List<WebhookModels.WebhookDeliveryRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (cleanWebhook == null) {
+                ps.setInt(1, safeLimit);
+            } else {
+                ps.setString(1, cleanWebhook);
+                ps.setInt(2, safeLimit);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    WebhookModels.WebhookDeliveryRecord r = new WebhookModels.WebhookDeliveryRecord();
+                    r.setDeliveryId(rs.getString("delivery_id"));
+                    r.setWebhookId(rs.getString("webhook_id"));
+                    r.setEventType(rs.getString("event_type"));
+                    r.setHttpStatus(rs.getInt("http_status"));
+                    r.setSuccess(rs.getBoolean("success"));
+                    r.setLatencyMs(rs.getLong("latency_ms"));
+                    r.setResponseSnippet(rs.getString("response_snippet"));
+                    r.setErrorMessage(rs.getString("error_message"));
+                    r.setDeliveredAt(rs.getLong("delivered_at"));
+                    list.add(r);
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list webhook deliveries: " + ex.getMessage(), ex);
+        }
+        return list;
+    }
+
+    public synchronized void saveVlmConfig(VlmReviewModels.VlmConfigView config) {
+        if (config == null) {
+            return;
+        }
+        long updatedAt = config.getUpdatedAt() > 0L ? config.getUpdatedAt() : System.currentTimeMillis();
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_vlm_config "
+                            + "SET enabled = ?, auto_review_on_submit = ?, base_url = ?, model = ?, "
+                            + "min_pass_score = ?, prompt_template = ?, updated_at = ? "
+                            + "WHERE config_key = ?")) {
+                ps.setBoolean(1, config.isEnabled());
+                ps.setBoolean(2, config.isAutoReviewOnSubmit());
+                setNullableString(ps, 3, trimToMax(config.getBaseUrl(), 1024));
+                setNullableString(ps, 4, trimToMax(config.getModel(), 255));
+                ps.setDouble(5, safeFinite(config.getMinPassScore(), 70.0));
+                setNullableClob(ps, 6, config.getPromptTemplate());
+                ps.setLong(7, updatedAt);
+                ps.setString(8, "DEFAULT");
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_vlm_config "
+                                + "(config_key, enabled, auto_review_on_submit, base_url, model, "
+                                + "min_pass_score, prompt_template, updated_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, "DEFAULT");
+                    ps.setBoolean(2, config.isEnabled());
+                    ps.setBoolean(3, config.isAutoReviewOnSubmit());
+                    setNullableString(ps, 4, trimToMax(config.getBaseUrl(), 1024));
+                    setNullableString(ps, 5, trimToMax(config.getModel(), 255));
+                    ps.setDouble(6, safeFinite(config.getMinPassScore(), 70.0));
+                    setNullableClob(ps, 7, config.getPromptTemplate());
+                    ps.setLong(8, updatedAt);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save VLM config: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<VlmReviewModels.VlmConfigView> loadVlmConfig() {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT enabled, auto_review_on_submit, base_url, model, min_pass_score, prompt_template, updated_at "
+                             + "FROM crowdos_vlm_config WHERE config_key = ?")) {
+            ps.setString(1, "DEFAULT");
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    VlmReviewModels.VlmConfigView v = new VlmReviewModels.VlmConfigView();
+                    v.setEnabled(rs.getBoolean("enabled"));
+                    v.setAutoReviewOnSubmit(rs.getBoolean("auto_review_on_submit"));
+                    v.setBaseUrl(rs.getString("base_url") == null ? "" : rs.getString("base_url"));
+                    v.setModel(rs.getString("model") == null ? "" : rs.getString("model"));
+                    v.setMinPassScore(rs.getDouble("min_pass_score"));
+                    v.setPromptTemplate(rs.getString("prompt_template"));
+                    v.setUpdatedAt(rs.getLong("updated_at"));
+                    return Optional.of(v);
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to load VLM config: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static WebhookModels.WebhookRecord mapWebhook(ResultSet rs) throws SQLException {
+        WebhookModels.WebhookRecord w = new WebhookModels.WebhookRecord();
+        w.setId(rs.getString("webhook_id"));
+        w.setName(rs.getString("name"));
+        w.setUrl(rs.getString("url"));
+        w.setChannelType(rs.getString("channel_type"));
+        w.setSecret(rs.getString("secret"));
+        w.setEvents(deserializeStringList(rs.getString("events_json")));
+        w.setEnabled(rs.getBoolean("enabled"));
+        w.setCreatedAt(rs.getLong("created_at"));
+        w.setUpdatedAt(rs.getLong("updated_at"));
+        w.setLastTriggeredAt(readNullableLong(rs, "last_triggered_at"));
+        w.setLastStatusCode(readNullableInt(rs, "last_status_code"));
+        w.setLastError(rs.getString("last_error"));
+        return w;
     }
 
     private void ensureStorageDirectory() {
@@ -1656,11 +2062,13 @@ public class H2RuntimeDatabase {
         }
     }
 
-    private static void loadH2Driver() {
+    private static void loadDriver(boolean postgres, String jdbcUrl) {
+        boolean usePg = postgres && (jdbcUrl == null || jdbcUrl.toLowerCase(Locale.ROOT).startsWith("jdbc:postgresql:"));
+        String driverClass = usePg ? POSTGRES_DRIVER_CLASS : H2_DRIVER_CLASS;
         try {
-            Class.forName(H2_DRIVER_CLASS);
+            Class.forName(driverClass);
         } catch (ClassNotFoundException ex) {
-            throw new IllegalStateException("Embedded H2 driver (" + H2_DRIVER_CLASS + ") not found", ex);
+            throw new IllegalStateException("JDBC driver (" + driverClass + ") not found", ex);
         }
     }
 
@@ -1885,9 +2293,9 @@ public class H2RuntimeDatabase {
         }
     }
 
-    private static void setNullableClob(PreparedStatement ps, int index, String value) throws SQLException {
+    private void setNullableClob(PreparedStatement ps, int index, String value) throws SQLException {
         if (value == null) {
-            ps.setNull(index, Types.CLOB);
+            ps.setNull(index, postgresDialect ? Types.VARCHAR : Types.CLOB);
         } else {
             ps.setString(index, value);
         }

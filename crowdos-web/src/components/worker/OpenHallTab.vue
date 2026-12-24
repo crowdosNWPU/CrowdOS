@@ -1,9 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { NButton, NCard, NEmpty, NTag, useMessage } from 'naive-ui'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import L from 'leaflet'
+import { NButton, NCard, NDropdown, NEmpty, NTag, useMessage, type DropdownOption } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
+import {
+  BASE_MAP_PRESETS,
+  buildExternalNavLinks,
+  formatMeters,
+  haversineMeters,
+  isValidLatLng,
+  wgs84ToDisplay
+} from '@/utils/geo'
+import { useAppStore } from '@/stores/app'
 import type { CampusKey, LiveParticipantView, LiveTaskView } from '@/types/crowdos'
 import {
+  campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
   getSkillShortDisplay,
@@ -14,6 +25,7 @@ const props = defineProps<{
   worker: LiveParticipantView | null
   tasks: LiveTaskView[]
   campus: CampusKey
+  currentLatLng?: { lat: number; lng: number } | null
   loading?: boolean
 }>()
 
@@ -23,22 +35,45 @@ const emit = defineEmits<{
   (e: 'need-login'): void
 }>()
 
+const store = useAppStore()
 const message = useMessage()
 const claimingTaskId = ref<string | null>(null)
 const sortMode = ref<'nearest' | 'reward' | 'matched'>('nearest')
+const viewMode = ref<'list' | 'map'>('list')
+const selectedMapTask = ref<LiveTaskView | null>(null)
+const mapEl = ref<HTMLElement | null>(null)
+let hallMap: L.Map | null = null
+let hallLayer: L.LayerGroup | null = null
 
 interface OpenTaskCardModel {
   task: LiveTaskView
   distanceUnits: number | null
+  distanceMeters: number | null
   inRadius: boolean
   matchedSkills: string[]
   missingSkills: string[]
   allSkillsMatched: boolean
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
+  navOptions: DropdownOption[]
+}
+
+function resolveTaskGeo(task: LiveTaskView): { lat: number; lng: number } {
+  if (isValidLatLng(task.latitude, task.longitude)) {
+    return { lat: task.latitude as number, lng: task.longitude as number }
+  }
+  return campusCoordsToGps(task.x, task.y, props.campus)
+}
+
+function handleNavSelect(url: string | number): void {
+  if (typeof url === 'string' && url.startsWith('http')) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
 }
 
 const openTaskRows = computed<OpenTaskCardModel[]>(() => {
   const workerSkills = new Set((props.worker?.skills ?? []).map((s) => s.trim().toLowerCase()))
+  const workerLat = props.currentLatLng?.lat ?? props.worker?.latitude
+  const workerLng = props.currentLatLng?.lng ?? props.worker?.longitude
 
   const rows = props.tasks.map((task) => {
     const reqSkills = task.requiredSkills ?? []
@@ -54,18 +89,41 @@ const openTaskRows = computed<OpenTaskCardModel[]>(() => {
     const distanceUnits = props.worker
       ? computeCanvasDistance(props.worker.x, props.worker.y, task.x, task.y)
       : null
-    const inRadius = distanceUnits !== null ? distanceUnits <= (task.radius || 0) : false
+    const targetGeo = resolveTaskGeo(task)
+    const distanceMeters =
+      isValidLatLng(workerLat, workerLng) && isValidLatLng(task.latitude, task.longitude)
+        ? haversineMeters(workerLat as number, workerLng as number, targetGeo.lat, targetGeo.lng)
+        : null
+    const inRadius =
+      distanceMeters !== null
+        ? distanceMeters <= (task.geofenceMeters || 150)
+        : distanceUnits !== null
+          ? distanceUnits <= (task.radius || 0)
+          : false
+
+    const nav = buildExternalNavLinks(targetGeo.lat, targetGeo.lng, task.title)
+    const navOptions: DropdownOption[] = [
+      { label: '🗺️ 高德导航', key: nav.amap },
+      { label: '📍 百度导航', key: nav.baidu },
+      { label: '🍎 Apple 地图', key: nav.apple },
+      { label: '🌐 Google Maps', key: nav.google }
+    ]
 
     return {
       task,
       distanceUnits,
+      distanceMeters,
       inRadius,
       matchedSkills,
       missingSkills,
       allSkillsMatched: missingSkills.length === 0,
-      verificationBadge: getVerificationModeBadge(task.verificationMode)
+      verificationBadge: getVerificationModeBadge(task.verificationMode),
+      navOptions
     }
   })
+
+  const sortMetric = (r: OpenTaskCardModel): number =>
+    r.distanceMeters !== null ? r.distanceMeters : (r.distanceUnits ?? 999) * 15
 
   if (sortMode.value === 'reward') {
     return [...rows].sort((a, b) => (b.task.rewardPool || 0) - (a.task.rewardPool || 0))
@@ -73,10 +131,103 @@ const openTaskRows = computed<OpenTaskCardModel[]>(() => {
   if (sortMode.value === 'matched') {
     return [...rows].sort((a, b) => {
       if (a.allSkillsMatched !== b.allSkillsMatched) return a.allSkillsMatched ? -1 : 1
-      return (a.distanceUnits ?? 999) - (b.distanceUnits ?? 999)
+      return sortMetric(a) - sortMetric(b)
     })
   }
-  return [...rows].sort((a, b) => (a.distanceUnits ?? 999) - (b.distanceUnits ?? 999))
+  return [...rows].sort((a, b) => sortMetric(a) - sortMetric(b))
+})
+
+function destroyHallMap(): void {
+  if (hallMap) {
+    hallMap.remove()
+    hallMap = null
+    hallLayer = null
+  }
+}
+
+function renderHallMap(): void {
+  if (viewMode.value !== 'map' || !mapEl.value) return
+  const preset = BASE_MAP_PRESETS.find((p) => p.id === store.baseMap) ?? BASE_MAP_PRESETS[0]
+
+  if (!hallMap) {
+    const fallbackLat = props.currentLatLng?.lat ?? props.worker?.latitude ?? 34.032
+    const fallbackLng = props.currentLatLng?.lng ?? props.worker?.longitude ?? 108.765
+    const center = wgs84ToDisplay(fallbackLat, fallbackLng, preset.usesGcj02)
+    hallMap = L.map(mapEl.value, { center, zoom: 15, zoomControl: true })
+    L.tileLayer(preset.tileUrl, {
+      subdomains: preset.subdomains || 'abc',
+      maxZoom: preset.maxZoom,
+      attribution: preset.attribution
+    }).addTo(hallMap)
+    hallLayer = L.layerGroup().addTo(hallMap)
+  }
+
+  if (!hallLayer) return
+  hallLayer.clearLayers()
+
+  const bounds: L.LatLngExpression[] = []
+  const wLat = props.currentLatLng?.lat ?? props.worker?.latitude
+  const wLng = props.currentLatLng?.lng ?? props.worker?.longitude
+  if (isValidLatLng(wLat, wLng)) {
+    const pos = wgs84ToDisplay(wLat as number, wLng as number, preset.usesGcj02)
+    bounds.push(pos)
+    L.circleMarker(pos, {
+      radius: 8,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#10b981',
+      fillOpacity: 1
+    })
+      .bindTooltip('我的位置', { direction: 'top' })
+      .addTo(hallLayer)
+  }
+
+  for (const row of openTaskRows.value) {
+    const geo = resolveTaskGeo(row.task)
+    const pos = wgs84ToDisplay(geo.lat, geo.lng, preset.usesGcj02)
+    bounds.push(pos)
+    const marker = L.circleMarker(pos, {
+      radius: 9,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#2563eb',
+      fillOpacity: 0.92
+    })
+    marker.bindTooltip(`${row.task.title} · ¥${row.task.rewardPool}`, { direction: 'top' })
+    marker.on('click', () => {
+      selectedMapTask.value = row.task
+    })
+    marker.addTo(hallLayer)
+  }
+
+  if (bounds.length >= 2) {
+    hallMap.fitBounds(L.latLngBounds(bounds).pad(0.2), { maxZoom: 16 })
+  } else if (bounds.length === 1) {
+    hallMap.setView(bounds[0], 15)
+  }
+}
+
+watch(viewMode, async (mode) => {
+  if (mode === 'map') {
+    await nextTick()
+    renderHallMap()
+  } else {
+    destroyHallMap()
+  }
+})
+
+watch(
+  () => [props.tasks, props.currentLatLng, store.baseMap],
+  () => {
+    if (viewMode.value === 'map') {
+      renderHallMap()
+    }
+  },
+  { deep: true }
+)
+
+onBeforeUnmount(() => {
+  destroyHallMap()
 })
 
 async function handleClaim(task: LiveTaskView): Promise<void> {
@@ -128,13 +279,64 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
           💰 奖励最高
         </NButton>
       </div>
-      <NButton size="tiny" quaternary :loading="loading" @click="emit('refresh')">
-        ↻ 刷新大厅
-      </NButton>
+      <div class="flex items-center gap-1.5">
+        <NButton
+          size="tiny"
+          :type="viewMode === 'list' ? 'info' : 'default'"
+          :secondary="viewMode !== 'list'"
+          @click="viewMode = 'list'"
+        >
+          📋 列表
+        </NButton>
+        <NButton
+          size="tiny"
+          :type="viewMode === 'map' ? 'info' : 'default'"
+          :secondary="viewMode !== 'map'"
+          @click="viewMode = 'map'"
+        >
+          🗺️ 地图找单
+        </NButton>
+        <NButton size="tiny" quaternary :loading="loading" @click="emit('refresh')">
+          ↻ 刷新
+        </NButton>
+      </div>
+    </div>
+
+    <!-- Interactive Map Discovery Mode (v1.4.0) -->
+    <div v-if="viewMode === 'map'" class="space-y-2.5">
+      <div
+        ref="mapEl"
+        class="w-full h-[320px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 z-0"
+      />
+      <NCard
+        v-if="selectedMapTask"
+        size="small"
+        class="rounded-2xl border-sky-400/70 shadow-sm"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-sm font-bold truncate">{{ selectedMapTask.title }}</div>
+            <div class="text-[11px] text-slate-500 crowdos-mono">
+              {{ selectedMapTask.id }} · 奖励池 ¥{{ selectedMapTask.rewardPool }}
+            </div>
+          </div>
+          <NButton
+            type="primary"
+            size="small"
+            :loading="claimingTaskId === selectedMapTask.id"
+            @click="handleClaim(selectedMapTask)"
+          >
+            ⚡ 抢单
+          </NButton>
+        </div>
+      </NCard>
+      <div v-else class="text-center text-xs text-slate-500 py-1">
+        点击地图上的蓝色任务点位即可查看详情并一键抢单
+      </div>
     </div>
 
     <!-- Empty Hall -->
-    <NCard v-if="openTaskRows.length === 0" size="small" class="rounded-2xl">
+    <NCard v-else-if="openTaskRows.length === 0" size="small" class="rounded-2xl">
       <NEmpty
         description="公开大厅暂无可抢任务：管理员发布允许抢单的实景任务后将立刻出现在这里"
         class="py-6"
@@ -175,19 +377,38 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
-          <!-- Location & Distance -->
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            <span class="crowdos-mono text-slate-600 dark:text-slate-300">
-              📍 ({{ row.task.x.toFixed(1) }}, {{ row.task.y.toFixed(1) }}) · 半径 {{ row.task.radius }}
-            </span>
-            <span
-              v-if="row.distanceUnits !== null"
-              class="crowdos-mono font-medium"
-              :class="row.inRadius ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
-            >
-              距你 {{ formatDistanceLabel(row.distanceUnits, campus) }}
-              {{ row.inRadius ? '· 在范围内' : '' }}
-            </span>
+          <!-- Location & Distance + External Navigation -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="crowdos-mono text-slate-600 dark:text-slate-300">
+                <template v-if="row.task.latitude != null && row.task.longitude != null">
+                  📍 {{ row.task.latitude.toFixed(4) }}, {{ row.task.longitude.toFixed(4) }}
+                  · 围栏 {{ formatMeters(row.task.geofenceMeters || 150) }}
+                </template>
+                <template v-else>
+                  📍 ({{ row.task.x.toFixed(1) }}, {{ row.task.y.toFixed(1) }}) · 半径 {{ row.task.radius }}
+                </template>
+              </span>
+              <span
+                v-if="row.distanceMeters !== null"
+                class="crowdos-mono font-medium"
+                :class="row.inRadius ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+              >
+                距你 {{ formatMeters(row.distanceMeters) }}
+                {{ row.inRadius ? '· 在围栏内' : '' }}
+              </span>
+              <span
+                v-else-if="row.distanceUnits !== null"
+                class="crowdos-mono font-medium"
+                :class="row.inRadius ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+              >
+                距你 {{ formatDistanceLabel(row.distanceUnits, campus) }}
+                {{ row.inRadius ? '· 在范围内' : '' }}
+              </span>
+            </div>
+            <NDropdown trigger="click" :options="row.navOptions" @select="handleNavSelect">
+              <NButton size="tiny" secondary>🧭 导航</NButton>
+            </NDropdown>
           </div>
 
           <!-- Required Skills: Matched vs Missing Highlighting -->
