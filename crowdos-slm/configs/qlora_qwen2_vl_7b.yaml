@@ -1,0 +1,53 @@
+# CrowdOS-VLM 4-bit NF4 QLoRA Training Configuration (Qwen2-VL-7B-Instruct)
+# Target hardware: Single 24 GiB NVIDIA RTX 3090 (CUDA 12.1 / PyTorch 2.5.1+cu121 / transformers 4.46.x)
+# Unifies CrowdOS v1.4.0 UI visual screenshot Q&A (full-page, red-box focus, cropped panels,
+# anti-hallucination vision probes) with existing 1,016 text-only CrowdOS & MCS SFT samples.
+
+model_path: "Qwen/Qwen2-VL-7B-Instruct"
+train_file: "./work_vlm/dataset/unified_train.jsonl"
+val_file: "./work_vlm/dataset/unified_val.jsonl"
+image_root: "./work_vlm/dataset"
+output_dir: "./work_vlm/adapter_qwen2_vl_7b"
+
+# Vision token budget (Qwen2-VL native dynamic resolution multiples of 28x28)
+# max_pixels=784000 (1000 * 28 * 28) keeps 1440x900 Chinese UI button text crisp while
+# capping peak VRAM under ~18 GiB on a single 24 GiB RTX 3090 (visual encoder stays BF16!).
+min_pixels: 200704
+max_pixels: 784000
+
+# Optimization schedule
+epochs: 2.0
+batch_size: 1
+grad_accum: 16
+lr: 2.0e-4
+max_seq_len: 1792
+seed: 42
+max_steps: -1
+warmup_ratio: 0.05
+weight_decay: 0.01
+max_grad_norm: 1.0
+logging_steps: 10
+eval_steps: 80
+save_total_limit: 2
+
+# LoRA hyperparameters (adapt language & cross-modal attention/MLP projections; keep ViT frozen)
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+
+# 4-bit NF4 QLoRA & memory settings
+use_4bit: true
+bnb_4bit_quant_type: "nf4"
+bnb_4bit_use_double_quant: true
+bnb_4bit_compute_dtype: "bfloat16"
+gradient_checkpointing: true
+optim: "paged_adamw_8bit"
+lr_scheduler_type: "cosine"

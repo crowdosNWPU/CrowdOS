@@ -63,6 +63,25 @@ CROWDOS_SLM_SYSTEM_PROMPT = (
     "5. Reply concisely and accurately in the same language as the user's question."
 )
 
+CROWDOS_VLM_VISUAL_ADDENDUM = (
+    "6. Multimodal Screenshot Grounding: When the user attaches an image or CrowdOS Web UI "
+    "screenshot (full page, cropped region, or red-boxed highlight), inspect the actual visible "
+    "layout, buttons, tabs, maps, badges, and text first, combine them with [Retrieved Evidence], "
+    "and explain each visible region clearly. If the image is NOT a CrowdOS interface or asks "
+    "about a button/feature that does NOT exist in the screenshot, state that honestly and never "
+    "fabricate nonexistent UI controls."
+)
+
+
+def _message_has_images(content: Any) -> bool:
+    """Return True if an OpenAI message content array contains any image block."""
+    if not isinstance(content, list):
+        return False
+    for item in content:
+        if isinstance(item, dict) and item.get("type") in ("image_url", "image"):
+            return True
+    return False
+
 
 def _extract_message_text(content: Any) -> str:
     """Extract plain text from OpenAI string or multimodal content list."""
@@ -441,6 +460,10 @@ class HybridRetriever:
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """Inject retrieved evidence and anti-hallucination system prompt into chat messages."""
         latest_query = ""
+        has_images = False
+        for msg in user_messages:
+            if _message_has_images(msg.get("content")):
+                has_images = True
         for msg in reversed(user_messages):
             if msg.get("role") == "user":
                 candidate = _extract_message_text(msg.get("content")).strip()
@@ -448,10 +471,16 @@ class HybridRetriever:
                     latest_query = candidate
                     break
 
+        retrieval_query = latest_query
+        if has_images and len(retrieval_query) < 40:
+            retrieval_query = (
+                f"CrowdOS Web 界面 实景采集工作台 科研实验平台 工人采集端 按钮 面板 {retrieval_query}"
+            ).strip()
+
         hits: List[Dict[str, Any]] = []
-        if latest_query:
+        if retrieval_query:
             hits = self.retrieve(
-                query=latest_query,
+                query=retrieval_query,
                 top_k=top_k,
                 source_filter=source_filter,
             )
@@ -469,6 +498,8 @@ class HybridRetriever:
                 non_system_messages.append(dict(msg))
 
         system_sections = [CROWDOS_SLM_SYSTEM_PROMPT]
+        if has_images:
+            system_sections.append(CROWDOS_VLM_VISUAL_ADDENDUM)
         if existing_system_parts:
             system_sections.append(
                 "[Additional System Instructions]\n" + "\n\n".join(existing_system_parts)

@@ -201,6 +201,50 @@ python -m unittest discover -s tests -v
 
 ---
 
+## Multimodal Extension: `CrowdOS-VLM` (Screenshot UI Guide & OpenAI Vision Proxy)
+
+`crowdos-slm/` now also supports **multimodal visual-language understanding (`CrowdOS-VLM`)** built on **`Qwen/Qwen2-VL-7B-Instruct`**, enabling users in CrowdOS Web Console's **CrowdBot** drawer to **paste (`Ctrl+V`), upload, or capture live page screenshots** (full pages, cropped panels, or red-boxed controls) and receive accurate region-by-region explanations — while simultaneously serving OpenAI Vision requests for v1.4.0 field-photo pre-review.
+
+### Key Components
+- **`crowdos_slm/data/build_vlm_dataset.py`**: Turns a real CrowdOS UI screenshot atlas + DOM bounding boxes into multi-granularity visual QA (`ui_full_page`, `ui_redbox_focus`, `ui_crop_zoom`, `ui_workflow_guide`, `ui_anti_hallucination`), merges with existing pure-text SFT (`1,261` unified train / `107` val), exports a zero-leakage `22`-item held-out `CrowdOS-VLM-Bench`, and appends `26` structured UI guide docs to the `bge-m3` Hybrid RAG index (`286` docs total).
+- **`crowdos_slm/train/train_vlm_qlora.py` + `configs/qlora_qwen2_vl_7b.yaml`**: Unified mixed text + image 4-bit NF4 QLoRA trainer with exact assistant-only `-100` loss masking (masking all prompt & `<|image_pad|>` vision tokens).
+  > **Critical Quantization Guardrail (`llm_int8_skip_modules=["visual", "lm_head"]`)**: Keeping `Qwen2-VL`'s ViT visual encoder in BF16 while quantizing the 7B LLM backbone to 4-bit NF4 is essential — quantizing `visual` to 4-bit destroys spatial OCR features (verified `38.6%` → `90.1%` jump on held-out `CrowdOS-VLM-Bench`).
+- **`crowdos_slm/serve/rag_openai_proxy.py` (`LocalPeftVlmGenerator`)**: Auto-detects `qwen2_vl`, decodes OpenAI `image_url` base64 attachments safely, preserves multimodal arrays through `bge-m3` RAG grounding, exposes `"multimodal": true` on `/health`, and auto-bypasses RAG prompt override when callers request strict JSON output.
+
+### Measured `CrowdOS-VLM` Results (Single RTX 3090 · `Qwen2-VL-7B-Instruct` + `bge-m3`)
+
+- **Unified Multimodal QLoRA** ([`reports/vlm_training_summary.json`](reports/vlm_training_summary.json)): `1,261` train (`326` image-text + `935` pure-text) / `107` val, `2` epochs (`156` steps, `max_pixels=784000`, BF16 ViT + 4-bit NF4 LLM, LoRA `r=16, alpha=32`), peak VRAM **`16.08 GiB`**, final eval loss **`0.5945`** (perplexity **`1.8121`**).
+- **4-Way Held-Out `CrowdOS-VLM-Bench` (22 unseen screenshots / red-box crops / anti-hallucination probes, `seed=42`)** ([`reports/crowdos_vlm_bench_report.md`](reports/crowdos_vlm_bench_report.md)):
+
+| Mode | Mean Score | Pass Rate | Anti-Hallucination | Unseen Full-Page | Unseen Red-Box | Unseen Crop | Avg Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`base`** | **51.5%** | 18.2% (4/22) | 25.0% (1/4) | 58.3% | 38.9% | 50.0% | 14.16 s |
+| **`base_rag`** | **66.7%** | 40.9% (9/22) | 50.0% (2/4) | 66.7% | 55.6% | **100.0%** | 17.24 s |
+| **`sft`** | **85.6%** | 72.7% (16/22) | **100.0% (4/4)** | **83.3%** | 72.2% | **100.0%** | 14.61 s |
+| **`sft_rag` (`CrowdOS-VLM`)** | **90.1%** | **77.3% (17/22)** | **100.0% (4/4)** | **83.3%** | **83.3%** | **100.0%** | 19.47 s |
+
+- **60-Item Pure-Text `CrowdOS-Bench` Retention (`sft_rag`)**: Mean **`83.8%`**, Pass **`81.7%` (49/60)**, Tool-JSON Valid **`100.0%` (12/12)**, Anti-Hallucination `75.0%` (3/4) — confirming strong retention of pure-text CrowdOS & MCS academic capability alongside multimodal UI comprehension.
+
+### Quickstart: Launch Multimodal `CrowdOS-VLM` Proxy
+
+```bash
+python -m crowdos_slm.serve.rag_openai_proxy \
+    --index-dir ./work_vlm/rag_index \
+    --base-model Qwen/Qwen2-VL-7B-Instruct \
+    --adapter-dir ./work_vlm/adapter_qwen2_vl_7b \
+    --embedding-model BAAI/bge-m3 \
+    --model-name crowdos-vlm-qwen2-vl-7b \
+    --vision-mode qwen2_vl \
+    --load-in-4bit \
+    --fast-qa-mode \
+    --host 127.0.0.1 \
+    --port 8000
+```
+
+Then open CrowdOS Web Console → click the floating **CrowdBot** drawer → paste (`Ctrl+V`), upload (`🖼️`), or capture (`📸`) any CrowdOS screenshot and ask what each panel or highlighted button does!
+
+---
+
 ## Academic Integrity & Security Guardrails
 
 - **Zero Fabricated Citations**: Only the **6 verified NWPU `@PaperReference` algorithms** (`STCorrelatedMTA`, `CompactDAG`, `OnlineMultiSkill`, `RobustTA`, `TaskMe`, `PrivacyTruthfulAuction`) carry `@PaperReference` paper metadata. Built-in baselines (`DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`) and Milestone 5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`) intentionally carry **no** `@PaperReference`.
@@ -218,4 +262,5 @@ python -m unittest discover -s tests -v
 2. **真实可核验 MCS 顶刊论文语料抓取**（`collect_mcs_papers.py`）：内置 6 篇西工大 `@PaperReference` 论文、CrowdOS 平台参考及 2 篇经典基石论文（Yang et al. ACM MobiCom 2012；Andrés et al. ACM CCS 2013），并通过官方 arXiv Atom API（`export.arxiv.org`，1.5 秒礼貌限速，可选 OpenAlex）抓取西工大於志文/郭斌/王亮/陈超/刘琰团队与全球群智感知核心论文，严禁编造任何文献。
 3. **严格去污染 SFT 构建与统一 RAG 建库**（`build_sft_dataset.py`、`hybrid_index.py`、`retriever.py`）：对留出评测集 `CrowdOS-Bench`（60 题 5 维度）执行精确匹配与双语 Token Jaccard（> 0.65）去污染清洗，构建 `BAAI/bge-m3` 稠密向量 + 双语 BM25 的 RRF 混合检索库。
 4. **单卡 RTX 3090 4-bit NF4 QLoRA 微调与三路实测**（`train_qlora.py`、`evaluate_models.py`）：默认选用与 `CUDA 12.1/12.2` + `transformers 4.46` 原生兼容的 `Qwen/Qwen2.5-7B-Instruct`（同时保持模型无关，可通过 `--model-path` 无缝切换任意兼容基座模型），完成 **Base vs Base+RAG vs SFT vs SFT+RAG** 评测并导出 JSON/Markdown/LaTeX 报告。
-5. **无缝接入 CrowdOS 实时控制台与 CLI**（`rag_openai_proxy.py`）：暴露标准 OpenAI 兼容接口（`/v1/chat/completions`、`/v1/models`、`/v1/retrieve`、`/health`），在 CrowdOS Web 控制台 **Tab 4 AI 助手** 中填写 `baseUrl = http://127.0.0.1:8000/v1`、`model = crowdos-slm-qwen2.5-7b` 及任意会话级非空 `apiKey`（或为 `crowdos-cli agent` 设置 `CROWDOS_LLM_*` 环境变量）即可即插即用。
+5. **无缝接入 CrowdOS 实时控制台与 CLI**（`rag_openai_proxy.py`）：暴露标准 OpenAI 兼容接口（`/v1/chat/completions`、`/v1/models`、`/v1/retrieve`、`/health`），在 CrowdOS Web 控制台 **CrowdBot 抽屉** 中填写 `baseUrl = http://127.0.0.1:8000/v1`、`model = crowdos-vlm-qwen2-vl-7b`（或纯文本 `crowdos-slm-qwen2.5-7b`）即可即插即用。
+6. **多模态视觉升级（`CrowdOS-VLM`）**：基于 `Qwen2-VL-7B-Instruct`（关键守则：`llm_int8_skip_modules=["visual", "lm_head"]` 保持视觉编码器 BF16 无损）进行图文+纯文本联合 4-bit QLoRA 微调与 `286` 篇 `bge-m3` UI 混合 RAG 增强，支持 CrowdBot 抽屉 **Ctrl+V 粘贴截图 / 上传图片 / 一键截当前页** 问答；在 22 题留出 `CrowdOS-VLM-Bench` 上均分由原版 **`51.5%`** 跃升至 **`90.1%`**（视觉防幻觉 **100.0%**、未见红框定位 **83.3%**、局部裁图 **100.0%**），同时在 60 题纯文本 `CrowdOS-Bench` 保持 **`83.8%`** 均分与 **`100.0%`** 工具 JSON 合法率。
