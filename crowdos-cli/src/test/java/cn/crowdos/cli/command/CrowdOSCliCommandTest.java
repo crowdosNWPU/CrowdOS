@@ -272,7 +272,7 @@ class CrowdOSCliCommandTest {
 
         String pomContent = new String(Files.readAllBytes(pom), StandardCharsets.UTF_8);
         assertTrue(pomContent.contains("<maven.compiler.release>17</maven.compiler.release>"));
-        assertTrue(pomContent.contains("<version>1.6.0</version>"));
+        assertTrue(pomContent.contains("<version>1.6.1</version>"));
         assertFalse(pomContent.contains("<version>1.0.4</version>"));
 
         String factorySource = new String(Files.readAllBytes(factory), StandardCharsets.UTF_8);

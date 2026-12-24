@@ -425,7 +425,9 @@ public class H2RuntimeDatabase {
         String normalizedBase = this.storageDir.resolve(DATABASE_BASE_NAME)
                 .toString()
                 .replace('\\', '/');
-        this.jdbcUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE";
+        // WRITE_DELAY=0 forces synchronous durable MVStore flushes so multi-version DDL upgrades
+        // on existing H2 .mv.db files cannot silently drop metadata chunks on connection close.
+        this.jdbcUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE;WRITE_DELAY=0";
         this.dbUsername = DB_USER;
         this.dbPassword = DB_PASSWORD;
         this.postgresDialect = false;

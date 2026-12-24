@@ -3,14 +3,14 @@
     Installs the CrowdOS Antigravity/MCP plugin bundle into the local user plugin directory.
 
 .DESCRIPTION
-    Verifies that crowdos-cli/target/crowdos-cli-1.6.0.jar has been built, copies the
+    Verifies that crowdos-cli/target/crowdos-cli-1.6.1.jar has been built, copies the
     crowdos-plugin bundle into %USERPROFILE%\.gemini\config\plugins\crowdos (or a custom
     -TargetDir), and resolves ${CROWDOS_CLI_JAR} in the installed mcp_config.json to the
     exact absolute Fat JAR path with valid JSON escaping.
 
 .PARAMETER JarPath
-    Optional override path to crowdos-cli-1.6.0.jar. Defaults to
-    <repo-root>\crowdos-cli\target\crowdos-cli-1.6.0.jar.
+    Optional override path to crowdos-cli-1.6.1.jar. Defaults to
+    <repo-root>\crowdos-cli\target\crowdos-cli-1.6.1.jar.
 
 .PARAMETER TargetDir
     Optional override destination directory. Defaults to
@@ -20,7 +20,7 @@
     .\crowdos-plugin\scripts\install-local.ps1
 
 .EXAMPLE
-    .\crowdos-plugin\scripts\install-local.ps1 -JarPath D:\CrowdOS_Code\CrowdOS\crowdos-cli\target\crowdos-cli-1.6.0.jar
+    .\crowdos-plugin\scripts\install-local.ps1 -JarPath D:\CrowdOS_Code\CrowdOS\crowdos-cli\target\crowdos-cli-1.6.1.jar
 #>
 [CmdletBinding()]
 param(
@@ -35,7 +35,7 @@ $PluginSourceDir = [System.IO.Path]::GetFullPath((Join-Path $ScriptDir '..'))
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PluginSourceDir '..'))
 
 if ([string]::IsNullOrWhiteSpace($JarPath)) {
-    $JarPath = Join-Path $RepoRoot 'crowdos-cli\target\crowdos-cli-1.6.0.jar'
+    $JarPath = Join-Path $RepoRoot 'crowdos-cli\target\crowdos-cli-1.6.1.jar'
 }
 $ResolvedJarPath = [System.IO.Path]::GetFullPath($JarPath)
 

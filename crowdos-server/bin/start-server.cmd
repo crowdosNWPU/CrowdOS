@@ -4,7 +4,7 @@ chcp 65001 >nul 2>&1
 
 set "SCRIPT_DIR=%~dp0"
 set "SERVER_DIR=%SCRIPT_DIR%.."
-set "JAR_NAME=crowdos-server-1.6.0.jar"
+set "JAR_NAME=crowdos-server-1.6.1.jar"
 set "JAR_PATH="
 
 if exist "%SERVER_DIR%\target\%JAR_NAME%" (

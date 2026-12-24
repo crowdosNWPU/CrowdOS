@@ -91,7 +91,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const crowdBotOpen = ref<boolean>(false)
   const crowdBotDraftPrompt = ref<string>('')
 
-  // v1.6.0 Multi-Workspace & Media Storage Status state
+  // v1.6.1 Multi-Workspace & Media Storage Status state
   const workspaces = ref<WorkspaceRecord[]>([])
   const activeWorkspaceId = ref<string>(getActiveWorkspaceId() || 'ws-default')
   const mediaStorageStatus = ref<MediaStorageStatusView | null>(null)
@@ -105,7 +105,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.6.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.6.1'
   })
 
   const activeTaskCount = computed<number>(

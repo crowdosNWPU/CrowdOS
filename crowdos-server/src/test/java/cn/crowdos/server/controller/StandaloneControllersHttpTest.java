@@ -219,7 +219,7 @@ class StandaloneControllersHttpTest {
         assertEquals(200, healthResp.status);
         SystemHealthResponse health = objectMapper.readValue(healthResp.body, SystemHealthResponse.class);
         assertEquals("UP", health.getStatus());
-        assertEquals("1.6.0", health.getVersion());
+        assertEquals("1.6.1", health.getVersion());
         assertEquals("DefaultAlgo", health.getActiveAlgorithm());
         assertEquals(11, health.getRegisteredAlgorithmCount());
         assertEquals(4, health.getTotalTasks());
@@ -272,7 +272,7 @@ class StandaloneControllersHttpTest {
         JsonNode root = objectMapper.readTree(resp.body);
         assertEquals("3.0.3", root.path("openapi").asText());
         assertFalse(root.path("info").path("title").asText().isEmpty());
-        assertEquals("1.6.0", root.path("info").path("version").asText());
+        assertEquals("1.6.1", root.path("info").path("version").asText());
         assertTrue(root.path("components").path("schemas").has("ErrorResponse"));
         assertTrue(root.path("components").path("schemas").has("LiveTaskView"));
         assertTrue(root.path("components").path("schemas").has("LiveParticipantView"));
