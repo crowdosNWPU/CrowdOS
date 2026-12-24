@@ -10,8 +10,12 @@ import {
   useMessage
 } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
+import { useAppStore } from '@/stores/app'
+import DynamicFormRenderer from '@/components/worker/DynamicFormRenderer.vue'
+import { formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
 import type {
   CampusKey,
+  FormTemplate,
   LiveParticipantView,
   LiveTaskView,
   MediaItemView,
@@ -47,6 +51,9 @@ const emit = defineEmits<{
 }>()
 
 const message = useMessage()
+const store = useAppStore()
+const dynamicFormRef = ref<InstanceType<typeof DynamicFormRenderer> | null>(null)
+const dynamicDirtyTick = ref(0)
 
 const pendingPhoto = ref<CompressedPhoto | null>(null)
 const compressing = ref(false)
@@ -84,18 +91,47 @@ const isCategorical = computed(
 
 const verificationBadge = computed(() => getVerificationModeBadge(props.task?.verificationMode))
 
+const activeFormTemplate = computed<FormTemplate | null>(() => {
+  if (!props.task) return null
+  if (props.task.formSchema && props.task.formSchema.fields?.length) {
+    return props.task.formSchema
+  }
+  if (props.task.formTemplateId) {
+    return store.formTemplates.find((t) => t.id === props.task?.formTemplateId) ?? null
+  }
+  return null
+})
+
+const realDistanceMeters = computed<number | null>(() => {
+  if (!props.task || !isValidLatLng(props.task.latitude, props.task.longitude)) return null
+  const lat = props.currentLatLng?.lat ?? props.worker?.latitude
+  const lng = props.currentLatLng?.lng ?? props.worker?.longitude
+  if (!isValidLatLng(lat, lng)) return null
+  return haversineMeters(
+    props.task.latitude as number,
+    props.task.longitude as number,
+    lat as number,
+    lng as number
+  )
+})
+
 const distanceUnits = computed<number | null>(() => {
   if (!props.task || !props.worker) return null
   return computeCanvasDistance(props.worker.x, props.worker.y, props.task.x, props.task.y)
 })
 
 const isOutOfRadius = computed<boolean>(() => {
+  if (realDistanceMeters.value !== null && props.task) {
+    return realDistanceMeters.value > (props.task.geofenceMeters || 150)
+  }
   if (distanceUnits.value === null || !props.task) return false
   return distanceUnits.value > (props.task.radius || 0)
 })
 
 const canSubmit = computed<boolean>(() => {
+  void dynamicDirtyTick.value
   if (!props.task || !props.worker || compressing.value) return false
+  if (activeFormTemplate.value) return true
   if (pendingPhoto.value) return true
   if (isCategorical.value) {
     return categoryValue.value.trim().length > 0 || textNote.value.trim().length > 0
@@ -157,15 +193,58 @@ async function handleMicSample(): Promise<void> {
 
 async function handleSubmit(): Promise<void> {
   if (!props.task || !props.worker) return
-  if (!canSubmit.value) {
+
+  if (activeFormTemplate.value && dynamicFormRef.value) {
+    const validationErr = dynamicFormRef.value.validate()
+    if (validationErr) {
+      message.warning(validationErr)
+      return
+    }
+  } else if (!canSubmit.value) {
     message.warning('请拍摄现场照片，或填写观测数值/分类/文字说明')
     return
   }
 
   submitting.value = true
   try {
+    const gpsFallback =
+      isValidLatLng(props.worker.latitude, props.worker.longitude)
+        ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
+        : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
+    const submittedLat = props.currentLatLng?.lat ?? gpsFallback.lat
+    const submittedLng = props.currentLatLng?.lng ?? gpsFallback.lng
+
     let uploadedMedia: MediaItemView | null = null
-    if (pendingPhoto.value) {
+    const uploadedMediaIds: string[] = []
+    let clientTakenAt: number | null = null
+    let formAnswers: Record<string, unknown> | null = null
+
+    if (activeFormTemplate.value && dynamicFormRef.value) {
+      const capturedPhotos = dynamicFormRef.value.getAllPhotos()
+      for (let i = 0; i < capturedPhotos.length; i++) {
+        const photo = capturedPhotos[i]
+        submitStageText.value = `正在上传第 ${i + 1}/${capturedPhotos.length} 张现场照片...`
+        if (photo.fileLastModified && !clientTakenAt) {
+          clientTakenAt = photo.fileLastModified
+        }
+        const saved = await crowdosApi.uploadMedia({
+          participantId: props.worker.id,
+          taskId: props.task.id,
+          fileName: photo.fileName,
+          contentType: photo.contentType,
+          dataBase64: photo.dataBase64,
+          width: photo.width,
+          height: photo.height,
+          caption: `${props.worker.name} · ${photo.fieldId}`,
+          clientTakenAt: photo.fileLastModified ?? null,
+          clientGpsLat: submittedLat,
+          clientGpsLng: submittedLng
+        })
+        uploadedMediaIds.push(saved.id)
+        if (!uploadedMedia) uploadedMedia = saved
+      }
+      formAnswers = dynamicFormRef.value.getFormAnswers()
+    } else if (pendingPhoto.value) {
       submitStageText.value = '正在上传压缩照片...'
       uploadedMedia = await crowdosApi.uploadMedia({
         participantId: props.worker.id,
@@ -175,14 +254,14 @@ async function handleSubmit(): Promise<void> {
         dataBase64: pendingPhoto.value.dataBase64,
         width: pendingPhoto.value.width,
         height: pendingPhoto.value.height,
-        caption: photoCaption.value.trim() || `${props.worker.name} 现场实拍`
+        caption: photoCaption.value.trim() || `${props.worker.name} 现场实拍`,
+        clientGpsLat: submittedLat,
+        clientGpsLng: submittedLng
       })
+      uploadedMediaIds.push(uploadedMedia.id)
     }
 
     submitStageText.value = '正在提交采集数据...'
-    const gpsFallback = campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
-    const submittedLat = props.currentLatLng?.lat ?? gpsFallback.lat
-    const submittedLng = props.currentLatLng?.lng ?? gpsFallback.lng
 
     const noteTrimmed = textNote.value.trim()
     const captionTrimmed = photoCaption.value.trim()
@@ -194,16 +273,19 @@ async function handleSubmit(): Promise<void> {
 
     const ack = await crowdosApi.submitTaskData(props.task.id, {
       participantId: props.worker.id,
-      numericValue: !isCategorical.value && numericValue.value !== null ? numericValue.value : null,
-      categoryValue: isCategorical.value && categoryValue.value.trim() ? categoryValue.value.trim() : null,
+      numericValue: !activeFormTemplate.value && !isCategorical.value && numericValue.value !== null ? numericValue.value : null,
+      categoryValue: !activeFormTemplate.value && isCategorical.value && categoryValue.value.trim() ? categoryValue.value.trim() : null,
       payload: payloadNote ?? null,
       mediaId: uploadedMedia?.id ?? null,
+      mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : null,
+      formAnswers,
       autoEvaluate: shouldAutoEval,
       evaluationMethod: isCategorical.value ? 'majority' : 'truth-discovery',
       submittedX: Number(props.worker.x.toFixed(2)),
       submittedY: Number(props.worker.y.toFixed(2)),
       submittedLat,
-      submittedLng
+      submittedLng,
+      clientTakenAt
     })
 
     if (uploadedMedia && !ack.media) {
@@ -244,9 +326,13 @@ async function handleSubmit(): Promise<void> {
       <div class="rounded-xl p-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
         <div class="font-semibold text-sm text-slate-900 dark:text-slate-100">{{ task.title }}</div>
         <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
-          <span>任务点 ({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }})</span>
+          <span v-if="task.latitude != null && task.longitude != null">
+            WGS84 ({{ task.latitude.toFixed(5) }}, {{ task.longitude.toFixed(5) }})
+          </span>
+          <span v-else>任务点 ({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }})</span>
           <span>奖励池 ¥{{ task.rewardPool }}</span>
-          <span>范围半径 {{ task.radius }}</span>
+          <span v-if="task.geofenceMeters">电子围栏 {{ formatMeters(task.geofenceMeters) }}</span>
+          <span v-else>范围半径 {{ task.radius }}</span>
         </div>
       </div>
 
@@ -266,11 +352,16 @@ async function handleSubmit(): Promise<void> {
       >
         <div class="space-y-0.5">
           <div class="font-medium">
-            {{ isOutOfRadius ? '⚠️ 当前坐标超出任务范围半径' : '✅ 坐标已就绪，将随本次提交自动上报' }}
+            {{ isOutOfRadius ? '⚠️ 当前坐标超出任务电子围栏' : '✅ 定位已就绪，将随本次提交自动核验防作弊' }}
           </div>
           <div class="crowdos-mono text-[11px] opacity-90">
-            我的位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
-            <span v-if="distanceUnits !== null"> · 距任务 {{ formatDistanceLabel(distanceUnits, campus) }}</span>
+            <template v-if="realDistanceMeters !== null">
+              实测距任务点 {{ formatMeters(realDistanceMeters) }}
+            </template>
+            <template v-else>
+              我的位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
+              <span v-if="distanceUnits !== null"> · 距任务 {{ formatDistanceLabel(distanceUnits, campus) }}</span>
+            </template>
           </div>
         </div>
         <NButton size="tiny" secondary @click="emit('request-gps')">
@@ -278,6 +369,16 @@ async function handleSubmit(): Promise<void> {
         </NButton>
       </div>
 
+      <!-- Dynamic Form Schema Capture (v1.3.0) -->
+      <DynamicFormRenderer
+        v-if="activeFormTemplate"
+        ref="dynamicFormRef"
+        :template="activeFormTemplate"
+        @change="dynamicDirtyTick++"
+      />
+
+      <!-- Legacy Free-Form Capture when no template is attached -->
+      <template v-else>
       <!-- Section 1: Camera / Photo Capture (Pure Photo-Only Supported!) -->
       <div class="rounded-xl p-3 border border-dashed border-sky-400/60 bg-sky-500/5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -420,6 +521,7 @@ async function handleSubmit(): Promise<void> {
           maxlength="300"
         />
       </div>
+      </template>
 
       <!-- Mode Explanation -->
       <div class="text-[11px] text-slate-500 dark:text-slate-400">

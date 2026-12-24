@@ -14,6 +14,7 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.model.BulkImportModels;
 import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DispatchRequest;
@@ -29,8 +30,13 @@ import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerRespondRequest;
+import cn.crowdos.server.service.BulkTaskImportService;
 import cn.crowdos.server.service.LiveCrowdService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,9 +62,27 @@ import java.util.Objects;
 public class TaskController {
 
     private final LiveCrowdService liveCrowdService;
+    private final BulkTaskImportService bulkTaskImportService;
+
+    @Autowired
+    public TaskController(
+            LiveCrowdService liveCrowdService,
+            ObjectProvider<BulkTaskImportService> bulkTaskImportServiceProvider) {
+        this(
+                liveCrowdService,
+                bulkTaskImportServiceProvider == null ? null : bulkTaskImportServiceProvider.getIfAvailable()
+        );
+    }
 
     public TaskController(LiveCrowdService liveCrowdService) {
+        this(liveCrowdService, (BulkTaskImportService) null);
+    }
+
+    public TaskController(LiveCrowdService liveCrowdService, BulkTaskImportService bulkTaskImportService) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
+        this.bulkTaskImportService = bulkTaskImportService != null
+                ? bulkTaskImportService
+                : new BulkTaskImportService(this.liveCrowdService);
     }
 
     /**
@@ -271,5 +295,39 @@ public class TaskController {
             @RequestBody(required = false) CloseTaskRequest request) {
         CloseTaskRequest effective = request != null ? request : new CloseTaskRequest();
         return liveCrowdService.closeTask(taskId, effective);
+    }
+
+    @PostMapping("/import-csv")
+    public ResponseEntity<BulkImportModels.BulkImportResponse> importCsv(
+            @RequestBody BulkImportModels.BulkImportRequest request) {
+        BulkImportModels.BulkImportResponse resp = bulkTaskImportService.importCsv(request);
+        HttpStatus status = resp.isDryRun() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(resp);
+    }
+
+    @PostMapping("/import-geojson")
+    public ResponseEntity<BulkImportModels.BulkImportResponse> importGeoJson(
+            @RequestBody BulkImportModels.BulkImportRequest request) {
+        BulkImportModels.BulkImportResponse resp = bulkTaskImportService.importGeoJson(request);
+        HttpStatus status = resp.isDryRun() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(resp);
+    }
+
+    @GetMapping(value = "/import-template.csv", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<byte[]> downloadCsvTemplate() {
+        byte[] bytes = bulkTaskImportService.sampleCsvTemplate().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"crowdos-tasks-template.csv\"");
+        return new ResponseEntity<>(bytes, headers, HttpStatus.OK);
+    }
+
+    @GetMapping(value = "/import-template.geojson", produces = "application/geo+json;charset=UTF-8")
+    public ResponseEntity<byte[]> downloadGeoJsonTemplate() {
+        byte[] bytes = bulkTaskImportService.sampleGeoJsonTemplate().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("application/geo+json;charset=UTF-8"));
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"crowdos-tasks-template.geojson\"");
+        return new ResponseEntity<>(bytes, headers, HttpStatus.OK);
     }
 }

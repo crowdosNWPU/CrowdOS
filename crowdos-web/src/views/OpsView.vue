@@ -8,16 +8,17 @@ import {
   NCheckbox,
   NEmpty,
   NModal,
-  NSelect,
   NSpace,
   NTabPane,
   NTabs,
   NTag,
-  useMessage,
-  type SelectOption
+  useMessage
 } from 'naive-ui'
-import CampusMap from '@/components/CampusMap.vue'
+import RealWorldMap from '@/components/RealWorldMap.vue'
+import BulkImportModal from '@/components/ops/BulkImportModal.vue'
 import CampaignArchivePanel from '@/components/ops/CampaignArchivePanel.vue'
+import ExportDeliverablesModal from '@/components/ops/ExportDeliverablesModal.vue'
+import FormTemplateDrawer from '@/components/ops/FormTemplateDrawer.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
 import ManualAssignModal from '@/components/ops/ManualAssignModal.vue'
 import PhotoLightboxModal from '@/components/ops/PhotoLightboxModal.vue'
@@ -34,7 +35,7 @@ import {
   type PhotoPreviewPayload
 } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
-import type { CampusKey, LiveTaskView } from '@/types/crowdos'
+import type { LiveTaskView } from '@/types/crowdos'
 
 type OpsTabKey = 'tasks' | 'review' | 'workers' | 'archive'
 
@@ -46,11 +47,15 @@ const activeTab = ref<OpsTabKey>('tasks')
 const showEdges = ref(true)
 const showTrajectories = ref(true)
 const includeSimulatedOnMap = ref(false)
-const selectedMapPoint = ref<{ x: number; y: number } | null>(null)
+const selectedMapPoint = ref<{ x: number; y: number; lat: number; lng: number } | null>(null)
 const selectedTaskId = ref<string | null>(null)
 const focusReviewTaskId = ref<string | null>(null)
 const createExpandedTrigger = ref(0)
 const dispatchingQuick = ref(false)
+const bulkImportOpen = ref(false)
+const exportModalOpen = ref(false)
+const formDrawerOpen = ref(false)
+const pickedFormTemplateId = ref<string | null>(null)
 
 // Fallback invite modal if OpsView is rendered standalone
 const fallbackInviteOpen = ref(false)
@@ -67,11 +72,6 @@ const pickTaskTargetWorkerId = ref<string | null>(null)
 // Photo Lightbox Modal state
 const photoLightboxOpen = ref(false)
 const activePhotoPayload = ref<PhotoPreviewPayload | null>(null)
-
-const campusOptions: SelectOption[] = [
-  { label: '长安校区', value: 'changan' },
-  { label: '友谊校区', value: 'youyi' }
-]
 
 const mapParticipants = computed(() =>
   includeSimulatedOnMap.value
@@ -121,11 +121,17 @@ function openInvite(): void {
   }
 }
 
-function handleMapPick(pos: { x: number; y: number }): void {
-  selectedMapPoint.value = { x: pos.x, y: pos.y }
+function handleMapPick(pos: { x: number; y: number; lat: number; lng: number }): void {
+  selectedMapPoint.value = { x: pos.x, y: pos.y, lat: pos.lat, lng: pos.lng }
   if (activeTab.value !== 'tasks') {
     activeTab.value = 'tasks'
   }
+  createExpandedTrigger.value += 1
+}
+
+function handleTemplateSelectedFromDrawer(templateId: string): void {
+  pickedFormTemplateId.value = templateId
+  activeTab.value = 'tasks'
   createExpandedTrigger.value += 1
 }
 
@@ -319,78 +325,49 @@ async function handleRibbonQuickDispatch(): Promise<void> {
 
     <!-- Main Split Workbench: Left Interactive Campus Map + Right 4 Operations Tabs -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      <!-- Left: Interactive Real-World Campus Map -->
+      <!-- Left: Interactive Global Real-World Map (WGS84 + OSM/Carto/Amap GCJ-02 Switch) -->
       <NCard
         size="small"
         class="lg:col-span-6 xl:col-span-7 rounded-2xl shadow-sm"
-        title="📍 实景采集互动地图"
+        title="🌍 全球实景采集地图（WGS84）"
       >
         <template #header-extra>
-          <NSpace align="center" :size="10" :wrap="true">
+          <NSpace align="center" :size="8" :wrap="true">
+            <NButton size="tiny" type="info" secondary @click="bulkImportOpen = true">
+              📥 批量导入点位
+            </NButton>
+            <NButton size="tiny" secondary @click="formDrawerOpen = true">
+              📋 采集表单库 ({{ store.formTemplates.length }})
+            </NButton>
+            <NButton size="tiny" type="success" secondary @click="exportModalOpen = true">
+              📦 导出数据集/结算单
+            </NButton>
             <NCheckbox v-model:checked="showEdges" size="small">派单连线</NCheckbox>
-            <NCheckbox v-model:checked="showTrajectories" size="small">真人轨迹</NCheckbox>
+            <NCheckbox v-model:checked="showTrajectories" size="small">轨迹</NCheckbox>
             <NCheckbox
               v-if="store.virtualWorkerCount > 0"
               v-model:checked="includeSimulatedOnMap"
               size="small"
             >
-              含模拟节点 ({{ store.virtualWorkerCount }})
+              模拟节点 ({{ store.virtualWorkerCount }})
             </NCheckbox>
-            <NSelect
-              :value="store.campus"
-              :options="campusOptions"
-              size="tiny"
-              class="w-28"
-              @update:value="(v) => store.setCampus(v as CampusKey)"
-            />
           </NSpace>
         </template>
 
-        <CampusMap
-          :campus="store.campus"
+        <RealWorldMap
+          :base-map="store.baseMap"
           :tasks="store.tasks"
           :participants="mapParticipants"
           :assignments="store.assignments"
           :trajectories="mapTrajectories"
-          :selected-point="selectedMapPoint"
+          :selected-geo-point="selectedMapPoint ? { lat: selectedMapPoint.lat, lng: selectedMapPoint.lng } : null"
           :show-edges="showEdges"
           :show-trajectories="showTrajectories"
-          height="560px"
+          height="540px"
+          @update:base-map="store.setBaseMap"
           @pick="handleMapPick"
           @select-task="handleMapSelectTask"
         />
-
-        <!-- Clean Field Ops Legend + Picked Coord Indicator -->
-        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <div class="flex flex-wrap items-center gap-3">
-            <span class="inline-flex items-center gap-1.5">
-              <i class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />待派单任务
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <i class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />采集中
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />已完成
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <i class="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-yellow-200 inline-block" />在线真人
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <i class="w-2.5 h-2.5 rounded-full bg-pink-500 inline-block" />选点坐标
-            </span>
-          </div>
-
-          <NTag
-            v-if="selectedMapPoint"
-            size="tiny"
-            type="info"
-            round
-            closable
-            @close="selectedMapPoint = null"
-          >
-            已选点 ({{ selectedMapPoint.x.toFixed(1) }}, {{ selectedMapPoint.y.toFixed(1) }}) · 已填入发单坐标
-          </NTag>
-        </div>
       </NCard>
 
       <!-- Right: 4 Clean Operations Tabs -->
@@ -402,9 +379,12 @@ async function handleRibbonQuickDispatch(): Promise<void> {
               :selected-map-point="selectedMapPoint"
               :selected-task-id="selectedTaskId"
               :create-expanded-trigger="createExpandedTrigger"
+              :selected-form-template-id="pickedFormTemplateId"
               @open-manual-assign="handleOpenManualAssign"
               @open-review="handleOpenReview"
               @open-invite="openInvite"
+              @open-bulk-import="bulkImportOpen = true"
+              @open-form-templates="formDrawerOpen = true"
               @select-task="(id) => (selectedTaskId = id)"
             />
           </NTabPane>
@@ -458,6 +438,14 @@ async function handleRibbonQuickDispatch(): Promise<void> {
     />
 
     <InviteWorkerModal v-if="!shellOpenInvite" v-model:show="fallbackInviteOpen" />
+
+    <!-- v1.3.0 Bulk Import, Deliverables Export & Form Schema Builder -->
+    <BulkImportModal v-model:show="bulkImportOpen" />
+    <ExportDeliverablesModal v-model:show="exportModalOpen" />
+    <FormTemplateDrawer
+      v-model:show="formDrawerOpen"
+      @select-template="handleTemplateSelectedFromDrawer"
+    />
 
     <!-- Pick Task for Quick Worker Assign Shortcut -->
     <NModal

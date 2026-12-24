@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 2.1.0 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.3.0 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 2.1.0
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.3.0
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,7 +13,7 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "2.1.0".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.3.0".
 
 .PARAMETER OutputDir
     Target release directory (relative to repo root or absolute). Default: "dist/crowdos-2.1".
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-2.1.0.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.3.0.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,11 +37,11 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 2.1.0 -OutputDir dist/crowdos-2.1 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.3.0 -OutputDir dist/crowdos-2.1 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.1.0",
+    [string]$Version = "1.3.0",
     [string]$OutputDir = "dist/crowdos-2.1",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-2.1.0.jar'
-$CliJarName = 'crowdos-cli-2.1.0.jar'
+$ServerJarName = 'crowdos-server-1.3.0.jar'
+$CliJarName = 'crowdos-cli-1.3.0.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -478,7 +478,7 @@ $ReleaseNotesLines = @(
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 2.1.0 Highlights (Modern Stack + Milestones 1-7)",
+    "CrowdOS 1.3.0 Highlights (Modern Stack + Milestones 1-7)",
     "------------------------------------------------------------------------",
     "- Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,",
     "  embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS",

@@ -2,9 +2,9 @@
 
 Apply these rules whenever working with the CrowdOS repository, plugins, experiments, or `crowdos-mcp` tools.
 
-## 1. JDK 17 LTS, Spring Boot 3.3.6 & Vue 3 Baseline (v2.1.0)
+## 1. JDK 17 LTS, Spring Boot 3.3.6 & Vue 3 Baseline (v1.3.0)
 
-- **JDK 17 LTS baseline**: Target **JDK 17 LTS** (`<maven.compiler.release>17</maven.compiler.release>`) across all 8 Maven modules (`version: 2.1.0`). Do not introduce Java 21-only syntax or APIs.
+- **JDK 17 LTS baseline**: Target **JDK 17 LTS** (`<maven.compiler.release>17</maven.compiler.release>`) across all 8 Maven modules (`version: 1.3.0`). Do not introduce Java 21-only syntax or APIs.
 - **Backend stack**: Use Maven 3.9+, **Spring Boot `3.3.6`**, embedded **H2 `2.2.224`** (pure JDK JDBC + `AUTO_SERVER=FALSE` + `try-with-resources` with zero Windows file locks), and **JUnit 5** (`org.junit.jupiter.api.*`). Never write fake `main()` tests without assertions.
 - **Jakarta EE & Spring Boot 3 conventions**: Use `jakarta.servlet.*` and `jakarta.annotation.*` (never `javax.servlet.*` or `javax.annotation.*`). Register Spring Boot auto-configurations via `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` + `@AutoConfiguration` (never legacy `spring.factories`), and register explicit SPA view controllers for Spring MVC 6 trailing-slash strictness.
 - **Modern Web UI stack (`crowdos-web/`)**: Build the Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS + Vue Router 4 + Leaflet frontend with Node.js 20 LTS (`npm ci` + `npm run build`), outputting static assets into `crowdos-server/src/main/resources/static/` so the Fat JAR runs with zero Node.js dependency at runtime.

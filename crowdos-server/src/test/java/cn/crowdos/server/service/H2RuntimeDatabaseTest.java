@@ -62,7 +62,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(3, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(4, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
@@ -79,7 +79,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(3, rs.getInt(1));
+            assertEquals(4, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load

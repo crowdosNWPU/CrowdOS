@@ -5,7 +5,16 @@ export type WorkspaceMode = 'FIELD_OPS' | 'RESEARCH' | 'WORKER'
 export type NodeType = 'HUMAN' | 'UAV' | 'VEHICLE'
 export type ParticipantKind = 'HUMAN' | 'VIRTUAL'
 export type ParticipantStatus = 'AVAILABLE' | 'BUSY' | 'OFFLINE'
-export type TaskType = 'NUMERIC' | 'CATEGORICAL'
+export type TaskType = 'NUMERIC' | 'CATEGORICAL' | 'PHOTO'
+export type CoordinateMode = 'GEO' | 'SIM_GRID'
+export type UserRole = 'ADMIN' | 'REVIEWER' | 'WORKER'
+export type FormFieldType =
+  | 'PHOTO'
+  | 'SINGLE_SELECT'
+  | 'MULTI_SELECT'
+  | 'NUMBER'
+  | 'TEXT'
+  | 'LOCATION_CHECK'
 export type TaskStatus = 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | string
 export type VerificationMode = 'MANUAL_REVIEW' | 'TRO_CONSENSUS' | 'AUTO_RULE'
 export type SubmissionReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'AUTO_ACCEPTED'
@@ -137,6 +146,97 @@ export interface MediaItemView {
   caption?: string | null
   createdAt: number
   url: string
+  sha256?: string | null
+  exifTakenAt?: number | null
+  exifLat?: number | null
+  exifLng?: number | null
+  exifDevice?: string | null
+  exifSource?: string | null
+  duplicateOfMediaId?: string | null
+  duplicateOfTaskId?: string | null
+}
+
+export interface FormFieldSpec {
+  id: string
+  label: string
+  type: FormFieldType | string
+  required: boolean
+  placeholder?: string | null
+  options?: string[]
+  minValue?: number | null
+  maxValue?: number | null
+  unit?: string | null
+  minPhotos?: number | null
+  maxPhotos?: number | null
+  cameraOnly?: boolean | null
+}
+
+export interface FormTemplate {
+  id: string
+  name: string
+  category: string
+  description?: string | null
+  builtin: boolean
+  defaultGeofenceMeters: number
+  defaultVerificationMode: VerificationMode | string
+  fields: FormFieldSpec[]
+  createdAt?: number
+  updatedAt?: number
+}
+
+export interface UserAccountView {
+  userId: string
+  username: string
+  displayName: string
+  role: UserRole | string
+  boundParticipantId?: string | null
+  enabled: boolean
+  createdAt: number
+  lastLoginAt?: number | null
+}
+
+export interface AuthLoginResponse {
+  token: string
+  expiresAt: number
+  user: UserAccountView
+}
+
+export interface BulkImportRequest {
+  content: string
+  defaultFormTemplateId?: string | null
+  defaultGeofenceMeters?: number | null
+  defaultRewardPool?: number | null
+  defaultMinSubmissions?: number | null
+  defaultVerificationMode?: VerificationMode | string
+  openForClaim?: boolean
+  dryRun?: boolean
+}
+
+export interface BulkImportRowPreview {
+  rowIndex: number
+  title: string
+  description?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  geofenceMeters: number
+  rewardPool: number
+  minSubmissions: number
+  formTemplateId?: string | null
+  verificationMode: string
+  requiredSkills: string[]
+  valid: boolean
+  error?: string | null
+}
+
+export interface BulkImportResponse {
+  format: 'CSV' | 'GEOJSON' | string
+  dryRun: boolean
+  totalRows: number
+  validRows: number
+  errorRows: number
+  createdCount: number
+  previewRows: BulkImportRowPreview[]
+  createdTasks: LiveTaskView[]
 }
 
 export interface LiveTaskView {
@@ -179,14 +279,26 @@ export interface LiveTaskView {
   approvedSubmissionCount?: number
   rejectedSubmissionCount?: number
   submissions?: TaskSubmission[]
+  latitude?: number | null
+  longitude?: number | null
+  geofenceMeters?: number | null
+  coordinateMode?: CoordinateMode | string
+  formTemplateId?: string | null
+  formSchema?: FormTemplate | null
 }
 
 export interface CreateTaskRequest {
   title: string
   description?: string
-  x: number
-  y: number
-  radius: number
+  x?: number
+  y?: number
+  radius?: number
+  latitude?: number | null
+  longitude?: number | null
+  geofenceMeters?: number | null
+  coordinateMode?: CoordinateMode | string
+  formTemplateId?: string | null
+  formSchema?: FormTemplate | null
   taskType?: TaskType
   requiredSkills?: string[]
   minReliability?: number | null
@@ -232,13 +344,21 @@ export interface LiveParticipantView {
   perturbedX?: number | null
   perturbedY?: number | null
   perturbationDistance?: number | null
+  latitude?: number | null
+  longitude?: number | null
+  locationAccuracyMeters?: number | null
+  userId?: string | null
 }
 
 export interface RegisterParticipantRequest {
   id?: string
   name: string
-  x: number
-  y: number
+  x?: number
+  y?: number
+  latitude?: number | null
+  longitude?: number | null
+  locationAccuracyMeters?: number | null
+  userId?: string | null
   skills?: string[]
   reliability?: number
   bidCost?: number
@@ -257,6 +377,9 @@ export interface UpdateParticipantRequest {
   name?: string
   x?: number
   y?: number
+  latitude?: number | null
+  longitude?: number | null
+  locationAccuracyMeters?: number | null
   status?: ParticipantStatus
   skills?: string[]
   reliability?: number
@@ -307,6 +430,8 @@ export interface SystemHealthResponse {
   sseSubscribers: number
   uptimeMillis: number
   nodeTypeCounts: Record<string, number>
+  researchEnabled?: boolean
+  authEnabled?: boolean
 }
 
 export interface SystemSnapshotResponse {
@@ -509,6 +634,17 @@ export interface TaskSubmission {
   submittedY?: number | null
   submittedLat?: number | null
   submittedLng?: number | null
+  distanceMeters?: number | null
+  gpsAccuracyMeters?: number | null
+  formAnswers?: Record<string, unknown> | null
+  mediaIds?: string[] | null
+  antiCheatFlags?: string[] | null
+  duplicateMediaId?: string | null
+  duplicateTaskId?: string | null
+  stalePhotoWarning?: boolean | null
+  exifSource?: string | null
+  exifDevice?: string | null
+  exifTakenAt?: number | null
 }
 
 export interface SubmitDataRequest {
@@ -519,10 +655,14 @@ export interface SubmitDataRequest {
   autoEvaluate?: boolean
   evaluationMethod?: string
   mediaId?: string | null
+  mediaIds?: string[] | null
+  formAnswers?: Record<string, unknown> | null
   submittedX?: number | null
   submittedY?: number | null
   submittedLat?: number | null
   submittedLng?: number | null
+  gpsAccuracyMeters?: number | null
+  clientTakenAt?: number | null
 }
 
 export interface SubmissionAckResponse {
@@ -848,6 +988,10 @@ export interface AuthStatusResponse {
   authenticated: boolean
   headerName: string
   queryParamName: string
+  needsBootstrap?: boolean
+  authMode?: string
+  registrationOpen?: boolean
+  user?: UserAccountView | null
 }
 
 export interface TrajectoryPoint {
@@ -905,6 +1049,11 @@ export interface MediaUploadRequest {
   width?: number
   height?: number
   caption?: string
+  clientTakenAt?: number | null
+  clientGpsLat?: number | null
+  clientGpsLng?: number | null
+  clientDevice?: string | null
+  clientExifSource?: string | null
 }
 
 export interface SensorIngestRequest {

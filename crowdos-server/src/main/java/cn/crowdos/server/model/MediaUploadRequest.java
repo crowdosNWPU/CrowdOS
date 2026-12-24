@@ -30,6 +30,11 @@ public class MediaUploadRequest {
     private Integer width;
     private Integer height;
     private String caption;
+    private Long clientTakenAt;
+    private Double clientGpsLat;
+    private Double clientGpsLng;
+    private String clientDevice;
+    private String clientExifSource;
 
     public MediaUploadRequest() {
     }
@@ -96,5 +101,45 @@ public class MediaUploadRequest {
 
     public void setCaption(String caption) {
         this.caption = caption;
+    }
+
+    public Long getClientTakenAt() {
+        return clientTakenAt;
+    }
+
+    public void setClientTakenAt(Long clientTakenAt) {
+        this.clientTakenAt = clientTakenAt;
+    }
+
+    public Double getClientGpsLat() {
+        return clientGpsLat;
+    }
+
+    public void setClientGpsLat(Double clientGpsLat) {
+        this.clientGpsLat = clientGpsLat;
+    }
+
+    public Double getClientGpsLng() {
+        return clientGpsLng;
+    }
+
+    public void setClientGpsLng(Double clientGpsLng) {
+        this.clientGpsLng = clientGpsLng;
+    }
+
+    public String getClientDevice() {
+        return clientDevice;
+    }
+
+    public void setClientDevice(String clientDevice) {
+        this.clientDevice = clientDevice;
+    }
+
+    public String getClientExifSource() {
+        return clientExifSource;
+    }
+
+    public void setClientExifSource(String clientExifSource) {
+        this.clientExifSource = clientExifSource;
     }
 }

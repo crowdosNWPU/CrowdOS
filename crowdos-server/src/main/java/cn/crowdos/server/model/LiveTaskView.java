@@ -68,6 +68,12 @@ public class LiveTaskView {
     private int approvedSubmissionCount;
     private int rejectedSubmissionCount;
     private List<TaskSubmission> submissions = new ArrayList<>();
+    private Double latitude;
+    private Double longitude;
+    private Double geofenceMeters;
+    private String coordinateMode = "SIM_GRID";
+    private String formTemplateId;
+    private FormTemplate formSchema;
 
     public LiveTaskView() {
     }
@@ -400,5 +406,55 @@ public class LiveTaskView {
         this.submissions = submissions == null
                 ? new ArrayList<TaskSubmission>()
                 : new ArrayList<>(submissions);
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+        this.latitude = latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+        this.longitude = longitude;
+    }
+
+    public Double getGeofenceMeters() {
+        return geofenceMeters;
+    }
+
+    public void setGeofenceMeters(Double geofenceMeters) {
+        this.geofenceMeters = geofenceMeters;
+    }
+
+    public String getCoordinateMode() {
+        return coordinateMode;
+    }
+
+    public void setCoordinateMode(String coordinateMode) {
+        this.coordinateMode = (coordinateMode == null || coordinateMode.trim().isEmpty())
+                ? "SIM_GRID"
+                : coordinateMode.trim();
+    }
+
+    public String getFormTemplateId() {
+        return formTemplateId;
+    }
+
+    public void setFormTemplateId(String formTemplateId) {
+        this.formTemplateId = formTemplateId;
+    }
+
+    public FormTemplate getFormSchema() {
+        return formSchema;
+    }
+
+    public void setFormSchema(FormTemplate formSchema) {
+        this.formSchema = formSchema == null ? null : new FormTemplate(formSchema);
     }
 }

@@ -35,6 +35,9 @@ public class SubmissionReviewRecord {
     private boolean distanceWarning;
     private String reviewer;
     private long reviewedAt;
+    private String aiReviewStatus;
+    private Double aiReviewScore;
+    private String aiReviewSummary;
 
     public SubmissionReviewRecord() {
     }
@@ -53,6 +56,9 @@ public class SubmissionReviewRecord {
             this.distanceWarning = other.distanceWarning;
             this.reviewer = other.reviewer;
             this.reviewedAt = other.reviewedAt;
+            this.aiReviewStatus = other.aiReviewStatus;
+            this.aiReviewScore = other.aiReviewScore;
+            this.aiReviewSummary = other.aiReviewSummary;
         }
     }
 
@@ -150,5 +156,29 @@ public class SubmissionReviewRecord {
 
     public void setReviewedAt(long reviewedAt) {
         this.reviewedAt = reviewedAt;
+    }
+
+    public String getAiReviewStatus() {
+        return aiReviewStatus;
+    }
+
+    public void setAiReviewStatus(String aiReviewStatus) {
+        this.aiReviewStatus = aiReviewStatus;
+    }
+
+    public Double getAiReviewScore() {
+        return aiReviewScore;
+    }
+
+    public void setAiReviewScore(Double aiReviewScore) {
+        this.aiReviewScore = aiReviewScore;
+    }
+
+    public String getAiReviewSummary() {
+        return aiReviewSummary;
+    }
+
+    public void setAiReviewSummary(String aiReviewSummary) {
+        this.aiReviewSummary = aiReviewSummary;
     }
 }

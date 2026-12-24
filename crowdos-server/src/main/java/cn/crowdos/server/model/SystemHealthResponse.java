@@ -41,6 +41,8 @@ public class SystemHealthResponse {
     private int sseSubscribers;
     private long uptimeMillis;
     private Map<String, Integer> nodeTypeCounts = new LinkedHashMap<>();
+    private boolean researchEnabled = true;
+    private boolean authEnabled;
 
     public SystemHealthResponse() {
     }
@@ -173,5 +175,21 @@ public class SystemHealthResponse {
         this.nodeTypeCounts = nodeTypeCounts == null
                 ? new LinkedHashMap<String, Integer>()
                 : new LinkedHashMap<>(nodeTypeCounts);
+    }
+
+    public boolean isResearchEnabled() {
+        return researchEnabled;
+    }
+
+    public void setResearchEnabled(boolean researchEnabled) {
+        this.researchEnabled = researchEnabled;
+    }
+
+    public boolean isAuthEnabled() {
+        return authEnabled;
+    }
+
+    public void setAuthEnabled(boolean authEnabled) {
+        this.authEnabled = authEnabled;
     }
 }

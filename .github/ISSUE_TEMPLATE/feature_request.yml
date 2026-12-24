@@ -1,0 +1,29 @@
+name: Feature Request
+description: Propose a new field-collection workflow, export format, algorithm plugin, or deployment improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Real-World Use Case / Pain Point
+      description: What field collection, verification, or crowdsensing problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature, API, or UI flow you would like to see.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Module
+      options:
+        - Field Ops Workbench (crowdos-web / crowdos-server)
+        - Mobile Worker H5 (/worker)
+        - Kernel / Algorithms / SPI (kernel / ALGO / DataService)
+        - CLI / MCP / CrowdBot
+        - Docker / Deployment / Docs

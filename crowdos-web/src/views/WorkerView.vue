@@ -32,6 +32,7 @@ import {
   type WorkerProfileResponse
 } from '@/types/crowdos'
 import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
+import AuthModal from '@/components/auth/AuthModal.vue'
 import MyTasksTab from '@/components/worker/MyTasksTab.vue'
 import OpenHallTab from '@/components/worker/OpenHallTab.vue'
 import WorkerInboxTab from '@/components/worker/WorkerInboxTab.vue'
@@ -67,6 +68,7 @@ const message = useMessage()
 const passcodeInput = ref('')
 const passcodeError = ref('')
 const unlocking = ref(false)
+const workerAuthModalOpen = ref(false)
 
 // Worker Identity & Core Data
 const workerId = ref<string | null>(null)
@@ -377,13 +379,23 @@ async function refreshAllWorkerData(silent = true): Promise<void> {
 }
 
 async function initializeWorkerSession(): Promise<void> {
-  try {
-    const savedId = localStorage.getItem(WORKER_ID_STORAGE_KEY)
-    if (savedId && savedId.trim()) {
-      workerId.value = savedId.trim()
+  const boundPid = store.currentUser?.boundParticipantId?.trim()
+  if (boundPid) {
+    workerId.value = boundPid
+    try {
+      localStorage.setItem(WORKER_ID_STORAGE_KEY, boundPid)
+    } catch {
+      // Ignore storage access errors
     }
-  } catch {
-    // Ignore storage access errors
+  } else {
+    try {
+      const savedId = localStorage.getItem(WORKER_ID_STORAGE_KEY)
+      if (savedId && savedId.trim()) {
+        workerId.value = savedId.trim()
+      }
+    } catch {
+      // Ignore storage access errors
+    }
   }
 
   // Seed seenEventIds with already loaded historical events so we don't spam toasts on page load
@@ -970,15 +982,14 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <NTag
-            v-if="store.authStatus.enabled && store.authStatus.authenticated"
+          <NButton
             size="tiny"
-            round
-            type="success"
-            :bordered="false"
+            :type="store.currentUser ? 'success' : 'info'"
+            secondary
+            @click="workerAuthModalOpen = true"
           >
-            🔓 已解锁
-          </NTag>
+            {{ store.currentUser ? `👤 ${store.currentUser.displayName}` : '🔐 账号绑定' }}
+          </NButton>
           <NButton
             size="tiny"
             secondary
@@ -999,6 +1010,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
+
+    <AuthModal
+      v-model:show="workerAuthModalOpen"
+      default-tab="register"
+      closable
+      @authenticated="initializeWorkerSession"
+    />
 
     <!-- Dedicated Passcode Unlock Screen (when server requires field passcode) -->
     <NCard

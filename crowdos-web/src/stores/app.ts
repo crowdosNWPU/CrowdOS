@@ -5,10 +5,13 @@ import {
   capturePasscodeFromUrl,
   configurePasscodeTransport,
   crowdosApi,
+  getStoredJwtToken,
   getStoredPasscode,
+  setStoredJwtToken,
   setStoredPasscode,
   setUnauthorizedListener
 } from '@/api/client'
+import type { BaseMapId } from '@/utils/geo'
 import {
   NWPU_CAMPUSES,
   type AlgorithmEntry,
@@ -22,6 +25,7 @@ import {
   type DispatchRequest,
   type DispatchResponse,
   type ExperimentRunRecord,
+  type FormTemplate,
   type HybridPresetRequest,
   type HybridStepRequest,
   type HybridStepResponse,
@@ -36,14 +40,17 @@ import {
   type SystemHealthResponse,
   type ThemeMode,
   type UnassignedDiagnostic,
+  type UserAccountView,
   type WorkerProfileResponse
 } from '@/types/crowdos'
 
 const THEME_STORAGE_KEY = 'crowdos_theme'
+const BASEMAP_STORAGE_KEY = 'crowdos_basemap'
 
 export const useAppStore = defineStore('crowdos-app', () => {
   const theme = ref<ThemeMode>(loadInitialTheme())
   const campus = ref<CampusKey>('changan')
+  const baseMap = ref<BaseMapId>(loadInitialBaseMap())
 
   const sseState = ref<SseConnectionState>('connecting')
   const loading = ref(false)
@@ -75,6 +82,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const activeCampaign = ref<CampaignSummary | null>(null)
   const workerProfiles = ref<WorkerProfileResponse[]>([])
   const experimentRuns = ref<ExperimentRunRecord[]>([])
+  const formTemplates = ref<FormTemplate[]>([])
   const lastDispatchDiagnostics = ref<UnassignedDiagnostic[]>([])
   const crowdBotOpen = ref<boolean>(false)
   const crowdBotDraftPrompt = ref<string>('')
@@ -86,7 +94,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v2.1.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.3.0'
   })
 
   const activeTaskCount = computed<number>(
@@ -100,6 +108,37 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const virtualWorkerCount = computed<number>(
     () => participants.value.filter((p) => p.kind !== 'HUMAN').length
   )
+
+  const researchEnabled = computed<boolean>(() => health.value?.researchEnabled !== false)
+
+  const currentUser = computed<UserAccountView | null>(() => authStatus.value.user ?? null)
+
+  const currentUserRole = computed<string>(() => {
+    if (!authStatus.value.enabled) return 'ADMIN'
+    return authStatus.value.user?.role ?? ''
+  })
+
+  function loadInitialBaseMap(): BaseMapId {
+    if (typeof window === 'undefined') return 'osm'
+    try {
+      const saved = localStorage.getItem(BASEMAP_STORAGE_KEY) as BaseMapId | null
+      if (saved && ['osm', 'carto-light', 'carto-dark', 'amap-road', 'amap-sat'].includes(saved)) {
+        return saved
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'osm'
+  }
+
+  function setBaseMap(next: BaseMapId): void {
+    baseMap.value = next
+    try {
+      localStorage.setItem(BASEMAP_STORAGE_KEY, next)
+    } catch {
+      // Ignore storage write errors
+    }
+  }
 
   function loadInitialTheme(): ThemeMode {
     if (typeof window === 'undefined') return 'dark'
@@ -216,6 +255,31 @@ export const useAppStore = defineStore('crowdos-app', () => {
       await bootstrap(true)
     }
     return ok
+  }
+
+  async function applyJwtLogin(token: string): Promise<boolean> {
+    setStoredJwtToken(token)
+    const ok = await checkAuth()
+    if (ok) {
+      await bootstrap(true)
+    }
+    return ok
+  }
+
+  async function logoutAccount(): Promise<void> {
+    setStoredJwtToken('')
+    setStoredPasscode('')
+    disconnectSse()
+    initialized.value = false
+    await checkAuth()
+  }
+
+  async function refreshFormTemplates(): Promise<void> {
+    try {
+      formTemplates.value = (await crowdosApi.listFormTemplates()) ?? []
+    } catch {
+      // Non-fatal
+    }
   }
 
   async function refreshSnapshot(): Promise<void> {
@@ -382,7 +446,8 @@ export const useAppStore = defineStore('crowdos-app', () => {
         refreshNetworkInfo(),
         refreshCampaigns(),
         refreshWorkerProfiles(),
-        refreshExperimentRuns()
+        refreshExperimentRuns(),
+        refreshFormTemplates()
       ])
       initialized.value = true
       connectSse()
@@ -452,6 +517,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
   return {
     theme,
     campus,
+    baseMap,
     campusConfig,
     versionTag,
     sseState,
@@ -460,7 +526,11 @@ export const useAppStore = defineStore('crowdos-app', () => {
     lastError,
     authStatus,
     authModalVisible,
+    currentUser,
+    currentUserRole,
+    researchEnabled,
     hasStoredPasscode: computed(() => Boolean(getStoredPasscode())),
+    hasStoredJwt: computed(() => Boolean(getStoredJwtToken())),
     health,
     tasks,
     participants,
@@ -476,6 +546,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     activeCampaign,
     workerProfiles,
     experimentRuns,
+    formTemplates,
     lastDispatchDiagnostics,
     crowdBotOpen,
     crowdBotDraftPrompt,
@@ -485,10 +556,13 @@ export const useAppStore = defineStore('crowdos-app', () => {
     setTheme,
     toggleTheme,
     setCampus,
+    setBaseMap,
     canvasToLatLng,
     latLngToCanvas,
     checkAuth,
     unlockWithPasscode,
+    applyJwtLogin,
+    logoutAccount,
     bootstrap,
     connectSse,
     disconnectSse,
@@ -500,6 +574,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     refreshCampaigns,
     refreshWorkerProfiles,
     refreshExperimentRuns,
+    refreshFormTemplates,
     openCrowdBotWithPrompt,
     closeCrowdBot,
     consumeCrowdBotDraftPrompt,

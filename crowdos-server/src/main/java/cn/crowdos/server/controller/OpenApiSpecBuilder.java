@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "2.1.0";
+    private static final String API_VERSION = "1.3.0";
 
     private OpenApiSpecBuilder() {
     }
@@ -331,6 +331,110 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Closed task view", schemaRef("LiveTaskView")),
                                 "404", errorResponse("Task not found")))
+        ));
+
+        // Bulk Import, Form Templates, Deliverables & RBAC Auth (v1.3.0)
+        paths.put("/api/v1/tasks/import-csv", pathItem(
+                "post", operation("Tasks", "importTasksCsv", "Bulk import WGS84 field tasks from CSV with dry-run preview",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("201", jsonResponse("Bulk import summary", schemaObj("object"))))
+        ));
+        paths.put("/api/v1/tasks/import-geojson", pathItem(
+                "post", operation("Tasks", "importTasksGeoJson", "Bulk import WGS84 field tasks from RFC 7946 GeoJSON",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("201", jsonResponse("Bulk import summary", schemaObj("object"))))
+        ));
+        paths.put("/api/v1/tasks/import-template.csv", pathItem(
+                "get", operation("Tasks", "downloadCsvImportTemplate", "Download sample UTF-8 BOM CSV task import template",
+                        null, null,
+                        responses("200", plainTextResponse("Sample CSV template")))
+        ));
+        paths.put("/api/v1/tasks/import-template.geojson", pathItem(
+                "get", operation("Tasks", "downloadGeoJsonImportTemplate", "Download sample RFC 7946 GeoJSON task import template",
+                        null, null,
+                        responses("200", jsonResponse("Sample GeoJSON template", schemaObj("object"))))
+        ));
+
+        Map<String, Object> formTemplatesItem = new LinkedHashMap<>();
+        formTemplatesItem.put("get", operation("Form Templates", "listFormTemplates", "List built-in and custom collection form templates",
+                null, null,
+                responses("200", jsonResponse("Ordered form templates", schemaObj("array")))));
+        formTemplatesItem.put("post", operation("Form Templates", "createFormTemplate", "Create a custom field-collection form template",
+                null, jsonRequestBody(schemaObj("object"), true),
+                responses("201", jsonResponse("Created form template", schemaObj("object")))));
+        paths.put("/api/v1/form-templates", formTemplatesItem);
+
+        Map<String, Object> formTemplateByIdItem = new LinkedHashMap<>();
+        formTemplateByIdItem.put("get", operation("Form Templates", "getFormTemplate", "Get form template by ID",
+                Collections.singletonList(pathParam("templateId", "Form template ID")), null,
+                responses("200", jsonResponse("Form template", schemaObj("object")))));
+        formTemplateByIdItem.put("put", operation("Form Templates", "updateFormTemplate", "Update a custom form template",
+                Collections.singletonList(pathParam("templateId", "Form template ID")),
+                jsonRequestBody(schemaObj("object"), true),
+                responses("200", jsonResponse("Updated form template", schemaObj("object")))));
+        formTemplateByIdItem.put("delete", operation("Form Templates", "deleteFormTemplate", "Delete a custom form template",
+                Collections.singletonList(pathParam("templateId", "Form template ID")), null,
+                responses("200", jsonResponse("Deletion confirmation", schemaObj("object")))));
+        paths.put("/api/v1/form-templates/{templateId}", formTemplateByIdItem);
+
+        paths.put("/api/v1/form-templates/{templateId}/clone", pathItem(
+                "post", operation("Form Templates", "cloneFormTemplate", "Clone a built-in or custom template",
+                        Collections.singletonList(pathParam("templateId", "Source form template ID")),
+                        jsonRequestBody(schemaObj("object"), false),
+                        responses("201", jsonResponse("Cloned form template", schemaObj("object"))))
+        ));
+
+        paths.put("/api/v1/campaigns/{campaignId}/export/dataset.zip", pathItem(
+                "get", operation("Campaigns & History", "exportCampaignDatasetZip",
+                        "Download standard dataset ZIP archive (README, original photos, manifest.jsonl, submissions.csv, points.geojson)",
+                        Arrays.asList(
+                                pathParam("campaignId", "Campaign ID or 'current'"),
+                                queryParam("onlyApproved", "Export only APPROVED/AUTO_ACCEPTED rows (default true)", "boolean", false)
+                        ),
+                        null,
+                        responses("200", binaryImageResponse("ZIP archive bytes")))
+        ));
+        paths.put("/api/v1/campaigns/{campaignId}/export/payout.csv", pathItem(
+                "get", operation("Campaigns & History", "exportCampaignPayoutCsv",
+                        "Download UTF-8 BOM worker payout and workload CSV sheet",
+                        Collections.singletonList(pathParam("campaignId", "Campaign ID or 'current'")),
+                        null,
+                        responses("200", plainTextResponse("UTF-8 BOM CSV payout sheet")))
+        ));
+
+        paths.put("/api/v1/auth/bootstrap", pathItem(
+                "post", operation("Auth & RBAC", "bootstrapAdmin", "Create the initial ADMIN account on first boot",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("201", jsonResponse("Issued JWT and admin profile", schemaObj("object"))))
+        ));
+        paths.put("/api/v1/auth/login", pathItem(
+                "post", operation("Auth & RBAC", "loginUser", "Authenticate an ADMIN, REVIEWER, or WORKER account",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("200", jsonResponse("Issued JWT and user profile", schemaObj("object"))))
+        ));
+        paths.put("/api/v1/auth/register-worker", pathItem(
+                "post", operation("Auth & RBAC", "registerWorkerAccount", "Self-register a persistent WORKER account bound to a worker profile",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("201", jsonResponse("Issued JWT and bound worker account", schemaObj("object"))))
+        ));
+        paths.put("/api/v1/auth/me", pathItem(
+                "get", operation("Auth & RBAC", "getCurrentUser", "Inspect the authenticated user profile",
+                        null, null,
+                        responses("200", jsonResponse("Active user view", schemaObj("object"))))
+        ));
+        Map<String, Object> authUsersItem = new LinkedHashMap<>();
+        authUsersItem.put("get", operation("Auth & RBAC", "listUsers", "List user accounts (ADMIN only)",
+                null, null,
+                responses("200", jsonResponse("User account list", schemaObj("array")))));
+        authUsersItem.put("post", operation("Auth & RBAC", "createUser", "Create a new ADMIN, REVIEWER, or WORKER account (ADMIN only)",
+                null, jsonRequestBody(schemaObj("object"), true),
+                responses("201", jsonResponse("Created user view", schemaObj("object")))));
+        paths.put("/api/v1/auth/users", authUsersItem);
+        paths.put("/api/v1/auth/users/{userId}", pathItem(
+                "patch", operation("Auth & RBAC", "updateUser", "Update user role, displayName, enabled status, or password (ADMIN only)",
+                Collections.singletonList(pathParam("userId", "User identifier")),
+                jsonRequestBody(schemaObj("object"), true),
+                responses("200", jsonResponse("Updated user view", schemaObj("object"))))
         ));
 
         // Campaigns, Permanent Worker Profiles & Experiment History (Milestone 9)
@@ -1435,6 +1539,27 @@ final class OpenApiSpecBuilder {
         content.put("image/*", media);
         resp.put("content", content);
         return resp;
+    }
+
+    private static Map<String, Object> plainTextResponse(String description) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("description", description);
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("schema", simpleType("string"));
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("text/plain", media);
+        resp.put("content", content);
+        return resp;
+    }
+
+    private static Map<String, Object> schemaObj(String type) {
+        if ("array".equals(type)) {
+            Map<String, Object> schema = new LinkedHashMap<>();
+            schema.put("type", "array");
+            schema.put("items", simpleType("object"));
+            return schema;
+        }
+        return simpleType(type);
     }
 
     private static Map<String, Object> errorResponse(String description) {

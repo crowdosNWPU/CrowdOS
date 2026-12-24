@@ -19,12 +19,14 @@ import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
 import cn.crowdos.server.model.ExperimentRunRecord;
+import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import cn.crowdos.starter.CrowdOSProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -77,6 +79,8 @@ public class RuntimeStateStore {
     private final Map<String, WorkerProfileResponse> memoryWorkerProfiles = new LinkedHashMap<>();
     private final Map<String, SubmissionReviewRecord> memorySubmissionReviews = new LinkedHashMap<>();
     private final Map<String, ExperimentRunRecord> memoryExperimentRuns = new LinkedHashMap<>();
+    private final Map<String, FormTemplate> memoryFormTemplates = new LinkedHashMap<>();
+    private final Map<String, UserAccountRecord> memoryUsers = new LinkedHashMap<>();
 
     @Autowired
     public RuntimeStateStore(CrowdOSProperties properties) {
@@ -729,6 +733,141 @@ public class RuntimeStateStore {
         return result;
     }
 
+    public synchronized Optional<MediaItemView> findFirstMediaBySha256(String sha256, String excludeMediaId) {
+        if (sha256 == null || sha256.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String cleanHash = sha256.trim();
+        String cleanExclude = (excludeMediaId == null || excludeMediaId.trim().isEmpty()) ? null : excludeMediaId.trim();
+        if (isH2Mode()) {
+            return h2Database.findFirstMediaBySha256(cleanHash, cleanExclude);
+        }
+        MediaItemView earliest = null;
+        for (StoredMediaPayload payload : memoryMediaStore.values()) {
+            MediaItemView meta = payload.getMetadata();
+            if (meta == null || !cleanHash.equals(meta.getSha256())) {
+                continue;
+            }
+            if (cleanExclude != null && cleanExclude.equals(meta.getId())) {
+                continue;
+            }
+            if (earliest == null || meta.getCreatedAt() < earliest.getCreatedAt()) {
+                earliest = new MediaItemView(meta);
+            }
+        }
+        return Optional.ofNullable(earliest);
+    }
+
+    public synchronized void saveFormTemplate(FormTemplate template) {
+        if (template == null || template.getId() == null || template.getId().trim().isEmpty()) {
+            return;
+        }
+        if (isH2Mode()) {
+            h2Database.saveFormTemplate(template);
+            return;
+        }
+        memoryFormTemplates.put(template.getId().trim(), new FormTemplate(template));
+    }
+
+    public synchronized Optional<FormTemplate> findFormTemplate(String templateId) {
+        if (templateId == null || templateId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isH2Mode()) {
+            return h2Database.findFormTemplate(templateId);
+        }
+        FormTemplate found = memoryFormTemplates.get(templateId.trim());
+        return found == null ? Optional.empty() : Optional.of(new FormTemplate(found));
+    }
+
+    public synchronized List<FormTemplate> listFormTemplates() {
+        if (isH2Mode()) {
+            return h2Database.listFormTemplates();
+        }
+        List<FormTemplate> out = new ArrayList<>();
+        for (FormTemplate t : memoryFormTemplates.values()) {
+            out.add(new FormTemplate(t));
+        }
+        out.sort((a, b) -> {
+            if (a.isBuiltin() != b.isBuiltin()) {
+                return a.isBuiltin() ? -1 : 1;
+            }
+            return Long.compare(a.getCreatedAt(), b.getCreatedAt());
+        });
+        return out;
+    }
+
+    public synchronized boolean deleteFormTemplate(String templateId) {
+        if (templateId == null || templateId.trim().isEmpty()) {
+            return false;
+        }
+        if (isH2Mode()) {
+            return h2Database.deleteFormTemplate(templateId);
+        }
+        return memoryFormTemplates.remove(templateId.trim()) != null;
+    }
+
+    public synchronized void saveUserAccount(UserAccountRecord user) {
+        if (user == null || user.getUserId() == null || user.getUserId().trim().isEmpty()) {
+            return;
+        }
+        if (isH2Mode()) {
+            h2Database.saveUserAccount(user);
+            return;
+        }
+        UserAccountRecord copy = new UserAccountRecord();
+        copy.setUserId(user.getUserId());
+        copy.setUsername(user.getUsername());
+        copy.setDisplayName(user.getDisplayName());
+        copy.setRole(user.getRole());
+        copy.setPasswordHash(user.getPasswordHash());
+        copy.setPasswordSalt(user.getPasswordSalt());
+        copy.setBoundParticipantId(user.getBoundParticipantId());
+        copy.setEnabled(user.isEnabled());
+        copy.setCreatedAt(user.getCreatedAt());
+        copy.setLastLoginAt(user.getLastLoginAt());
+        memoryUsers.put(user.getUserId().trim(), copy);
+    }
+
+    public synchronized Optional<UserAccountRecord> findUserByUsername(String username) {
+        if (username == null || username.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isH2Mode()) {
+            return h2Database.findUserByUsername(username);
+        }
+        for (UserAccountRecord u : memoryUsers.values()) {
+            if (username.trim().equalsIgnoreCase(u.getUsername())) {
+                return Optional.of(u);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public synchronized Optional<UserAccountRecord> findUserById(String userId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isH2Mode()) {
+            return h2Database.findUserById(userId);
+        }
+        return Optional.ofNullable(memoryUsers.get(userId.trim()));
+    }
+
+    public synchronized List<UserAccountRecord> listUserAccounts() {
+        if (isH2Mode()) {
+            return h2Database.listUserAccounts();
+        }
+        return new ArrayList<>(memoryUsers.values());
+    }
+
+    public synchronized int countUserAccounts() {
+        if (isH2Mode()) {
+            return h2Database.countUserAccounts();
+        }
+        return memoryUsers.size();
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
         List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
@@ -826,7 +965,7 @@ public class RuntimeStateStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 3;
+        private int schemaVersion = 4;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

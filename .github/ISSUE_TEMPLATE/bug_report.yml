@@ -1,0 +1,34 @@
+name: Bug Report
+description: Report a bug in CrowdOS server, web UI, mobile worker client, CLI, or kernel
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Start CrowdOS with ...
+        2. Open '/' or '/worker' ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CrowdOS Version & Runtime
+      placeholder: "e.g., v1.3.0, Docker / JDK 17 on Windows/Linux, Chrome Mobile"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Screenshots
+      render: shell

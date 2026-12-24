@@ -31,6 +31,7 @@ import cn.crowdos.kernel.resource.SimpleTask;
 import cn.crowdos.kernel.resource.Task;
 import cn.crowdos.server.model.AssignmentResponseStatus;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.VerificationMode;
 
@@ -91,6 +92,12 @@ public class LiveTask extends SimpleTask {
     private EvaluateTaskResponse lastTruthPreview;
     private final Map<String, AssignmentResponseStatus> assignmentResponses = new LinkedHashMap<>();
     private String campaignId;
+    private Double latitude;
+    private Double longitude;
+    private Double geofenceMeters;
+    private String coordinateMode = "SIM_GRID";
+    private String formTemplateId;
+    private FormTemplate formSchema;
 
     public LiveTask(
             String id,
@@ -360,6 +367,12 @@ public class LiveTask extends SimpleTask {
         }
         view.setAssignmentResponses(responseViews);
         view.setCampaignId(campaignId);
+        view.setLatitude(latitude);
+        view.setLongitude(longitude);
+        view.setGeofenceMeters(geofenceMeters);
+        view.setCoordinateMode(coordinateMode);
+        view.setFormTemplateId(formTemplateId);
+        view.setFormSchema(formSchema);
         return view;
     }
 
@@ -605,6 +618,56 @@ public class LiveTask extends SimpleTask {
 
     public void setCampaignId(String campaignId) {
         this.campaignId = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+        this.latitude = latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+        this.longitude = longitude;
+    }
+
+    public Double getGeofenceMeters() {
+        return geofenceMeters;
+    }
+
+    public void setGeofenceMeters(Double geofenceMeters) {
+        this.geofenceMeters = geofenceMeters;
+    }
+
+    public String getCoordinateMode() {
+        return coordinateMode;
+    }
+
+    public void setCoordinateMode(String coordinateMode) {
+        this.coordinateMode = (coordinateMode == null || coordinateMode.trim().isEmpty())
+                ? "SIM_GRID"
+                : coordinateMode.trim().toUpperCase(Locale.ROOT);
+    }
+
+    public String getFormTemplateId() {
+        return formTemplateId;
+    }
+
+    public void setFormTemplateId(String formTemplateId) {
+        this.formTemplateId = (formTemplateId == null || formTemplateId.trim().isEmpty()) ? null : formTemplateId.trim();
+    }
+
+    public FormTemplate getFormSchema() {
+        return formSchema == null ? null : new FormTemplate(formSchema);
+    }
+
+    public void setFormSchema(FormTemplate formSchema) {
+        this.formSchema = formSchema == null ? null : new FormTemplate(formSchema);
     }
 
     private static String normalizeTaskType(String raw) {

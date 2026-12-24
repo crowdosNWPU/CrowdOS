@@ -16,6 +16,11 @@ package cn.crowdos.server.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Request DTO for submitting a task sensing result via {@code POST /api/v1/tasks/{taskId}/submissions}.
  */
@@ -33,6 +38,10 @@ public class SubmitDataRequest {
     private Double submittedY;
     private Double submittedLat;
     private Double submittedLng;
+    private Double gpsAccuracyMeters;
+    private Long clientTakenAt;
+    private Map<String, Object> formAnswers;
+    private List<String> mediaIds;
 
     public SubmitDataRequest() {
     }
@@ -123,5 +132,37 @@ public class SubmitDataRequest {
 
     public void setSubmittedLng(Double submittedLng) {
         this.submittedLng = submittedLng;
+    }
+
+    public Double getGpsAccuracyMeters() {
+        return gpsAccuracyMeters;
+    }
+
+    public void setGpsAccuracyMeters(Double gpsAccuracyMeters) {
+        this.gpsAccuracyMeters = gpsAccuracyMeters;
+    }
+
+    public Long getClientTakenAt() {
+        return clientTakenAt;
+    }
+
+    public void setClientTakenAt(Long clientTakenAt) {
+        this.clientTakenAt = clientTakenAt;
+    }
+
+    public Map<String, Object> getFormAnswers() {
+        return formAnswers;
+    }
+
+    public void setFormAnswers(Map<String, Object> formAnswers) {
+        this.formAnswers = formAnswers == null ? null : new LinkedHashMap<>(formAnswers);
+    }
+
+    public List<String> getMediaIds() {
+        return mediaIds;
+    }
+
+    public void setMediaIds(List<String> mediaIds) {
+        this.mediaIds = mediaIds == null ? null : new ArrayList<>(mediaIds);
     }
 }

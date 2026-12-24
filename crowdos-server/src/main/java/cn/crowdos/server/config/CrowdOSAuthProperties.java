@@ -41,8 +41,14 @@ public class CrowdOSAuthProperties {
     private String passcode = "";
     private String headerName = DEFAULT_HEADER_NAME;
     private String queryParamName = DEFAULT_QUERY_PARAM_NAME;
+    private String jwtSecret = "";
+    private int tokenTtlHours = 168;
+    private String adminUsername = "";
+    private String adminPassword = "";
+    private String workerInviteCode = "";
 
     private volatile String generatedPasscode;
+    private volatile String generatedJwtSecret;
 
     public boolean isEnabled() {
         return enabled;
@@ -82,6 +88,70 @@ public class CrowdOSAuthProperties {
         this.queryParamName = (queryParamName == null || queryParamName.trim().isEmpty())
                 ? DEFAULT_QUERY_PARAM_NAME
                 : queryParamName.trim();
+    }
+
+    public String getJwtSecret() {
+        return jwtSecret;
+    }
+
+    public void setJwtSecret(String jwtSecret) {
+        this.jwtSecret = jwtSecret == null ? "" : jwtSecret;
+    }
+
+    public int getTokenTtlHours() {
+        return tokenTtlHours <= 0 ? 168 : tokenTtlHours;
+    }
+
+    public void setTokenTtlHours(int tokenTtlHours) {
+        this.tokenTtlHours = tokenTtlHours <= 0 ? 168 : tokenTtlHours;
+    }
+
+    public String getAdminUsername() {
+        return adminUsername;
+    }
+
+    public void setAdminUsername(String adminUsername) {
+        this.adminUsername = adminUsername == null ? "" : adminUsername.trim();
+    }
+
+    public String getAdminPassword() {
+        return adminPassword;
+    }
+
+    public void setAdminPassword(String adminPassword) {
+        this.adminPassword = adminPassword == null ? "" : adminPassword;
+    }
+
+    public String getWorkerInviteCode() {
+        return workerInviteCode;
+    }
+
+    public void setWorkerInviteCode(String workerInviteCode) {
+        this.workerInviteCode = workerInviteCode == null ? "" : workerInviteCode.trim();
+    }
+
+    /**
+     * Resolves the HMAC-SHA256 signing secret for RBAC JWT tokens.
+     *
+     * @return non-blank secret string
+     */
+    public String resolveEffectiveJwtSecret() {
+        if (jwtSecret != null && !jwtSecret.trim().isEmpty()) {
+            return jwtSecret.trim();
+        }
+        String cached = generatedJwtSecret;
+        if (cached == null) {
+            synchronized (this) {
+                cached = generatedJwtSecret;
+                if (cached == null) {
+                    byte[] raw = new byte[32];
+                    SECURE_RANDOM.nextBytes(raw);
+                    cached = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+                    generatedJwtSecret = cached;
+                }
+            }
+        }
+        return cached;
     }
 
     /**

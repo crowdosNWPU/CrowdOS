@@ -8,9 +8,12 @@ import type {
   ApiErrorPayload,
   ArchiveCampaignRequest,
   ArchiveCampaignResponse,
+  AuthLoginResponse,
   AuthStatusResponse,
   BenchmarkRunRequest,
   BenchmarkRunResponse,
+  BulkImportRequest,
+  BulkImportResponse,
   CampaignDetail,
   CampaignSummary,
   CloseTaskRequest,
@@ -25,6 +28,7 @@ import type {
   ExperimentAnalysisRequest,
   ExperimentAnalysisResponse,
   ExperimentRunRecord,
+  FormTemplate,
   HybridPresetRequest,
   HybridSpawnRequest,
   HybridStepRequest,
@@ -60,6 +64,7 @@ import type {
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
+  UserAccountView,
   WorkerAssignmentsResponse,
   WorkerClaimRequest,
   WorkerProfileResponse,
@@ -67,6 +72,7 @@ import type {
 } from '@/types/crowdos'
 
 const PASSCODE_STORAGE_KEY = 'crowdos_passcode'
+const JWT_TOKEN_STORAGE_KEY = 'crowdos_jwt_token'
 const DEFAULT_PASSCODE_HEADER = 'X-CrowdOS-Passcode'
 const DEFAULT_PASSCODE_QUERY = 'passcode'
 
@@ -123,9 +129,37 @@ export class ApiError extends Error {
 }
 
 let activePasscode = ''
+let activeJwtToken = ''
 let passcodeHeaderName = DEFAULT_PASSCODE_HEADER
 let passcodeQueryParamName = DEFAULT_PASSCODE_QUERY
 let unauthorizedListener: (() => void) | null = null
+
+export function getStoredJwtToken(): string {
+  if (activeJwtToken) return activeJwtToken
+  try {
+    const saved = localStorage.getItem(JWT_TOKEN_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      activeJwtToken = saved.trim()
+      return activeJwtToken
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return ''
+}
+
+export function setStoredJwtToken(token: string): void {
+  activeJwtToken = token.trim()
+  try {
+    if (activeJwtToken) {
+      localStorage.setItem(JWT_TOKEN_STORAGE_KEY, activeJwtToken)
+    } else {
+      localStorage.removeItem(JWT_TOKEN_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function setUnauthorizedListener(listener: (() => void) | null): void {
   unauthorizedListener = listener
@@ -193,14 +227,22 @@ export function capturePasscodeFromUrl(): string {
 
 export function withPasscodeQuery(url: string): string {
   if (!url) return ''
+  let out = url
+  const token = getStoredJwtToken()
+  if (token) {
+    const sep = out.includes('?') ? '&' : '?'
+    out = `${out}${sep}token=${encodeURIComponent(token)}`
+  }
   const code = getStoredPasscode()
-  if (!code) return url
-  const separator = url.includes('?') ? '&' : '?'
-  return `${url}${separator}${encodeURIComponent(passcodeQueryParamName)}=${encodeURIComponent(code)}`
+  if (code) {
+    const sep = out.includes('?') ? '&' : '?'
+    out = `${out}${sep}${encodeURIComponent(passcodeQueryParamName)}=${encodeURIComponent(code)}`
+  }
+  return out
 }
 
 export interface ApiRequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   headers?: Record<string, string>
   signal?: AbortSignal
@@ -212,6 +254,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...options.headers
+  }
+
+  const token = getStoredJwtToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
 
   const code = getStoredPasscode()
@@ -608,6 +655,100 @@ export const crowdosApi = {
     apiRequest<ExperimentAnalysisResponse>('/api/v1/agent/analyze-experiment', {
       method: 'POST',
       body: request
+    }),
+
+  // v1.3.0 Form Templates
+  listFormTemplates: () => apiRequest<FormTemplate[]>('/api/v1/form-templates'),
+  getFormTemplate: (templateId: string) =>
+    apiRequest<FormTemplate>(`/api/v1/form-templates/${encodeURIComponent(templateId)}`),
+  createFormTemplate: (template: Partial<FormTemplate>) =>
+    apiRequest<FormTemplate>('/api/v1/form-templates', {
+      method: 'POST',
+      body: template
+    }),
+  updateFormTemplate: (templateId: string, template: Partial<FormTemplate>) =>
+    apiRequest<FormTemplate>(`/api/v1/form-templates/${encodeURIComponent(templateId)}`, {
+      method: 'PUT',
+      body: template
+    }),
+  cloneFormTemplate: (templateId: string, name?: string) =>
+    apiRequest<FormTemplate>(`/api/v1/form-templates/${encodeURIComponent(templateId)}/clone`, {
+      method: 'POST',
+      body: name ? { name } : {}
+    }),
+  deleteFormTemplate: (templateId: string) =>
+    apiRequest<{ templateId: string; deleted: boolean }>(
+      `/api/v1/form-templates/${encodeURIComponent(templateId)}`,
+      { method: 'DELETE' }
+    ),
+
+  // v1.3.0 Bulk Import & Deliverable Export
+  importTasksCsv: (request: BulkImportRequest) =>
+    apiRequest<BulkImportResponse>('/api/v1/tasks/import-csv', {
+      method: 'POST',
+      body: request
+    }),
+  importTasksGeoJson: (request: BulkImportRequest) =>
+    apiRequest<BulkImportResponse>('/api/v1/tasks/import-geojson', {
+      method: 'POST',
+      body: request
+    }),
+  getCsvTemplateUrl: () => withPasscodeQuery('/api/v1/tasks/import-template.csv'),
+  getGeoJsonTemplateUrl: () => withPasscodeQuery('/api/v1/tasks/import-template.geojson'),
+  getDatasetZipUrl: (campaignId = 'current', onlyApproved = true) =>
+    withPasscodeQuery(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/dataset.zip?onlyApproved=${onlyApproved ? 'true' : 'false'}`
+    ),
+  getPayoutCsvUrl: (campaignId = 'current') =>
+    withPasscodeQuery(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/payout.csv`),
+
+  // v1.3.0 3-Role RBAC Auth
+  bootstrapAdmin: (payload: { username: string; password: string; displayName?: string }) =>
+    apiRequest<AuthLoginResponse>('/api/v1/auth/bootstrap', {
+      method: 'POST',
+      body: payload,
+      suppressAuthCallback: true
+    }),
+  loginAccount: (payload: { username: string; password: string }) =>
+    apiRequest<AuthLoginResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: payload,
+      suppressAuthCallback: true
+    }),
+  registerWorkerAccount: (payload: {
+    username: string
+    password: string
+    displayName?: string
+    inviteCode?: string
+    skills?: string[]
+    latitude?: number | null
+    longitude?: number | null
+  }) =>
+    apiRequest<AuthLoginResponse>('/api/v1/auth/register-worker', {
+      method: 'POST',
+      body: payload,
+      suppressAuthCallback: true
+    }),
+  getCurrentUser: () => apiRequest<UserAccountView>('/api/v1/auth/me'),
+  listUsers: () => apiRequest<UserAccountView[]>('/api/v1/auth/users'),
+  createUser: (payload: {
+    username: string
+    password: string
+    displayName?: string
+    role: string
+    boundParticipantId?: string
+  }) =>
+    apiRequest<UserAccountView>('/api/v1/auth/users', {
+      method: 'POST',
+      body: payload
+    }),
+  updateUser: (
+    userId: string,
+    payload: { displayName?: string; role?: string; enabled?: boolean; newPassword?: string }
+  ) =>
+    apiRequest<UserAccountView>(`/api/v1/auth/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: payload
     })
 }
 
