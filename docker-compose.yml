@@ -1,18 +1,21 @@
-# CrowdOS v1.3.0 — Self-Hosted Physical-World Field Collection & Verification Platform
+# CrowdOS v1.4.0 — Self-Hosted Physical-World Field Collection & Verification Platform
 #
-# Quick start (HTTP on :8080, zero external DB needed):
+# Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v5):
 #   docker compose up -d
 #
 # Production / Mobile GPS & Camera HTTPS mode (automatic Caddy 2 HTTPS):
-#   cp .env.example .env   # set CROWDOS_DOMAIN (or keep :443 for LAN internal HTTPS) & CROWDOS_AUTH_ENABLED=true
+#   cp .env.example .env   # set CROWDOS_DOMAIN & CROWDOS_AUTH_ENABLED=true
 #   docker compose --profile https up -d
+#
+# Production external PostgreSQL mode:
+#   CROWDOS_STORAGE_TYPE=POSTGRES CROWDOS_DB_URL=jdbc:postgresql://postgres:5432/crowdos docker compose --profile postgres up -d
 
 services:
   crowdos-server:
     build:
       context: .
       dockerfile: Dockerfile
-    image: crowdos/crowdos-server:1.3.0
+    image: crowdos/crowdos-server:1.4.0
     container_name: crowdos-server
     ports:
       - "${CROWDOS_PORT:-8080}:8080"
@@ -23,6 +26,10 @@ services:
       CROWDOS_STORAGE_TYPE: "${CROWDOS_STORAGE_TYPE:-H2}"
       CROWDOS_STORAGE_DIR: "/app/data"
       CROWDOS_SERVER_MEMO_FILE: "/app/data/agent-memo.json"
+      # Optional external PostgreSQL connection (active when CROWDOS_STORAGE_TYPE=POSTGRES)
+      CROWDOS_DB_URL: "${CROWDOS_DB_URL:-}"
+      CROWDOS_DB_USERNAME: "${CROWDOS_DB_USERNAME:-crowdos}"
+      CROWDOS_DB_PASSWORD: "${CROWDOS_DB_PASSWORD:-}"
       # Optional 3-role RBAC authentication (ADMIN / REVIEWER / WORKER)
       CROWDOS_AUTH_ENABLED: "${CROWDOS_AUTH_ENABLED:-false}"
       CROWDOS_AUTH_PASSCODE: "${CROWDOS_AUTH_PASSCODE:-}"
@@ -32,6 +39,13 @@ services:
       CROWDOS_WORKER_INVITE_CODE: "${CROWDOS_WORKER_INVITE_CODE:-}"
       # Set false in pure production deployments to hide the /research academic lab tab
       CROWDOS_RESEARCH_ENABLED: "${CROWDOS_RESEARCH_ENABLED:-true}"
+      # Optional VLM multimodal visual pre-review (OpenAI Vision API / local Qwen2.5-VL)
+      CROWDOS_VLM_ENABLED: "${CROWDOS_VLM_ENABLED:-true}"
+      CROWDOS_VLM_AUTO_REVIEW: "${CROWDOS_VLM_AUTO_REVIEW:-true}"
+      CROWDOS_VLM_BASE_URL: "${CROWDOS_VLM_BASE_URL:-}"
+      CROWDOS_VLM_MODEL: "${CROWDOS_VLM_MODEL:-}"
+      CROWDOS_VLM_API_KEY: "${CROWDOS_VLM_API_KEY:-}"
+      CROWDOS_VLM_MIN_PASS_SCORE: "${CROWDOS_VLM_MIN_PASS_SCORE:-70.0}"
       # Optional CrowdBot OpenAI-compatible LLM or local crowdos-slm RAG proxy
       CROWDOS_AGENT_BASE_URL: "${CROWDOS_AGENT_BASE_URL:-}"
       CROWDOS_AGENT_MODEL: "${CROWDOS_AGENT_MODEL:-}"
@@ -43,6 +57,24 @@ services:
       timeout: 5s
       retries: 5
       start_period: 25s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: crowdos-postgres
+    profiles:
+      - postgres
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-crowdos}"
+      POSTGRES_USER: "${CROWDOS_DB_USERNAME:-crowdos}"
+      POSTGRES_PASSWORD: "${CROWDOS_DB_PASSWORD:-crowdos_dev_change_me}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CROWDOS_DB_USERNAME:-crowdos} -d ${POSTGRES_DB:-crowdos}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   caddy:
@@ -68,3 +100,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  postgres_data:

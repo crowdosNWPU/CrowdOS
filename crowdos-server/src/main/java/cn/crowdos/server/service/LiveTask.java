@@ -98,6 +98,9 @@ public class LiveTask extends SimpleTask {
     private String coordinateMode = "SIM_GRID";
     private String formTemplateId;
     private FormTemplate formSchema;
+    private String referenceMediaId;
+    private String referenceImageUrl;
+    private boolean requireWatermark;
 
     public LiveTask(
             String id,
@@ -373,6 +376,9 @@ public class LiveTask extends SimpleTask {
         view.setCoordinateMode(coordinateMode);
         view.setFormTemplateId(formTemplateId);
         view.setFormSchema(formSchema);
+        view.setReferenceMediaId(referenceMediaId);
+        view.setReferenceImageUrl(referenceImageUrl);
+        view.setRequireWatermark(requireWatermark);
         return view;
     }
 
@@ -668,6 +674,34 @@ public class LiveTask extends SimpleTask {
 
     public void setFormSchema(FormTemplate formSchema) {
         this.formSchema = formSchema == null ? null : new FormTemplate(formSchema);
+    }
+
+    public String getReferenceMediaId() {
+        return referenceMediaId;
+    }
+
+    public void setReferenceMediaId(String referenceMediaId) {
+        this.referenceMediaId = (referenceMediaId == null || referenceMediaId.trim().isEmpty())
+                ? null
+                : referenceMediaId.trim();
+    }
+
+    public String getReferenceImageUrl() {
+        return referenceImageUrl;
+    }
+
+    public void setReferenceImageUrl(String referenceImageUrl) {
+        this.referenceImageUrl = (referenceImageUrl == null || referenceImageUrl.trim().isEmpty())
+                ? null
+                : referenceImageUrl.trim();
+    }
+
+    public boolean isRequireWatermark() {
+        return requireWatermark;
+    }
+
+    public void setRequireWatermark(boolean requireWatermark) {
+        this.requireWatermark = requireWatermark;
     }
 
     private static String normalizeTaskType(String raw) {

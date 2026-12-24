@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   NButton,
+  NCheckbox,
   NEmpty,
   NInput,
   NInputNumber,
@@ -29,7 +30,7 @@ import {
   type PhotoPreviewPayload
 } from './opsContext'
 
-type ReviewFilterKey = 'ALL' | 'PENDING' | 'SETTLED'
+type ReviewFilterKey = 'ALL' | 'PENDING' | 'AI_FLAGGED' | 'SETTLED'
 
 const props = defineProps<{
   focusTaskId?: string | null
@@ -38,6 +39,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'clear-focus'): void
   (e: 'preview-photo', payload: PhotoPreviewPayload): void
+  (e: 'open-vlm-config'): void
 }>()
 
 const store = useAppStore()
@@ -45,6 +47,9 @@ const message = useMessage()
 
 const reviewFilter = ref<ReviewFilterKey>('ALL')
 const busyKey = ref<string | null>(null)
+const selectedSubKeys = ref<string[]>([])
+const focusedFlatIndex = ref<number>(0)
+const batchBusy = ref(false)
 
 // Reject Modal state
 const rejectModalOpen = ref(false)
@@ -91,6 +96,16 @@ const visibleTasks = computed<LiveTaskView[]>(() => {
   }
   if (reviewFilter.value === 'PENDING') {
     list = list.filter((t) => countTaskPendingReviews(t) > 0 || !t.settled)
+  } else if (reviewFilter.value === 'AI_FLAGGED') {
+    list = list.filter((t) =>
+      (t.submissions ?? []).some(
+        (s) =>
+          s.aiReviewStatus === 'RECOMMEND_REJECT' ||
+          s.aiReviewStatus === 'NEEDS_HUMAN_REVIEW' ||
+          Boolean(s.distanceWarning) ||
+          Boolean(s.duplicateMediaId)
+      )
+    )
   } else if (reviewFilter.value === 'SETTLED') {
     list = list.filter((t) => t.settled || isClosedOrCompletedStatus(t.status))
   }
@@ -118,6 +133,171 @@ const reviewStats = computed(() => {
     }
   }
   return { pending, approved, rejected, distanceWarnings }
+})
+
+const flatReviewableItems = computed<Array<{ key: string; task: LiveTaskView; sub: TaskSubmission }>>(() => {
+  const out: Array<{ key: string; task: LiveTaskView; sub: TaskSubmission }> = []
+  for (const task of visibleTasks.value) {
+    for (const sub of task.submissions ?? []) {
+      if (!sub.submissionId) continue
+      out.push({ key: `${task.id}::${sub.submissionId}`, task, sub })
+    }
+  }
+  return out
+})
+
+const focusedItemKey = computed<string | null>(() => {
+  const items = flatReviewableItems.value
+  if (items.length === 0) return null
+  const idx = Math.max(0, Math.min(items.length - 1, focusedFlatIndex.value))
+  return items[idx]?.key ?? null
+})
+
+function subSelectionKey(taskId: string, submissionId?: string | null): string {
+  return `${taskId}::${submissionId || ''}`
+}
+
+function toggleSubSelected(taskId: string, submissionId?: string | null, checked?: boolean): void {
+  if (!submissionId) return
+  const k = subSelectionKey(taskId, submissionId)
+  const set = new Set(selectedSubKeys.value)
+  if (checked === undefined) {
+    if (set.has(k)) set.delete(k)
+    else set.add(k)
+  } else if (checked) {
+    set.add(k)
+  } else {
+    set.delete(k)
+  }
+  selectedSubKeys.value = Array.from(set)
+}
+
+function selectAllAiRecommended(): void {
+  const keys: string[] = []
+  for (const item of flatReviewableItems.value) {
+    if (
+      !item.task.settled &&
+      !isClosedOrCompletedStatus(item.task.status) &&
+      item.sub.reviewStatus !== 'APPROVED' &&
+      item.sub.aiReviewStatus === 'RECOMMEND_APPROVE'
+    ) {
+      keys.push(item.key)
+    }
+  }
+  selectedSubKeys.value = keys
+  if (keys.length === 0) {
+    message.info('当前列表中暂无待审的「AI 推荐通过」提交')
+  } else {
+    message.success(`已勾选 ${keys.length} 份 AI 推荐通过的提交`)
+  }
+}
+
+async function handleRunAiReview(task: LiveTaskView, sub: TaskSubmission): Promise<void> {
+  if (!sub.submissionId) return
+  busyKey.value = `ai-${sub.submissionId}`
+  try {
+    const res = await crowdosApi.triggerAiPreReview(task.id, sub.submissionId)
+    await store.refreshSnapshot()
+    message.success(
+      `🤖 AI 预审完成：${Math.round(res.aiReviewScore)} 分（${getAiStatusMeta(res.aiReviewStatus).label}）`
+    )
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : 'AI 预审触发失败')
+  } finally {
+    busyKey.value = null
+  }
+}
+
+async function handleBatchApprove(): Promise<void> {
+  const items = selectedSubKeys.value
+    .map((k) => {
+      const [taskId, submissionId] = k.split('::')
+      return taskId && submissionId ? { taskId, submissionId } : null
+    })
+    .filter((x): x is { taskId: string; submissionId: string } => Boolean(x))
+  if (items.length === 0) {
+    message.warning('请先勾选至少 1 份待审提交，或点「勾选 AI 推荐」')
+    return
+  }
+  batchBusy.value = true
+  try {
+    const res = await crowdosApi.batchReviewSubmissions({
+      decision: 'APPROVE',
+      reviewer: store.currentUser?.displayName || '管理员',
+      items
+    })
+    selectedSubKeys.value = []
+    await Promise.all([store.refreshSnapshot(), store.refreshWorkerProfiles()])
+    message.success(`批量通过完成：成功 ${res.succeeded} 份${res.failed > 0 ? `，跳过/失败 ${res.failed} 份` : ''}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '批量审核失败')
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+function getAiStatusMeta(status?: string | null): {
+  label: string
+  type: 'success' | 'warning' | 'error' | 'default'
+} {
+  if (status === 'RECOMMEND_APPROVE') return { label: 'AI 推荐通过', type: 'success' }
+  if (status === 'NEEDS_HUMAN_REVIEW') return { label: 'AI 建议复核', type: 'warning' }
+  if (status === 'RECOMMEND_REJECT') return { label: 'AI 疑似异常', type: 'error' }
+  return { label: '未 AI 预审', type: 'default' }
+}
+
+function handleKeyboardShortcut(e: KeyboardEvent): void {
+  if (rejectModalOpen.value || closeModalOpen.value) return
+  const target = e.target as HTMLElement | null
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return
+  }
+  const items = flatReviewableItems.value
+  if (items.length === 0) return
+
+  const key = e.key.toLowerCase()
+  if (key === 'j' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    focusedFlatIndex.value = (focusedFlatIndex.value + 1) % items.length
+  } else if (key === 'k' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    focusedFlatIndex.value = (focusedFlatIndex.value - 1 + items.length) % items.length
+  } else if (key === 'a') {
+    const cur = items[Math.max(0, Math.min(items.length - 1, focusedFlatIndex.value))]
+    if (cur && !cur.task.settled && cur.sub.reviewStatus !== 'APPROVED') {
+      e.preventDefault()
+      void handleApproveSubmission(cur.task, cur.sub)
+    }
+  } else if (key === 'r') {
+    const cur = items[Math.max(0, Math.min(items.length - 1, focusedFlatIndex.value))]
+    if (cur && !cur.task.settled && cur.sub.reviewStatus !== 'REJECTED') {
+      e.preventDefault()
+      openRejectModal(cur.task, cur.sub)
+    }
+  } else if (e.code === 'Space') {
+    const cur = items[Math.max(0, Math.min(items.length - 1, focusedFlatIndex.value))]
+    if (cur) {
+      const url = getSubmissionPhotoUrl(cur.task, cur.sub)
+      if (url) {
+        e.preventDefault()
+        openPhotoPreview(cur.task, cur.sub, url)
+      }
+    }
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeyboardShortcut)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeyboardShortcut)
 })
 
 function getWorkerName(participantId: string): string {
@@ -323,13 +503,14 @@ async function handleConfirmClose(): Promise<void> {
       </div>
     </div>
 
-    <!-- Filter Controls -->
+    <!-- Filter Controls & High-Speed Batch / AI QA Bar -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <NSpace :size="6">
+      <NSpace :size="6" :wrap="true">
         <NButton
           v-for="f in [
             { key: 'ALL', label: `全部 (${tasksWithSubmissions.length})` },
             { key: 'PENDING', label: '待审/未结单' },
+            { key: 'AI_FLAGGED', label: '🤖 AI 预警/高风险' },
             { key: 'SETTLED', label: '已结单/关闭' }
           ] as const"
           :key="f.key"
@@ -351,7 +532,47 @@ async function handleConfirmClose(): Promise<void> {
         </NTag>
       </NSpace>
 
-      <NButton size="tiny" quaternary @click="store.refreshSnapshot()">↻ 刷新</NButton>
+      <NSpace :size="6" align="center">
+        <NButton size="tiny" secondary type="warning" @click="emit('open-vlm-config')">
+          ⚙️ AI 预审配置
+        </NButton>
+        <NButton size="tiny" quaternary @click="store.refreshSnapshot()">↻ 刷新</NButton>
+      </NSpace>
+    </div>
+
+    <!-- High-Speed Batch Review + Hotkey Strip (v1.4.0) -->
+    <div
+      v-if="flatReviewableItems.length > 0"
+      class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 text-[11px]"
+    >
+      <div class="flex flex-wrap items-center gap-1.5">
+        <NButton size="tiny" secondary type="info" @click="selectAllAiRecommended">
+          🤖 勾选 AI 推荐项
+        </NButton>
+        <NButton
+          size="tiny"
+          type="success"
+          :disabled="selectedSubKeys.length === 0"
+          :loading="batchBusy"
+          @click="handleBatchApprove"
+        >
+          ⚡ 批量通过 ({{ selectedSubKeys.length }})
+        </NButton>
+        <NButton
+          v-if="selectedSubKeys.length > 0"
+          size="tiny"
+          quaternary
+          @click="selectedSubKeys = []"
+        >
+          清空勾选
+        </NButton>
+      </div>
+      <div class="text-[10px] text-slate-500 dark:text-slate-400 crowdos-mono">
+        快捷键：<kbd class="px-1 rounded bg-white dark:bg-slate-900 border">J/K</kbd> 切换 ·
+        <kbd class="px-1 rounded bg-white dark:bg-slate-900 border">A</kbd> 通过 ·
+        <kbd class="px-1 rounded bg-white dark:bg-slate-900 border">R</kbd> 驳回 ·
+        <kbd class="px-1 rounded bg-white dark:bg-slate-900 border">Space</kbd> 大图
+      </div>
     </div>
 
     <!-- Review Task Cards -->
@@ -410,16 +631,25 @@ async function handleConfirmClose(): Promise<void> {
             <div
               v-for="(sub, idx) in task.submissions"
               :key="sub.submissionId || `${task.id}-${sub.participantId}-${sub.timestamp}-${idx}`"
-              class="p-2.5 rounded-xl border space-y-2"
-              :class="
+              class="p-2.5 rounded-xl border space-y-2 transition-all"
+              :class="[
                 sub.distanceWarning
                   ? 'border-rose-400/90 dark:border-rose-500/70 bg-rose-50/40 dark:bg-rose-950/20'
-                  : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45'
-              "
+                  : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45',
+                focusedItemKey === subSelectionKey(task.id, sub.submissionId)
+                  ? 'ring-2 ring-sky-400/80'
+                  : ''
+              ]"
             >
-              <!-- Sub Top Row: Worker, Credibility, Timestamp, Review Status -->
+              <!-- Sub Top Row: Checkbox, Worker, Credibility, Timestamp, Review Status -->
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5 flex-wrap">
+                  <NCheckbox
+                    v-if="sub.submissionId && !task.settled && !isClosedOrCompletedStatus(task.status) && sub.reviewStatus !== 'APPROVED'"
+                    size="small"
+                    :checked="selectedSubKeys.includes(subSelectionKey(task.id, sub.submissionId))"
+                    @update:checked="(v) => toggleSubSelected(task.id, sub.submissionId, v)"
+                  />
                   <strong class="text-xs text-slate-900 dark:text-slate-100">
                     👤 {{ getWorkerName(sub.participantId) }}
                   </strong>
@@ -505,6 +735,44 @@ async function handleConfirmClose(): Promise<void> {
                 >
                   📷 EXIF 已核验{{ sub.exifDevice ? ` · ${sub.exifDevice}` : '' }}
                 </NTag>
+              </div>
+
+              <!-- v1.4.0 VLM AI Pre-Review Verdict Strip -->
+              <div
+                v-if="sub.aiReviewStatus || sub.aiReviewSummary"
+                class="px-2.5 py-1.5 rounded-lg border text-xs flex flex-wrap items-start justify-between gap-2"
+                :class="
+                  sub.aiReviewStatus === 'RECOMMEND_APPROVE'
+                    ? 'bg-emerald-500/10 border-emerald-400/40 text-emerald-800 dark:text-emerald-200'
+                    : sub.aiReviewStatus === 'RECOMMEND_REJECT'
+                      ? 'bg-rose-500/10 border-rose-400/50 text-rose-800 dark:text-rose-200'
+                      : 'bg-amber-500/10 border-amber-400/50 text-amber-800 dark:text-amber-200'
+                "
+              >
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <NTag
+                      size="tiny"
+                      round
+                      :type="getAiStatusMeta(sub.aiReviewStatus).type"
+                    >
+                      🤖 {{ getAiStatusMeta(sub.aiReviewStatus).label }}
+                      <span v-if="sub.aiReviewScore != null"> · {{ Math.round(sub.aiReviewScore) }}分</span>
+                    </NTag>
+                  </div>
+                  <div v-if="sub.aiReviewSummary" class="text-[11px] opacity-90 break-words">
+                    {{ sub.aiReviewSummary }}
+                  </div>
+                </div>
+                <NButton
+                  v-if="sub.submissionId"
+                  size="tiny"
+                  quaternary
+                  :loading="busyKey === `ai-${sub.submissionId}`"
+                  @click="handleRunAiReview(task, sub)"
+                >
+                  ↻ AI重审
+                </NButton>
               </div>
 
               <!-- Photo Preview + Payload Grid -->
@@ -634,6 +902,16 @@ async function handleConfirmClose(): Promise<void> {
                   @click="openRejectModal(task, sub)"
                 >
                   ❌ 驳回重采
+                </NButton>
+                <NButton
+                  v-if="sub.submissionId && !sub.aiReviewStatus"
+                  size="tiny"
+                  type="warning"
+                  secondary
+                  :loading="busyKey === `ai-${sub.submissionId}`"
+                  @click="handleRunAiReview(task, sub)"
+                >
+                  🤖 运行 AI 预审
                 </NButton>
               </div>
             </div>

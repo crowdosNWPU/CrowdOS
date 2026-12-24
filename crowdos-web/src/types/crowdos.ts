@@ -285,6 +285,9 @@ export interface LiveTaskView {
   coordinateMode?: CoordinateMode | string
   formTemplateId?: string | null
   formSchema?: FormTemplate | null
+  referenceMediaId?: string | null
+  referenceImageUrl?: string | null
+  requireWatermark?: boolean
 }
 
 export interface CreateTaskRequest {
@@ -299,6 +302,9 @@ export interface CreateTaskRequest {
   coordinateMode?: CoordinateMode | string
   formTemplateId?: string | null
   formSchema?: FormTemplate | null
+  referenceMediaId?: string | null
+  referenceImageUrl?: string | null
+  requireWatermark?: boolean | null
   taskType?: TaskType
   requiredSkills?: string[]
   minReliability?: number | null
@@ -645,6 +651,104 @@ export interface TaskSubmission {
   exifSource?: string | null
   exifDevice?: string | null
   exifTakenAt?: number | null
+  aiReviewStatus?: 'RECOMMEND_APPROVE' | 'NEEDS_HUMAN_REVIEW' | 'RECOMMEND_REJECT' | string | null
+  aiReviewScore?: number | null
+  aiReviewSummary?: string | null
+  aiReviewIssues?: string[] | null
+}
+
+export interface VlmConfigView {
+  enabled: boolean
+  autoReviewOnSubmit: boolean
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  minPassScore: number
+  promptTemplate: string
+  mode: 'REMOTE_VLM' | 'HEURISTIC_FALLBACK' | string
+  updatedAt: number
+}
+
+export interface VlmConfigUpdateRequest {
+  enabled?: boolean
+  autoReviewOnSubmit?: boolean
+  baseUrl?: string
+  model?: string
+  apiKey?: string
+  clearApiKey?: boolean
+  minPassScore?: number
+  promptTemplate?: string
+}
+
+export interface AiReviewResult {
+  taskId: string
+  submissionId: string
+  aiReviewStatus: 'RECOMMEND_APPROVE' | 'NEEDS_HUMAN_REVIEW' | 'RECOMMEND_REJECT' | string
+  aiReviewScore: number
+  aiReviewSummary: string
+  issues: string[]
+  modelUsed: string
+  usedRemoteVlm: boolean
+  latencyMs: number
+  reviewedAt: number
+}
+
+export interface BatchReviewItem {
+  taskId: string
+  submissionId: string
+}
+
+export interface BatchReviewRequest {
+  decision: ReviewDecision | string
+  reason?: string
+  credibilityDelta?: number
+  reviewer?: string
+  items: BatchReviewItem[]
+}
+
+export interface BatchReviewResponse {
+  requested: number
+  succeeded: number
+  failed: number
+  records: SubmissionReviewRecord[]
+  errors: string[]
+}
+
+export interface WebhookView {
+  id: string
+  name: string
+  url: string
+  channelType: 'GENERIC' | 'FEISHU' | 'DINGTALK' | 'WECOM' | string
+  hasSecret: boolean
+  events: string[]
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+  lastTriggeredAt?: number | null
+  lastStatusCode?: number | null
+  lastError?: string | null
+}
+
+export interface WebhookUpsertRequest {
+  name?: string
+  url?: string
+  channelType?: string
+  secret?: string
+  clearSecret?: boolean
+  events?: string[]
+  enabled?: boolean
+}
+
+export interface WebhookDeliveryRecord {
+  deliveryId: string
+  webhookId: string
+  eventType: string
+  httpStatus: number
+  success: boolean
+  latencyMs: number
+  responseSnippet?: string | null
+  errorMessage?: string | null
+  deliveredAt: number
 }
 
 export interface SubmitDataRequest {

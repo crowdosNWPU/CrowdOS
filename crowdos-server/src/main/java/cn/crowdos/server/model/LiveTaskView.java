@@ -74,6 +74,9 @@ public class LiveTaskView {
     private String coordinateMode = "SIM_GRID";
     private String formTemplateId;
     private FormTemplate formSchema;
+    private String referenceMediaId;
+    private String referenceImageUrl;
+    private boolean requireWatermark;
 
     public LiveTaskView() {
     }
@@ -456,5 +459,29 @@ public class LiveTaskView {
 
     public void setFormSchema(FormTemplate formSchema) {
         this.formSchema = formSchema == null ? null : new FormTemplate(formSchema);
+    }
+
+    public String getReferenceMediaId() {
+        return referenceMediaId;
+    }
+
+    public void setReferenceMediaId(String referenceMediaId) {
+        this.referenceMediaId = referenceMediaId;
+    }
+
+    public String getReferenceImageUrl() {
+        return referenceImageUrl;
+    }
+
+    public void setReferenceImageUrl(String referenceImageUrl) {
+        this.referenceImageUrl = referenceImageUrl;
+    }
+
+    public boolean isRequireWatermark() {
+        return requireWatermark;
+    }
+
+    public void setRequireWatermark(boolean requireWatermark) {
+        this.requireWatermark = requireWatermark;
     }
 }

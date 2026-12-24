@@ -2,7 +2,12 @@
 import { reactive, ref, watch } from 'vue'
 import { NButton, NInput, NInputNumber, NTag, useMessage } from 'naive-ui'
 import type { FormFieldSpec, FormTemplate } from '@/types/crowdos'
-import { compressImageFile, formatPhotoSize, type CompressedPhoto } from './workerUtils'
+import {
+  compressImageFile,
+  formatPhotoSize,
+  type CompressedPhoto,
+  type WatermarkOptions
+} from './workerUtils'
 
 export interface CapturedFieldPhoto extends CompressedPhoto {
   fieldId: string
@@ -11,6 +16,7 @@ export interface CapturedFieldPhoto extends CompressedPhoto {
 
 const props = defineProps<{
   template: FormTemplate
+  watermark?: WatermarkOptions
 }>()
 
 const emit = defineEmits<{
@@ -70,7 +76,7 @@ async function handlePhotoSelected(field: FormFieldSpec, event: Event): Promise<
   compressingField.value = field.id
   try {
     for (const file of files.slice(0, remaining)) {
-      const compressed = await compressImageFile(file)
+      const compressed = await compressImageFile(file, props.watermark)
       bucket.push({
         ...compressed,
         fieldId: field.id,

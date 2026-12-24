@@ -58,6 +58,10 @@ public class TaskSubmission {
     private String exifSource;
     private String exifDevice;
     private Long exifTakenAt;
+    private String aiReviewStatus;
+    private Double aiReviewScore;
+    private String aiReviewSummary;
+    private List<String> aiReviewIssues;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -335,6 +339,38 @@ public class TaskSubmission {
 
     public void setExifTakenAt(Long exifTakenAt) {
         this.exifTakenAt = exifTakenAt;
+    }
+
+    public String getAiReviewStatus() {
+        return aiReviewStatus;
+    }
+
+    public void setAiReviewStatus(String aiReviewStatus) {
+        this.aiReviewStatus = aiReviewStatus;
+    }
+
+    public Double getAiReviewScore() {
+        return aiReviewScore;
+    }
+
+    public void setAiReviewScore(Double aiReviewScore) {
+        this.aiReviewScore = aiReviewScore;
+    }
+
+    public String getAiReviewSummary() {
+        return aiReviewSummary;
+    }
+
+    public void setAiReviewSummary(String aiReviewSummary) {
+        this.aiReviewSummary = aiReviewSummary;
+    }
+
+    public List<String> getAiReviewIssues() {
+        return aiReviewIssues;
+    }
+
+    public void setAiReviewIssues(List<String> aiReviewIssues) {
+        this.aiReviewIssues = aiReviewIssues == null ? null : new ArrayList<>(aiReviewIssues);
     }
 
     public boolean hasNumericValue() {

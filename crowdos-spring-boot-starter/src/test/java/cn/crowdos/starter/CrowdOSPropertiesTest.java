@@ -117,6 +117,27 @@ class CrowdOSPropertiesTest {
     }
 
     @Test
+    void postgresStorageTypeSupportsHelpersAndRequiresNonBlankStorageDir() {
+        CrowdOSProperties properties = new CrowdOSProperties();
+        properties.setStorageType(CrowdOSProperties.StorageType.POSTGRES);
+        properties.setStorageDir("  ./crowdos-pg-media  ");
+
+        assertEquals(CrowdOSProperties.StorageType.POSTGRES, properties.getStorageType());
+        assertFalse(properties.isJsonStorage());
+        assertFalse(properties.isH2Storage());
+        assertTrue(properties.isPostgresStorage());
+        assertTrue(properties.isDatabaseStorage());
+        assertTrue(properties.isPersistentStorage());
+        assertEquals(Paths.get("./crowdos-pg-media"), properties.resolveStoragePath());
+        assertDoesNotThrow(properties::validate);
+
+        CrowdOSProperties blankPgDir = new CrowdOSProperties();
+        blankPgDir.setStorageType(CrowdOSProperties.StorageType.POSTGRES);
+        blankPgDir.setStorageDir("   ");
+        assertThrows(IllegalArgumentException.class, blankPgDir::validate);
+    }
+
+    @Test
     void validateRejectsInvalidStorageAndThresholdCombinations() {
         CrowdOSProperties nullStorage = new CrowdOSProperties();
         nullStorage.setStorageType(null);
@@ -227,6 +248,7 @@ class CrowdOSPropertiesTest {
             assertTrue(storageHints.contains("MEMORY"));
             assertTrue(storageHints.contains("JSON"));
             assertTrue(storageHints.contains("H2"));
+            assertTrue(storageHints.contains("POSTGRES"));
         }
     }
 }

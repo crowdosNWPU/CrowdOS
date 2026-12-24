@@ -13,7 +13,7 @@
     <groupId>cn.crowdos</groupId>
     <artifactId>CrowdOS</artifactId>
     <packaging>pom</packaging>
-    <version>1.3.0</version>
+    <version>1.4.0</version>
     <modules>
         <module>kernel</module>
         <module>DataService</module>

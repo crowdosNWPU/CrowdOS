@@ -25,7 +25,7 @@
     {
       "name": "crowdos.storage-type",
       "type": "cn.crowdos.starter.CrowdOSProperties$StorageType",
-      "description": "Repository storage backend for crowdos-dataservice repositories (MEMORY, JSON, or H2).",
+      "description": "Repository storage backend for crowdos-dataservice repositories (MEMORY, JSON, H2, or POSTGRES).",
       "sourceType": "cn.crowdos.starter.CrowdOSProperties",
       "defaultValue": "MEMORY"
     },
@@ -122,6 +122,10 @@
         {
           "value": "H2",
           "description": "Use embedded H2 database persistence under crowdos.storage-dir."
+        },
+        {
+          "value": "POSTGRES",
+          "description": "Use external PostgreSQL JDBC database persistence with local media directory under crowdos.storage-dir."
         }
       ]
     }

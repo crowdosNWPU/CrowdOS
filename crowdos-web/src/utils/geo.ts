@@ -169,3 +169,22 @@ export function parseLatLngText(raw: string): { lat: number; lng: number } | nul
   if (!isValidLatLng(lat, lng)) return null
   return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }
 }
+
+/**
+ * Builds external navigation deep-link URLs (Amap, Baidu, Apple Maps, Google Maps)
+ * from strict WGS84 coordinates (converting to GCJ-02 for Amap).
+ */
+export function buildExternalNavLinks(
+  lat: number,
+  lng: number,
+  label = 'CrowdOS 采集点'
+): { amap: string; baidu: string; apple: string; google: string } {
+  const [gLat, gLng] = wgs84ToGcj02(lat, lng)
+  const encLabel = encodeURIComponent(label)
+  return {
+    amap: `https://uri.amap.com/navigation?to=${gLng.toFixed(6)},${gLat.toFixed(6)},${encLabel}&mode=walk&coordinate=gaode&callnative=1`,
+    baidu: `https://api.map.baidu.com/marker?location=${lat.toFixed(6)},${lng.toFixed(6)}&title=${encLabel}&content=${encLabel}&output=html&coord_type=wgs84`,
+    apple: `https://maps.apple.com/?daddr=${lat.toFixed(6)},${lng.toFixed(6)}&dirflg=w`,
+    google: `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}&travelmode=walking`
+  }
+}

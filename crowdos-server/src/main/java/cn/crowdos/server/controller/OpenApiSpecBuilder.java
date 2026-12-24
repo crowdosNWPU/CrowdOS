@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.3.0";
+    private static final String API_VERSION = "1.4.0";
 
     private OpenApiSpecBuilder() {
     }
@@ -333,7 +333,7 @@ final class OpenApiSpecBuilder {
                                 "404", errorResponse("Task not found")))
         ));
 
-        // Bulk Import, Form Templates, Deliverables & RBAC Auth (v1.3.0)
+        // Bulk Import, Form Templates, Deliverables & RBAC Auth (v1.4.0)
         paths.put("/api/v1/tasks/import-csv", pathItem(
                 "post", operation("Tasks", "importTasksCsv", "Bulk import WGS84 field tasks from CSV with dry-run preview",
                         null, jsonRequestBody(schemaObj("object"), true),
@@ -435,6 +435,79 @@ final class OpenApiSpecBuilder {
                 Collections.singletonList(pathParam("userId", "User identifier")),
                 jsonRequestBody(schemaObj("object"), true),
                 responses("200", jsonResponse("Updated user view", schemaObj("object"))))
+        ));
+
+        // VLM Visual Pre-Review, Batch Review & Webhooks (v1.4.0)
+        Map<String, Object> aiReviewConfigItem = new LinkedHashMap<>();
+        aiReviewConfigItem.put("get", operation("AI Review & Webhooks", "getVlmConfig",
+                "Inspect VLM visual pre-review configuration (never exposes API keys)",
+                null, null,
+                responses("200", jsonResponse("VLM configuration view", schemaObj("object")))));
+        aiReviewConfigItem.put("put", operation("AI Review & Webhooks", "updateVlmConfig",
+                "Update VLM visual pre-review settings (ADMIN only)",
+                null, jsonRequestBody(schemaObj("object"), true),
+                responses("200", jsonResponse("Updated VLM configuration", schemaObj("object")))));
+        paths.put("/api/v1/ai-review/config", aiReviewConfigItem);
+
+        paths.put("/api/v1/tasks/{taskId}/submissions/{submissionId}/ai-review", pathItem(
+                "post", operation("AI Review & Webhooks", "triggerAiPreReview",
+                        "Run on-demand VLM visual pre-review (or built-in forensics heuristics) for a submission",
+                        Arrays.asList(
+                                pathParam("taskId", "Task identifier"),
+                                pathParam("submissionId", "Submission identifier")
+                        ),
+                        null,
+                        responses("200", jsonResponse("AI pre-review verdict and score", schemaObj("object"))))
+        ));
+
+        paths.put("/api/v1/reviews/batch", pathItem(
+                "post", operation("AI Review & Webhooks", "batchReviewSubmissions",
+                        "Approve or reject multiple submissions in a single batch call",
+                        null, jsonRequestBody(schemaObj("object"), true),
+                        responses("200", jsonResponse("Batch review summary", schemaObj("object"))))
+        ));
+
+        Map<String, Object> webhooksItem = new LinkedHashMap<>();
+        webhooksItem.put("get", operation("AI Review & Webhooks", "listWebhooks",
+                "List configured multi-channel webhooks (Generic JSON, Feishu, DingTalk, WeCom)",
+                null, null,
+                responses("200", jsonResponse("Webhook list", schemaObj("array")))));
+        webhooksItem.put("post", operation("AI Review & Webhooks", "createWebhook",
+                "Create a new webhook subscription",
+                null, jsonRequestBody(schemaObj("object"), true),
+                responses("201", jsonResponse("Created webhook", schemaObj("object")))));
+        paths.put("/api/v1/webhooks", webhooksItem);
+
+        Map<String, Object> webhookByIdItem = new LinkedHashMap<>();
+        webhookByIdItem.put("put", operation("AI Review & Webhooks", "updateWebhook",
+                "Update an existing webhook configuration",
+                Collections.singletonList(pathParam("webhookId", "Webhook identifier")),
+                jsonRequestBody(schemaObj("object"), true),
+                responses("200", jsonResponse("Updated webhook", schemaObj("object")))));
+        webhookByIdItem.put("delete", operation("AI Review & Webhooks", "deleteWebhook",
+                "Delete a webhook subscription",
+                Collections.singletonList(pathParam("webhookId", "Webhook identifier")),
+                null,
+                responses("200", jsonResponse("Deletion confirmation", schemaObj("object")))));
+        paths.put("/api/v1/webhooks/{webhookId}", webhookByIdItem);
+
+        paths.put("/api/v1/webhooks/{webhookId}/test", pathItem(
+                "post", operation("AI Review & Webhooks", "testWebhook",
+                        "Send a synchronous test delivery to a webhook and return the result",
+                        Collections.singletonList(pathParam("webhookId", "Webhook identifier")),
+                        null,
+                        responses("200", jsonResponse("Webhook delivery log", schemaObj("object"))))
+        ));
+
+        paths.put("/api/v1/webhooks/deliveries", pathItem(
+                "get", operation("AI Review & Webhooks", "listWebhookDeliveries",
+                        "List recent webhook delivery audit logs",
+                        Arrays.asList(
+                                queryParam("webhookId", "Optional webhook ID filter", "string", false),
+                                queryParam("limit", "Maximum rows (1-200)", "integer", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Webhook deliveries", schemaObj("array"))))
         ));
 
         // Campaigns, Permanent Worker Profiles & Experiment History (Milestone 9)

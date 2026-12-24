@@ -6,7 +6,7 @@ set "SCRIPT_DIR=%~dp0"
 for %%I in ("%SCRIPT_DIR%..") do set "SERVER_DIR=%%~fI"
 for %%I in ("%SERVER_DIR%\..") do set "REPO_DIR=%%~fI"
 
-set "JAR_NAME=crowdos-server-1.3.0.jar"
+set "JAR_NAME=crowdos-server-1.4.0.jar"
 set "JAR_PATH="
 
 if exist "%SERVER_DIR%\target\%JAR_NAME%" (

@@ -6,6 +6,7 @@ import {
   NInput,
   NInputNumber,
   NModal,
+  NSwitch,
   NTag,
   useMessage
 } from 'naive-ui'
@@ -13,6 +14,7 @@ import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import DynamicFormRenderer from '@/components/worker/DynamicFormRenderer.vue'
 import { formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
+import { enqueueOfflineSubmission, type OfflineQueuedPhoto } from '@/utils/offlineQueue'
 import type {
   CampusKey,
   FormTemplate,
@@ -29,9 +31,11 @@ import {
   formatDistanceLabel,
   formatPhotoSize,
   getVerificationModeBadge,
+  safeMediaUrl,
   sampleAmbientNoiseDb,
   type CompressedPhoto,
-  type MediaPreviewPayload
+  type MediaPreviewPayload,
+  type WatermarkOptions
 } from './workerUtils'
 
 const props = defineProps<{
@@ -46,6 +50,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:show', val: boolean): void
   (e: 'submitted', payload: { task: LiveTaskView; ack: SubmissionAckResponse; uploadedMedia: MediaItemView | null }): void
+  (e: 'offline-queued', payload: { task: LiveTaskView; draftId: string }): void
   (e: 'request-gps'): void
   (e: 'preview-media', payload: MediaPreviewPayload): void
 }>()
@@ -65,6 +70,7 @@ const submitting = ref(false)
 const submitStageText = ref('')
 const samplingMic = ref(false)
 const micLevel = ref(0)
+const watermarkEnabled = ref(false)
 
 watch(
   () => [props.show, props.task?.id] as const,
@@ -77,9 +83,26 @@ watch(
       textNote.value = ''
       micLevel.value = 0
       submitStageText.value = ''
+      watermarkEnabled.value = Boolean(props.task?.requireWatermark)
     }
   }
 )
+
+const referencePhotoSrc = computed<string>(() => {
+  if (!props.task) return ''
+  if (props.task.referenceImageUrl || props.task.referenceMediaId) {
+    return safeMediaUrl(props.task.referenceImageUrl, props.task.referenceMediaId)
+  }
+  return ''
+})
+
+const activeWatermarkOptions = computed<WatermarkOptions>(() => ({
+  enabled: watermarkEnabled.value,
+  taskId: props.task?.id ?? null,
+  workerName: props.worker?.name ?? null,
+  lat: props.currentLatLng?.lat ?? props.worker?.latitude ?? null,
+  lng: props.currentLatLng?.lng ?? props.worker?.longitude ?? null
+}))
 
 const isManualReview = computed(
   () => String(props.task?.verificationMode || '').toUpperCase() === 'MANUAL_REVIEW'
@@ -147,9 +170,11 @@ async function handleFileChange(event: Event): Promise<void> {
 
   compressing.value = true
   try {
-    const compressed = await compressImageFile(file)
+    const compressed = await compressImageFile(file, activeWatermarkOptions.value)
     pendingPhoto.value = compressed
-    message.success(`📷 照片已压缩：${formatPhotoSize(compressed)}`)
+    message.success(
+      `📷 照片已压缩${watermarkEnabled.value ? '并叠加现场水印' : ''}：${formatPhotoSize(compressed)}`
+    )
   } catch (err) {
     message.error(err instanceof Error ? err.message : '照片处理失败，请重试')
   } finally {
@@ -206,24 +231,95 @@ async function handleSubmit(): Promise<void> {
   }
 
   submitting.value = true
-  try {
-    const gpsFallback =
-      isValidLatLng(props.worker.latitude, props.worker.longitude)
-        ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
-        : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
-    const submittedLat = props.currentLatLng?.lat ?? gpsFallback.lat
-    const submittedLng = props.currentLatLng?.lng ?? gpsFallback.lng
+  const gpsFallback =
+    isValidLatLng(props.worker.latitude, props.worker.longitude)
+      ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
+      : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
+  const submittedLat = props.currentLatLng?.lat ?? gpsFallback.lat
+  const submittedLng = props.currentLatLng?.lng ?? gpsFallback.lng
+  const noteTrimmed = textNote.value.trim()
+  const captionTrimmed = photoCaption.value.trim()
+  const capturedFormPhotos =
+    activeFormTemplate.value && dynamicFormRef.value ? dynamicFormRef.value.getAllPhotos() : []
+  const capturedFormAnswers =
+    activeFormTemplate.value && dynamicFormRef.value ? dynamicFormRef.value.getFormAnswers() : null
 
+  const saveToOfflineQueue = async (reasonMsg?: string): Promise<void> => {
+    const queuedPhotos: OfflineQueuedPhoto[] = capturedFormPhotos.length > 0
+      ? capturedFormPhotos.map((p) => ({
+          fieldId: p.fieldId,
+          fileName: p.fileName,
+          contentType: p.contentType,
+          dataBase64: p.dataBase64,
+          width: p.width,
+          height: p.height,
+          sizeBytes: p.sizeBytes,
+          caption: `${props.worker!.name} · ${p.fieldId}`,
+          fileLastModified: p.fileLastModified ?? null
+        }))
+      : pendingPhoto.value
+        ? [
+            {
+              fileName: pendingPhoto.value.fileName,
+              contentType: pendingPhoto.value.contentType,
+              dataBase64: pendingPhoto.value.dataBase64,
+              width: pendingPhoto.value.width,
+              height: pendingPhoto.value.height,
+              sizeBytes: pendingPhoto.value.sizeBytes,
+              caption: captionTrimmed || `${props.worker!.name} 现场实拍`,
+              fileLastModified: Date.now()
+            }
+          ]
+        : []
+
+    const draft = await enqueueOfflineSubmission({
+      taskId: props.task!.id,
+      taskTitle: props.task!.title,
+      participantId: props.worker!.id,
+      participantName: props.worker!.name,
+      photos: queuedPhotos,
+      formAnswers: capturedFormAnswers,
+      numericValue:
+        !activeFormTemplate.value && !isCategorical.value && numericValue.value !== null
+          ? numericValue.value
+          : null,
+      categoryValue:
+        !activeFormTemplate.value && isCategorical.value && categoryValue.value.trim()
+          ? categoryValue.value.trim()
+          : null,
+      payload: noteTrimmed || captionTrimmed || null,
+      latitude: submittedLat,
+      longitude: submittedLng,
+      x: Number(props.worker!.x.toFixed(2)),
+      y: Number(props.worker!.y.toFixed(2)),
+      clientTakenAt: queuedPhotos[0]?.fileLastModified ?? Date.now(),
+      lastError: reasonMsg ?? null
+    })
+    message.warning('📦 当前离线或弱网，已自动存入本机离线草稿箱，恢复网络后将自动同步！')
+    emit('offline-queued', { task: props.task!, draftId: draft.id })
+    emit('update:show', false)
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try {
+      await saveToOfflineQueue('设备处于离线状态')
+    } finally {
+      submitting.value = false
+      submitStageText.value = ''
+    }
+    return
+  }
+
+  try {
     let uploadedMedia: MediaItemView | null = null
     const uploadedMediaIds: string[] = []
     let clientTakenAt: number | null = null
-    let formAnswers: Record<string, unknown> | null = null
+    let formAnswers: Record<string, unknown> | null = capturedFormAnswers
 
     if (activeFormTemplate.value && dynamicFormRef.value) {
-      const capturedPhotos = dynamicFormRef.value.getAllPhotos()
-      for (let i = 0; i < capturedPhotos.length; i++) {
-        const photo = capturedPhotos[i]
-        submitStageText.value = `正在上传第 ${i + 1}/${capturedPhotos.length} 张现场照片...`
+      for (let i = 0; i < capturedFormPhotos.length; i++) {
+        const photo = capturedFormPhotos[i]
+        submitStageText.value = `正在上传第 ${i + 1}/${capturedFormPhotos.length} 张现场照片...`
         if (photo.fileLastModified && !clientTakenAt) {
           clientTakenAt = photo.fileLastModified
         }
@@ -243,7 +339,6 @@ async function handleSubmit(): Promise<void> {
         uploadedMediaIds.push(saved.id)
         if (!uploadedMedia) uploadedMedia = saved
       }
-      formAnswers = dynamicFormRef.value.getFormAnswers()
     } else if (pendingPhoto.value) {
       submitStageText.value = '正在上传压缩照片...'
       uploadedMedia = await crowdosApi.uploadMedia({
@@ -254,7 +349,7 @@ async function handleSubmit(): Promise<void> {
         dataBase64: pendingPhoto.value.dataBase64,
         width: pendingPhoto.value.width,
         height: pendingPhoto.value.height,
-        caption: photoCaption.value.trim() || `${props.worker.name} 现场实拍`,
+        caption: captionTrimmed || `${props.worker.name} 现场实拍`,
         clientGpsLat: submittedLat,
         clientGpsLng: submittedLng
       })
@@ -263,8 +358,6 @@ async function handleSubmit(): Promise<void> {
 
     submitStageText.value = '正在提交采集数据...'
 
-    const noteTrimmed = textNote.value.trim()
-    const captionTrimmed = photoCaption.value.trim()
     const payloadNote = noteTrimmed || (uploadedMedia && captionTrimmed ? captionTrimmed : undefined)
 
     const shouldAutoEval = isManualReview.value
@@ -295,7 +388,15 @@ async function handleSubmit(): Promise<void> {
     emit('submitted', { task: props.task, ack, uploadedMedia })
     emit('update:show', false)
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '提交采集数据失败')
+    const isNetworkErr =
+      err instanceof TypeError ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      (err instanceof Error && /failed to fetch|networkerror|load failed/i.test(err.message))
+    if (isNetworkErr) {
+      await saveToOfflineQueue(err instanceof Error ? err.message : '网络中断')
+    } else {
+      message.error(err instanceof Error ? err.message : '提交采集数据失败')
+    }
   } finally {
     submitting.value = false
     submitStageText.value = ''
@@ -369,11 +470,50 @@ async function handleSubmit(): Promise<void> {
         </NButton>
       </div>
 
-      <!-- Dynamic Form Schema Capture (v1.3.0) -->
+      <!-- Reference Sample Photo Card (v1.4.0) -->
+      <div
+        v-if="referencePhotoSrc"
+        class="rounded-xl p-2.5 border border-sky-400/40 bg-sky-500/8 flex items-center gap-3"
+      >
+        <img
+          :src="referencePhotoSrc"
+          alt="拍摄示范样张"
+          class="w-16 h-14 rounded-lg object-cover border border-sky-400/50 cursor-pointer shrink-0"
+          @click="
+            emit('preview-media', {
+              url: referencePhotoSrc,
+              caption: `标准拍摄示范样张 · ${task.title}`,
+              taskId: task.id
+            })
+          "
+        />
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="text-xs font-semibold text-sky-700 dark:text-sky-300">
+            📷 标准拍摄示范样张（点击放大）
+          </div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400">
+            请尽量参考样张构图与拍摄主体角度，可大幅提高一次性通过率。
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional Field Watermark Toggle (v1.4.0) -->
+      <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 text-xs">
+        <span class="text-slate-700 dark:text-slate-200">
+          🔏 现场防伪水印（时间 + WGS84 + 工号）
+          <NTag v-if="task.requireWatermark" size="tiny" type="warning" :bordered="false" class="ml-1">
+            任务要求
+          </NTag>
+        </span>
+        <NSwitch v-model:value="watermarkEnabled" size="small" />
+      </div>
+
+      <!-- Dynamic Form Schema Capture (v1.3.0 + v1.4.0 Watermark) -->
       <DynamicFormRenderer
         v-if="activeFormTemplate"
         ref="dynamicFormRef"
         :template="activeFormTemplate"
+        :watermark="activeWatermarkOptions"
         @change="dynamicDirtyTick++"
       />
 

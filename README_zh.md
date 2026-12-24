@@ -10,12 +10,12 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 1.3
+# CrowdOS 1.4
 
 **CrowdOS** 是由**西北工业大学（NWPU）CrowdOS 课题组**发起、已加入**开放原子开源基金会（OpenAtom Foundation）**的**开源自托管物理世界众包采集与核查平台**及泛在移动群智感知（MCS）操作系统。
 
 围绕 **「一核两用」** 定位打造（忠于 *IEEE TMC 2022* 原始操作系统分层架构）：
-1. **开箱即用层（主产品 `/`、`/worker`）**：1 分钟 `docker compose up` 或单 JAR 启动即可用于 **AI 实景多模态数据集采集、园区/校园/市政设施巡检、线下点位与门店核查**——内置**全球真实 WGS84 地图**（支持 OSM / Carto / 高德矢量与卫星图切换及透明 GCJ-02 偏移补偿）、**自定义采集表单编辑器 + 3 套行业标准模板**、**CSV/GeoJSON 批量导点与落图预检**、**外业防作弊引擎**（图片 SHA-256 重复告警、纯 JDK JPEG EXIF 时间/设备/GPS 解析、米级 Haversine 电子围栏）、**三角色轻量 RBAC 权限（`ADMIN` / `REVIEWER` / `WORKER`）**、**人工逐份审图与驳回重采（HITL）**、**一键导出标准数据集 `.zip` 与劳务结算单 `.csv`**、**Caddy 自动 HTTPS** 以及悬浮 3D **`CrowdBot`** 智能导游抽屉。
+1. **开箱即用层（主产品 `/`、`/worker`）**：1 分钟 `docker compose up` 或单 JAR 启动即可用于 **AI 实景多模态数据集采集、园区/校园/市政设施巡检、线下点位与门店核查**——内置**全球真实 WGS84 地图**（支持 OSM / Carto / 高德矢量与卫星图切换及透明 GCJ-02 偏移补偿）、**自定义采集表单编辑器 + 3 套行业标准模板**、**CSV/GeoJSON 批量导点与落图预检**、**离线 PWA 工人采集端（`/worker`）**（断网 IndexedDB 草稿箱与自动续传、地图找单、一键唤起高德/百度/苹果/Google 导航、拍摄示范样张与可选现场防伪水印）、**VLM 多模态 AI 自动预审**（兼容 OpenAI Vision / 本地 `Qwen2.5-VL` + 内置确定性防作弊启发式降级）、**键盘快捷键高速审图与批量通过**、**多渠道异步 Webhook 通知（通用 HMAC-SHA256 / 飞书 / 钉钉 / 企业微信）**、**三角色轻量 RBAC 权限（`ADMIN` / `REVIEWER` / `WORKER`）**、**一键导出标准数据集 `.zip` 与劳务结算单 `.csv`**、**内置 H2 Schema v5 或外置 PostgreSQL 16**、**Caddy 自动 HTTPS** 以及悬浮 3D **`CrowdBot`** 智能导游抽屉。
 2. **开发者与科研引擎层（`crowdos-kernel`、`crowdos-spring-boot-starter`、`/research`）**：基于 **JDK 17 + Spring Boot 3.3.6** 的可嵌入任务调度与质检底座，提供 OpenAPI 3.0.3、**13 项内置与 Java SPI 算法**（含 6 项西工大已核验顶刊论文算法）、可按需开关的独立**科研实验平台（`/research`，生产部署可通过 `CROWDOS_RESEARCH_ENABLED=false` 隐藏）**、**11 工具 Stdio MCP Server** 以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** 领域模型与混合 RAG 模块。
 
 ---
@@ -48,6 +48,8 @@ docker compose up -d
 # 2. 或一键拉起 Caddy 2 自动 HTTPS（解决手机浏览器非 localhost 下调用真机 GPS 与摄像头限制）
 cp .env.example .env   # 按需填写 CROWDOS_DOMAIN 与 CROWDOS_AUTH_ENABLED=true
 docker compose --profile https up -d
+# 3. 或启用外置 PostgreSQL 16 生产数据库
+CROWDOS_STORAGE_TYPE=POSTGRES CROWDOS_DB_URL=jdbc:postgresql://postgres:5432/crowdos docker compose --profile postgres up -d
 ```
 
 ### 方式 B：源码构建运行（JDK 17 LTS + Maven 3.9+）
@@ -55,7 +57,7 @@ docker compose --profile https up -d
 - **JDK 17 LTS+**（推荐完整 JDK）
 - **Maven 3.9+**（已基于 Maven 3.9.9 验证）
 - **Node.js 20 LTS** *（仅需二次开发 `crowdos-web/` 前端时安装；生产静态资源已内嵌至 `crowdos-server`）*
-- 无需外置 MySQL 或 Redis（默认开箱启用嵌入式 **H2 Schema v4** + 磁盘原图存储）
+- 无需外置 MySQL 或 Redis（默认开箱启用嵌入式 **H2 Schema v5** + 磁盘原图存储；亦支持通过 `CROWDOS_STORAGE_TYPE=POSTGRES` 无缝切换至外置 PostgreSQL）
 
 ```bash
 # （可选）重新构建 Vue 3 / TypeScript 生产前端至 crowdos-server 静态资源目录
@@ -64,18 +66,18 @@ cd crowdos-web && npm ci && npm run build && cd ..
 # 在 JDK 17 下编译并测试全部 8 个 Maven 模块
 mvn -B package
 
-# 启动可执行 Fat JAR（默认启用 H2 v4 + 磁盘原图存储）
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar
+# 启动可执行 Fat JAR（默认启用 H2 v5 + 磁盘原图存储）
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar
 
 # 可选：生产业务模式（开启三角色 RBAC 鉴权 + 隐藏 /research 科研页签）
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
   --crowdos.auth.enabled=true \
   --crowdos.ui.research-enabled=false
 
-# 可选：零客户端配置直连本地 crowdos-slm 混合 RAG 代理供 CrowdBot 使用
-java -jar crowdos-server/target/crowdos-server-1.3.0.jar \
-  --crowdos.agent.base-url=http://127.0.0.1:8000/v1 \
-  --crowdos.agent.model=crowdos-slm-rag
+# 可选：接入 VLM 视觉预审（兼容本地 Qwen2.5-VL / OpenAI GPT-4o-mini）
+java -jar crowdos-server/target/crowdos-server-1.4.0.jar \
+  --crowdos.vlm.base-url=http://127.0.0.1:8000/v1 \
+  --crowdos.vlm.model=Qwen2.5-VL-7B-Instruct
 ```
 
 启动后（约 3 秒）打开浏览器访问：

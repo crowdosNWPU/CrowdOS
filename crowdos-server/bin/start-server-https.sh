@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_DIR="$(cd "${SERVER_DIR}/.." && pwd)"
 
-JAR_NAME="crowdos-server-1.3.0.jar"
+JAR_NAME="crowdos-server-1.4.0.jar"
 JAR_PATH=""
 
 if [[ -f "${SERVER_DIR}/target/${JAR_NAME}" ]]; then

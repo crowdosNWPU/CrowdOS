@@ -31,6 +31,12 @@ import {
   type TrajectoryPoint,
   type WorkerProfileResponse
 } from '@/types/crowdos'
+import {
+  listOfflineSubmissions,
+  removeOfflineSubmission,
+  updateOfflineSubmission,
+  type OfflineSubmissionDraft
+} from '@/utils/offlineQueue'
 import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import MyTasksTab from '@/components/worker/MyTasksTab.vue'
@@ -109,6 +115,93 @@ const submitSheetVisible = ref(false)
 const submitSheetTask = ref<LiveTaskView | null>(null)
 const submitSheetRejectedReason = ref<string | null>(null)
 const lightboxMedia = ref<MediaPreviewPayload | null>(null)
+const isOnline = ref<boolean>(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
+const offlineDrafts = ref<OfflineSubmissionDraft[]>([])
+const syncingOffline = ref(false)
+
+async function refreshOfflineDrafts(): Promise<void> {
+  offlineDrafts.value = await listOfflineSubmissions()
+}
+
+async function flushOfflineQueue(silent = false): Promise<void> {
+  if (syncingOffline.value || !isOnline.value) return
+  const drafts = await listOfflineSubmissions()
+  offlineDrafts.value = drafts
+  if (drafts.length === 0) return
+
+  syncingOffline.value = true
+  let synced = 0
+  try {
+    for (const draft of drafts) {
+      try {
+        const uploadedIds: string[] = []
+        for (const p of draft.photos) {
+          const saved = await crowdosApi.uploadMedia({
+            participantId: draft.participantId,
+            taskId: draft.taskId,
+            fileName: p.fileName,
+            contentType: p.contentType,
+            dataBase64: p.dataBase64,
+            width: p.width,
+            height: p.height,
+            caption: p.caption || `${draft.participantName} 离线续传`,
+            clientTakenAt: p.fileLastModified ?? draft.clientTakenAt ?? null,
+            clientGpsLat: draft.latitude ?? null,
+            clientGpsLng: draft.longitude ?? null
+          })
+          uploadedIds.push(saved.id)
+        }
+        await crowdosApi.submitTaskData(draft.taskId, {
+          participantId: draft.participantId,
+          numericValue: draft.numericValue ?? null,
+          categoryValue: draft.categoryValue ?? null,
+          payload: draft.payload ?? null,
+          mediaId: uploadedIds[0] ?? null,
+          mediaIds: uploadedIds.length > 0 ? uploadedIds : null,
+          formAnswers: draft.formAnswers ?? null,
+          submittedX: draft.x ?? null,
+          submittedY: draft.y ?? null,
+          submittedLat: draft.latitude ?? null,
+          submittedLng: draft.longitude ?? null,
+          clientTakenAt: draft.clientTakenAt ?? null
+        })
+        await removeOfflineSubmission(draft.id)
+        synced += 1
+      } catch (err) {
+        await updateOfflineSubmission({
+          ...draft,
+          retryCount: draft.retryCount + 1,
+          lastError: err instanceof Error ? err.message : '同步失败'
+        })
+      }
+    }
+    await refreshOfflineDrafts()
+    if (synced > 0) {
+      message.success(`☁️ 已自动同步 ${synced} 份离线采集草稿！`)
+      await refreshAllWorkerData(true)
+    } else if (!silent) {
+      message.warning('离线草稿暂未能同步，请稍后重试')
+    }
+  } finally {
+    syncingOffline.value = false
+  }
+}
+
+async function handleDeleteOfflineDraft(id: string): Promise<void> {
+  await removeOfflineSubmission(id)
+  await refreshOfflineDrafts()
+}
+
+const handleBrowserOnline = (): void => {
+  isOnline.value = true
+  message.info('🌐 网络已恢复，正在检查离线草稿队列...')
+  void flushOfflineQueue(true)
+}
+
+const handleBrowserOffline = (): void => {
+  isOnline.value = false
+  message.warning('📴 网络已断开：可继续拍照填表，提交将自动暂存本机离线草稿箱')
+}
 
 const onboardingRef = ref<InstanceType<typeof WorkerOnboarding> | null>(null)
 
@@ -920,13 +1013,21 @@ watch(
 )
 
 onMounted(async () => {
+  window.addEventListener('online', handleBrowserOnline)
+  window.addEventListener('offline', handleBrowserOffline)
+  await refreshOfflineDrafts()
   const ok = await initPasscodeTransport()
   if (ok) {
     await initializeWorkerSession()
+    if (isOnline.value && offlineDrafts.value.length > 0) {
+      void flushOfflineQueue(true)
+    }
   }
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('online', handleBrowserOnline)
+  window.removeEventListener('offline', handleBrowserOffline)
   if (taskSyncTimer !== null) {
     window.clearTimeout(taskSyncTimer)
     taskSyncTimer = null
@@ -1062,6 +1163,53 @@ onBeforeUnmount(() => {
 
     <!-- Main Authenticated H5 Workspace -->
     <template v-else>
+      <!-- Offline PWA Network Status & Pending Draft Sync Queue (v1.4.0) -->
+      <div
+        v-if="!isOnline || offlineDrafts.length > 0"
+        class="rounded-2xl p-3 border space-y-2 text-xs shadow-sm"
+        :class="
+          !isOnline
+            ? 'bg-amber-500/12 border-amber-400/60 text-amber-800 dark:text-amber-200'
+            : 'bg-sky-500/10 border-sky-400/50 text-sky-800 dark:text-sky-200'
+        "
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-semibold">
+            {{
+              !isOnline
+                ? '📴 离线外业模式：拍照与表单将自动保存至本机 IndexedDB，有网自动续传'
+                : `📦 离线草稿箱中有 ${offlineDrafts.length} 份待同步提交`
+            }}
+          </div>
+          <NButton
+            v-if="offlineDrafts.length > 0"
+            size="tiny"
+            type="primary"
+            :disabled="!isOnline"
+            :loading="syncingOffline"
+            @click="flushOfflineQueue(false)"
+          >
+            ☁️ 立即同步 ({{ offlineDrafts.length }})
+          </NButton>
+        </div>
+        <div v-if="offlineDrafts.length > 0" class="space-y-1">
+          <div
+            v-for="d in offlineDrafts"
+            :key="d.id"
+            class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-900/60"
+          >
+            <div class="min-w-0 truncate">
+              <strong>{{ d.taskTitle }}</strong>
+              <span class="ml-1 opacity-75">({{ d.photos.length }} 图)</span>
+              <span v-if="d.lastError" class="ml-1 text-rose-500">· {{ d.lastError }}</span>
+            </div>
+            <NButton size="tiny" quaternary type="error" @click="handleDeleteOfflineDraft(d.id)">
+              删
+            </NButton>
+          </div>
+        </div>
+      </div>
+
       <!-- Real-Time Inline Alert Banner (Approval / Rejection / Dispatch / Settlement) -->
       <NAlert
         v-if="inlineNotice"
@@ -1165,6 +1313,7 @@ onBeforeUnmount(() => {
         :tasks="mergedAssignedTasks"
         :recent-submissions="recentSubmissions"
         :campus="store.campus"
+        :current-lat-lng="currentLatLng"
         :highlighted-task-id="highlightedTaskId"
         :loading="loadingTasks"
         @refresh="refreshAllWorkerData(false)"
@@ -1179,6 +1328,7 @@ onBeforeUnmount(() => {
         :worker="profile"
         :tasks="openTasks"
         :campus="store.campus"
+        :current-lat-lng="currentLatLng"
         :loading="loadingOpenHall"
         @refresh="refreshOpenHall(false)"
         @claimed="handleTaskClaimed"
@@ -1274,6 +1424,7 @@ onBeforeUnmount(() => {
       :current-lat-lng="currentLatLng"
       :rejected-reason="submitSheetRejectedReason"
       @submitted="handleSubmitted"
+      @offline-queued="refreshOfflineDrafts"
       @request-gps="handleLocateGps"
       @preview-media="(m) => (lightboxMedia = m)"
     />

@@ -58,6 +58,12 @@ ENV_UPSTREAM_URL = "CROWDOS_SLM_UPSTREAM_URL"
 ENV_UPSTREAM_API_KEY = "CROWDOS_SLM_UPSTREAM_API_KEY"
 
 _TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+_ACTION_INTENT_RE = re.compile(
+    r"(?:派单|发任务|创建任务|发布任务|加载场景|模拟|步进|横评|对比算法|基准|扫描|隐私|激励|重置|清空|快照|"
+    r"dispatch|create\s+task|load\s+preset|spawn|benchmark|sweep|configure\s+privacy|evaluate|snapshot|action)",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -101,41 +107,94 @@ def _estimate_token_count(payload: Any) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
+def _parse_tool_call_json_object(raw_json: str, idx: int) -> Optional[Dict[str, Any]]:
+    try:
+        parsed = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    if parsed.get("type") == "function" and isinstance(parsed.get("function"), dict):
+        parsed = parsed["function"]
+    name = parsed.get("name")
+    if not name or not isinstance(name, str):
+        return None
+    args = parsed.get("arguments", {})
+    if not isinstance(args, str):
+        args_str = json.dumps(args, ensure_ascii=False)
+    else:
+        args_str = args
+    return {
+        "id": f"call_{uuid.uuid4().hex[:12]}_{idx}",
+        "type": "function",
+        "function": {
+            "name": name.strip(),
+            "arguments": args_str,
+        },
+    }
+
+
 def _extract_qwen_tool_calls(text: str) -> Tuple[str, Optional[List[Dict[str, Any]]]]:
-    """Parse Qwen2.5 ``<tool_call>{...}</tool_call>`` blocks into OpenAI ``tool_calls``."""
+    """Parse Qwen2.5 ``<tool_call>{...}</tool_call>`` or fenced JSON tool blocks into OpenAI ``tool_calls``."""
     matches = list(_TOOL_CALL_TAG_RE.finditer(text))
+    pattern_used = _TOOL_CALL_TAG_RE
     if not matches:
-        return text, None
+        matches = list(_JSON_FENCE_RE.finditer(text))
+        pattern_used = _JSON_FENCE_RE
 
     tool_calls: List[Dict[str, Any]] = []
+    matched_spans: List[Tuple[int, int]] = []
     for idx, match in enumerate(matches, start=1):
-        raw_json = match.group(1).strip()
-        try:
-            parsed = json.loads(raw_json)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(parsed, dict) or not parsed.get("name"):
-            continue
-        args = parsed.get("arguments", {})
-        if not isinstance(args, str):
-            args_str = json.dumps(args, ensure_ascii=False)
-        else:
-            args_str = args
-        tool_calls.append(
-            {
-                "id": f"call_{uuid.uuid4().hex[:12]}_{idx}",
-                "type": "function",
-                "function": {
-                    "name": str(parsed["name"]),
-                    "arguments": args_str,
-                },
-            }
-        )
+        call = _parse_tool_call_json_object(match.group(1).strip(), idx)
+        if call is not None:
+            tool_calls.append(call)
+            matched_spans.append(match.span())
 
     if not tool_calls:
+        stripped = text.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            single = _parse_tool_call_json_object(stripped, 1)
+            if single is not None:
+                return "", [single]
         return text, None
-    cleaned = _TOOL_CALL_TAG_RE.sub("", text).strip()
+
+    if pattern_used is _TOOL_CALL_TAG_RE:
+        cleaned = _TOOL_CALL_TAG_RE.sub("", text).strip()
+    else:
+        parts: List[str] = []
+        cursor = 0
+        for start, end in matched_spans:
+            parts.append(text[cursor:start])
+            cursor = end
+        parts.append(text[cursor:])
+        cleaned = "".join(parts).strip()
     return cleaned, tool_calls
+
+
+def _should_skip_tools_for_fast_qa(
+    messages: List[Dict[str, Any]],
+    tools: Optional[List[Dict[str, Any]]],
+    tool_choice: Optional[Any],
+    fast_qa_mode: bool,
+) -> bool:
+    """Skip verbose tool schemas for pure Q&A turns when fast_qa_mode is active."""
+    if not fast_qa_mode or not tools:
+        return False
+    if tool_choice == "none":
+        return True
+    if tool_choice not in (None, "auto"):
+        return False
+    # Never strip tools if a tool result message is already in the conversation loop
+    if any(m.get("role") == "tool" or m.get("tool_calls") for m in messages):
+        return False
+    latest_user = ""
+    for msg in reversed(messages):
+        if msg.get("role") == "user":
+            latest_user = _stringify_content(msg.get("content"))
+            break
+    if not latest_user.strip():
+        return False
+    return _ACTION_INTENT_RE.search(latest_user) is None
 
 
 def _apply_stop_sequences(text: str, stop: Optional[Union[str, List[str]]]) -> str:
@@ -160,7 +219,7 @@ class LocalPeftGenerator:
         adapter_dir: Optional[str] = None,
         load_in_4bit: bool = False,
         device_map: Union[str, Dict[str, Any]] = "auto",
-        max_input_tokens: int = 4096,
+        max_input_tokens: int = 12288,
         lazy: bool = False,
     ) -> None:
         self.base_model = base_model
@@ -554,7 +613,8 @@ class ChatCompletionRequest(BaseModel):
     use_rag: bool = True
     top_k: Optional[int] = Field(default=None, ge=1, le=50)
     source_filter: Optional[str] = None
-    max_context_chars: int = Field(default=4200, ge=256, le=32000)
+    max_context_chars: int = Field(default=4800, ge=256, le=32000)
+    fast_qa_mode: Optional[bool] = None
 
 
 def create_app(
@@ -562,6 +622,7 @@ def create_app(
     generator: Optional[Any] = None,
     model_name: str = DEFAULT_MODEL_NAME,
     default_top_k: int = 5,
+    fast_qa_mode: bool = False,
 ) -> FastAPI:
     """Create a FastAPI OpenAI-compatible RAG proxy application.
 
@@ -586,6 +647,7 @@ def create_app(
     app.state.generator = generator
     app.state.model_name = model_name
     app.state.default_top_k = max(1, int(default_top_k))
+    app.state.fast_qa_mode = bool(fast_qa_mode)
 
     @app.get("/health")
     def health() -> Dict[str, Any]:
@@ -658,6 +720,19 @@ def create_app(
         else:
             augmented_messages = [dict(msg) for msg in request.messages]
 
+        effective_fast_qa = (
+            bool(request.fast_qa_mode)
+            if request.fast_qa_mode is not None
+            else bool(getattr(app.state, "fast_qa_mode", False))
+        )
+        effective_tools = (
+            None
+            if _should_skip_tools_for_fast_qa(
+                augmented_messages, request.tools, request.tool_choice, effective_fast_qa
+            )
+            else request.tools
+        )
+
         try:
             result = _invoke_generator(
                 generator=gen,
@@ -665,8 +740,8 @@ def create_app(
                 temperature=request.temperature if request.temperature is not None else 0.2,
                 max_tokens=request.max_tokens if request.max_tokens is not None else 512,
                 top_p=request.top_p if request.top_p is not None else 0.95,
-                tools=request.tools,
-                tool_choice=request.tool_choice,
+                tools=effective_tools,
+                tool_choice=None if effective_tools is None else request.tool_choice,
                 stop=request.stop,
             )
         except HTTPException:
@@ -801,6 +876,17 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Load LocalPeftGenerator base model in 4-bit NF4 via bitsandbytes.",
     )
     parser.add_argument(
+        "--max-input-tokens",
+        type=int,
+        default=12288,
+        help="Maximum prompt input tokens for LocalPeftGenerator (default: 12288).",
+    )
+    parser.add_argument(
+        "--fast-qa-mode",
+        action="store_true",
+        help="Skip verbose tool schemas on pure Q&A turns to accelerate local inference.",
+    )
+    parser.add_argument(
         "--host",
         default="127.0.0.1",
         help="Bind host address (default: 127.0.0.1).",
@@ -846,6 +932,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             base_model=args.base_model,
             adapter_dir=args.adapter_dir,
             load_in_4bit=args.load_in_4bit,
+            max_input_tokens=args.max_input_tokens,
         )
     else:
         raise SystemExit(
@@ -858,6 +945,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         generator=generator,
         model_name=args.model_name,
         default_top_k=args.top_k,
+        fast_qa_mode=args.fast_qa_mode,
     )
 
     import uvicorn

@@ -4,13 +4,16 @@ import {
   NAlert,
   NButton,
   NCard,
+  NDropdown,
   NEmpty,
   NInput,
   NModal,
   NTag,
-  useMessage
+  useMessage,
+  type DropdownOption
 } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
+import { buildExternalNavLinks, formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
 import type {
   CampusKey,
   LiveParticipantView,
@@ -18,6 +21,7 @@ import type {
   TaskSubmission
 } from '@/types/crowdos'
 import {
+  campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
   formatTimeShort,
@@ -35,6 +39,7 @@ const props = defineProps<{
   tasks: LiveTaskView[]
   recentSubmissions: TaskSubmission[]
   campus: CampusKey
+  currentLatLng?: { lat: number; lng: number } | null
   highlightedTaskId?: string | null
   loading?: boolean
 }>()
@@ -64,6 +69,7 @@ interface EnrichedTaskRow {
   statusBadge: ReturnType<typeof getWorkerTaskStatusBadge>
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
   distanceUnits: number | null
+  distanceMeters: number | null
   outOfRadius: boolean
   isFinished: boolean
   isPendingConfirm: boolean
@@ -71,6 +77,20 @@ interface EnrichedTaskRow {
   isPendingReview: boolean
   isApproved: boolean
   myReward: number | null
+  navOptions: DropdownOption[]
+}
+
+function resolveTaskLatLng(task: LiveTaskView): { lat: number; lng: number } {
+  if (isValidLatLng(task.latitude, task.longitude)) {
+    return { lat: task.latitude as number, lng: task.longitude as number }
+  }
+  return campusCoordsToGps(task.x, task.y, props.campus)
+}
+
+function handleNavSelect(url: string | number): void {
+  if (typeof url === 'string' && url.startsWith('http')) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
 }
 
 const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
@@ -87,9 +107,28 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
     const isPendingReview = !isFinished && reviewStatus === 'PENDING_REVIEW'
     const isApproved = !isFinished && (reviewStatus === 'APPROVED' || reviewStatus === 'AUTO_ACCEPTED')
     const distanceUnits = computeCanvasDistance(props.worker!.x, props.worker!.y, task.x, task.y)
-    const outOfRadius = distanceUnits > (task.radius || 0)
+
+    const workerLat = props.currentLatLng?.lat ?? props.worker!.latitude
+    const workerLng = props.currentLatLng?.lng ?? props.worker!.longitude
+    const targetLatLng = resolveTaskLatLng(task)
+    const distanceMeters =
+      isValidLatLng(workerLat, workerLng) && isValidLatLng(task.latitude, task.longitude)
+        ? haversineMeters(workerLat as number, workerLng as number, targetLatLng.lat, targetLatLng.lng)
+        : null
+    const outOfRadius =
+      distanceMeters !== null
+        ? distanceMeters > (task.geofenceMeters || 150)
+        : distanceUnits > (task.radius || 0)
     const rawReward = task.rewardAllocations?.[workerId]
     const myReward = typeof rawReward === 'number' && Number.isFinite(rawReward) ? rawReward : null
+
+    const nav = buildExternalNavLinks(targetLatLng.lat, targetLatLng.lng, task.title)
+    const navOptions: DropdownOption[] = [
+      { label: '🗺️ 高德地图步行导航', key: nav.amap },
+      { label: '📍 百度地图导航', key: nav.baidu },
+      { label: '🍎 Apple 地图导航', key: nav.apple },
+      { label: '🌐 Google Maps 导航', key: nav.google }
+    ]
 
     return {
       task,
@@ -98,13 +137,15 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       statusBadge: getWorkerTaskStatusBadge(task, workerId, latestSub),
       verificationBadge: getVerificationModeBadge(task.verificationMode),
       distanceUnits,
+      distanceMeters,
       outOfRadius,
       isFinished,
       isPendingConfirm,
       isRejected,
       isPendingReview,
       isApproved,
-      myReward
+      myReward,
+      navOptions
     }
   })
 })
@@ -265,24 +306,59 @@ async function confirmDecline(): Promise<void> {
             </div>
           </div>
 
-          <!-- Meta Info Chips -->
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
-            <span class="crowdos-mono">
-              📍 ({{ row.task.x.toFixed(1) }}, {{ row.task.y.toFixed(1) }})
-            </span>
-            <span
-              v-if="row.distanceUnits !== null"
-              class="crowdos-mono"
-              :class="row.outOfRadius ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400'"
-            >
-              距你 {{ formatDistanceLabel(row.distanceUnits, campus) }}
-            </span>
-            <span class="crowdos-mono font-semibold text-amber-500">
-              💰 奖励池 ¥{{ row.task.rewardPool }}
-            </span>
-            <span class="crowdos-mono text-slate-500 dark:text-slate-400">
-              已交 {{ row.task.submissionCount }}/{{ row.task.minSubmissions }}
-            </span>
+          <!-- Meta Info Chips + External Navigation + Reference Sample -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="crowdos-mono">
+                <template v-if="row.task.latitude != null && row.task.longitude != null">
+                  📍 {{ row.task.latitude.toFixed(4) }}, {{ row.task.longitude.toFixed(4) }}
+                </template>
+                <template v-else>
+                  📍 ({{ row.task.x.toFixed(1) }}, {{ row.task.y.toFixed(1) }})
+                </template>
+              </span>
+              <span
+                v-if="row.distanceMeters !== null"
+                class="crowdos-mono"
+                :class="row.outOfRadius ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400'"
+              >
+                距你 {{ formatMeters(row.distanceMeters) }}
+              </span>
+              <span
+                v-else-if="row.distanceUnits !== null"
+                class="crowdos-mono"
+                :class="row.outOfRadius ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400'"
+              >
+                距你 {{ formatDistanceLabel(row.distanceUnits, campus) }}
+              </span>
+              <span class="crowdos-mono font-semibold text-amber-500">
+                💰 奖励池 ¥{{ row.task.rewardPool }}
+              </span>
+              <span class="crowdos-mono text-slate-500 dark:text-slate-400">
+                已交 {{ row.task.submissionCount }}/{{ row.task.minSubmissions }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <NButton
+                v-if="row.task.referenceImageUrl || row.task.referenceMediaId"
+                size="tiny"
+                secondary
+                type="info"
+                @click="
+                  emit('preview-media', {
+                    url: safeMediaUrl(row.task.referenceImageUrl, row.task.referenceMediaId),
+                    caption: `拍摄示范样张 · ${row.task.title}`,
+                    taskId: row.task.id
+                  })
+                "
+              >
+                📷 看样张
+              </NButton>
+              <NDropdown trigger="click" :options="row.navOptions" @select="handleNavSelect">
+                <NButton size="tiny" secondary type="primary">🧭 导航</NButton>
+              </NDropdown>
+            </div>
           </div>
 
           <!-- Skills -->

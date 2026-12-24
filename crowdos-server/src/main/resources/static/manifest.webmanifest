@@ -1,0 +1,19 @@
+{
+  "name": "CrowdOS 外业采集与群智感知",
+  "short_name": "CrowdOS",
+  "description": "开源物理世界众包采集、外业核查与群智感知平台（支持断网离线草稿与自动同步）",
+  "start_url": "/worker",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
