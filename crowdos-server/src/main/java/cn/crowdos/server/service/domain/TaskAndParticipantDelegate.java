@@ -1,0 +1,830 @@
+/*
+ * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * imitations under the License.
+ */
+package cn.crowdos.server.service.domain;
+
+import cn.crowdos.dataservice.feedback.QualityFeedbackService;
+import cn.crowdos.dataservice.sensor.SensorIngestResult;
+import cn.crowdos.dataservice.sensor.SensorSummary;
+import cn.crowdos.kernel.constraint.NodeCapabilityCondition;
+import cn.crowdos.kernel.constraint.NodeType;
+import cn.crowdos.kernel.resource.Participant;
+import cn.crowdos.kernel.resource.Task;
+import cn.crowdos.kernel.resource.TaskSubmission;
+import cn.crowdos.kernel.sensor.SensorData;
+import cn.crowdos.kernel.system.resource.TaskPool;
+import cn.crowdos.server.model.AssignmentEdge;
+import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.FormTemplate;
+import cn.crowdos.server.model.LiveParticipantView;
+import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.RechargeParticipantRequest;
+import cn.crowdos.server.model.RegisterParticipantRequest;
+import cn.crowdos.server.model.SensorIngestRequest;
+import cn.crowdos.server.model.ServerEventPayload;
+import cn.crowdos.server.model.SystemHealthResponse;
+import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.VerificationMode;
+import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.service.FieldDeploymentService;
+import cn.crowdos.server.service.FormTemplateService;
+import cn.crowdos.server.service.GeoUtils;
+import cn.crowdos.server.service.LiveParticipant;
+import cn.crowdos.server.service.LiveTask;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Domain delegate handling task CRUD, participant registration/update/recharge/assignments,
+ * raw sensor ingestion/summary, health/snapshot queries, submission snapshots, and full reset.
+ */
+public class TaskAndParticipantDelegate {
+
+    private final LiveRuntimeContext ctx;
+    private final CampaignAndArchiveDelegate campaignDelegate;
+
+    public TaskAndParticipantDelegate(LiveRuntimeContext ctx, CampaignAndArchiveDelegate campaignDelegate) {
+        this.ctx = ctx;
+        this.campaignDelegate = campaignDelegate;
+    }
+
+    public SystemHealthResponse getHealth() {
+        ctx.getLock().readLock().lock();
+        try {
+            return ctx.buildHealthLocked();
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public SystemSnapshotResponse getSnapshot() {
+        return getSnapshot(null);
+    }
+
+    public SystemSnapshotResponse getSnapshot(String workspaceId) {
+        ctx.getLock().readLock().lock();
+        try {
+            return ctx.buildSnapshotLocked(workspaceId);
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public List<LiveTaskView> listTasks() {
+        return listTasks(null);
+    }
+
+    public List<LiveTaskView> listTasks(String workspaceId) {
+        ctx.getLock().readLock().lock();
+        try {
+            List<LiveTaskView> result = new ArrayList<>(ctx.getTasksById().size());
+            for (LiveTask task : ctx.getTasksById().values()) {
+                if (!LiveRuntimeContext.matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                    continue;
+                }
+                result.add(ctx.toTaskViewLocked(task));
+            }
+            return result;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public LiveTaskView getTask(String taskId) {
+        ctx.getLock().readLock().lock();
+        try {
+            return ctx.toTaskViewLocked(ctx.requireTaskLocked(taskId));
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public LiveTaskView createTask(CreateTaskRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("CreateTaskRequest must not be null");
+        }
+        LiveTaskView createdView;
+        List<ServerEventPayload> events = new ArrayList<>();
+        FormTemplateService formTemplateService = ctx.getFormTemplateService();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            String taskId = ctx.nextUniqueTaskIdLocked();
+            boolean hasGeo = GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude());
+            FormTemplate resolvedTemplate = request.getFormSchema();
+            String resolvedTemplateId = (request.getFormTemplateId() == null || request.getFormTemplateId().trim().isEmpty())
+                    ? (resolvedTemplate != null ? resolvedTemplate.getId() : null)
+                    : request.getFormTemplateId().trim();
+            if (resolvedTemplate == null && resolvedTemplateId != null && formTemplateService != null) {
+                resolvedTemplate = formTemplateService.findTemplate(resolvedTemplateId).orElse(null);
+            }
+
+            Double geofenceMeters = null;
+            if (hasGeo || request.getGeofenceMeters() != null) {
+                Double requestedFence = request.getGeofenceMeters();
+                if (requestedFence == null && resolvedTemplate != null) {
+                    requestedFence = Double.valueOf(resolvedTemplate.getDefaultGeofenceMeters());
+                }
+                geofenceMeters = Double.valueOf(GeoUtils.normalizeGeofenceMeters(requestedFence));
+            }
+
+            double x;
+            double y;
+            if (request.getX() != null && request.getY() != null) {
+                x = request.getX().doubleValue();
+                y = request.getY().doubleValue();
+            } else if (hasGeo) {
+                double[] anchor = ctx.resolveGeoAnchorLocked(request.getLatitude().doubleValue(), request.getLongitude().doubleValue());
+                double[] projected = GeoUtils.projectToLogicalGrid(
+                        request.getLatitude().doubleValue(),
+                        request.getLongitude().doubleValue(),
+                        anchor[0],
+                        anchor[1]
+                );
+                x = projected[0];
+                y = projected[1];
+            } else {
+                x = request.getX() != null ? request.getX().doubleValue() : 50.0;
+                y = request.getY() != null ? request.getY().doubleValue() : 50.0;
+            }
+            double radius = request.getRadius() != null
+                    ? request.getRadius().doubleValue()
+                    : (geofenceMeters != null
+                            ? GeoUtils.metersToLogicalRadius(geofenceMeters.doubleValue())
+                            : LiveRuntimeContext.DEFAULT_TASK_RADIUS);
+            double rewardPool = request.getRewardPool() != null
+                    ? request.getRewardPool().doubleValue()
+                    : LiveRuntimeContext.DEFAULT_REWARD_POOL;
+            if (!Double.isFinite(rewardPool) || rewardPool < 0.0) {
+                throw new IllegalArgumentException("rewardPool must be finite and >= 0");
+            }
+            int minSubmissions = request.getMinSubmissions() != null
+                    ? request.getMinSubmissions().intValue()
+                    : LiveRuntimeContext.DEFAULT_MIN_SUBMISSIONS;
+            if (minSubmissions < 1) {
+                throw new IllegalArgumentException("minSubmissions must be >= 1");
+            }
+
+            List<String> depIds = LiveRuntimeContext.sanitizeIds(request.getDependencyTaskIds());
+            List<Task> predecessors = ctx.resolvePredecessorsLocked(depIds, taskId);
+
+            String title = (request.getTitle() == null || request.getTitle().trim().isEmpty())
+                    ? ("Task " + taskId)
+                    : request.getTitle().trim();
+
+            LiveTask task = new LiveTask(
+                    taskId,
+                    title,
+                    request.getDescription(),
+                    x,
+                    y,
+                    radius,
+                    request.getTaskType(),
+                    "READY",
+                    request.getRequiredSkills(),
+                    request.getMinReliability(),
+                    request.getMaxBudget(),
+                    rewardPool,
+                    depIds,
+                    predecessors,
+                    minSubmissions,
+                    request.getTrueValue(),
+                    System.currentTimeMillis(),
+                    request.getAllowedNodeTypes(),
+                    request.getMinBatteryLevel(),
+                    request.getMinSpeed(),
+                    request.getMinSensingRadius(),
+                    request.getMinPayloadCapacity(),
+                    request.getRequiredRange()
+            );
+
+            VerificationMode verificationMode = VerificationMode.fromString(
+                    request.getVerificationMode(), VerificationMode.TRO_CONSENSUS
+            );
+            boolean autoSettle = request.getAutoSettleOnMinSubmissions() != null
+                    ? request.getAutoSettleOnMinSubmissions().booleanValue()
+                    : (verificationMode != VerificationMode.MANUAL_REVIEW);
+            boolean openForClaim = request.getOpenForClaim() == null
+                    || request.getOpenForClaim().booleanValue();
+
+            task.setVerificationMode(verificationMode);
+            task.setAutoSettleOnMinSubmissions(autoSettle);
+            task.setOpenForClaim(openForClaim);
+            if (hasGeo) {
+                task.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                task.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                task.setGeofenceMeters(geofenceMeters);
+                task.setCoordinateMode("GEO");
+            } else if (request.getCoordinateMode() != null && !request.getCoordinateMode().trim().isEmpty()) {
+                task.setCoordinateMode(request.getCoordinateMode());
+                task.setGeofenceMeters(geofenceMeters);
+            }
+            task.setFormTemplateId(resolvedTemplateId);
+            task.setFormSchema(resolvedTemplate);
+            if (request.getReferenceMediaId() != null && !request.getReferenceMediaId().trim().isEmpty()) {
+                String refId = request.getReferenceMediaId().trim();
+                task.setReferenceMediaId(refId);
+                task.setReferenceImageUrl("/api/v1/media/" + refId);
+            } else if (request.getReferenceImageUrl() != null && !request.getReferenceImageUrl().trim().isEmpty()) {
+                task.setReferenceImageUrl(request.getReferenceImageUrl().trim());
+            }
+            if (Boolean.TRUE.equals(request.getRequireWatermark())) {
+                task.setRequireWatermark(true);
+            }
+            task.setParentTaskId(request.getParentTaskId());
+            task.setGroupId(request.getGroupId());
+            if (request.getGroupType() != null && !request.getGroupType().trim().isEmpty()) {
+                task.setGroupType(request.getGroupType());
+            }
+            task.setBundleId(request.getBundleId());
+            if (request.getSlaMinutes() != null && request.getSlaMinutes().intValue() > 0) {
+                task.setSlaMinutes(request.getSlaMinutes());
+            }
+            if (request.getExpiresAt() != null && request.getExpiresAt().longValue() > 0L) {
+                task.setExpiresAt(request.getExpiresAt());
+            } else if (task.getSlaMinutes() != null && task.getSlaMinutes().intValue() > 0) {
+                task.setExpiresAt(Long.valueOf(task.getCreatedAt() + task.getSlaMinutes().longValue() * 60_000L));
+            }
+            int maxReassign = (request.getMaxReassignCount() != null && request.getMaxReassignCount().intValue() >= 0)
+                    ? request.getMaxReassignCount().intValue()
+                    : 3;
+            task.setMaxReassignCount(Integer.valueOf(maxReassign));
+            task.setWorkspaceId(request.getWorkspaceId());
+            boolean isGold = Boolean.TRUE.equals(request.getGoldStandard());
+            if (request.getGoldExpectedNumeric() != null
+                    && !Double.isFinite(request.getGoldExpectedNumeric().doubleValue())) {
+                throw new IllegalArgumentException("goldExpectedNumeric must be finite");
+            }
+            if (request.getGoldNumericTolerance() != null
+                    && (!Double.isFinite(request.getGoldNumericTolerance().doubleValue())
+                    || request.getGoldNumericTolerance().doubleValue() < 0.0)) {
+                throw new IllegalArgumentException("goldNumericTolerance must be finite and >= 0");
+            }
+            task.setGoldStandard(isGold);
+            task.setGoldExpectedNumeric(request.getGoldExpectedNumeric());
+            task.setGoldNumericTolerance(request.getGoldNumericTolerance());
+            task.setGoldExpectedCategory(request.getGoldExpectedCategory());
+            task.setMinWorkerTier(request.getMinWorkerTier());
+            campaignDelegate.ensureActiveCampaignInitializedLocked();
+            task.setCampaignId(ctx.getActiveCampaign().getCampaignId());
+
+            ctx.getTasksById().put(taskId, task);
+            ctx.getSubmissionsByTask().put(taskId, new ArrayList<TaskSubmission>());
+            ctx.getKernel().submitTask(task);
+            ctx.persistLocked();
+
+            createdView = ctx.toTaskViewLocked(task);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", taskId);
+            data.put("title", task.getTitle());
+            data.put("x", Double.valueOf(x));
+            data.put("y", Double.valueOf(y));
+            data.put("rewardPool", Double.valueOf(rewardPool));
+            data.put("verificationMode", verificationMode.name());
+            data.put("openForClaim", Boolean.valueOf(openForClaim));
+            data.put("workspaceId", task.getWorkspaceId());
+            data.put("goldStandard", Boolean.valueOf(task.isGoldStandard()));
+            data.put("minWorkerTier", task.getMinWorkerTier());
+            events.add(LiveRuntimeContext.buildEvent("TASK_CREATED", "Created task " + taskId + " (" + task.getTitle() + ")", data));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return createdView;
+    }
+
+    public boolean deleteTask(String taskId) {
+        if (taskId == null || taskId.trim().isEmpty()) {
+            return false;
+        }
+        String normalizedId = taskId.trim();
+        boolean removed;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveTask task = ctx.getTasksById().remove(normalizedId);
+            if (task == null) {
+                return false;
+            }
+            removed = true;
+
+            TaskPool taskPool = ctx.getKernelTaskPool();
+            if (taskPool != null) {
+                taskPool.remove(task);
+            }
+
+            List<AssignmentEdge> remainingEdges = new ArrayList<>();
+            for (AssignmentEdge edge : ctx.getAssignments()) {
+                if (!normalizedId.equals(edge.getTaskId())) {
+                    remainingEdges.add(edge);
+                }
+            }
+            ctx.getAssignments().clear();
+            ctx.getAssignments().addAll(remainingEdges);
+
+            for (LiveParticipant participant : ctx.getParticipantsById().values()) {
+                participant.removeAssignedTaskId(normalizedId);
+            }
+
+            ctx.getSubmissionsByTask().remove(normalizedId);
+            ctx.deleteSubmissionsFromRepo(normalizedId);
+            ctx.persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", normalizedId);
+            events.add(LiveRuntimeContext.buildEvent("TASK_DELETED", "Deleted task " + normalizedId, data));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return removed;
+    }
+
+    public List<LiveParticipantView> listParticipants() {
+        ctx.getLock().readLock().lock();
+        try {
+            List<LiveParticipantView> result = new ArrayList<>(ctx.getParticipantsById().size());
+            for (LiveParticipant p : ctx.getParticipantsById().values()) {
+                result.add(ctx.toParticipantViewLocked(p));
+            }
+            return result;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public LiveParticipantView getParticipant(String id) {
+        ctx.getLock().readLock().lock();
+        try {
+            return ctx.toParticipantViewLocked(ctx.requireParticipantLocked(id));
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public LiveParticipantView registerParticipant(RegisterParticipantRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("RegisterParticipantRequest must not be null");
+        }
+        LiveParticipantView createdView;
+        List<ServerEventPayload> events = new ArrayList<>();
+        QualityFeedbackService qualityFeedbackService = ctx.getQualityFeedbackService();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            String participantId;
+            if (request.getId() != null && !request.getId().trim().isEmpty()) {
+                participantId = request.getId().trim();
+                if (ctx.getParticipantsById().containsKey(participantId)) {
+                    throw new IllegalStateException("Participant already exists: " + participantId);
+                }
+            } else {
+                participantId = ctx.nextUniqueParticipantIdLocked();
+            }
+
+            boolean hasPartGeo = GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude());
+            double x;
+            double y;
+            if (request.getX() != null && request.getY() != null) {
+                x = request.getX().doubleValue();
+                y = request.getY().doubleValue();
+            } else if (hasPartGeo) {
+                double[] anchor = ctx.resolveGeoAnchorLocked(
+                        request.getLatitude().doubleValue(), request.getLongitude().doubleValue()
+                );
+                double[] projected = GeoUtils.projectToLogicalGrid(
+                        request.getLatitude().doubleValue(),
+                        request.getLongitude().doubleValue(),
+                        anchor[0],
+                        anchor[1]
+                );
+                x = projected[0];
+                y = projected[1];
+            } else {
+                x = request.getX() != null ? request.getX().doubleValue() : 50.0;
+                y = request.getY() != null ? request.getY().doubleValue() : 50.0;
+            }
+            double reliability = request.getReliability() != null ? request.getReliability().doubleValue() : 0.90;
+            double bidCost = request.getBidCost() != null ? request.getBidCost().doubleValue() : 10.0;
+            boolean malicious = Boolean.TRUE.equals(request.getMalicious());
+            String kind = LiveParticipant.normalizeKind(request.getKind());
+            String name = (request.getName() == null || request.getName().trim().isEmpty())
+                    ? participantId
+                    : request.getName().trim();
+            NodeCapabilityCondition capability = LiveParticipant.resolveCapability(
+                    request.getNodeType(),
+                    request.getBatteryLevel(),
+                    request.getMaxRange(),
+                    request.getSpeed(),
+                    request.getSensingRadius(),
+                    request.getEnergyPerDistance(),
+                    request.getPayloadCapacity()
+            );
+
+            int initialCred = LiveParticipant.DEFAULT_INITIAL_CREDIBILITY;
+            double initialRewards = 0.0;
+            String initialTier = V16Models.WorkerTier.TRAINEE.name();
+            int initialGoldAttempts = 0;
+            int initialGoldPassed = 0;
+            if ("HUMAN".equalsIgnoreCase(kind)) {
+                Optional<WorkerProfileResponse> existingProfile = ctx.getStateStore().findWorkerProfile(participantId);
+                if (existingProfile.isPresent()) {
+                    WorkerProfileResponse prof = existingProfile.get();
+                    if (prof.getTotalCompletedTasks() > 0
+                            || prof.getTotalApprovedSubmissions() > 0
+                            || prof.getTotalRejectedSubmissions() > 0
+                            || prof.getGoldAttempts() > 0
+                            || prof.getCumulativeReward() > 0.0) {
+                        initialCred = LiveParticipant.clampCredibility(
+                                (int) Math.round(prof.getCumulativeCredibility())
+                        );
+                        initialRewards = Math.max(0.0, prof.getCumulativeReward());
+                    }
+                    initialTier = prof.getWorkerTier();
+                    initialGoldAttempts = prof.getGoldAttempts();
+                    initialGoldPassed = prof.getGoldPassed();
+                }
+            }
+
+            LiveParticipant participant = new LiveParticipant(
+                    participantId,
+                    name,
+                    x,
+                    y,
+                    Participant.ParticipantStatus.AVAILABLE,
+                    kind,
+                    request.getSkills(),
+                    reliability,
+                    bidCost,
+                    malicious,
+                    initialCred,
+                    initialCred >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD,
+                    initialRewards,
+                    Collections.<String>emptyList(),
+                    System.currentTimeMillis(),
+                    capability
+            );
+            participant.setWorkerTier(initialTier);
+            participant.setGoldAttempts(initialGoldAttempts);
+            participant.setGoldPassed(initialGoldPassed);
+            if (hasPartGeo) {
+                participant.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                participant.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                participant.setLocationAccuracyMeters(request.getLocationAccuracyMeters());
+            }
+            participant.setUserId(request.getUserId());
+
+            ctx.getParticipantsById().put(participantId, participant);
+            ctx.getCompletedSubmissionsByParticipant().put(participantId, Integer.valueOf(0));
+            ctx.getKernel().registerParticipant(participant);
+            if (qualityFeedbackService != null) {
+                qualityFeedbackService.registerParticipant(participantId, participant);
+            }
+            if (participant.isHuman()) {
+                campaignDelegate.syncHumanWorkerProfileLocked(participant, 0, 0, 0);
+            }
+            ctx.persistLocked();
+
+            createdView = ctx.toParticipantViewLocked(participant);
+
+            if (!ctx.isHubSubscribedToKernelBus()) {
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("participantId", participantId);
+                data.put("name", name);
+                data.put("kind", kind);
+                data.put("nodeType", participant.getNodeType().name());
+                data.put("x", Double.valueOf(x));
+                data.put("y", Double.valueOf(y));
+                events.add(LiveRuntimeContext.buildEvent("PARTICIPANT_REGISTERED", "Participant registered: " + name + " (" + kind + ")", data));
+            }
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return createdView;
+    }
+
+    public LiveParticipantView updateParticipant(String id, UpdateParticipantRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("UpdateParticipantRequest must not be null");
+        }
+        LiveParticipantView updatedView;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveParticipant participant = ctx.requireParticipantLocked(id);
+            if (request.getName() != null && !request.getName().trim().isEmpty()) {
+                participant.setName(request.getName().trim());
+            }
+            if (request.getX() != null || request.getY() != null) {
+                double nextX = request.getX() != null ? request.getX().doubleValue() : participant.getX();
+                double nextY = request.getY() != null ? request.getY().doubleValue() : participant.getY();
+                participant.updateLocation(nextX, nextY);
+            }
+            if (GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude())) {
+                participant.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                participant.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                participant.setLocationAccuracyMeters(request.getLocationAccuracyMeters());
+                if (request.getX() == null && request.getY() == null) {
+                    double[] anchor = ctx.resolveGeoAnchorLocked(
+                            request.getLatitude().doubleValue(), request.getLongitude().doubleValue()
+                    );
+                    double[] projected = GeoUtils.projectToLogicalGrid(
+                            request.getLatitude().doubleValue(),
+                            request.getLongitude().doubleValue(),
+                            anchor[0],
+                            anchor[1]
+                    );
+                    participant.updateLocation(projected[0], projected[1]);
+                }
+            }
+            if (request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
+                participant.setStatus(LiveParticipant.parseStatus(request.getStatus()));
+            }
+            if (request.getSkills() != null) {
+                participant.updateSkills(request.getSkills());
+            }
+            if (request.getReliability() != null) {
+                participant.updateReliability(request.getReliability().doubleValue());
+            }
+            if (request.getBidCost() != null) {
+                participant.updateBidCost(request.getBidCost().doubleValue());
+            }
+            if (hasCapabilityUpdate(request)) {
+                NodeCapabilityCondition cur = participant.getNodeCapability();
+                NodeType nextType = (request.getNodeType() != null && !request.getNodeType().trim().isEmpty())
+                        ? NodeType.fromString(request.getNodeType())
+                        : cur.getNodeType();
+                NodeCapabilityCondition base = (nextType != cur.getNodeType())
+                        ? NodeCapabilityCondition.defaultFor(nextType)
+                        : cur;
+                double nextBatt = request.getBatteryLevel() != null
+                        ? request.getBatteryLevel().doubleValue()
+                        : cur.getBatteryLevel();
+                double nextRange = request.getMaxRange() != null
+                        ? request.getMaxRange().doubleValue()
+                        : base.getMaxRange();
+                double nextSpeed = request.getSpeed() != null
+                        ? request.getSpeed().doubleValue()
+                        : base.getSpeed();
+                double nextSensing = request.getSensingRadius() != null
+                        ? request.getSensingRadius().doubleValue()
+                        : base.getSensingRadius();
+                double nextEpd = request.getEnergyPerDistance() != null
+                        ? request.getEnergyPerDistance().doubleValue()
+                        : base.getEnergyPerDistance();
+                double nextPayload = request.getPayloadCapacity() != null
+                        ? request.getPayloadCapacity().doubleValue()
+                        : base.getPayloadCapacity();
+                participant.updateNodeCapability(new NodeCapabilityCondition(
+                        nextType, nextBatt, nextRange, nextSpeed, nextSensing, nextEpd, nextPayload
+                ));
+            }
+            participant.touchActive();
+            if (participant.isHuman()) {
+                campaignDelegate.syncHumanWorkerProfileLocked(participant, 0, 0, 0);
+            }
+            ctx.persistLocked();
+
+            updatedView = ctx.toParticipantViewLocked(participant);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("participantId", participant.getId());
+            data.put("status", participant.getStatus().name());
+            data.put("nodeType", participant.getNodeType().name());
+            data.put("batteryLevel", Double.valueOf(LiveRuntimeContext.round4(participant.getBatteryLevel())));
+            data.put("x", Double.valueOf(participant.getX()));
+            data.put("y", Double.valueOf(participant.getY()));
+            events.add(LiveRuntimeContext.buildEvent("PARTICIPANT_UPDATED", "Updated participant " + participant.getId(), data));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return updatedView;
+    }
+
+    public LiveParticipantView rechargeParticipant(String participantId, RechargeParticipantRequest request) {
+        double rawTarget = (request == null || request.getTargetBattery() == null)
+                ? 100.0
+                : request.getTargetBattery().doubleValue();
+        if (!Double.isFinite(rawTarget)) {
+            throw new IllegalArgumentException("targetBattery must be finite");
+        }
+        double clampedTarget = Math.max(0.0, Math.min(100.0, rawTarget));
+
+        LiveParticipantView updatedView;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveParticipant participant = ctx.requireParticipantLocked(participantId);
+            double previousBattery = participant.getBatteryLevel();
+            participant.setBatteryLevel(clampedTarget);
+            participant.touchActive();
+            if (participant.isHuman()) {
+                campaignDelegate.syncHumanWorkerProfileLocked(participant, 0, 0, 0);
+            }
+            ctx.persistLocked();
+
+            updatedView = ctx.toParticipantViewLocked(participant);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("participantId", participant.getId());
+            data.put("name", participant.getName());
+            data.put("nodeType", participant.getNodeType().name());
+            data.put("previousBattery", Double.valueOf(LiveRuntimeContext.round4(previousBattery)));
+            data.put("batteryLevel", Double.valueOf(LiveRuntimeContext.round4(participant.getBatteryLevel())));
+            events.add(LiveRuntimeContext.buildEvent(
+                    "PARTICIPANT_RECHARGED",
+                    "Recharged " + participant.getName() + " (" + participant.getNodeType().name()
+                            + ") battery from " + LiveRuntimeContext.round4(previousBattery) + "% to "
+                            + LiveRuntimeContext.round4(participant.getBatteryLevel()) + "%",
+                    data
+            ));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return updatedView;
+    }
+
+    public WorkerAssignmentsResponse getWorkerAssignments(String participantId) {
+        ctx.getLock().readLock().lock();
+        try {
+            LiveParticipant participant = ctx.requireParticipantLocked(participantId);
+            WorkerAssignmentsResponse response = new WorkerAssignmentsResponse();
+            response.setParticipant(ctx.toParticipantViewLocked(participant));
+
+            List<LiveTaskView> assignedTasks = new ArrayList<>();
+            for (String taskId : participant.getAssignedTaskIds()) {
+                LiveTask task = ctx.getTasksById().get(taskId);
+                if (task != null) {
+                    assignedTasks.add(ctx.toTaskViewLocked(task));
+                }
+            }
+            response.setAssignedTasks(assignedTasks);
+
+            List<TaskSubmission> workerSubs = new ArrayList<>();
+            for (List<TaskSubmission> list : ctx.getSubmissionsByTask().values()) {
+                for (TaskSubmission sub : list) {
+                    if (participant.getId().equals(sub.getParticipantId())) {
+                        workerSubs.add(LiveRuntimeContext.copySubmission(sub));
+                    }
+                }
+            }
+            Collections.sort(workerSubs, new Comparator<TaskSubmission>() {
+                @Override
+                public int compare(TaskSubmission a, TaskSubmission b) {
+                    return Long.compare(b.getTimestamp(), a.getTimestamp());
+                }
+            });
+            if (workerSubs.size() > 50) {
+                workerSubs = new ArrayList<>(workerSubs.subList(0, 50));
+            }
+            response.setRecentSubmissions(workerSubs);
+            return response;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public SensorIngestResult ingestSensor(SensorIngestRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("SensorIngestRequest must not be null");
+        }
+        if (request.getValue() == null || !Double.isFinite(request.getValue().doubleValue())) {
+            throw new IllegalArgumentException("Sensor value must not be null and must be finite");
+        }
+        long ts = (request.getTimestamp() != null && request.getTimestamp().longValue() > 0L)
+                ? request.getTimestamp().longValue()
+                : System.currentTimeMillis();
+        SensorData data = new SensorData(
+                request.getDeviceId(),
+                request.getSensorType(),
+                request.getValue().floatValue(),
+                ts
+        );
+        SensorIngestResult result = ctx.getSensorPipelineService().ingest(data, request.getTaskId());
+
+        Map<String, Object> eventData = new LinkedHashMap<>();
+        eventData.put("deviceId", request.getDeviceId());
+        eventData.put("sensorType", request.getSensorType());
+        eventData.put("value", request.getValue());
+        eventData.put("timestamp", Long.valueOf(ts));
+        eventData.put("taskId", request.getTaskId());
+        eventData.put("status", result.getStatus().name());
+        eventData.put("accepted", Boolean.valueOf(result.isAccepted()));
+        eventData.put("reason", result.getReason());
+        ctx.getSseEventHub().publish(LiveRuntimeContext.buildEvent(
+                "SENSOR_INGESTED",
+                "Sensor " + request.getDeviceId() + "/" + request.getSensorType() + " = "
+                        + request.getValue() + " (" + result.getStatus().name() + ")",
+                eventData
+        ));
+        return result;
+    }
+
+    public SensorSummary getSensorSummary(String deviceId, String sensorType, Long from, Long to) {
+        if (from == null && to == null) {
+            return ctx.getSensorPipelineService().summarizeAll(deviceId, sensorType);
+        }
+        long start = from != null ? from.longValue() : Long.MIN_VALUE;
+        long end = to != null ? to.longValue() : Long.MAX_VALUE;
+        return ctx.getSensorPipelineService().summarize(deviceId, sensorType, start, end);
+    }
+
+    public SystemSnapshotResponse resetAll() {
+        SystemSnapshotResponse snapshot;
+        FieldDeploymentService fieldDeploymentService = ctx.getFieldDeploymentService();
+        ctx.getLock().writeLock().lock();
+        try {
+            ctx.clearLiveStateLocked();
+            if (fieldDeploymentService != null) {
+                fieldDeploymentService.clearAllFieldData();
+            }
+            ctx.getSensorPipelineService().clearAll();
+            ctx.getSseEventHub().clearHistory();
+            ctx.getStateStore().clear(ctx.getKernel().getActiveAlgorithm());
+            snapshot = ctx.buildSnapshotLocked();
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+        return snapshot;
+    }
+
+    public List<TaskSubmission> listAllSubmissionsSnapshot() {
+        ctx.getLock().readLock().lock();
+        try {
+            List<TaskSubmission> out = new ArrayList<>();
+            for (List<TaskSubmission> bucket : ctx.getSubmissionsByTask().values()) {
+                if (bucket != null) {
+                    for (TaskSubmission sub : bucket) {
+                        if (sub != null) {
+                            out.add(LiveRuntimeContext.copySubmission(sub));
+                        }
+                    }
+                }
+            }
+            return out;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public List<TaskSubmission> listTaskSubmissions(String taskId) {
+        ctx.getLock().readLock().lock();
+        try {
+            LiveTask task = ctx.requireTaskLocked(taskId);
+            List<TaskSubmission> bucket = ctx.getSubmissionsByTask().get(task.getId());
+            if (bucket == null || bucket.isEmpty()) {
+                return new ArrayList<>();
+            }
+            List<TaskSubmission> out = new ArrayList<>(bucket.size());
+            for (TaskSubmission sub : bucket) {
+                if (sub != null) {
+                    out.add(LiveRuntimeContext.copySubmission(sub));
+                }
+            }
+            return out;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    private static boolean hasCapabilityUpdate(UpdateParticipantRequest request) {
+        return (request.getNodeType() != null && !request.getNodeType().trim().isEmpty())
+                || request.getBatteryLevel() != null
+                || request.getMaxRange() != null
+                || request.getSpeed() != null
+                || request.getSensingRadius() != null
+                || request.getEnergyPerDistance() != null
+                || request.getPayloadCapacity() != null;
+    }
+}

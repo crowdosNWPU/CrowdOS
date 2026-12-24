@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.6.1";
+    private static final String API_VERSION = "1.7.0";
 
     private OpenApiSpecBuilder() {
     }
@@ -81,6 +81,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Campaigns & History", "Field collection campaign archiving, persistent cross-campaign human worker profiles, and experiment run history"));
         tags.add(tag("Paper OS (v1.5.0)", "TRAF polygon/polyline task decomposition, periodic patrol schedules, IRM cross-task data reuse & TSP bundling, Kernel InterruptManager SLA watchdog, and TRO IDW spatial heatmaps"));
         tags.add(tag("Open Ecosystem (v1.6.0)", "Multi-tenant workspaces, scoped developer API keys (X-CrowdOS-Api-Key), S3/MinIO object storage status, Gold Standard honeypots, and WorkerTier qualification gating"));
+        tags.add(tag("Production Operations (v1.7.0)", "Spring Boot Actuator health & Prometheus business metrics, token-bucket API rate limiting (X-RateLimit-*, Retry-After), and baseline HTTP security headers"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
@@ -161,7 +162,8 @@ final class OpenApiSpecBuilder {
                         null, jsonRequestBody(schemaRef("MediaUploadRequest"), true),
                         responses(
                                 "201", jsonResponse("Stored media metadata", schemaRef("MediaItemView")),
-                                "400", errorResponse("Invalid MIME type, Base64 payload, or size limit exceeded")))
+                                "400", errorResponse("Invalid MIME type, Base64 payload, or size limit exceeded"),
+                                "429", rateLimitResponse("Upload rate limit exceeded (UPLOAD bucket)")))
         ));
         paths.put("/api/v1/media", pathItem(
                 "get", operation("Field Deployment & Multimodal", "listMedia",
@@ -429,7 +431,9 @@ final class OpenApiSpecBuilder {
         paths.put("/api/v1/auth/login", pathItem(
                 "post", operation("Auth & RBAC", "loginUser", "Authenticate an ADMIN, REVIEWER, or WORKER account",
                         null, jsonRequestBody(schemaObj("object"), true),
-                        responses("200", jsonResponse("Issued JWT and user profile", schemaObj("object"))))
+                        responses(
+                                "200", jsonResponse("Issued JWT and user profile", schemaObj("object")),
+                                "429", rateLimitResponse("Authentication rate limit exceeded (AUTH bucket)")))
         ));
         paths.put("/api/v1/auth/register-worker", pathItem(
                 "post", operation("Auth & RBAC", "registerWorkerAccount", "Self-register a persistent WORKER account bound to a worker profile",
@@ -1052,6 +1056,26 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Updated API key view", schemaRef("AppApiKeyView")),
                                 "404", errorResponse("API key not found")))
+        ));
+
+        // v1.7.0 Production Operations: Spring Boot Actuator Health & Prometheus Metrics
+        paths.put("/actuator/health", pathItem(
+                "get", operation("Production Operations (v1.7.0)", "getActuatorHealth",
+                        "Spring Boot Actuator liveness/readiness health probe (always bypasses API rate limiting)",
+                        null, null,
+                        responses(
+                                "200", jsonResponse("Actuator health status (UP)", schemaRef("ActuatorHealthResponse")),
+                                "503", jsonResponse("Actuator health status (DOWN)", schemaRef("ActuatorHealthResponse"))))
+        ));
+
+        paths.put("/actuator/prometheus", pathItem(
+                "get", operation("Production Operations (v1.7.0)", "scrapePrometheusMetrics",
+                        "Prometheus text exposition metrics including crowdos_tasks_total, crowdos_tasks_active, "
+                                + "crowdos_participants_total, crowdos_participants_human, crowdos_submissions_total, "
+                                + "crowdos_uptime_seconds, crowdos_rate_limited_total, HTTP latency, and JVM heap metrics",
+                        null, null,
+                        responses(
+                                "200", plainTextResponse("Prometheus exposition format metrics scrape")))
         ));
 
         return paths;
@@ -1799,6 +1823,15 @@ final class OpenApiSpecBuilder {
                 prop("keyPrefix", "string"),
                 prop("healthy", "boolean")
         ));
+        schemas.put("ActuatorHealthResponse", objectWithProps(
+                prop("status", "string"),
+                prop("components", "object")
+        ));
+        schemas.put("RateLimitExceededResponse", objectWithProps(
+                prop("error", "string"),
+                prop("bucket", "string"),
+                prop("retryAfterSeconds", "integer")
+        ));
 
         Map<String, Object> securitySchemes = new LinkedHashMap<>();
         Map<String, Object> apiKeyAuth = new LinkedHashMap<>();
@@ -1818,10 +1851,19 @@ final class OpenApiSpecBuilder {
         parameters.put("WorkspaceHeader", headerParam("X-CrowdOS-Workspace", "Target project workspace ID (defaults to ws-default)", false));
         parameters.put("ApiKeyHeader", headerParam("X-CrowdOS-Api-Key", "Scoped developer API key (crdos_live_*)", false));
 
+        Map<String, Object> headers = new LinkedHashMap<>();
+        headers.put("X-RateLimit-Limit", responseHeader(
+                "Maximum requests per minute allowed for the matched traffic bucket (AUTH, UPLOAD, or API)", "integer"));
+        headers.put("X-RateLimit-Remaining", responseHeader(
+                "Approximate remaining token-bucket allowance for the caller IP in the current window", "integer"));
+        headers.put("Retry-After", responseHeader(
+                "Minimum seconds to wait before retrying after an HTTP 429 rate-limit response", "integer"));
+
         Map<String, Object> components = new LinkedHashMap<>();
         components.put("schemas", schemas);
         components.put("securitySchemes", securitySchemes);
         components.put("parameters", parameters);
+        components.put("headers", headers);
         return components;
     }
 
@@ -1960,6 +2002,29 @@ final class OpenApiSpecBuilder {
 
     private static Map<String, Object> errorResponse(String description) {
         return jsonResponse(description, schemaRef("ErrorResponse"));
+    }
+
+    private static Map<String, Object> rateLimitResponse(String description) {
+        Map<String, Object> resp = jsonResponse(description, schemaRef("RateLimitExceededResponse"));
+        Map<String, Object> headers = new LinkedHashMap<>();
+        headers.put("X-RateLimit-Limit", headerRef("X-RateLimit-Limit"));
+        headers.put("X-RateLimit-Remaining", headerRef("X-RateLimit-Remaining"));
+        headers.put("Retry-After", headerRef("Retry-After"));
+        resp.put("headers", headers);
+        return resp;
+    }
+
+    private static Map<String, Object> responseHeader(String description, String type) {
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put("description", description);
+        header.put("schema", simpleType(type));
+        return header;
+    }
+
+    private static Map<String, Object> headerRef(String headerName) {
+        Map<String, Object> ref = new LinkedHashMap<>();
+        ref.put("$ref", "#/components/headers/" + headerName);
+        return ref;
     }
 
     private static Map<String, Object> schemaRef(String schemaName) {

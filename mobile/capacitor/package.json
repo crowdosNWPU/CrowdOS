@@ -1,6 +1,6 @@
 {
   "name": "crowdos-worker-capacitor",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "private": true,
   "description": "Official Capacitor 6 Android/iOS container wrapper template for the CrowdOS Worker mobile app",
   "license": "Apache-2.0",

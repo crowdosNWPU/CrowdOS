@@ -14,6 +14,8 @@
  */
 package cn.crowdos.server.service;
 
+import cn.crowdos.server.config.CrowdOSDatabaseProperties;
+import cn.crowdos.server.config.CrowdOSOpsProperties;
 import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
 import cn.crowdos.server.model.ExperimentRunRecord;
@@ -22,7 +24,10 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.VlmReviewModels;
+import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.starter.CrowdOSProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -66,8 +71,10 @@ class H2RuntimeDatabaseTest {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
         assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
-        assertTrue(db1.getJdbcUrl().contains("WRITE_DELAY=0"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
+        assertFalse(db1.getJdbcUrl().contains("WRITE_DELAY"));
+        assertTrue(db1.getSchemaJdbcUrl().contains("WRITE_DELAY=0"));
+        assertFalse(db1.isPooled());
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
 
         // 1. Snapshot save, overwrite, and load (records schema_version=3)
@@ -563,14 +570,16 @@ class H2RuntimeDatabaseTest {
 
         // Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
         String pgUrl = "jdbc:h2:mem:v15_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg"), pgUrl, "sa", "");
-        assertTrue(pgDb.isPostgresDialect());
-        pgDb.saveTaskGroup(group);
-        pgDb.saveTaskSchedule(schedule);
-        pgDb.saveTaskBundle(bundle);
-        assertEquals(1, pgDb.listTaskGroups().size());
-        assertEquals(1, pgDb.listTaskSchedules().size());
-        assertEquals(1, pgDb.listTaskBundles().size());
+        try (H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg"), pgUrl, "sa", "")) {
+            assertTrue(pgDb.isPostgresDialect());
+            assertTrue(pgDb.isPooled());
+            pgDb.saveTaskGroup(group);
+            pgDb.saveTaskSchedule(schedule);
+            pgDb.saveTaskBundle(bundle);
+            assertEquals(1, pgDb.listTaskGroups().size());
+            assertEquals(1, pgDb.listTaskSchedules().size());
+            assertEquals(1, pgDb.listTaskBundles().size());
+        }
     }
 
     @Test
@@ -673,17 +682,19 @@ class H2RuntimeDatabaseTest {
 
         // 6. Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
         String pgUrl = "jdbc:h2:mem:v16_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg16"), pgUrl, "sa", "");
-        assertTrue(pgDb.isPostgresDialect());
-        pgDb.saveWorkspace(wsDefault);
-        pgDb.saveWorkspace(wsLab);
-        pgDb.saveApiKey(apiKey);
-        pgDb.saveWorkerProfile(wp);
-        pgDb.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}");
-        assertEquals(2, pgDb.listWorkspaces().size());
-        assertTrue(pgDb.findApiKeyByHash("sha256-test-hash-001").isPresent());
-        assertEquals("EXPERT", pgDb.findWorkerProfile("W-GOLD-1").orElseThrow().getWorkerTier());
-        assertEquals("ws-urban-noise", pgDb.findCampaign("CMP-WS-1").orElseThrow().getWorkspaceId());
+        try (H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg16"), pgUrl, "sa", "")) {
+            assertTrue(pgDb.isPostgresDialect());
+            assertTrue(pgDb.isPooled());
+            pgDb.saveWorkspace(wsDefault);
+            pgDb.saveWorkspace(wsLab);
+            pgDb.saveApiKey(apiKey);
+            pgDb.saveWorkerProfile(wp);
+            pgDb.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}");
+            assertEquals(2, pgDb.listWorkspaces().size());
+            assertTrue(pgDb.findApiKeyByHash("sha256-test-hash-001").isPresent());
+            assertEquals("EXPERT", pgDb.findWorkerProfile("W-GOLD-1").orElseThrow().getWorkerTier());
+            assertEquals("ws-urban-noise", pgDb.findCampaign("CMP-WS-1").orElseThrow().getWorkspaceId());
+        }
     }
 
     @Test
@@ -781,5 +792,101 @@ class H2RuntimeDatabaseTest {
         assertTrue(reopened.findWorkspace(V16Models.DEFAULT_WORKSPACE_ID).isPresent());
         assertTrue(reopened.findCampaign("CMP-V4-LEGACY").isPresent());
         assertTrue(reopened.findWorkerProfile("W-V4-LEGACY").isPresent());
+    }
+
+    @Test
+    void postgresDialectUsesHikariPoolAndClosesCleanly(@TempDir Path tempDir) {
+        String pgUrl = "jdbc:h2:mem:v17_hikari_pg_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        CrowdOSOpsProperties ops = new CrowdOSOpsProperties();
+        ops.setDbPoolMaxSize(6);
+        ops.setDbPoolMinIdle(1);
+        ops.setDbPoolConnectionTimeoutMs(5_000L);
+
+        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg-pool"), pgUrl, "sa", "", ops);
+        assertTrue(pgDb.isPostgresDialect());
+        assertEquals("POSTGRES", pgDb.getDialectName());
+        assertTrue(pgDb.isPooled(), "PostgreSQL dialect must back connections with a HikariCP pool");
+        assertEquals("crowdos-pg-pool", pgDb.getPoolName());
+        assertFalse(pgDb.isClosed());
+
+        // Exercise CRUD across all 4 repository domains through HikariCP
+        pgDb.saveSnapshotJson("{\"activeAlgorithm\":\"DefaultAlgo\",\"stepNumber\":9}", 12345L);
+        assertEquals("{\"activeAlgorithm\":\"DefaultAlgo\",\"stepNumber\":9}", pgDb.loadSnapshotJson().orElseThrow());
+
+        CampaignSummary camp = new CampaignSummary();
+        camp.setCampaignId("CMP-HIKARI-1");
+        camp.setName("Pooled PG Campaign");
+        camp.setWorkspaceId(V16Models.DEFAULT_WORKSPACE_ID);
+        camp.setCreatedAt(1000L);
+        pgDb.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}");
+        assertTrue(pgDb.findCampaign("CMP-HIKARI-1").isPresent());
+
+        SubmissionReviewRecord rev = new SubmissionReviewRecord();
+        rev.setReviewId("REV-HIKARI-1");
+        rev.setCampaignId("CMP-HIKARI-1");
+        rev.setTaskId("T-PG-1");
+        rev.setSubmissionId("SUB-PG-1");
+        rev.setParticipantId("W-PG-1");
+        rev.setDecision("APPROVE");
+        rev.setReviewedAt(2000L);
+        pgDb.saveSubmissionReview(rev);
+        pgDb.updateSubmissionAiReview("T-PG-1", "SUB-PG-1", "RECOMMEND_APPROVE", Double.valueOf(92.5), "Crisp image");
+        SubmissionReviewRecord loadedRev = pgDb.findSubmissionReview("REV-HIKARI-1").orElseThrow();
+        assertEquals("RECOMMEND_APPROVE", loadedRev.getAiReviewStatus());
+        assertEquals(Double.valueOf(92.5), loadedRev.getAiReviewScore());
+
+        WebhookModels.WebhookRecord hook = new WebhookModels.WebhookRecord();
+        hook.setId("WH-HIKARI-1");
+        hook.setName("PG Hook");
+        hook.setUrl("https://example.org/hook");
+        hook.setChannelType("GENERIC");
+        hook.setEvents(Collections.singletonList("TASK_SETTLED"));
+        hook.setEnabled(true);
+        pgDb.saveWebhook(hook);
+        assertTrue(pgDb.findWebhook("WH-HIKARI-1").isPresent());
+
+        VlmReviewModels.VlmConfigView vlm = new VlmReviewModels.VlmConfigView();
+        vlm.setEnabled(true);
+        vlm.setAutoReviewOnSubmit(true);
+        vlm.setBaseUrl("http://localhost:8000/v1");
+        vlm.setModel("qwen-vl");
+        vlm.setMinPassScore(75.0);
+        pgDb.saveVlmConfig(vlm);
+        assertEquals("qwen-vl", pgDb.loadVlmConfig().orElseThrow().getModel());
+
+        V16Models.WorkspaceRecord ws = new V16Models.WorkspaceRecord();
+        ws.setWorkspaceId("ws-pg-pool");
+        ws.setName("Pooled Tenant");
+        ws.setSlug("pooled-tenant");
+        ws.setCreatedAt(3000L);
+        ws.setUpdatedAt(3000L);
+        pgDb.saveWorkspace(ws);
+        assertTrue(pgDb.findWorkspaceBySlug("pooled-tenant").isPresent());
+
+        pgDb.close();
+        assertTrue(pgDb.isClosed(), "HikariCP pool should be marked closed after close()");
+        // Second close must be idempotent
+        pgDb.close();
+        assertTrue(pgDb.isClosed());
+
+        // Verify RuntimeStateStore wires opsProperties into pooled PostgreSQL mode and closes cleanly
+        String storePgUrl = "jdbc:h2:mem:v17_store_pg_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        CrowdOSProperties storeProps = new CrowdOSProperties();
+        storeProps.setStorageType(CrowdOSProperties.StorageType.POSTGRES);
+        storeProps.setStorageDir(tempDir.resolve("store-pg").toString());
+        CrowdOSDatabaseProperties dbProps = new CrowdOSDatabaseProperties();
+        dbProps.setUrl(storePgUrl);
+        dbProps.setUsername("sa");
+        dbProps.setPassword("");
+
+        try (RuntimeStateStore pgStore = new RuntimeStateStore(storeProps, dbProps, ops)) {
+            assertTrue(pgStore.isPostgresMode());
+            assertTrue(pgStore.getH2Database().isPooled());
+            assertEquals("crowdos-pg-pool", pgStore.getH2Database().getPoolName());
+            pgStore.saveWorkspace(ws);
+            assertTrue(pgStore.findWorkspace("ws-pg-pool").isPresent());
+            pgStore.close();
+            assertTrue(pgStore.getH2Database().isClosed());
+        }
     }
 }

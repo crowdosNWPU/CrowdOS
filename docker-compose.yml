@@ -1,4 +1,4 @@
-# CrowdOS v1.6.0 — Self-Hosted Physical-World Field Collection & Verification Platform
+# CrowdOS v1.7.0 — Self-Hosted Physical-World Field Collection & Verification Platform
 #
 # Quick start (HTTP on :8080, zero external DB needed — embedded H2 Schema v7):
 #   docker compose up -d
@@ -12,13 +12,16 @@
 #
 # Optional S3 / MinIO object storage mode (ports 9000 API / 9001 Console):
 #   CROWDOS_MEDIA_STORAGE_TYPE=S3 CROWDOS_MEDIA_S3_ENDPOINT=http://minio:9000 CROWDOS_MEDIA_S3_BUCKET=crowdos-media docker compose --profile minio up -d
+#
+# Optional Prometheus + Grafana observability stack (ports 9090 Prometheus / 3000 Grafana):
+#   docker compose --profile monitoring up -d
 
 services:
   crowdos-server:
     build:
       context: .
       dockerfile: Dockerfile
-    image: crowdos/crowdos-server:1.6.0
+    image: crowdos/crowdos-server:1.7.0
     container_name: crowdos-server
     ports:
       - "${CROWDOS_PORT:-8080}:8080"
@@ -62,6 +65,15 @@ services:
       CROWDOS_AGENT_BASE_URL: "${CROWDOS_AGENT_BASE_URL:-}"
       CROWDOS_AGENT_MODEL: "${CROWDOS_AGENT_MODEL:-}"
       CROWDOS_AGENT_API_KEY: "${CROWDOS_AGENT_API_KEY:-}"
+      # Production operations hardening (rate limiting, security headers, PostgreSQL HikariCP pool)
+      CROWDOS_RATE_LIMIT_ENABLED: "${CROWDOS_RATE_LIMIT_ENABLED:-true}"
+      CROWDOS_API_RATE_LIMIT_RPM: "${CROWDOS_API_RATE_LIMIT_RPM:-600}"
+      CROWDOS_AUTH_RATE_LIMIT_RPM: "${CROWDOS_AUTH_RATE_LIMIT_RPM:-60}"
+      CROWDOS_UPLOAD_RATE_LIMIT_RPM: "${CROWDOS_UPLOAD_RATE_LIMIT_RPM:-120}"
+      CROWDOS_SECURITY_HEADERS_ENABLED: "${CROWDOS_SECURITY_HEADERS_ENABLED:-true}"
+      CROWDOS_DB_POOL_MAX_SIZE: "${CROWDOS_DB_POOL_MAX_SIZE:-10}"
+      CROWDOS_DB_POOL_MIN_IDLE: "${CROWDOS_DB_POOL_MIN_IDLE:-2}"
+      CROWDOS_DB_POOL_TIMEOUT_MS: "${CROWDOS_DB_POOL_TIMEOUT_MS:-10000}"
       JAVA_OPTS: "${JAVA_OPTS:--XX:MaxRAMPercentage=75.0}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/system/health"]
@@ -131,8 +143,46 @@ services:
       - caddy_config:/config
     restart: unless-stopped
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: crowdos-prometheus
+    profiles:
+      - monitoring
+    depends_on:
+      crowdos-server:
+        condition: service_healthy
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: crowdos-grafana
+    profiles:
+      - monitoring
+    depends_on:
+      - prometheus
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-crowdos_grafana_change_me}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
 volumes:
   caddy_data:
   caddy_config:
   postgres_data:
   minio_data:
+  prometheus_data:
+  grafana_data:
