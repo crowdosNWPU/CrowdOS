@@ -279,9 +279,18 @@ dist/crowdos-2.0/
 | **Decontaminated SFT Builder** | `build_sft_dataset.py` ([`dataset_stats.json`](crowdos-slm/reports/dataset_stats.json)) | **`1,016` clean SFT samples** (`935 train / 81 val`, `493 EN / 523 ZH`), **`0` benchmark leaks** across all `60` `CrowdOS-Bench` prompts, plus **`260` unified RAG docs** |
 | **Hybrid `bge-m3` + BM25 RAG** | `hybrid_index.py`, `retriever.py` ([`index_meta.json`](crowdos-slm/reports/index_meta.json)) | `BAAI/bge-m3` (1024-dim) + bilingual BM25 RRF over `260` docs achieving **92.76% evidence Recall@5** (`205/221` groups; mean top-1 dense cosine `0.6889`) on 60-item `CrowdOS-Bench`, including **100.0% (`61/61`)** on `framework_usage` |
 | **OpenAI-Compatible RAG Proxy** | `rag_openai_proxy.py` ([`proxy_smoke_sample.json`](crowdos-slm/reports/proxy_smoke_sample.json)) | FastAPI `/v1/chat/completions`, `/v1/models`, `/v1/retrieve`, and `/health` pluggable directly into **CrowdOS Web Console Tab 4 (AI Assistant)** (`http://127.0.0.1:8000/v1`) and **`crowdos-cli agent`** |
-| **Model-Agnostic QLoRA & 4-Way Eval** | `train_qlora.py`, `crowdos_bench.py`, `evaluate_models.py` ([`gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)) | Single-GPU 4-bit NF4 QLoRA (defaults to `Qwen/Qwen2.5-7B-Instruct`) + 4-way `CrowdOS-Bench` (`Base` vs `Base+RAG` vs `SFT` vs `SFT+RAG`, 60 items incl. 4 anti-hallucination probes & 12 MCP JSON checks) |
+| **Model-Agnostic QLoRA & 4-Way Eval** | `train_qlora.py`, `crowdos_bench.py`, `evaluate_models.py` ([`training_summary.json`](crowdos-slm/reports/training_summary.json), [`crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md), [`.tex`](crowdos-slm/reports/crowdos_bench_report.tex)) | Single RTX 3090 4-bit NF4 QLoRA on `Qwen2.5-7B-Instruct` (`174` steps, peak VRAM `13.61 GiB`, train loss `2.2556 → 0.7975`, val loss `0.6352`, perplexity `1.8874`) + full 4-way 60-item `CrowdOS-Bench` (`Base` vs `Base+RAG` vs `SFT` vs `SFT+RAG`) |
 
-> **Current Verification Status**: Python unit tests (`9/9`), `CrowdOS-Bench` deterministic grader self-check (`60/60`), `train_qlora.py --dry-run` (`935 train / 81 val`, `0` skipped), real `bge-m3` + BM25 indexing & 60-item retrieval evaluation, and live HTTP RAG proxy smoke testing are all verified (details in [`crowdos-slm/reports/gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)). Full GPU QLoRA fine-tuning and 4-way generation evaluation are staged and ready to run on any single free 24 GiB GPU — no GPU benchmark scores are fabricated.
+### `CrowdOS-Bench` 4-Way Benchmark Results (`Qwen2.5-7B-Instruct`, Single RTX 3090, 60 Items)
+
+| Mode | Framework Usage | Algo & Citation | Tool Calling | SPI & Kernel | MCS Literature | Anti-Hallucination | Tool-JSON Valid | Pass Rate | **Overall Score** | Avg Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Base** | 24.1% | 33.0% | 12.7% | 42.6% | 83.3% | 25.0% (1/4) | 83.3% (10/12) | 25.0% (15/60) | **38.5%** | 13.46 s |
+| **Base+RAG** (`bge-m3`+BM25) | 93.9% | 79.9% | 64.2% | 79.9% | **94.2%** | 50.0% (2/4) | 75.0% (9/12) | 83.3% (50/60) | **82.9%** | 14.21 s |
+| **SFT** (4-bit QLoRA) | 75.5% | 75.5% | 85.3% | 66.8% | 73.3% | 25.0% (1/4) | **100.0% (12/12)** | 61.7% (37/60) | **75.6%** | 12.86 s |
+| **SFT+RAG (`CrowdOS-SLM`)** | **98.6%** | **91.3%** | **97.5%** | **92.7%** | 79.6% | **100.0% (4/4)** | **100.0% (12/12)** | **91.7% (55/60)** | **92.1%** | **12.65 s** |
+
+> Full per-item traces, Markdown breakdown, and ready-to-paste LaTeX `booktabs` table are archived in [`crowdos-slm/reports/crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md) and [`crowdos-slm/reports/crowdos_bench_report.tex`](crowdos-slm/reports/crowdos_bench_report.tex).
 
 Full setup, training, evaluation, and Web Tab 4 / CLI integration instructions: **[`crowdos-slm/README.md`](crowdos-slm/README.md)**.
 

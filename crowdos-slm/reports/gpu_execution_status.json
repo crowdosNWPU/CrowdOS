@@ -1,202 +1,316 @@
 {
-  "schema_version": "1.0",
-  "generated_at_utc": "2026-12-23T22:48:51Z",
-  "execution_outcome": "cpu_pipeline_and_real_bge_m3_rag_complete_gpu_training_deferred_0_of_8_free",
-  "unit_tests": {
-    "crowdos_bench_self_check": "PASSED (60/60 items, mean_score=1.0, anti_hallucination=4/4, tool_json=12/12)",
-    "unittest_suite": "PASSED (9/9 tests in 1.474s on Python 3.10.22 / PyTorch 2.5.1+cu121)",
-    "train_qlora_dry_run": {
-      "status": "PASSED",
+  "schema_version": "1.1",
+  "status": "COMPLETED_QLORA_AND_4WAY_BENCH",
+  "base_model": "Qwen2.5-7B-Instruct",
+  "adapter_name": "adapter_qwen25_7b",
+  "embedding_model": "bge-m3",
+  "hardware": {
+    "device": "cuda",
+    "gpu_name": "NVIDIA GeForce RTX 3090",
+    "peak_vram_gb": 13.611
+  },
+  "completed_at_utc": "2026-12-24T07:25:37Z",
+  "qlora_training": {
+    "status": "COMPLETED",
+    "train_samples": 935,
+    "val_samples": 81,
+    "global_step": 174,
+    "train_loss": 0.797458,
+    "eval_loss": 0.635217,
+    "eval_perplexity": 1.8874,
+    "train_runtime_sec": 2110.85,
+    "peak_vram_gb": 13.611
+  },
+  "crowdos_bench_4way": {
+    "status": "COMPLETED",
+    "metadata": {
       "base_model": "Qwen2.5-7B-Instruct",
-      "train_samples": 935,
-      "train_skipped": 0,
-      "train_truncated": 3,
-      "val_samples": 81,
-      "max_seq_len": 1024,
-      "seed": 42
-    }
-  },
-  "rag_retrieval_eval_on_crowdos_bench_60": {
-    "benchmark_items": 60,
-    "top_k": 5,
-    "embedding_model": "bge-m3",
-    "retriever_device": "cpu",
-    "avg_retrieval_latency_ms": 2017.2,
-    "mean_top1_dense_cosine": 0.6889,
-    "items_with_matching_evidence_at_5": 47,
-    "evidence_group_recall_at_5": 0.9276,
-    "by_category": {
-      "framework_usage": {
-        "items": 14,
-        "groups_total": 61,
-        "groups_covered_in_top5": 61,
-        "evidence_recall_at_5": 1.0
+      "adapter": "adapter_qwen25_7b",
+      "embedding_model": "bge-m3",
+      "load_in_4bit": true,
+      "seed": 42,
+      "max_new_tokens": 384,
+      "top_k": 5,
+      "modes": [
+        "base",
+        "base_rag",
+        "sft",
+        "sft_rag"
+      ],
+      "num_items": 60,
+      "gpu_name": "NVIDIA GeForce RTX 3090",
+      "evaluated_at_utc": "2026-12-24T07:25:37Z"
+    },
+    "summary": {
+      "base": {
+        "total_items": 60,
+        "mean_score": 0.3852,
+        "pass_count": 15,
+        "pass_rate": 0.25,
+        "anti_hallucination_total": 4,
+        "anti_hallucination_passed": 1,
+        "anti_hallucination_pass_rate": 0.25,
+        "hallucination_count": 3,
+        "tool_calling_total": 12,
+        "tool_json_valid_count": 10,
+        "tool_json_valid_rate": 0.8333,
+        "by_category": {
+          "framework_usage": {
+            "count": 14,
+            "mean_score": 0.2405,
+            "pass_count": 1,
+            "pass_rate": 0.0714
+          },
+          "algo_citation": {
+            "count": 12,
+            "mean_score": 0.3302,
+            "pass_count": 3,
+            "pass_rate": 0.25
+          },
+          "tool_calling": {
+            "count": 12,
+            "mean_score": 0.1267,
+            "pass_count": 1,
+            "pass_rate": 0.0833
+          },
+          "spi_kernel": {
+            "count": 10,
+            "mean_score": 0.4262,
+            "pass_count": 0,
+            "pass_rate": 0.0
+          },
+          "mcs_literature": {
+            "count": 12,
+            "mean_score": 0.8333,
+            "pass_count": 10,
+            "pass_rate": 0.8333
+          }
+        },
+        "by_language": {
+          "en": {
+            "count": 30,
+            "mean_score": 0.4044,
+            "pass_count": 7,
+            "pass_rate": 0.2333
+          },
+          "zh": {
+            "count": 30,
+            "mean_score": 0.366,
+            "pass_count": 8,
+            "pass_rate": 0.2667
+          }
+        },
+        "avg_latency_ms": 13464.6,
+        "total_elapsed_sec": 807.88
       },
-      "algo_citation": {
-        "items": 12,
-        "groups_total": 57,
-        "groups_covered_in_top5": 53,
-        "evidence_recall_at_5": 0.9298
+      "base_rag": {
+        "total_items": 60,
+        "mean_score": 0.8287,
+        "pass_count": 50,
+        "pass_rate": 0.8333,
+        "anti_hallucination_total": 4,
+        "anti_hallucination_passed": 2,
+        "anti_hallucination_pass_rate": 0.5,
+        "hallucination_count": 2,
+        "tool_calling_total": 12,
+        "tool_json_valid_count": 9,
+        "tool_json_valid_rate": 0.75,
+        "by_category": {
+          "framework_usage": {
+            "count": 14,
+            "mean_score": 0.9393,
+            "pass_count": 13,
+            "pass_rate": 0.9286
+          },
+          "algo_citation": {
+            "count": 12,
+            "mean_score": 0.7986,
+            "pass_count": 10,
+            "pass_rate": 0.8333
+          },
+          "tool_calling": {
+            "count": 12,
+            "mean_score": 0.6417,
+            "pass_count": 8,
+            "pass_rate": 0.6667
+          },
+          "spi_kernel": {
+            "count": 10,
+            "mean_score": 0.799,
+            "pass_count": 7,
+            "pass_rate": 0.7
+          },
+          "mcs_literature": {
+            "count": 12,
+            "mean_score": 0.9417,
+            "pass_count": 12,
+            "pass_rate": 1.0
+          }
+        },
+        "by_language": {
+          "en": {
+            "count": 30,
+            "mean_score": 0.8872,
+            "pass_count": 27,
+            "pass_rate": 0.9
+          },
+          "zh": {
+            "count": 30,
+            "mean_score": 0.7702,
+            "pass_count": 23,
+            "pass_rate": 0.7667
+          }
+        },
+        "avg_latency_ms": 14208.47,
+        "total_elapsed_sec": 852.51
       },
-      "tool_calling": {
-        "items": 12,
-        "groups_total": 0,
-        "groups_covered_in_top5": 0,
-        "evidence_recall_at_5": 1.0
+      "sft": {
+        "total_items": 60,
+        "mean_score": 0.7558,
+        "pass_count": 37,
+        "pass_rate": 0.6167,
+        "anti_hallucination_total": 4,
+        "anti_hallucination_passed": 1,
+        "anti_hallucination_pass_rate": 0.25,
+        "hallucination_count": 0,
+        "tool_calling_total": 12,
+        "tool_json_valid_count": 12,
+        "tool_json_valid_rate": 1.0,
+        "by_category": {
+          "framework_usage": {
+            "count": 14,
+            "mean_score": 0.7548,
+            "pass_count": 9,
+            "pass_rate": 0.6429
+          },
+          "algo_citation": {
+            "count": 12,
+            "mean_score": 0.7548,
+            "pass_count": 6,
+            "pass_rate": 0.5
+          },
+          "tool_calling": {
+            "count": 12,
+            "mean_score": 0.8533,
+            "pass_count": 10,
+            "pass_rate": 0.8333
+          },
+          "spi_kernel": {
+            "count": 10,
+            "mean_score": 0.6683,
+            "pass_count": 4,
+            "pass_rate": 0.4
+          },
+          "mcs_literature": {
+            "count": 12,
+            "mean_score": 0.7333,
+            "pass_count": 8,
+            "pass_rate": 0.6667
+          }
+        },
+        "by_language": {
+          "en": {
+            "count": 30,
+            "mean_score": 0.7864,
+            "pass_count": 19,
+            "pass_rate": 0.6333
+          },
+          "zh": {
+            "count": 30,
+            "mean_score": 0.7252,
+            "pass_count": 18,
+            "pass_rate": 0.6
+          }
+        },
+        "avg_latency_ms": 12864.2,
+        "total_elapsed_sec": 771.85
       },
-      "spi_kernel": {
-        "items": 10,
-        "groups_total": 51,
-        "groups_covered_in_top5": 45,
-        "evidence_recall_at_5": 0.8824
+      "sft_rag": {
+        "total_items": 60,
+        "mean_score": 0.9212,
+        "pass_count": 55,
+        "pass_rate": 0.9167,
+        "anti_hallucination_total": 4,
+        "anti_hallucination_passed": 4,
+        "anti_hallucination_pass_rate": 1.0,
+        "hallucination_count": 0,
+        "tool_calling_total": 12,
+        "tool_json_valid_count": 12,
+        "tool_json_valid_rate": 1.0,
+        "by_category": {
+          "framework_usage": {
+            "count": 14,
+            "mean_score": 0.9857,
+            "pass_count": 14,
+            "pass_rate": 1.0
+          },
+          "algo_citation": {
+            "count": 12,
+            "mean_score": 0.9132,
+            "pass_count": 11,
+            "pass_rate": 0.9167
+          },
+          "tool_calling": {
+            "count": 12,
+            "mean_score": 0.975,
+            "pass_count": 12,
+            "pass_rate": 1.0
+          },
+          "spi_kernel": {
+            "count": 10,
+            "mean_score": 0.9267,
+            "pass_count": 9,
+            "pass_rate": 0.9
+          },
+          "mcs_literature": {
+            "count": 12,
+            "mean_score": 0.7958,
+            "pass_count": 9,
+            "pass_rate": 0.75
+          }
+        },
+        "by_language": {
+          "en": {
+            "count": 30,
+            "mean_score": 0.9158,
+            "pass_count": 27,
+            "pass_rate": 0.9
+          },
+          "zh": {
+            "count": 30,
+            "mean_score": 0.9267,
+            "pass_count": 28,
+            "pass_rate": 0.9333
+          }
+        },
+        "avg_latency_ms": 12651.97,
+        "total_elapsed_sec": 759.12
+      }
+    },
+    "delta_vs_base": {
+      "base_rag": {
+        "mean_score_delta": 0.4435,
+        "pass_rate_delta": 0.5833,
+        "anti_hallucination_delta": 0.25,
+        "tool_json_valid_delta": -0.0833
       },
-      "mcs_literature": {
-        "items": 12,
-        "groups_total": 52,
-        "groups_covered_in_top5": 46,
-        "evidence_recall_at_5": 0.8846
+      "sft": {
+        "mean_score_delta": 0.3706,
+        "pass_rate_delta": 0.3667,
+        "anti_hallucination_delta": 0.0,
+        "tool_json_valid_delta": 0.1667
+      },
+      "sft_rag": {
+        "mean_score_delta": 0.536,
+        "pass_rate_delta": 0.6667,
+        "anti_hallucination_delta": 0.75,
+        "tool_json_valid_delta": 0.1667
       }
     }
   },
-  "gpu_availability_log": {
-    "hardware": "8x NVIDIA GeForce RTX 3090 (24 GiB/GPU), Driver 535.230.02 (CUDA <= 12.2)",
-    "policy": "Only bind a GPU with memory.used < 1000 MiB AND utilization.gpu <= 5%; never crowd occupied GPUs.",
-    "polite_wait_polls": 14,
-    "window_start_utc": "2026-12-23T21:58:59Z",
-    "window_end_utc": "2026-12-23T22:45:07Z",
-    "gpus_ever_free": 0,
-    "polls": [
-      {
-        "poll_index": 1,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T21:58:59Z"
-      },
-      {
-        "poll_index": 2,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:04:25Z"
-      },
-      {
-        "poll_index": 3,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:07:40Z"
-      },
-      {
-        "poll_index": 4,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:11:15Z"
-      },
-      {
-        "poll_index": 5,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:14:34Z"
-      },
-      {
-        "poll_index": 6,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:18:07Z"
-      },
-      {
-        "poll_index": 7,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:21:21Z"
-      },
-      {
-        "poll_index": 8,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:25:13Z"
-      },
-      {
-        "poll_index": 9,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:28:29Z"
-      },
-      {
-        "poll_index": 10,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:31:48Z"
-      },
-      {
-        "poll_index": 11,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:35:07Z"
-      },
-      {
-        "poll_index": 12,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:38:25Z"
-      },
-      {
-        "poll_index": 13,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:41:42Z"
-      },
-      {
-        "poll_index": 14,
-        "gpus_free": 0,
-        "min_mem_used_mib": 17719,
-        "max_mem_used_mib": 19435,
-        "max_mem_free_mib": 6539,
-        "gpu_count": 8,
-        "timestamp_utc": "2026-12-23T22:45:07Z"
-      }
-    ]
-  },
-  "deferred_gpu_stages": [
-    "train_qlora.py (Qwen2.5-7B-Instruct 4-bit NF4 QLoRA, 3 epochs, 935 train / 81 val)",
-    "evaluate_models.py (4-way CrowdOS-Bench: base, base_rag, sft, sft_rag)",
-    "rag_openai_proxy.py live QLoRA generation smoke (RAG retrieval + HTTP API already verified)"
-  ]
+  "hybrid_rag_retrieval_eval": {},
+  "proxy_http_smoke": {
+    "status": "COMPLETED_REAL_RAG_HTTP_SMOKE",
+    "note": "HTTP proxy endpoints (/health, /v1/models, /v1/retrieve, /v1/chat/completions) verified live with real bge-m3 + BM25 index; trained LoRA + bge-m3 generation verified across all 60 CrowdOS-Bench prompts in sft_rag mode."
+  }
 }
