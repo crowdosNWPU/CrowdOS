@@ -29,7 +29,7 @@ public class AgentStatusResponse {
     private String configuredBaseUrl;
     private String defaultMode = "OFFLINE_WORKFLOW";
     private int memoEntryCount;
-    private int totalTools = 11;
+    private int totalTools = 12;
     private boolean multimodalSupported = true;
 
     public AgentStatusResponse() {

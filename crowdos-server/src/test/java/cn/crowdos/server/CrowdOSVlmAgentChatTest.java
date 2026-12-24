@@ -18,7 +18,10 @@ import cn.crowdos.kernel.Kernel;
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
 import cn.crowdos.server.model.AgentStatusResponse;
+import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.service.AgentChatService;
+import cn.crowdos.server.service.LiveCrowdService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -37,6 +40,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,7 +86,10 @@ class CrowdOSVlmAgentChatTest {
         app.setBannerMode(Banner.Mode.OFF);
         ctx = app.run(
                 "--server.port=0",
-                "--crowdos.server.data-dir=" + tempDir.resolve("data").toAbsolutePath(),
+                "--server.address=127.0.0.1",
+                "--spring.jmx.enabled=false",
+                "--crowdos.storage-type=JSON",
+                "--crowdos.storage-dir=" + tempDir.resolve("data").toAbsolutePath(),
                 "--crowdos.server.memo-file=" + tempDir.resolve("memo.json").toAbsolutePath(),
                 "--crowdos.auth.enabled=false",
                 "--crowdos.agent.base-url=" + baseUrl,
@@ -155,5 +164,160 @@ class CrowdOSVlmAgentChatTest {
         assertEquals("ui_screenshot_guide_offline", resp.getToolUsed());
         assertTrue(resp.getReply().contains("科研实验平台"));
         assertTrue(resp.getReply().contains("CrowdOS-VLM"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testPlainLanguageFieldTaskDispatchAndWorkerAvailabilityOffline(@TempDir Path tempDir) {
+        AgentChatService agent = bootAgentService(tempDir, "", "");
+        LiveCrowdService live = ctx.getBean(LiveCrowdService.class);
+
+        // Register 2 eligible camera workers near NWPU Chang'an Library and 1 ineligible noise worker far away
+        RegisterParticipantRequest w1 = new RegisterParticipantRequest();
+        w1.setName("小王");
+        w1.setKind("HUMAN");
+        w1.setLatitude(34.0326);
+        w1.setLongitude(108.7649);
+        w1.setSkills(Arrays.asList("camera", "gps"));
+        live.registerParticipant(w1);
+
+        RegisterParticipantRequest w2 = new RegisterParticipantRequest();
+        w2.setName("小李");
+        w2.setKind("HUMAN");
+        w2.setLatitude(34.0329);
+        w2.setLongitude(108.7652);
+        w2.setSkills(Collections.singletonList("camera"));
+        live.registerParticipant(w2);
+
+        RegisterParticipantRequest w3 = new RegisterParticipantRequest();
+        w3.setName("小赵");
+        w3.setKind("HUMAN");
+        w3.setLatitude(34.0390);
+        w3.setLongitude(108.7760);
+        w3.setSkills(Collections.singletonList("noise"));
+        live.registerParticipant(w3);
+
+        // 1. Standalone worker availability query
+        AgentChatRequest checkReq = new AgentChatRequest();
+        checkReq.setPrompt("现在有几个可用工人可以接长安校区图书馆的拍照任务？");
+        checkReq.setWorkspaceMode("FIELD_OPS");
+        AgentChatResponse checkResp = agent.chat(checkReq);
+        assertFalse(checkResp.isStateChanged());
+        assertEquals("check_available_workers", checkResp.getToolUsed());
+        Map<String, Object> availMap = (Map<String, Object>) checkResp.getActionResult();
+        assertNotNull(availMap);
+        assertEquals(3, ((Number) availMap.get("onlineWorkers")).intValue());
+        assertEquals(2, ((Number) availMap.get("eligibleCount")).intValue());
+        assertEquals(1, ((Number) availMap.get("ineligibleCount")).intValue());
+
+        // 2. Plain-language create + check available workers + auto-dispatch
+        AgentChatRequest issueReq = new AgentChatRequest();
+        issueReq.setPrompt("帮我发一个长安校区图书馆门口拍积水照片的任务，奖励50元，半径300米，要求水印，顺便告诉我现在有几个可用工人并直接下发");
+        issueReq.setWorkspaceMode("FIELD_OPS");
+        AgentChatResponse issueResp = agent.chat(issueReq);
+        assertEquals("OFFLINE_WORKFLOW", issueResp.getMode());
+        assertTrue(issueResp.isStateChanged());
+        assertEquals(3, issueResp.getToolSteps().size());
+        assertEquals("create_task", issueResp.getToolSteps().get(0).getToolName());
+        assertEquals("check_available_workers", issueResp.getToolSteps().get(1).getToolName());
+        assertEquals("dispatch_tasks", issueResp.getToolSteps().get(2).getToolName());
+        assertTrue(issueResp.getToolSteps().get(0).isSuccess());
+        assertTrue(issueResp.getToolSteps().get(1).isSuccess());
+        assertTrue(issueResp.getToolSteps().get(2).isSuccess());
+
+        List<LiveTaskView> tasks = live.listTasks();
+        assertEquals(1, tasks.size());
+        LiveTaskView created = tasks.get(0);
+        assertEquals("GEO", created.getCoordinateMode());
+        assertEquals(34.0325, created.getLatitude(), 1e-4);
+        assertEquals(108.7648, created.getLongitude(), 1e-4);
+        assertEquals(300.0, created.getGeofenceMeters(), 1e-4);
+        assertEquals(50.0, created.getRewardPool(), 1e-4);
+        assertEquals("MANUAL_REVIEW", created.getVerificationMode());
+        assertTrue(created.isRequireWatermark());
+        assertTrue(created.isOpenForClaim());
+        assertTrue(created.getRequiredSkills().contains("camera"));
+        assertFalse(created.getAssignedParticipantIds().isEmpty());
+
+        assertTrue(issueResp.getReply().contains("在线工人总数：3"));
+        assertTrue(issueResp.getReply().contains("可用工人数：2"));
+        assertTrue(issueResp.getReply().contains("小王"));
+        assertTrue(issueResp.getReply().contains("小李"));
+    }
+
+    @Test
+    void testLlmToolCallingPlainLanguageFieldTaskDispatchAndWorkerCheck(@TempDir Path tempDir) throws Exception {
+        AtomicInteger callSeq = new AtomicInteger(0);
+        AtomicReference<String> createdTaskIdRef = new AtomicReference<>("");
+
+        mockVlm = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockVlm.createContext("/v1/chat/completions", exchange -> {
+            byte[] reqBytes;
+            try (InputStream is = exchange.getRequestBody()) {
+                reqBytes = is.readAllBytes();
+            }
+            JsonNode reqJson = mapper.readTree(reqBytes);
+            int round = callSeq.incrementAndGet();
+            String respJson;
+            if (round == 1) {
+                respJson = "{\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,"
+                        + "\"tool_calls\":[{\"id\":\"tc1\",\"type\":\"function\",\"function\":{\"name\":\"create_task\","
+                        + "\"arguments\":\"{\\\"title\\\":\\\"启翔湖水面拍照巡检\\\",\\\"landmark\\\":\\\"启翔湖\\\",\\\"geofenceMeters\\\":280,\\\"rewardPool\\\":60,\\\"verificationMode\\\":\\\"MANUAL_REVIEW\\\",\\\"requiredSkills\\\":[\\\"camera\\\"],\\\"openForClaim\\\":true}\"}}]},"
+                        + "\"finish_reason\":\"tool_calls\"}]}";
+            } else if (round == 2) {
+                // Extract created taskId from tool result message
+                JsonNode msgs = reqJson.path("messages");
+                String lastToolContent = msgs.get(msgs.size() - 1).path("content").asText();
+                JsonNode toolEnv = mapper.readTree(lastToolContent);
+                String tid = toolEnv.path("data").path("id").asText();
+                createdTaskIdRef.set(tid);
+                respJson = "{\"id\":\"cmpl-2\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,"
+                        + "\"tool_calls\":[{\"id\":\"tc2\",\"type\":\"function\",\"function\":{\"name\":\"check_available_workers\","
+                        + "\"arguments\":\"{\\\"taskId\\\":\\\"" + tid + "\\\"}\"}},"
+                        + "{\"id\":\"tc3\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_tasks\","
+                        + "\"arguments\":\"{\\\"taskIds\\\":[\\\"" + tid + "\\\"]}\"}}]},"
+                        + "\"finish_reason\":\"tool_calls\"}]}";
+            } else {
+                respJson = "{\"id\":\"cmpl-3\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\","
+                        + "\"content\":\"已创建启翔湖拍照任务，当前在线 1 名可用工人（陈同学）并已自动下发。\"},"
+                        + "\"finish_reason\":\"stop\"}]}";
+            }
+            byte[] resp = respJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json; charset=UTF-8");
+            exchange.sendResponseHeaders(200, resp.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(resp);
+            }
+        });
+        mockVlm.start();
+
+        String baseUrl = "http://127.0.0.1:" + mockVlm.getAddress().getPort() + "/v1";
+        AgentChatService agent = bootAgentService(tempDir, baseUrl, "crowdos-vlm-qwen2-vl-7b");
+        LiveCrowdService live = ctx.getBean(LiveCrowdService.class);
+
+        RegisterParticipantRequest w = new RegisterParticipantRequest();
+        w.setName("陈同学");
+        w.setKind("HUMAN");
+        w.setLatitude(34.0339);
+        w.setLongitude(108.7663);
+        w.setSkills(Collections.singletonList("camera"));
+        live.registerParticipant(w);
+
+        AgentChatRequest req = new AgentChatRequest();
+        req.setPrompt("帮我发一个启翔湖水面拍照巡检任务，奖励60元，看看有几个可用工人并直接派出去");
+        req.setWorkspaceMode("FIELD_OPS");
+        AgentChatResponse resp = agent.chat(req);
+
+        assertTrue(resp.isUsedLlm());
+        assertTrue(resp.isStateChanged());
+        assertEquals(3, resp.getToolSteps().size());
+        assertEquals("create_task", resp.getToolSteps().get(0).getToolName());
+        assertEquals("check_available_workers", resp.getToolSteps().get(1).getToolName());
+        assertEquals("dispatch_tasks", resp.getToolSteps().get(2).getToolName());
+        assertFalse(createdTaskIdRef.get().isEmpty());
+        LiveTaskView task = live.getTask(createdTaskIdRef.get());
+        assertEquals("GEO", task.getCoordinateMode());
+        assertEquals(34.0338, task.getLatitude(), 1e-4);
+        assertEquals(1, task.getAssignedParticipantIds().size());
     }
 }

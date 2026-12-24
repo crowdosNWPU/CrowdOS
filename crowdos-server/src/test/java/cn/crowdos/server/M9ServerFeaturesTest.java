@@ -734,7 +734,7 @@ class M9ServerFeaturesTest {
         );
         assertFalse(status.isServerLlmConfigured());
         assertEquals("OFFLINE_BUILTIN", status.getDefaultMode());
-        assertEquals(11, status.getTotalTools());
+        assertEquals(12, status.getTotalTools());
 
         // 2. Create task with zero workers and ask CrowdBot "为什么派不出单" in FIELD_OPS workspace
         LiveTaskView t = createTask(server.port,

@@ -147,11 +147,11 @@ const backendBadge = computed<{ label: string; type: 'success' | 'info' | 'defau
       detail: '服务端已配置外部大模型，支持工具调用与多轮问答'
     }
   }
-  const tools = agentStatus.value?.totalTools ?? 11
+  const tools = agentStatus.value?.totalTools ?? 12
   return {
     label: `CrowdOS 内置 ${tools} 工具模式`,
     type: 'info',
-    detail: '无需外部 API Key，内置实时状态诊断与 11 项平台工具随时可用'
+    detail: `无需外部 API Key，内置实时状态诊断与 ${tools} 项平台工具随时可用`
   }
 })
 
@@ -194,9 +194,10 @@ const bottomQuickChips = computed<QuickChipItem[]>(() => {
     ]
   }
   return [
-    { label: '🧭 新手3步指南', prompt: '请给我一份简洁的实景采集新手 3 步操作指南。' },
+    { label: '🚀 大白话下发任务', prompt: '帮我发一个长安校区图书馆门口拍积水照片的任务，奖励50元，顺便告诉我现在有几个可用工人并直接下发' },
+    { label: '👥 查可用工人', prompt: '现在有多少在线可用工人可以接拍照任务？' },
     { label: '🩺 诊断派单', prompt: '请帮我诊断当前为什么有任务未派单或派单失败，并给出最快解决办法。' },
-    { label: '❓ 常见问题', prompt: '列出实景采集过程中最常见的 4 个问题（如技能不匹配、异地上报预警、人工驳回、历史归档）及应对方式。' }
+    { label: '🧭 新手3步指南', prompt: '请给我一份简洁的实景采集新手 3 步操作指南。' }
   ]
 })
 
