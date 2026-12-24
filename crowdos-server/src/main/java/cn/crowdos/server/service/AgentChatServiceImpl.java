@@ -3017,7 +3017,9 @@ public class AgentChatServiceImpl implements AgentChatService {
         String t = raw.trim();
         t = t.replaceFirst("^[：:、\\s]+", "");
         t = t.replaceFirst("^(?:去|到|在)", "");
-        t = t.replaceFirst("的+$", "");
+        while (t.endsWith("的")) {
+            t = t.substring(0, t.length() - 1);
+        }
         t = t.trim();
         if (t.length() < 2) return null;
         return t.length() > 36 ? t.substring(0, 36) : t;

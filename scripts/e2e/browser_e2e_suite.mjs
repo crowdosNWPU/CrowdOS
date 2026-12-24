@@ -345,9 +345,18 @@ class CDPClient {
   }
 
   async callFn(fnSource, args = []) {
-    const serializedArgs = JSON.stringify(args);
-    const res = await this.send('Runtime.evaluate', {
-      expression: `(async () => { const __fn = ${fnSource}; return await __fn(...${serializedArgs}); })()`,
+    const globalRef = await this.send('Runtime.evaluate', {
+      expression: 'globalThis',
+      returnByValue: false,
+    });
+    const objectId = globalRef?.result?.objectId;
+    if (!objectId) {
+      throw new Error('Failed to acquire browser globalThis object handle');
+    }
+    const res = await this.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: `async function(...__args) { const __fn = (${fnSource}); return await __fn(...__args); }`,
+      arguments: args.map((v) => (v === undefined ? {} : { value: v })),
       awaitPromise: true,
       returnByValue: true,
     });
@@ -1745,7 +1754,10 @@ function buildMarkdownReport(summary) {
   ];
 
   for (const r of summary.checks) {
-    const safeDetail = String(r.detail || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    const safeDetail = String(r.detail || '')
+      .replace(/\\/g, '\\\\')
+      .replace(/\|/g, '\\|')
+      .replace(/\r?\n/g, ' ');
     lines.push(`| ${r.flow} | ${r.id} | ${r.name} | **${r.status}** | ${r.durationMs} | ${safeDetail} |`);
   }
 
