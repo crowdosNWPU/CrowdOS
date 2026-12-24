@@ -59,7 +59,7 @@ jobs:
           ./scripts/build-release.sh --version "${{ steps.ver.outputs.version }}" --output "dist/release" --skip-frontend
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: "CrowdOS ${{ steps.ver.outputs.tag }}"
