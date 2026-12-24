@@ -47,7 +47,7 @@ jobs:
         run: ./crowdos-web/node_modules/.bin/tsc --noEmit -p sdk/typescript/tsconfig.json && node sdk/typescript/test/smoke.mjs
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: "17"
           distribution: "temurin"
