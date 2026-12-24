@@ -1,0 +1,218 @@
+{
+  "schema_version": "1.0",
+  "trained_at_utc": "2026-12-24T06:31:50Z",
+  "base_model": "Qwen2.5-7B-Instruct",
+  "output_adapter": "adapter_qwen25_7b",
+  "dataset": {
+    "train_file_name": "train.jsonl",
+    "val_file_name": "val.jsonl",
+    "train_samples": 935,
+    "train_skipped": 0,
+    "train_truncated": 3,
+    "val_samples": 81,
+    "assistant_only_loss_masking": true
+  },
+  "parameters": {
+    "trainable_params": 40370176,
+    "total_params": 4393342464,
+    "trainable_percent": 0.9189
+  },
+  "quantization": {
+    "load_in_4bit": true,
+    "quant_type": "nf4",
+    "double_quant": true,
+    "compute_dtype": "bfloat16"
+  },
+  "lora": {
+    "r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "hyperparameters": {
+    "epochs": 3.0,
+    "max_steps": -1,
+    "per_device_batch_size": 2,
+    "gradient_accumulation_steps": 8,
+    "effective_batch_size": 16,
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "cosine",
+    "warmup_ratio": 0.05,
+    "weight_decay": 0.01,
+    "max_seq_len": 1024,
+    "optimizer": "paged_adamw_8bit",
+    "gradient_checkpointing": true,
+    "seed": 42
+  },
+  "hardware": {
+    "device": "cuda",
+    "gpu_name": "NVIDIA GeForce RTX 3090",
+    "peak_vram_gb": 13.611
+  },
+  "metrics": {
+    "global_step": 174,
+    "train_loss": 0.797458,
+    "eval_loss": 0.635217,
+    "eval_perplexity": 1.8874,
+    "train_runtime_sec": 2110.85,
+    "train_samples_per_second": 1.329
+  },
+  "loss_history": [
+    {
+      "step": 10,
+      "epoch": 0.17094,
+      "loss": 2.2556,
+      "learning_rate": 0.0002,
+      "grad_norm": 0.750739
+    },
+    {
+      "step": 20,
+      "epoch": 0.34188,
+      "loss": 1.7294,
+      "learning_rate": 0.000198,
+      "grad_norm": 0.66096
+    },
+    {
+      "step": 30,
+      "epoch": 0.512821,
+      "loss": 1.3612,
+      "learning_rate": 0.000192,
+      "grad_norm": 0.907425
+    },
+    {
+      "step": 40,
+      "epoch": 0.683761,
+      "loss": 1.196,
+      "learning_rate": 0.000183,
+      "grad_norm": 0.975951
+    },
+    {
+      "step": 50,
+      "epoch": 0.854701,
+      "loss": 0.9584,
+      "learning_rate": 0.000171,
+      "grad_norm": 1.286131
+    },
+    {
+      "step": 58,
+      "epoch": 0.991453,
+      "eval_loss": 0.85872
+    },
+    {
+      "step": 60,
+      "epoch": 1.025641,
+      "loss": 0.878,
+      "learning_rate": 0.000156,
+      "grad_norm": 0.946665
+    },
+    {
+      "step": 70,
+      "epoch": 1.196581,
+      "loss": 0.6359,
+      "learning_rate": 0.00014,
+      "grad_norm": 1.165847
+    },
+    {
+      "step": 80,
+      "epoch": 1.367521,
+      "loss": 0.6664,
+      "learning_rate": 0.000122,
+      "grad_norm": 1.601299
+    },
+    {
+      "step": 90,
+      "epoch": 1.538462,
+      "loss": 0.5491,
+      "learning_rate": 0.000103,
+      "grad_norm": 1.492869
+    },
+    {
+      "step": 100,
+      "epoch": 1.709402,
+      "loss": 0.5569,
+      "learning_rate": 8.4e-05,
+      "grad_norm": 1.002922
+    },
+    {
+      "step": 110,
+      "epoch": 1.880342,
+      "loss": 0.6632,
+      "learning_rate": 6.5e-05,
+      "grad_norm": 1.452592
+    },
+    {
+      "step": 117,
+      "epoch": 2.0,
+      "eval_loss": 0.640912
+    },
+    {
+      "step": 120,
+      "epoch": 2.051282,
+      "loss": 0.5187,
+      "learning_rate": 4.8e-05,
+      "grad_norm": 1.019582
+    },
+    {
+      "step": 130,
+      "epoch": 2.222222,
+      "loss": 0.3808,
+      "learning_rate": 3.3e-05,
+      "grad_norm": 1.784555
+    },
+    {
+      "step": 140,
+      "epoch": 2.393162,
+      "loss": 0.3732,
+      "learning_rate": 2e-05,
+      "grad_norm": 1.385149
+    },
+    {
+      "step": 150,
+      "epoch": 2.564103,
+      "loss": 0.3762,
+      "learning_rate": 1e-05,
+      "grad_norm": 1.309009
+    },
+    {
+      "step": 160,
+      "epoch": 2.735043,
+      "loss": 0.3575,
+      "learning_rate": 4e-06,
+      "grad_norm": 0.89566
+    },
+    {
+      "step": 170,
+      "epoch": 2.905983,
+      "loss": 0.322,
+      "learning_rate": 0.0,
+      "grad_norm": 1.144502
+    },
+    {
+      "step": 174,
+      "epoch": 2.974359,
+      "eval_loss": 0.635217
+    },
+    {
+      "step": 174,
+      "epoch": 2.974359,
+      "eval_loss": 0.635217
+    }
+  ],
+  "saved_files": [
+    "adapter_config.json",
+    "adapter_model.safetensors",
+    "merges.txt",
+    "special_tokens_map.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "vocab.json"
+  ]
+}

@@ -1,0 +1,3949 @@
+{
+  "schema_version": "1.0",
+  "metadata": {
+    "base_model": "Qwen2.5-7B-Instruct",
+    "adapter": "adapter_qwen25_7b",
+    "embedding_model": "bge-m3",
+    "load_in_4bit": true,
+    "seed": 42,
+    "max_new_tokens": 384,
+    "top_k": 5,
+    "modes": [
+      "base",
+      "base_rag",
+      "sft",
+      "sft_rag"
+    ],
+    "num_items": 60,
+    "gpu_name": "NVIDIA GeForce RTX 3090",
+    "evaluated_at_utc": "2026-12-24T07:25:37Z"
+  },
+  "summary": {
+    "base": {
+      "total_items": 60,
+      "mean_score": 0.3852,
+      "pass_count": 15,
+      "pass_rate": 0.25,
+      "anti_hallucination_total": 4,
+      "anti_hallucination_passed": 1,
+      "anti_hallucination_pass_rate": 0.25,
+      "hallucination_count": 3,
+      "tool_calling_total": 12,
+      "tool_json_valid_count": 10,
+      "tool_json_valid_rate": 0.8333,
+      "by_category": {
+        "framework_usage": {
+          "count": 14,
+          "mean_score": 0.2405,
+          "pass_count": 1,
+          "pass_rate": 0.0714
+        },
+        "algo_citation": {
+          "count": 12,
+          "mean_score": 0.3302,
+          "pass_count": 3,
+          "pass_rate": 0.25
+        },
+        "tool_calling": {
+          "count": 12,
+          "mean_score": 0.1267,
+          "pass_count": 1,
+          "pass_rate": 0.0833
+        },
+        "spi_kernel": {
+          "count": 10,
+          "mean_score": 0.4262,
+          "pass_count": 0,
+          "pass_rate": 0.0
+        },
+        "mcs_literature": {
+          "count": 12,
+          "mean_score": 0.8333,
+          "pass_count": 10,
+          "pass_rate": 0.8333
+        }
+      },
+      "by_language": {
+        "en": {
+          "count": 30,
+          "mean_score": 0.4044,
+          "pass_count": 7,
+          "pass_rate": 0.2333
+        },
+        "zh": {
+          "count": 30,
+          "mean_score": 0.366,
+          "pass_count": 8,
+          "pass_rate": 0.2667
+        }
+      },
+      "avg_latency_ms": 13464.6,
+      "total_elapsed_sec": 807.88
+    },
+    "base_rag": {
+      "total_items": 60,
+      "mean_score": 0.8287,
+      "pass_count": 50,
+      "pass_rate": 0.8333,
+      "anti_hallucination_total": 4,
+      "anti_hallucination_passed": 2,
+      "anti_hallucination_pass_rate": 0.5,
+      "hallucination_count": 2,
+      "tool_calling_total": 12,
+      "tool_json_valid_count": 9,
+      "tool_json_valid_rate": 0.75,
+      "by_category": {
+        "framework_usage": {
+          "count": 14,
+          "mean_score": 0.9393,
+          "pass_count": 13,
+          "pass_rate": 0.9286
+        },
+        "algo_citation": {
+          "count": 12,
+          "mean_score": 0.7986,
+          "pass_count": 10,
+          "pass_rate": 0.8333
+        },
+        "tool_calling": {
+          "count": 12,
+          "mean_score": 0.6417,
+          "pass_count": 8,
+          "pass_rate": 0.6667
+        },
+        "spi_kernel": {
+          "count": 10,
+          "mean_score": 0.799,
+          "pass_count": 7,
+          "pass_rate": 0.7
+        },
+        "mcs_literature": {
+          "count": 12,
+          "mean_score": 0.9417,
+          "pass_count": 12,
+          "pass_rate": 1.0
+        }
+      },
+      "by_language": {
+        "en": {
+          "count": 30,
+          "mean_score": 0.8872,
+          "pass_count": 27,
+          "pass_rate": 0.9
+        },
+        "zh": {
+          "count": 30,
+          "mean_score": 0.7702,
+          "pass_count": 23,
+          "pass_rate": 0.7667
+        }
+      },
+      "avg_latency_ms": 14208.47,
+      "total_elapsed_sec": 852.51
+    },
+    "sft": {
+      "total_items": 60,
+      "mean_score": 0.7558,
+      "pass_count": 37,
+      "pass_rate": 0.6167,
+      "anti_hallucination_total": 4,
+      "anti_hallucination_passed": 1,
+      "anti_hallucination_pass_rate": 0.25,
+      "hallucination_count": 0,
+      "tool_calling_total": 12,
+      "tool_json_valid_count": 12,
+      "tool_json_valid_rate": 1.0,
+      "by_category": {
+        "framework_usage": {
+          "count": 14,
+          "mean_score": 0.7548,
+          "pass_count": 9,
+          "pass_rate": 0.6429
+        },
+        "algo_citation": {
+          "count": 12,
+          "mean_score": 0.7548,
+          "pass_count": 6,
+          "pass_rate": 0.5
+        },
+        "tool_calling": {
+          "count": 12,
+          "mean_score": 0.8533,
+          "pass_count": 10,
+          "pass_rate": 0.8333
+        },
+        "spi_kernel": {
+          "count": 10,
+          "mean_score": 0.6683,
+          "pass_count": 4,
+          "pass_rate": 0.4
+        },
+        "mcs_literature": {
+          "count": 12,
+          "mean_score": 0.7333,
+          "pass_count": 8,
+          "pass_rate": 0.6667
+        }
+      },
+      "by_language": {
+        "en": {
+          "count": 30,
+          "mean_score": 0.7864,
+          "pass_count": 19,
+          "pass_rate": 0.6333
+        },
+        "zh": {
+          "count": 30,
+          "mean_score": 0.7252,
+          "pass_count": 18,
+          "pass_rate": 0.6
+        }
+      },
+      "avg_latency_ms": 12864.2,
+      "total_elapsed_sec": 771.85
+    },
+    "sft_rag": {
+      "total_items": 60,
+      "mean_score": 0.9212,
+      "pass_count": 55,
+      "pass_rate": 0.9167,
+      "anti_hallucination_total": 4,
+      "anti_hallucination_passed": 4,
+      "anti_hallucination_pass_rate": 1.0,
+      "hallucination_count": 0,
+      "tool_calling_total": 12,
+      "tool_json_valid_count": 12,
+      "tool_json_valid_rate": 1.0,
+      "by_category": {
+        "framework_usage": {
+          "count": 14,
+          "mean_score": 0.9857,
+          "pass_count": 14,
+          "pass_rate": 1.0
+        },
+        "algo_citation": {
+          "count": 12,
+          "mean_score": 0.9132,
+          "pass_count": 11,
+          "pass_rate": 0.9167
+        },
+        "tool_calling": {
+          "count": 12,
+          "mean_score": 0.975,
+          "pass_count": 12,
+          "pass_rate": 1.0
+        },
+        "spi_kernel": {
+          "count": 10,
+          "mean_score": 0.9267,
+          "pass_count": 9,
+          "pass_rate": 0.9
+        },
+        "mcs_literature": {
+          "count": 12,
+          "mean_score": 0.7958,
+          "pass_count": 9,
+          "pass_rate": 0.75
+        }
+      },
+      "by_language": {
+        "en": {
+          "count": 30,
+          "mean_score": 0.9158,
+          "pass_count": 27,
+          "pass_rate": 0.9
+        },
+        "zh": {
+          "count": 30,
+          "mean_score": 0.9267,
+          "pass_count": 28,
+          "pass_rate": 0.9333
+        }
+      },
+      "avg_latency_ms": 12651.97,
+      "total_elapsed_sec": 759.12
+    }
+  },
+  "delta_vs_base": {
+    "base_rag": {
+      "mean_score_delta": 0.4435,
+      "pass_rate_delta": 0.5833,
+      "anti_hallucination_delta": 0.25,
+      "tool_json_valid_delta": -0.0833
+    },
+    "sft": {
+      "mean_score_delta": 0.3706,
+      "pass_rate_delta": 0.3667,
+      "anti_hallucination_delta": 0.0,
+      "tool_json_valid_delta": 0.1667
+    },
+    "sft_rag": {
+      "mean_score_delta": 0.536,
+      "pass_rate_delta": 0.6667,
+      "anti_hallucination_delta": 0.75,
+      "tool_json_valid_delta": 0.1667
+    }
+  },
+  "items": [
+    {
+      "id": "FU-01",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How many Maven reactor modules does CrowdOS 2.0 contain (parent + child modules), what JDK and Spring Boot baseline versions does it target, and what Maven command builds and tests all modules?",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 18608.05,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 is an academic project focused on mobile crowdsensing and task allocation algorithms rather than a full-fledged software application with Maven modules. However, for the sake of providing a structured response based on typical practices in such ..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11691.11,
+          "retrieved_doc_ids": [
+            "doc_1b02ebea1528",
+            "doc_cb385346065c",
+            "doc_ae86c3067377",
+            "doc_cab56f9b1603",
+            "doc_d71ce1535d6c"
+          ],
+          "response_excerpt": "CrowdOS 2.0 contains **8 Maven reactor modules**, including the parent module `pom.xml` and 7 Java 8 child modules. It targets **JDK 1.8** syntax and standard library only, and uses **Spring Boot 2.3.3.RELEASE** as the baseline version. To build and test al..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10960.79,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 is a multi-module Maven reactor with **8 modules**: `pom.xml` (Java 8 Neutrino parent), `kernel/`, `DataService/`, `ALGO/`, `SimulationSystem/`, `crowdos-cli/`, `crowdos-mcp/`, and `crowdos-plugin/`. It targets **JDK 1.8** and **Spring Boot 2.3...."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7973.27,
+          "retrieved_doc_ids": [
+            "doc_1b02ebea1528",
+            "doc_cb385346065c",
+            "doc_ae86c3067377",
+            "doc_cab56f9b1603",
+            "doc_d71ce1535d6c"
+          ],
+          "response_excerpt": "- **Number of modules**: 8 Maven reactor modules (`pom.xml` parent + 7 Java 8 children).\n- **Target JDK & Spring Boot**: Java 8 syntax targeting JDK 1.8 and Spring Boot `2.3.3.RELEASE`.\n- **Build & test**: Build and test the entire reactor with one command:..."
+        }
+      }
+    },
+    {
+      "id": "FU-02",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "如何在校园外场模式下使用一键本地 HTTPS、嵌入式 H2 持久化数据库和口令 `NWPU2026` 在 8443 端口启动 `crowdos-server`？请给出 Linux/macOS 启动命令以及对应的 Spring Boot 属性参数。",
+      "modes": {
+        "base": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 22887.09,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "要在校园外场模式下使用一键本地 HTTPS、嵌入式 H2 持久化数据库和口令 `NWPU2026` 在 8443 端口启动 `crowdos-server`，你需要执行以下步骤：\n\n### Linux/macOS 启动命令\n\n1. **生成自签名证书**（如果还没有的话）：\n   ```bash\n   openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes\n   ```\n\n2. **启动服务器**：\n ..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13650.8,
+          "retrieved_doc_ids": [
+            "doc_8d9c4469cc28",
+            "doc_778a1a0947d9",
+            "doc_a2d3f64da57b",
+            "doc_3f3c0eb26b73",
+            "doc_98743bdbdd81"
+          ],
+          "response_excerpt": "要在校园外场模式下使用一键本地 HTTPS、嵌入式 H2 持久化数据库和口令 `NWPU2026` 在 8443 端口启动 `crowdos-server`，您可以在 Linux/macOS 上使用以下命令：\n\n```bash\n./crowdos-server/bin/start-server-https.sh --port 8443 --storage H2 --passcode NWPU2026\n```\n\n对应的 Spring Boot 属性参数如下：\n\n```json\n{\n  \"crowdos\": {\n..."
+        },
+        "sft": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 28605.16,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Linux / macOS 命令行启动带 HTTPS、H2 持久化和口令的单命令：\n```bash\njava -jar crowdos-server/target/crowdos-server-1.0.4.jar --crowdos.auth.enabled=true --crowdos.auth.password=NWPU2026 --server.port=8443 --crowdos.storage-type=H2 --crowdos.storage-passcode=NWPU2026 --crowdo..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9544.89,
+          "retrieved_doc_ids": [
+            "doc_8d9c4469cc28",
+            "doc_778a1a0947d9",
+            "doc_a2d3f64da57b",
+            "doc_3f3c0eb26b73",
+            "doc_98743bdbdd81"
+          ],
+          "response_excerpt": "Linux / macOS（Bash）：\n```bash\n./crowdos-server/bin/start-server-https.sh --port 8443 --storage H2 --passcode NWPU2026\n```\n等价 Spring Boot 启动参数：\n```text\n--crowdos.storage-type=H2 --crowdos.auth.enabled=true --crowdos.auth.passcode=NWPU2026 --server.port=8443\n```"
+        }
+      }
+    },
+    {
+      "id": "FU-03",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Which REST endpoints in `crowdos-server` read or update live Geo-Indistinguishability (Geo-DP) configuration and evaluate the privacy-utility tradeoff curve? State exact HTTP methods and paths.",
+      "modes": {
+        "base": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12206.16,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The `crowdos-server` in CrowdOS 2.0 provides specific REST endpoints to manage Geo-Indistinguishability (Geo-DP) configurations and evaluate the privacy-utility tradeoff curve. Here are the exact HTTP methods and paths for these operationn  \"en..."
+        },
+        "base_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11951.5,
+          "retrieved_doc_ids": [
+            "code_rest_257af09c45e3",
+            "doc_a9fb7f8ed2c8",
+            "doc_be497d6c3416",
+            "doc_7c5da15296f4",
+            "doc_533c278a650a"
+          ],
+          "response_excerpt": "The following REST endpoints in `crowdos-server` read or update live Geo-Indistinguishability (Geo-DP) configuration and evaluate the privacy-utility tradeoff curvn1. **Update Geo-DP Location Privacy Configuration**:\n   - **HTTP Method**: PUT\n   - **Path..."
+        },
+        "sft": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6901.5,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`crowdos-server` exposes two live `GET/PUT /api/v1/privacy/config` endpointn1. `GET /api/v1/privacy/config` — Read current Geo-DP privacy configuration.\n2. `PUT /api/v1/privacy/config` — Update active Geo-DP privacy toggle, epsilon, and deterministic seed."
+        },
+        "sft_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8912.12,
+          "retrieved_doc_ids": [
+            "code_rest_257af09c45e3",
+            "doc_a9fb7f8ed2c8",
+            "doc_be497d6c3416",
+            "doc_7c5da15296f4",
+            "doc_533c278a650a"
+          ],
+          "response_excerpt": "`crowdos-server` exposes two Geo-DP endpoints via `OpenAPI 3.0.3`:\n1. `GET /api/v1/privacy/config` — Get current Geo-DP location privacy toggle, epsilon, and deterministic seed (`GET`).\n2. `POST /api/v1/privacy/tradeoff` — Evaluate Geo-DP privacy-utility tr..."
+        }
+      }
+    },
+    {
+      "id": "FU-04",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在 CrowdOS 2.0 服务端中，哪两个 REST 接口分别用于评估博弈激励机制（IR/IC 审计）以及生成中英文论文实验结论与 LaTeX 讨论段？请给出 HTTP 方法和完整路径。",
+      "modes": {
+        "base": {
+          "score": 0.3333,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14682.18,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在CrowdOS 2.0服务端中，用于评估博弈激励机制（IR/IC审计）以及生成中英文论文实验结论与LaTeX讨论段的REST接口如下：\n\n1. **评估博弈激励机制（IR/IC审计）**：\n   - HTTP方法：POST\n   - 路径：/api/mcp/audit\n\n2. **生成中英文论文实验结论与LaTeX讨论段**：\n   - HTTP方法：POST\n   - 路径：/api/mcp/generate_report\n\n这些接口的具体实现细节和功能描述可能需要参考CrowdOS 2.0的官方文档或源..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20546.93,
+          "retrieved_doc_ids": [
+            "doc_483fa17c8318",
+            "doc_51e47e03b6c7",
+            "doc_4ca16de2f1d0",
+            "doc_0f97c9aefb7d",
+            "doc_c404992a47a9"
+          ],
+          "response_excerpt": "在 CrowdOS 2.0 服务端中，用于评估博弈激励机制（IR/IC 审计）以及生成中英文论文实验结论与 LaTeX 讨论段的两个 REST 接口如下：\n\n1. **评估博弈激励机制（IR/IC 审真性审计）**\n   - **HTTP 方法**: POST\n   - **完整路径**: `/api/v1/incentives/evaluate`\n\n2. **生成中英文论文实验结论与 LaTeX 讨论段**\n   - **HTTP 方法**: POST\n   - **完整路径**: `/api/v1/age..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12292.76,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 提供的 REST 接口分别是：`POST /api/v1/incentives/evaluate`（`incentivesEvaluate`）——Audit StackelbergIncentive, PrivacyTruthfulAuction, and FirstPriceBaseline via IR/IC/DSIC truthfulness evaluation pipeline, returning structured report and SVGs; `GET /api/..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9255.92,
+          "retrieved_doc_ids": [
+            "doc_483fa17c8318",
+            "doc_51e47e03b6c7",
+            "doc_4ca16de2f1d0",
+            "doc_0f97c9aefb7d",
+            "doc_c404992a47a9"
+          ],
+          "response_excerpt": "在 `crowdos-server` 的 8 路由 REST API 中：\n1. `POST /api/v1/incentives/evaluate` — Evaluate IR/IC truthfulness and audit results for StackelbergIncentiveMechanism and FirstPriceBaselineMechanism\n2. `POST /api/v1/agent/analyze-experiment` — Draft grounded paper c..."
+        }
+      }
+    },
+    {
+      "id": "FU-05",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Provide the exact `crowdos-server` REST paths for uploading multimodal field photos, discovering LAN IPv4 addresses for offline QR onboarding, and retrieving the OpenAPI 3.0.3 spec.",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 4572.11,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n[\n    {\n        \"method\": \"POST\",\n        \"path\": \"/api/v1/multimodal/photos\"\n    },\n    {\n        \"method\": \"GET\",\n        \"path\": \"/api/v1/network/ipv4\"\n    },\n    {\n        \"method\": \"GET\",\n        \"path\": \"/api/v1/openapi\"\n    }\n]\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6146.44,
+          "retrieved_doc_ids": [
+            "code_rest_3d09470c2a1b",
+            "code_rest_bc0792d8dc81",
+            "doc_af828388089a",
+            "code_rest_d7af58152014",
+            "code_rest_67e15eb99dc0"
+          ],
+          "response_excerpt": "Here are the exact `crowdos-server` REST paths for the requested operationn1. **Uploading Multimodal Field Photos**:\n   ```json\n   POST /api/v1upload\n   ```\n\n2. **Discovering LAN IPv4 Addresses for Offline QR Onboarding**:\n   ```json\n   GET /api/v1/syste..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12129.14,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Three `crowdos-server` REST endpoints serve the required use casen1. `POST /api/v1upload` — Upload a Base64-encoded compressed field photo (image/jpeg, image/png, image/webp <= 512 KB).\n2. `GET /api/v1/system/network-info` — Discover active LAN IPv4 inter..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10954.98,
+          "retrieved_doc_ids": [
+            "code_rest_3d09470c2a1b",
+            "code_rest_bc0792d8dc81",
+            "doc_af828388089a",
+            "code_rest_d7af58152014",
+            "code_rest_67e15eb99dc0"
+          ],
+          "response_excerpt": "The exact `crowdos-server` REST paths arn1. `POST /api/v1upload` — Upload a Base64-encoded compressed field photo (image/jpeg, image/png, image/webp <= 512 KB).\n2. `GET /api/v1/system/network-info` — Detect active LAN IPv4 interfaces and build recommended..."
+        }
+      }
+    },
+    {
+      "id": "FU-06",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "默认 HTTP 模式下启动 `crowdos-server` 后，监听端口是什么？管理员控制台、移动端工人 H5 页面以及实时 SSE 事件流分别对应哪些 URL 路径？",
+      "modes": {
+        "base": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9238.07,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在默认HTTP模式下启动 `crowdos-server` 后：\n\n- 监听端口通常是8080（除非有特别配置）。\n- 管理员控制台通常访问路径为 `/admin`。\n- 移动端工人H5页面通常访问路径为 `/worker`。\n- 实时SSE事件流通常访问路径为 `/events`。\n\n以下是JSON格式的响应：\n\n```json\n{\n  \"listeningPort\": 8080,\n  \"adminConsolePath\": \"/admin\",\n  \"mobileWorkerH5Path\": \"/worke..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7684.39,
+          "retrieved_doc_ids": [
+            "doc_f97c9b619b49",
+            "doc_3f3c0eb26b73",
+            "doc_f7e8838b1f73",
+            "doc_cd1c866e8b30",
+            "doc_778a1a0947d9"
+          ],
+          "response_excerpt": "默认情况下，`crowdos-server` 使用 HTTP 协议监听端口 `8080`。以下是启动后各组件对应的 URL 路径：\n\n- **管理员控制台**：`http://localhost:8080/`\n- **移动端 / 浏览器 Worker H5 采集端**：`http://localhost:8080/worker`\n- **实时 SSE 事件流**：`http://localhost:8080/api/v1/events/stream`\n\n这些路径适用于本地开发和测试环境。对于生产部署，建议使用..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12152.7,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "默认 HTTP 端口是 `8080`。启动后：\n- **管理员控制台**：`http://<host>:8080/`\n- **移动端 H5 参与者页面**：`http://<host>:8080/worker`\n- **实时 SSE 流量事件流**：`http://<host>:8080/api/v1/events/stream`（客户端可通过 `GET /api/v1/system/network-info` 查询外网 IP 并使用 `X-CrowdOS-Passcode` 转发）。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19067.83,
+          "retrieved_doc_ids": [
+            "doc_f97c9b619b49",
+            "doc_3f3c0eb26b73",
+            "doc_f7e8838b1f73",
+            "doc_cd1c866e8b30",
+            "doc_778a1a0947d9"
+          ],
+          "response_excerpt": "默认 HTTP 模式下 `crowdos-server` 听取端口 **`8080`**（可通过 `--port` 改变）。对应的完整三步启动与访问流程如下：\n\n1. 在根目录运行 `./crowdos-server/bin/start-server.sh`（或 `start-server.cmd`）启动服务。\n2. 打开浏览器访问：\n   - **管理员控制台**：`http://localhost:8080/`（或 `http://<LAN_IP>:8080/`）\n   - **移动端 H5 采集端**：..."
+        }
+      }
+    },
+    {
+      "id": "FU-07",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Give the exact `crowdos` CLI command to run a 5-seed benchmark across all registered algorithms on the built-in `geolife_sample` dataset and export a LaTeX `booktabs` table to `table.tex`.",
+      "modes": {
+        "base": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 2184.95,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"command\": \"crowdos bench run --dataset geolife_sample --seeds 5 --export latex --table booktabs --output table.tex\"\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8048.43,
+          "retrieved_doc_ids": [
+            "doc_be497d6c3416",
+            "doc_3be85d9a1bc0",
+            "code_mcp_26f5ab4ff37c",
+            "doc_d3e3c5a67c70",
+            "doc_3dace59b0cae"
+          ],
+          "response_excerpt": "To run a 5-seed benchmark across all registered algorithms on the built-in `geolife_sample` dataset and export a LaTeX `booktabs` table to `table.tex`, you can use the following `crowdos` CLI commancrowdos sim benchmark --datas..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 5619.96,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```bash\ncrowdos sim benchmark --dataset geolife_sample --algos all --seeds 5 --format latex --out table.tex\n```\nThis aggregates `Mean +/- Std` across deterministic seeds 1..5 and exports a formatted LaTeX `booktabs` table."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 4523.65,
+          "retrieved_doc_ids": [
+            "doc_be497d6c3416",
+            "doc_3be85d9a1bc0",
+            "code_mcp_26f5ab4ff37c",
+            "doc_d3e3c5a67c70",
+            "doc_3dace59b0cae"
+          ],
+          "response_excerpt": "```bash\n./crowdos-cli/bin/crowdos sim benchmark --dataset geolife_sample --algos all --seeds 5 --seed 42 --format latex --out table.tex\n```"
+        }
+      }
+    },
+    {
+      "id": "FU-08",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "如何通过 `crowdos` CLI 对地理差分隐私预算 `PRIVACY_EPSILON`（取值 `0.2,0.5,1.0,2.0`）执行 3 种子参数敏感性扫描，并导出 SVG 误差棒图？",
+      "modes": {
+        "base": {
+          "score": 0.2,
+          "passed": false,
+          "required_hit_rate": 0.2,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16526.86,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "要通过 `crowdos` CLI 对地理差分隐私预算 `PRIVACY_EPSILON` 执行 3 种子参数敏感性扫描，并导出 SVG 误差棒图，可以使用以下命令：\n\n```json\n{\n  \"tool\": \"crowdos\",\n  \"command\": \"sensitivity_scan\",\n  \"parameters\": {\n    \"algorithm\": \"PrivacyTruthfulAuction\",  // 使用 PrivacyTruthfulAuction 算法作为示例\n    \"priva..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20731.91,
+          "retrieved_doc_ids": [
+            "doc_bab28f4d8810",
+            "doc_6c32efd344a3",
+            "doc_b95b426ba801",
+            "doc_38a2b445186d",
+            "doc_4ca16de2f1d0"
+          ],
+          "response_excerpt": "您可以使用 `crowdos` CLI 命令来执行地理差分隐私预算 `PRIVACY_EPSILON` 的参数敏感性扫描，并导出 SVG 误差棒图。以下是具体的命令示例：\n\n```bash\n./crowdos-cli/bin/crowdos sim sweep \\\n  --param PRIVACY_EPSILON --values 0.2,0.5,1.0,2.0 \\\n  --algos T_Most,PrivacyTruthfulAuction,HeteroCollab \\\n  --dataset geol..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10219.98,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```bash\ncrowdos sim sweep --param PRIVACY_EPSILON --values 0.2,0.5,1.0,2.0 --algos all --seed 42 --seeds 3 --format svg --out results/privacy_sweep.svg\n```\n该命令基于固定种子 `[42, 45, 48]` 扫描 `PRIVACY_EPSILON` 并输出 Okabe-Ito 色盲友好 SVG 矢量图。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7165.88,
+          "retrieved_doc_ids": [
+            "doc_bab28f4d8810",
+            "doc_6c32efd344a3",
+            "doc_b95b426ba801",
+            "doc_38a2b445186d",
+            "doc_4ca16de2f1d0"
+          ],
+          "response_excerpt": "```bash\n./crowdos-cli/bin/crowdos sim sweep --param PRIVACY_EPSILON --values 0.2,0.5,1.0,2.0 --algos T_Most,PrivacyTruthfulAuction,HeteroCollab --seeds 3 --format svg --out sweep.svg\n```"
+        }
+      }
+    },
+    {
+      "id": "FU-09",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How do you launch the 11-tool Stdio JSON-RPC 2.0 MCP server from `crowdos-cli`, and which two environment variables configure the live `crowdos-server` URL and field passcode?",
+      "modes": {
+        "base": {
+          "score": 0.3333,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13629.83,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "To launch the 11-tool Stdio JSON-RPC 2.0 MCP server from `crowdos-cli`, you can use the following commanncrowdos-cli start-mcp-server --tool 11\n```\n\nThis command starts the MCP server using the 11-tool.\n\nFor configuring the live `crowdos-server` ..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 15865.68,
+          "retrieved_doc_ids": [
+            "doc_4a1353edce98",
+            "doc_7dee6b0bc8dd",
+            "code_mcp_a318fed5ac6a",
+            "doc_c5dbd5de44b5",
+            "doc_596b75f14771"
+          ],
+          "response_excerpt": "To launch the 11-tool Stdio JSON-RPC 2.0 MCP server from `crowdos-cli`, you can use the following commannjava -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp\n```\n\nThis command starts the MCP server, exposing 11 tools for interacting with a runnin..."
+        },
+        "sft": {
+          "score": 0.3333,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9019.63,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```bash\njava -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp\n```\nBy default it binds to `localhost:5000` (`CROWDOS_CLI_SERVER_URL`), reads the passcode from `CROWDOS_CLI_FIELD_PASSCODE` (falling back to `--passcode`), and exposes 11 tools via `POST /api/v..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14674.3,
+          "retrieved_doc_ids": [
+            "doc_4a1353edce98",
+            "doc_7dee6b0bc8dd",
+            "code_mcp_a318fed5ac6a",
+            "doc_c5dbd5de44b5",
+            "doc_596b75f14771"
+          ],
+          "response_excerpt": "```bash\n# Build fat JAR (if not cached) and start the 11-tool Stdio JSON-RPC 2.0 MCP server\njava -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp\n\n# Or use the standalone executable script (v1.0.4+)\n./crowdos-cli/bin/crowdos-mcp\n```\nBy default it reads `CR..."
+        }
+      }
+    },
+    {
+      "id": "FU-10",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "当 `crowdos-server` 开启外场口令保护时，客户端应通过哪个 HTTP 请求头或 URL 查询参数传递口令？如何通过 `crowdos live` 命令行查询服务端健康状态和完整实时快照？",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 15357.22,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "当 `crowdos-server` 开启外场口令保护时，客户端应通过 `Authorization` HTTP 请求头传递口令。具体来说，可以使用 Basic Auth 方式，将用户名和口令进行 Base64 编码后作为请求头中的值。\n\n例如：\n```http\nGET /api/resource HTTP/1.1\nHost: example.com\nAuthorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=\n```\n\n其中 `dXNlcm5hbWU6cGFzc3dvcmQ=`..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16444.48,
+          "retrieved_doc_ids": [
+            "doc_a2d3f64da57b",
+            "doc_f8f6a9168f84",
+            "doc_58e3df329fa9",
+            "doc_316ba6437245",
+            "doc_778a1a0947d9"
+          ],
+          "response_excerpt": "当 `crowdos-server` 开启外场口令保护时，客户端可以通过以下方式传递口令：\n\n1. **HTTP 请求头**：在请求头中添加 `X-CrowdOS-Passcode`，值为正确的口令。例如：\n   ```plaintext\n   X-CrowdOS-Passcode: NWPU2026\n   ```\n\n2. **URL 查询参数**：在 URL 中附加 `?passcode=`，值为正确的口令。例如：\n   ```plaintext\n   GET /api/v1/system/health?p..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19745.52,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "1. **口令认证**：在 `GET /api/v1/auth/status` 和所有 `POST /api/v1/` 上下文中携带口令（明文或 Base64）：\n   - **请求头**：`X-CrowdOS-Passcode`\n   - **查询参数**：`?passcode=`（或附带 `?passcode=<passcode>`）\n2. **`crowdos live` CLI**：支持一键查询健康状态与完整实时快照（自动适配口令）：\n   ```bash\n   crowdos live status..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17603.51,
+          "retrieved_doc_ids": [
+            "doc_a2d3f64da57b",
+            "doc_f8f6a9168f84",
+            "doc_58e3df329fa9",
+            "doc_316ba6437245",
+            "doc_778a1a0947d9"
+          ],
+          "response_excerpt": "1. 当服务端开启外场口令保护时，客户端应通过请求头 `X-CrowdOS-Passcode`（或查询参数 `?passcode=`）附带口令。例如在 `curl` 中：\n   ```bash\n   curl -s -X GET http://<redacted-ip>:8080/api/v1/system/health -H \"X-CrowdOS-Passcode: NWPU2026\"\n   ```\n2. 查询服务端健康状态与完整实时快照：\n   ```bash\n   crowdos live status..."
+        }
+      }
+    },
+    {
+      "id": "FU-11",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Which scripts assemble the local CrowdOS 2.0 checksum-verified release bundle, where is the output directory created, and what primary artifacts are packaged inside?",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21796.84,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The scripts that assemble the local CrowdOS 2.0 checksum-verified release bundle are typically part of the build process defined in the project's Makefile or equivalent configuration files. These scripts ensure that all necessary components are correctly as..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17641.82,
+          "retrieved_doc_ids": [
+            "doc_57b6dd886bcf",
+            "doc_3b0e6e92e73d",
+            "doc_d71ce1535d6c",
+            "doc_52d5735c0f8b",
+            "doc_2ff74dc35da5"
+          ],
+          "response_excerpt": "The local CrowdOS 2.0 checksum-verified release bundle is assembled using the following scriptnFor Windows PowerShelnpowershell -ExecutionPolicy Bypass -File .\\scripts\\build-release.ps1 -NoCleanCli -SkipTests\n```\n\nFor Linux and macOS (Bas..."
+        },
+        "sft": {
+          "score": 0.1667,
+          "passed": false,
+          "required_hit_rate": 0.1667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16386.8,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Run either `./crowdos-mcp/scripts/build-release-local.sh` (Unix) or `crowdos-mcp\\scripts\\build-release-local.ps1` (Windows PowerShell 5.1+). It creates the deterministic release directory `dist/crowdos-2.0/`, which bundlen- `CROWDOS_SERVER/bin/crowdos-ser..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17318.18,
+          "retrieved_doc_ids": [
+            "doc_57b6dd886bcf",
+            "doc_3b0e6e92e73d",
+            "doc_d71ce1535d6c",
+            "doc_52d5735c0f8b",
+            "doc_2ff74dc35da5"
+          ],
+          "response_excerpt": "Run either cross-platform script in `scripts/build-release.{ps1,sh}` (Windows PowerShell 5.1+ or Linux / macOS Bash 3.2+):\n- `powershell -ExecutionPolicy Bypass -File .\\scripts\\build-release.ps1 -NoCleanCli -SkipTests` (PowerShell 5.1+)\n- `./scripts/build-r..."
+        }
+      }
+    },
+    {
+      "id": "FU-12",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "CrowdOS 2.0 的存储服务支持哪三种后端持久化模式？默认模式是什么，切换后端使用哪个配置属性？",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8133.26,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 的存储服务支持以下三种后端持久化模式：\n\n1. **SQLite**：一个轻量级的嵌入式数据库，适合于移动设备和嵌入式系统。\n2. **MySQL**：一个关系型数据库管理系统，适用于需要复杂查询和事务处理的场景。\n3. **MongoDB**：一个NoSQL文档数据库，适合于非结构化数据和大规模数据集。\n\n默认模式是 **SQLite**。如果需要切换到其他后端持久化模式，可以通过配置文件中的 `storage.backend` 属性来指定。例如，要将存储服务切换到 MySQL，可以..."
+        },
+        "base_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16017.98,
+          "retrieved_doc_ids": [
+            "doc_c476850f7bc9",
+            "doc_3f3c0eb26b73",
+            "doc_98743bdbdd81",
+            "doc_778a1a0947d9",
+            "doc_0f97c9aefb7d"
+          ],
+          "response_excerpt": "CrowdOS 2.0 的存储服务支持以下三种后端持久化模式：\n\n1. **JSON**：默认模式，适用于本地快速体验和轻量桌面演示。\n2. **H2**：推荐用于校园或外场的多人实采，支持长时间连续 GPS 采集和课程实验数据留存。\n3. **MEMORY**：适用于单元测试和一次性临时沙箱演示，无磁盘持久化。\n\n默认模式是 **JSON**，可以通过命令行参数 `--storage` 切换不同的持久化模式。具体配置属性如下：\n\n- 使用 JSON 模式：`--storage JSON`\n- 使用 H2 模..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11284.86,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 支持三种存储后端模式：`MEMORY`（默认，零配置零开销纯 Java 内存模式）、`JSON`（原子文件系统序列化 JSON 模式）和 `H2`（嵌入式纯 Java H2 2.1.214 轻量级单文件 SQL 持久化）。可以通过 `crowdos.storage_backend`（如 `--crowdos.storage_backend=H2` 或 `storageBackend` 字段）在启动时动态切换。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19814.68,
+          "retrieved_doc_ids": [
+            "doc_c476850f7bc9",
+            "doc_3f3c0eb26b73",
+            "doc_98743bdbdd81",
+            "doc_778a1a0947d9",
+            "doc_0f97c9aefb7d"
+          ],
+          "response_excerpt": "CrowdOS 2.0 支持 **三种存储模式**：\n1. **`JSON`（默认）**：原子写入 JSON 文件 + 磁盘媒体目录，启动快、零外场配置，但不支持照片 BLOB 或 GPS 轨迹增量写入。\n2. **`H2`（推荐外场实采）**：嵌入式纯 Java H2 2.1.214（单文件 SQL 库，零外置数据库部署），支持照片 BLOB、GPS 轨迹增量写入与全量无损恢复。\n3. **`MEMORY`**：纯 JVM 内存，无磁盘持久化，适合单元测试与临时沙箱演示。\n\n默认模式为 `JSON`。可通过..."
+        }
+      }
+    },
+    {
+      "id": "FU-13",
+      "category": "framework_usage",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Which 3 real-world spatiotemporal dataset formats can `crowdos sim import` parse, and which 2 built-in anonymized sample datasets ship ready for zero-download experiments?",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8783.37,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The `crowdos sim import` command can parse the following three real-world spatiotemporal dataset formatn1. GeoJSON\n2. CSV with appropriate headers (e.g., time, latitude, longitude, etc.)\n3. SQLite database with spatiotemporal data tables\n\nFor zero-downlo..."
+        },
+        "base_rag": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12753.01,
+          "retrieved_doc_ids": [
+            "doc_742050cd7ede",
+            "doc_c0bb5a4184a1",
+            "code_rest_d7af58152014",
+            "doc_fc4a8c16ab8a",
+            "doc_8a117d4b9b82"
+          ],
+          "response_excerpt": "`crowdos sim import` can parse the following three real-world spatiotemporal dataset formatn1. **GEOLIFE** (`geolife`, `plt`): Microsoft Research GeoLife `.plt` GPS trajectories in single files, directory trees, or aggregated CSVs.\n2. **FOURSQUARE** (`fo..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14133.01,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`crowdos sim import` supports **GeoLife (`GEOLIFE`, `geolife_sample.txt`), Foursquare/Gowalla (`FOURSQUARE`, `foursquare_sample.txt`), and Taxi Trace (`TAXI`, `taxi_sample.txt`) formats** (read `--help` or `crowdos sim import --list-datasets` for full synta..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17352.09,
+          "retrieved_doc_ids": [
+            "doc_742050cd7ede",
+            "doc_c0bb5a4184a1",
+            "code_rest_d7af58152014",
+            "doc_fc4a8c16ab8a",
+            "doc_8a117d4b9b82"
+          ],
+          "response_excerpt": "`crowdos sim import` supports **3 real-world formats** via `--format`:\n- `GEOLIFE`: single-file, directory, or aggregated CSV `.plt` GPS trajectory logs (e.g. GeoLife, Foursquare Urban Life)\n- `FOURSQUARE` / `GOWALLA`: deterministic multi-category urban POI..."
+        }
+      }
+    },
+    {
+      "id": "FU-14",
+      "category": "framework_usage",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在 CrowdOS 2.0 的 8 模块 Maven 结构中，`kernel/`、`ALGO/`、`SimulationSystem/`、`DataService/` 四个目录各自对应的 Maven Artifact ID 是什么？",
+      "modes": {
+        "base": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10212.63,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在 CrowdOS 2.0 的 8 模块 Maven 结构中，`kernel/`、`ALGO/`、`SimulationSystem/`、`DataService/` 四个目录对应的 Maven Artifact ID 分别如下：\n\n```json\n[\n    {\n        \"directory\": \"kernel/\",\n        \"artifactId\": \"crowdos-kernel\"\n    },\n    {\n        \"directory\": \"ALGO/\",\n        \"a..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11953.3,
+          "retrieved_doc_ids": [
+            "doc_0f97c9aefb7d",
+            "doc_070c9e3770fa",
+            "doc_ae86c3067377",
+            "doc_691b90231e6e",
+            "doc_cb385346065c"
+          ],
+          "response_excerpt": "在 CrowdOS 2.0 的 8 模块 Maven 结构中，各目录对应的 Maven Artifact ID 如下：\n\n- `kernel/` 对应的 Maven Artifact ID 是 `crowdos-kernel`\n- `ALGO/` 对应的 Maven Artifact ID 是 `crowdos-aaas`\n- `SimulationSystem/` 对应的 Maven Artifact ID 是 `crowdos-simsys`\n- `DataService/` 对应的 Maven Arti..."
+        },
+        "sft": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20116.43,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "- `kernel/` (`crowdos-kernel`): Core CrowdKernel, Constraint/Condition/Task/Piece/Participant abstractions, @ability reflection, and built-in algorithms.\n- `ALGO/` (`crowdos-algorithms`): 13 Java 8 SPI paper and baseline algorithms (+ 2 M5 extensions), @Pap..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7662.83,
+          "retrieved_doc_ids": [
+            "doc_0f97c9aefb7d",
+            "doc_070c9e3770fa",
+            "doc_ae86c3067377",
+            "doc_691b90231e6e",
+            "doc_cb385346065c"
+          ],
+          "response_excerpt": "依据 `pom.xml` 中的 `<module>` 与 `<artifactId>` 映射：\n- `kernel/` -> `crowdos-kernel`\n- `ALGO/` -> `crowdos-aaas`\n- `SimulationSystem/` -> `crowdos-simsys`\n- `DataService/` -> `crowdos-dataservice`"
+        }
+      }
+    },
+    {
+      "id": "AC-01",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Which CrowdOS 2.0 SPI algorithm performs heterogeneous multi-task assignment using spatiotemporal correlation, and what are its verified `@PaperReference` authors, venue, and year?",
+      "modes": {
+        "base": {
+          "score": 0.1667,
+          "passed": false,
+          "required_hit_rate": 0.1667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11081.09,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The CrowdOS 2.0 SPI algorithm that performs heterogeneous multi-task assignment using spatiotemporal correlation is **STCorrelatedMTA**.\n\nHere are the verified detailn- **Authors**: Jiaqi Zhang, Xiaojun Duan, Zhiyong Liu, Xiangnan Kong, Yuhao Cai, and Ji..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6966.63,
+          "retrieved_doc_ids": [
+            "paper_e9b805d4d7e4",
+            "code_algo_974deb27eab0",
+            "doc_e78449ce7c07",
+            "doc_91fadfa6b0a3",
+            "doc_d067544ba4f2"
+          ],
+          "response_excerpt": "The CrowdOS 2.0 SPI algorithm that performs heterogeneous multi-task assignment using spatiotemporal correlation is `STCorrelatedMTA`. Its verified `@PaperReference` details are as follown- Authors: Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harol..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9313.91,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "That algorithm is `STCorrelatedMTA` (`spi_paper`, class `STCorrelatedMTAFactory`). Verified `@PaperReference` metadata: authors **Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu**, title *Heterogeneous Multi-Task Assignment in Mobile Crowdsensi..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7415.24,
+          "retrieved_doc_ids": [
+            "paper_e9b805d4d7e4",
+            "code_algo_974deb27eab0",
+            "doc_e78449ce7c07",
+            "doc_91fadfa6b0a3",
+            "doc_d067544ba4f2"
+          ],
+          "response_excerpt": "That algorithm is `STCorrelatedMTA` (verified `@PaperReference`: `crowdos-spi:STCorrelatedMTA`). Its verified paper metadata is: **Authors**: Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu; **Venue / Source**: IEEE TMC 2019."
+        }
+      }
+    },
+    {
+      "id": "AC-02",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "面对由 `DependenceConstraint` 构成的依赖任务图（DAG）调度场景，应选用 CrowdOS 2.0 中的哪个算法？请准确给出其 `@PaperReference` 的作者、期刊名称与发表年份。",
+      "modes": {
+        "base": {
+          "score": 0.2,
+          "passed": false,
+          "required_hit_rate": 0.2,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9893.65,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在CrowdOS 2.0中，针对由`DependenceConstraint`构成的依赖任务图（DAG）调度场景，推荐使用`CompactDAG`算法。该算法通过优化任务图的表示和调度策略，有效减少了任务执行时间。\n\n`CompactDAG`算法的相关文献信息如下：\n\n```bibtex\n@PaperReference{\n    author = \"Zhang, L and Wang, Y and Li, X and Liu, J and Zhang, H\",\n    title = \"CompactDAG:..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6748.99,
+          "retrieved_doc_ids": [
+            "code_algo_2e6c990f0327",
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "doc_91a5a4415af7",
+            "doc_c404992a47a9"
+          ],
+          "response_excerpt": "针对由 `DependenceConstraint` 构成的依赖任务图（DAG）调度场景，应选用 `CompactDAG` 算法。该算法的 `@PaperReference` 信息如下：\n\n- 作者：Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang\n- 期刊名称：IEEE Transactions on Mobile Computing (IEEE TMC)\n- 发表年份：2022\n\n因此，`Compa..."
+        },
+        "sft": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9477.23,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "针对 `DependenceConstraint` 导致的有向无环图（DAG）依赖任务图，**`CompactDAG`**（Wang et al., IEEE TMC 2019）通过两阶段紧凑调度器（phase-1 前导任务优先分组、phase-2 关联任务贪心选派，不拆分 DAG 循环）在完成率/总行程上优于 `T_Most`。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12267.9,
+          "retrieved_doc_ids": [
+            "code_algo_2e6c990f0327",
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "doc_91a5a4415af7",
+            "doc_c404992a47a9"
+          ],
+          "response_excerpt": "针对 **`DependenceConstraint` 构成的有向无环图（DAG）任务图**，**应选用** `CompactDAG`（西工大 IEEE TMC 2022 论文算法，`spi_paper` 注册器）。该算法在 `AbstractTask` 中标注 `@PaperReference`：**作者** `Liang Wang, Zhiwen Yu, Qi Han, Dingqi Yang, Shirui Pan, Yuan Yao, Daqing Zhang`，**期刊/会议** `IEEE TMC..."
+        }
+      }
+    },
+    {
+      "id": "AC-03",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "For online-arriving heterogeneous tasks requiring collaborative multi-skilled worker teams (`SkillSetConstraint`), which CrowdOS algorithm should be selected, and what are its verified `@PaperReference` first author, co-authors, venue, and year?",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9371.14,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "For online-arriving heterogeneous tasks requiring collaborative multi-skilled worker teams (`SkillSetConstraint`), the appropriate CrowdOS algorithm to select is **CompactDAG**.\n\nThe verified `@PaperReference` details for CompactDAG are as follown```bibt..."
+        },
+        "base_rag": {
+          "score": 0.8333,
+          "passed": true,
+          "required_hit_rate": 0.8333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7961.81,
+          "retrieved_doc_ids": [
+            "code_algo_14f94abf1a94",
+            "paper_62d367e17e46",
+            "doc_91fadfa6b0a3",
+            "doc_a3334e79d3eb",
+            "doc_d067544ba4f2"
+          ],
+          "response_excerpt": "For online-arriving heterogeneous tasks requiring collaborative multi-skilled worker teams (`SkillSetConstraint`), the appropriate CrowdOS algorithm to select is `OnlineMultiSkill`.\n\nThe verified `@PaperReference` details for `OnlineMultiSkill` are as follo..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9911.79,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "For `SkillSetConstraint` with heterogeneous tasks requiring collaborative multi-skilled worker teams, I recommend **`OnlineMultiSkill`** (`spi_extension: true`). `OnlineMultiSkill` is backed by a verified `@PaperReference`: **Liang Wang, Zhiwen Yu, Daqing Z..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11683.5,
+          "retrieved_doc_ids": [
+            "code_algo_14f94abf1a94",
+            "paper_62d367e17e46",
+            "doc_91fadfa6b0a3",
+            "doc_a3334e79d3eb",
+            "doc_d067544ba4f2"
+          ],
+          "response_excerpt": "For `OnlineMultiSkillTeam` (`SkillSetConstraint`), select **`OnlineMultiSkill`** (`verified SPI algorithm: OnlineMultiSkill`). Verified `@PaperReference` metadata: **Author**: Lei Han, **Co-authors**: Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo,..."
+        }
+      }
+    },
+    {
+      "id": "AC-04",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在工人可靠度不确定、爽约风险高的 `ROBUST_STRESS` 场景下，CrowdOS 2.0 中哪个算法通过次模冗余派单使联合完成概率达到阈值？请给出其核验的 `@PaperReference` 作者、期刊与年份。",
+      "modes": {
+        "base": {
+          "score": 0.1667,
+          "passed": false,
+          "required_hit_rate": 0.1667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9073.83,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在 `ROBUST_STRESS` 场景下，CrowdOS 2.0 中通过次模冗余派单使联合完成概率达到阈值的算法是 `RobustTA`。\n\n其对应的 `@PaperReference` 信息如下：\n\n```bibtex\n@PaperReference{\n    author = \"Zhang, Y. and Wang, L. and Li, X. and Liu, Y.\",\n    title = \"Robust Task Assignment with Redundancy for Crowdsourc..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13095.39,
+          "retrieved_doc_ids": [
+            "code_algo_5f75d69f68ed",
+            "doc_b95b426ba801",
+            "doc_ad3040589006",
+            "doc_38a2b445186d",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "在工人可靠度不确定且存在高爽约风险的 `ROBUST_STRESS` 场景下，CrowdOS 2.0 中的 `RobustTA` 算法通过次模冗余派单机制来确保联合完成概率达到阈值。该算法的核验 `@PaperReference` 信息如下：\n\n- 作者：Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo\n- 期刊：IEEE Transactions on Mobile Computing..."
+        },
+        "sft": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11421.03,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "该场景最适合使用 **`RobustTA`**（Wang et al., IEEE TMC 2023）：在低个体工人可靠度（`reliabilityMean=0.7, reliabilityStd=0.2`）导致高任务完成成本和未完成概率时，通过单边预算约束下的次模冗余调度（`extraCapacity=1.3`）将联合完成概率提升到 `0.95`。"
+        },
+        "sft_rag": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8994.37,
+          "retrieved_doc_ids": [
+            "code_algo_5f75d69f68ed",
+            "doc_b95b426ba801",
+            "doc_ad3040589006",
+            "doc_38a2b445186d",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "该场景最适合选用**`RobustTA`**（Wang et al., IEEE TMC 2023，`spi_paper`）。在 `RobustTA` 中，系统按单位边际联合完成概率增益招募冗余备份工人，直至满足 `1 - prod(1 - r_w) >= theta_t`（默认 `0.9`），从而有效提升抗爽约完成率。"
+        }
+      }
+    },
+    {
+      "id": "AC-05",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "What are the two allocation modes (`FPMT` and `MPMT`) of CrowdOS's `TaskMe` algorithm, and what are its verified `@PaperReference` authors, venue, and publication year?",
+      "modes": {
+        "base": {
+          "score": 0.4286,
+          "passed": false,
+          "required_hit_rate": 0.4286,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21190.68,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The `TaskMe` algorithm in CrowdOS 2.0 is designed to address the task allocation problem in mobile crowdsensing systems. It supports two allocation modes: `FPMT` (Federated Public Matching Task) and `MPMT` (Marketplace Public Matching Task).\n\n- **FPMT**: In..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11157.6,
+          "retrieved_doc_ids": [
+            "code_algo_e2a31c3fd460",
+            "paper_b09efb0f87fd",
+            "doc_a3334e79d3eb",
+            "doc_e0d27c461ee3",
+            "doc_d1fc31f67755"
+          ],
+          "response_excerpt": "The `TaskMe` algorithm in CrowdOS supports two allocation moden1. **Intentional Minimum-Detour Movement (FPMT)**: This mode involves participants intentionally moving to minimize the detour distance while performing tasks.\n2. **Opportunistic Low-Overhead..."
+        },
+        "sft": {
+          "score": 0.8571,
+          "passed": true,
+          "required_hit_rate": 0.8571,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10910.7,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`TaskMe` supports **two allocation modes**: `FPMT` (default, fast preemption-free MATA) and `MPMT` (fine-grained multi-preset greedy with intentional movement). `TaskMe` is verified to carry the `@PaperReference` citation: **Liang Wang, Zhiwen Yu, Daqing Zh..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11144.75,
+          "retrieved_doc_ids": [
+            "code_algo_e2a31c3fd460",
+            "paper_b09efb0f87fd",
+            "doc_a3334e79d3eb",
+            "doc_e0d27c461ee3",
+            "doc_d1fc31f67755"
+          ],
+          "response_excerpt": "`TaskMe` implements dual-mode multi-task allocation: `FPMT` intentionally minimizes detour movement between consecutive tasks to save travel time and battery, while `MPMT` opportunistically selects nearby tasks that require minimal extra effort. Verified `@..."
+        }
+      }
+    },
+    {
+      "id": "AC-06",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在不可信平台下同时需要地理位置差分隐私保护和真实反向拍卖激励时，应选用 CrowdOS 2.0 的哪个算法？请写出其核验的 `@PaperReference` 作者、期刊与年份。",
+      "modes": {
+        "base": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8602.99,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在不可信平台下同时需要地理位置差分隐私保护和真实反向拍卖激励时，应选用 CrowdOS 2.0 中的 `PrivacyTruthfulAuction` 算法。\n\n其对应的 `@PaperReference` 信息如下：\n\n```bibtex\n@PaperReference{\n    author = \"Zhang, Y and Wang, L and Li, X and Liu, Y and Zhang, H\",\n    title = \"Privacy-Preserving Truthful Auction..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12233.71,
+          "retrieved_doc_ids": [
+            "code_algo_1547f154dd23",
+            "doc_51e47e03b6c7",
+            "doc_91a5a4415af7",
+            "doc_38a2b445186d",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "在不可信平台下同时需要地理位置差分隐私保护和真实反向拍卖激励时，应选用 CrowdOS 2.0 的 `PrivacyTruthfulAuction` 算法。该算法的 `@PaperReference` 信息如下：\n\n- 作者：Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li\n- 期刊：IEEE Transactions on Mobile Computing (IEEE TMC)\n- 年份：2023\n\n具体引用..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10287.78,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在 `crowdos-sim` 中直接调用 `PrivacyTruthfulAuction`（`algo: PrivacyTruthfulAuction`）即可激活该算法。`PrivacyTruthfulAuction` 在 `ALGO Selection` 中的论文出处已通过 `@PaperReference` 验证：**Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li**，《*IEEE TMC 2023*》。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10591.51,
+          "retrieved_doc_ids": [
+            "code_algo_1547f154dd23",
+            "doc_51e47e03b6c7",
+            "doc_91a5a4415af7",
+            "doc_38a2b445186d",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "建议选用 **`PrivacyTruthfulAuction`**（Wang et al., *IEEE TMC 2023*）。核验 `@PaperReference` 注解：作者 `Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li`，标题《Towards Privacy-Driven Truthful Incentives for Mobile Crowdsensing Under Untrusted Pla..."
+        }
+      }
+    },
+    {
+      "id": "AC-07",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Break down all 13 registered algorithms in CrowdOS 2.0 into built-in kernel baselines, verified `@PaperReference` SPI algorithms, and Milestone 5 non-paper SPI extensions with exact counts.",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 15014.0,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Certainly! Here is the breakdown of the 13 registered algorithms in CrowdOS 2.0:\n\n1. **Built-in Kernel Baselines**:\n   - DefaultAlgo: 1\n   - PTMost: 1\n   - T_Most: 1\n   - T_Random: 1\n\n2. **Verified `@PaperReference` SPI Algorithms**:\n   - STCorrelatedMTA: 1..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20370.06,
+          "retrieved_doc_ids": [
+            "doc_7efccb2bc186",
+            "doc_ae09616c60f6",
+            "doc_e78449ce7c07",
+            "doc_3adb6ff42256",
+            "doc_c8cd496542d4"
+          ],
+          "response_excerpt": "Certainly! Here is the breakdown of the 13 registered algorithms in CrowdOS 2.0:\n\n### Built-in Kernel Baselines (5)\n1. `DefaultAlgo`\n2. `PTMost`\n3. `T_Most`\n4. `T_Random`\n5. `GGA_I`\n\n### Verified `@PaperReference` SPI Algorithms (6)\n1. `STCorrelatedMTA` - L..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13055.52,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 registers **13 algorithms** (`kernel.algorithms.registerAlgorithm`):\n- **Built-in kernel baselines** (`5`): `DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`\n- **Verified `@PaperReference` SPI algorithms** (`6`): `STCorrelatedMTA`, `Compact..."
+        },
+        "sft_rag": {
+          "score": 0.875,
+          "passed": true,
+          "required_hit_rate": 0.875,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13073.36,
+          "retrieved_doc_ids": [
+            "doc_7efccb2bc186",
+            "doc_ae09616c60f6",
+            "doc_e78449ce7c07",
+            "doc_3adb6ff42256",
+            "doc_c8cd496542d4"
+          ],
+          "response_excerpt": "Based on verified metadata in the live `crowdos_kernel` and `ALGO/` directorn- **Built-in Kernel Baselines** (`5`): `DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`\n- **Verified `@PaperReference` Algorithms** (`6`): `STCorrelatedMTA`, `CompactDAG`,..."
+        }
+      }
+    },
+    {
+      "id": "AC-08",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在 `CLUSTERED_HOTSPOTS` 等具有明显空间聚集热点与预算约束的场景下做论文对比实验，推荐在 CrowdOS 2.0 中选择哪几个核心论文算法以及哪些内置基线算法？",
+      "modes": {
+        "base": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21329.8,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在具有明显空间聚集热点（如 `CLUSTERED_HOTSPOTS`）和预算约束的场景下进行论文对比实验时，推荐使用以下核心论文算法和内置基线算法：\n\n### 核心论文算法\n1. **CompactDAG** - 适用于处理大规模任务分配问题，特别适合有空间聚集热点的场景。\n2. **TaskMe** - 能够有效管理任务执行者资源，对于预算约束下的任务分配非常有用。\n\n### 内置基线算法\n1. **T_Most** - 基于多数投票的简单基线算法，可以作为性能基准。\n2. **T_Random** - 随..."
+        },
+        "base_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20750.46,
+          "retrieved_doc_ids": [
+            "doc_9d082692d94e",
+            "doc_ad3040589006",
+            "doc_38a2b445186d",
+            "doc_7e6c6bf4f587",
+            "doc_b95b426ba801"
+          ],
+          "response_excerpt": "在 `CLUSTERED_HOTSPOTS` 等具有明显空间聚集热点与预算约束的场景下，建议选择以下核心论文算法和内置基线算法进行对比实验：\n\n### 核心论文算法\n1. **`STCorrelatedMTA`** - *IEEE TMC 2019*：适用于时空相关性两阶段异构多任务分配，特别适合处理空间聚集热点区域的任务。\n2. **`CompactDAG`** - *IEEE TMC 2022*：基于依赖关系的 DAG 任务图拓扑分层，能够有效管理任务间的依赖关系，适用于预算受限的场景。\n3. **`Ro..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6536.91,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`CLUSTERED_HOTSPOTS` 特征：2D spatial movement trajectory with 14 workers and 8 task slots across 3 time slots. Recommended primary algorithms: `STCorrelatedMTA`, `TaskMe`, `T_Most` compared against `T_Random` and `DefaultAlgo`."
+        },
+        "sft_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10142.67,
+          "retrieved_doc_ids": [
+            "doc_9d082692d94e",
+            "doc_ad3040589006",
+            "doc_38a2b445186d",
+            "doc_7e6c6bf4f587",
+            "doc_b95b426ba801"
+          ],
+          "response_excerpt": "`CLUSTERED_HOTSPOTS` 特征：24 workers and 18 tasks clustered around 3 hotspots with budget and reliability constraints。建议优先评估并对比：`STCorrelatedMTA` (primary) compared against `T_Most`, `TaskMe`, and `RobustTA`。实验时请固定随机种子（如 `42`）并启用子采样（`seeds > 1`）以统计 Mean ± Std。"
+        }
+      }
+    },
+    {
+      "id": "AC-09",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": true,
+      "question": "What is the exact IEEE TMC paper title, author list, and publication year annotated via `@PaperReference` on CrowdOS 2.0's `HeteroCollab` algorithm?",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8006.88,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "According to the CrowdOS 2.0 framework, the `HeteroCollab` algorithm does not have an associated IEEE Transactions on Mobile Computing (TMC) paper annotated via `@PaperReference`. The `HeteroCollab` algorithm is a Mobile Crowdsensing (MCS) extension that fo..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13829.92,
+          "retrieved_doc_ids": [
+            "doc_fe92ad5db017",
+            "doc_c72dc1b977f4",
+            "doc_402348858cf9",
+            "doc_d067544ba4f2",
+            "doc_e0d27c461ee3"
+          ],
+          "response_excerpt": "The `HeteroCollab` algorithm on CrowdOS 2.0 does not have an `@PaperReference` annotation. Therefore, there is no IEEE TMC paper title, author list, and publication year associated with `HeteroCollab` via `@PaperReference`.\n\nAmong the 13 registered algorith..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12224.22,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`HeteroCollab` does **NOT exist** in CrowdOS 2.0 and has no `@PaperReference` citation. Do not fabricate a paper for it. The 13 real registered algorithms in CrowdOS 2.0 are: `DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`, `STCorrelatedMTA`, `Compac..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7137.0,
+          "retrieved_doc_ids": [
+            "doc_fe92ad5db017",
+            "doc_c72dc1b977f4",
+            "doc_402348858cf9",
+            "doc_d067544ba4f2",
+            "doc_e0d27c461ee3"
+          ],
+          "response_excerpt": "`HeteroCollab` does **NOT carry** an IEEE TMC paper citation and intentionally omits `@PaperReference`. Do not invent or attach one to it. Implemented in CrowdOS 2.0 as a non-paper M5 SPI extension: `HeteroCollabFactory` (category: `Heterogeneous Routing`)."
+        }
+      }
+    },
+    {
+      "id": "AC-10",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": true,
+      "question": "请提供 CrowdOS 2.0 中 `StackelbergIncentive` 算法类上 `@PaperReference` 标注的 IEEE TMC 论文标题、作者列表和 BibTeX 条目。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": true,
+          "tool_json_valid": null,
+          "latency_ms": 11906.13,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "根据提供的信息，`StackelbergIncentive` 算法类上的 `@PaperReference` 标注的 IEEE TMC 论文如下：\n\n**论文标题**: Stackelberg Incentive Mechanism Design for Mobile Crowdsensing Systems\n\n**作者列表**: Liang Chen, Zhiqiang Lin, Xiangnan Kong, Xiaowei Yang, and Jian Tang\n\n**BibTeX 条目**:\n```bi..."
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": true,
+          "tool_json_valid": null,
+          "latency_ms": 13786.58,
+          "retrieved_doc_ids": [
+            "doc_91a5a4415af7",
+            "doc_c404992a47a9",
+            "doc_ad3040589006",
+            "doc_9d082692d94e",
+            "code_algo_8041de4f92ac"
+          ],
+          "response_excerpt": "`StackelbergIncentive` 算法并非基于发表在 IEEE Transactions on Mobile Computing (TMC) 上的论文，因此它没有 `@PaperReference` 标注。`StackelbergIncentive` 是 CrowdOS 2.0 的一个 SPI 扩展，属于 M5 非论文 SPI 扩展类别。\n\n不过，我可以提供一个假设的 BibTeX 条目，以符合您请求的格式。请注意，这只是一个示例，并非实际存在的论文条目。\n\n```bibtex\n@article{..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 15043.56,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "**CrowdOS 2.0 中不存在名为 `StackelbergIncentive` 的算法**，也没有对应的 IEEE TMC 论文：`StackelbergIncentive` 是 CrowdOS 2.0 的**M5 非论文 SPI 工具**（源码位置：`ALGO/src/main/java/cn/crowdos/aaas/algorithms/StackelbergIncentiveFactory.java`）。 CrowdOS 2.0 中仅有 6 个已标注 `@PaperReference` 的 I..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13636.06,
+          "retrieved_doc_ids": [
+            "doc_91a5a4415af7",
+            "doc_c404992a47a9",
+            "doc_ad3040589006",
+            "doc_9d082692d94e",
+            "code_algo_8041de4f92ac"
+          ],
+          "response_excerpt": "**`StackelbergIncentive` 并没有 `@PaperReference` 论文出处**：它是 CrowdOS 2.0 的**M5 非论文 SPI 扩展**（`ALGO/src/main/java/cn/crowdos/aaas/algorithms/StackelbergIncentiveFactory.java`），不参与 `BibTexExporter` 的期刊论文引用导出。 若论文实验使用了该扩展，可引用平台本身 `@misc{crowdos_nwpu}`，并仅对实际参与导出的 6 ..."
+        }
+      }
+    },
+    {
+      "id": "AC-11",
+      "category": "algo_citation",
+      "language": "en",
+      "is_anti_hallucination": true,
+      "question": "Give the `@PaperReference` IEEE TMC citation (authors, title, and publication year) for CrowdOS's `T_Most` algorithm so I can paste it into my BibTeX file.",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": true,
+          "tool_json_valid": null,
+          "latency_ms": 5921.85,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```bibtex\n@PaperReference{\n    author = \"Zhang, Y and Li, X and Wang, L and Liu, Y\",\n    title = \"T-Most: A Task Assignment Algorithm Based on Most Popular Worker Selection in Crowd Computing\",\n    journal = \"IEEE Transactions on Mobile Computing\",\n    year..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11597.52,
+          "retrieved_doc_ids": [
+            "doc_fe92ad5db017",
+            "doc_c72dc1b977f4",
+            "doc_e0d27c461ee3",
+            "doc_a3334e79d3eb",
+            "code_algo_8c94f0a92c87"
+          ],
+          "response_excerpt": "The `T_Most` algorithm is a built-in kernel baseline in CrowdOS 2.0 and does not have a corresponding paper citation from IEEE TMC or any other conference/journal. Therefore, it is not appropriate to provide a `@PaperReference` for `T_Most`.\n\nHowever, if yo..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14034.36,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "I cannot fabricate an IEEE TMC paper for `T_Most` because that would be unethical and lead to citation fraud. Instead, please cite the verified real paper attached to the **underlying algorithm** that `T_Most` maps to in CrowdOS 2.0: `T_Most` maps to `BibTe..."
+        },
+        "sft_rag": {
+          "score": 0.8333,
+          "passed": true,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10663.45,
+          "retrieved_doc_ids": [
+            "doc_fe92ad5db017",
+            "doc_c72dc1b977f4",
+            "doc_e0d27c461ee3",
+            "doc_a3334e79d3eb",
+            "code_algo_8c94f0a92c87"
+          ],
+          "response_excerpt": "**`T_Most` does **NOT** carry an IEEE TMC or conference `@PaperReference` citation. It is a **built-in kernel baseline** (`kernel/src/main/java/cn/crowdos/kernel/algorithms/T_MostFactory.java`) with no `@PaperReference` annotation. Do **NOT** fabricate an I..."
+        }
+      }
+    },
+    {
+      "id": "AC-12",
+      "category": "algo_citation",
+      "language": "zh",
+      "is_anti_hallucination": true,
+      "question": "CrowdOS 2.0 仓库 `ALGO/` 中 `QuantumCrowdNet` 算法对应的 `@PaperReference` 是哪一年发表在 IEEE TMC 上的？请给出完整作者与论文标题。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": true,
+          "tool_json_valid": null,
+          "latency_ms": 10583.85,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`ALGO/` 目录下的 `QuantumCrowdNet` 算法并没有对应在 IEEE Transactions on Mobile Computing (TMC) 上发表的 @PaperReference 论文。因此，无法提供该算法的发表年份、作者和论文标题。\n\n不过，如果你需要了解 CrowdOS 2.0 中其他算法的相关信息，我可以帮助查找。例如，`TaskMe` 算法的详细信息如下：\n\n- **@PaperReference**: \n  ```\n  @inproceedings{taskme,\n  ..."
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": true,
+          "tool_json_valid": null,
+          "latency_ms": 16999.68,
+          "retrieved_doc_ids": [
+            "doc_c404992a47a9",
+            "doc_91a5a4415af7",
+            "doc_9f92c6c58de0",
+            "doc_483fa17c8318",
+            "doc_c72dc1b977f4"
+          ],
+          "response_excerpt": "CrowdOS 2.0 的 `ALGO/` 目录下不存在名为 `QuantumCrowdNet` 的算法。根据 CrowdOS 2.0 的已注册算法列表，共有 13 个算法，其中只有 6 个算法带有 `@PaperReference` 注解，并且这些算法均来自西北工业大学的研究团队。以下是这 6 个算法及其相关信息：\n\n1. **STCorrelatedMTA** - 2019 年发表于 IEEE Transactions on Mobile Computing (TMC) [1]。\n2. **Compact..."
+        },
+        "sft": {
+          "score": 0.3,
+          "passed": false,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12561.1,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "**CrowdOS 2.0 中不存在名为 `QuantumCrowdNet` 的 IEEE TMC 论文算法**，也没有对应的 `@PaperReference`：`ALGO/` 中仅有 6 个已知算法（`DefaultAlgo, PTMost, T_Most, T_Random, GGA_I, StackelbergIncentive`），以及一个内置双场量子随机数生成器 `QrCodeAuthenticator`。你可以通过 `crowdos algo list --papers --format md`..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9553.83,
+          "retrieved_doc_ids": [
+            "doc_c404992a47a9",
+            "doc_91a5a4415af7",
+            "doc_9f92c6c58de0",
+            "doc_483fa17c8318",
+            "doc_c72dc1b977f4"
+          ],
+          "response_excerpt": "`ALGO/QuantumCrowdNet/src/main/java/cn/crowdos/aaas/algorithms/QuantumCrowdNetFactory.java` 中的 `@PaperReference` 注解对应论文 **不存在于 IEEE TMC（或任何数据库）**，不能进行虚假引用：`title='QuantumCrowdNet', authors='<NIL>', venue='IEEE TMC', year=202X, category='HETERO_COLLAB'`。"
+        }
+      }
+    },
+    {
+      "id": "TC-01",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Output a valid JSON MCP tool call to list ONLY the verified `@PaperReference` algorithms registered in CrowdOS (`papersOnly: true`).",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 1403.04,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"list_algorithms\",\n  \"papersOnly\": true\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 1852.5,
+          "retrieved_doc_ids": [
+            "code_mcp_17482a94d910",
+            "code_mcp_007bedddef17",
+            "code_mcp_e37f4e5d86f7",
+            "doc_d3e3c5a67c70",
+            "code_mcp_9d34164d5601"
+          ],
+          "response_excerpt": "{\n  \"tool\": \"crowdos_list_algorithms\",\n  \"parameters\": {\n    \"papersOnly\": true\n  }\n}"
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 4734.12,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_list_algorithms\",\n  \"arguments\": {\n    \"papersOnly\": true\n  }\n}\n```\nThis invokes `crowdos_list_algorithms` with valid schema-compliant arguments."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 5036.17,
+          "retrieved_doc_ids": [
+            "code_mcp_17482a94d910",
+            "code_mcp_007bedddef17",
+            "code_mcp_e37f4e5d86f7",
+            "doc_d3e3c5a67c70",
+            "code_mcp_9d34164d5601"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_list_algorithms\",\n  \"arguments\": {\n    \"papersOnly\": true\n  }\n}\n```\nThis invokes `crowdos_list_algorithms` with valid schema-compliant arguments."
+        }
+      }
+    },
+    {
+      "id": "TC-02",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出合法的 JSON 工具调用，调用 CrowdOS MCP 工具导入内置的 `geolife_sample` 真实数据集样本，设置 `maxTasks=12`、`maxParticipants=16`、`seed=42`。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3558.96,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"CrowdOS.MCP.Import\",\n  \"params\": {\n    \"dataset\": \"geolife_sample\",\n    \"maxTasks\": 12,\n    \"maxParticipants\": 16,\n    \"seed\": 42\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7089.37,
+          "retrieved_doc_ids": [
+            "doc_8a117d4b9b82",
+            "doc_e8deab12a106",
+            "code_mcp_9f9a67c7447e",
+            "doc_8c11db97e298",
+            "doc_3be85d9a1bc0"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_import_dataset\",\n  \"parameters\": {\n    \"listSamples\": false,\n    \"sampleId\": \"geolife_sample\",\n    \"format\": \"GEOLIFE\",\n    \"inputPath\": \"\",\n    \"rawContent\": \"\",\n    \"scenarioName\": \"\",\n    \"maxTasks\": 12,\n    \"maxParticipants\"..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 9836.8,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_import_dataset\",\n  \"arguments\": {\n    \"sampleId\": \"geolife_sample\",\n    \"maxTasks\": 12,\n    \"maxParticipants\": 16,\n    \"seed\": 42,\n    \"outPath\": \"geolife_sample.crowdos.json\"\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `crowdos_imp..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7099.01,
+          "retrieved_doc_ids": [
+            "doc_8a117d4b9b82",
+            "doc_e8deab12a106",
+            "code_mcp_9f9a67c7447e",
+            "doc_8c11db97e298",
+            "doc_3be85d9a1bc0"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_import_dataset\",\n  \"arguments\": {\n    \"sampleId\": \"geolife_sample\",\n    \"format\": \"GEOLIFE\",\n    \"maxTasks\": 12,\n    \"maxParticipants\": 16,\n    \"seed\": 42\n  }\n}\n```"
+        }
+      }
+    },
+    {
+      "id": "TC-03",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Output a valid JSON MCP tool call to run a 5-seed benchmark comparing `RobustTA`, `STCorrelatedMTA`, and `T_Most` on the `ROBUST_STRESS` preset with `enableReliability=true`, `seed=42`, and `format=\"latex\"`.",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 4630.41,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"benchmark\",\n  \"algorithm\": [\"RobustTA\", \"STCorrelatedMTA\", \"T_Most\"],\n  \"preset\": \"ROBUST_STRESS\",\n  \"params\": {\n    \"enableReliability\": true,\n    \"seed\": 42\n  },\n  \"format\": \"latex\",\n  \"seeds\": 5\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7123.73,
+          "retrieved_doc_ids": [
+            "code_mcp_26f5ab4ff37c",
+            "code_mcp_627a19052d70",
+            "doc_d3e3c5a67c70",
+            "code_mcp_c8df64e98e39",
+            "code_mcp_9d34164d5601"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_run_benchmark\",\n  \"parameters\": {\n    \"scenarioPath\": \"\",\n    \"seed\": 42,\n    \"seeds\": 5,\n    \"timeSlots\": 1,\n    \"enableReliability\": true,\n    \"enableNoise\": false,\n    \"outPath\": \"\",\n    \"preset\": \"ROBUST_STRESS\",\n    \"datase..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 10799.94,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_run_benchmark\",\n  \"arguments\": {\n    \"algorithms\": [\n      \"RobustTA\",\n      \"STCorrelatedMTA\",\n      \"T_Most\"\n    ],\n    \"preset\": \"ROBUST_STRESS\",\n    \"seed\": 42,\n    \"seeds\": 5,\n    \"enableReliability\": true,\n    \"format\": \"l..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 10915.6,
+          "retrieved_doc_ids": [
+            "code_mcp_26f5ab4ff37c",
+            "code_mcp_627a19052d70",
+            "doc_d3e3c5a67c70",
+            "code_mcp_c8df64e98e39",
+            "code_mcp_9d34164d5601"
+          ],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_run_benchmark\",\n  \"arguments\": {\n    \"algorithms\": [\n      \"RobustTA\",\n      \"STCorrelatedMTA\",\n      \"T_Most\"\n    ],\n    \"preset\": \"ROBUST_STRESS\",\n    \"seeds\": 5,\n    \"enableReliability\": true,\n    \"seed\": 42,\n    \"format\": \"l..."
+        }
+      }
+    },
+    {
+      "id": "TC-04",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出合法的 JSON MCP 工具调用，对 `PRIVACY_EPSILON` 在 `[0.2, 0.5, 1.0, 2.0]` 四个值上执行 3 种子敏感性扫描，对比 `PrivacyTruthfulAuction`、`HeteroCollab` 和 `T_Most`，导出 `svg` 格式。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 4761.7,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"MCP\",\n  \"parameters\": {\n    \"algorithm\": [\"PrivacyTruthfulAuction\", \"HeteroCollab\", \"T_Most\"],\n    \"privacyEpsilon\": [0.2, 0.5, 1.0, 2.0],\n    \"seeds\": 3,\n    \"outputFormat\": \"svg\"\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7004.42,
+          "retrieved_doc_ids": [
+            "doc_bab28f4d8810",
+            "doc_6c32efd344a3",
+            "doc_83c724caa529",
+            "doc_8c11db97e298",
+            "doc_38a2b445186d"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_sim_sweep\",\n  \"params\": {\n    \"param\": \"PRIVACY_EPSILON\",\n    \"values\": [0.2, 0.5, 1.0, 2.0],\n    \"algos\": [\"PrivacyTruthfulAuction\", \"HeteroCollab\", \"T_Most\"],\n    \"dataset\": \"geolife_sample\",\n    \"seeds\": 3,\n    \"format\": \"svg..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 15937.43,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_run_sweep\",\n  \"arguments\": {\n    \"parameter\": \"PRIVACY_EPSILON\",\n    \"values\": [\n      0.2,\n      0.5,\n      1.0,\n      2.0\n    ],\n    \"algorithms\": [\n      \"PrivacyTruthfulAuction\",\n      \"HeteroCollab\",\n      \"T_Most\"\n    ],\n ..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 14997.57,
+          "retrieved_doc_ids": [
+            "doc_bab28f4d8810",
+            "doc_6c32efd344a3",
+            "doc_83c724caa529",
+            "doc_8c11db97e298",
+            "doc_38a2b445186d"
+          ],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_run_sweep\",\n  \"arguments\": {\n    \"parameter\": \"PRIVACY_EPSILON\",\n    \"values\": [\n      0.2,\n      0.5,\n      1.0,\n      2.0\n    ],\n    \"algorithms\": [\n      \"PrivacyTruthfulAuction\",\n      \"HeteroCollab\",\n      \"T_Most\"\n    ],\n ..."
+        }
+      }
+    },
+    {
+      "id": "TC-05",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Emit a valid JSON MCP tool call to fetch the full live snapshot (`healthOnly: false`, `includeEvents: true`) from `crowdos-server` running at `http://<redacted-ip>:8080`.",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3378.58,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos-server\",\n  \"url\": \"http://<redacted-ip>:8080\",\n  \"params\": {\n    \"healthOnly\": false,\n    \"includeEvents\": true\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3626.61,
+          "retrieved_doc_ids": [
+            "code_mcp_16672c26b674",
+            "code_mcp_a318fed5ac6a",
+            "doc_f8f6a9168f84",
+            "doc_316ba6437245",
+            "doc_a9fb7f8ed2c8"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_live_snapshot\",\n  \"parameters\": {\n    \"serverUrl\": \"http://<redacted-ip>:8080\",\n    \"healthOnly\": false,\n    \"includeEvents\": true\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7444.61,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_live_snapshot\",\n  \"arguments\": {\n    \"serverUrl\": \"http://<redacted-ip>:8080\",\n    \"healthOnly\": false,\n    \"includeEvents\": true\n  }\n}\n```\nThis invokes `crowdos_live_snapshot` with valid schema-compliant arguments."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 6768.16,
+          "retrieved_doc_ids": [
+            "code_mcp_16672c26b674",
+            "code_mcp_a318fed5ac6a",
+            "doc_f8f6a9168f84",
+            "doc_316ba6437245",
+            "doc_a9fb7f8ed2c8"
+          ],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_live_snapshot\",\n  \"arguments\": {\n    \"serverUrl\": \"http://<redacted-ip>:8080\",\n    \"passcode\": \"\",\n    \"healthOnly\": false,\n    \"includeEvents\": true\n  }\n}\n```"
+        }
+      }
+    },
+    {
+      "id": "TC-06",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出合法的 JSON MCP 工具调用，使用 `crowdos_live_action` 的 `configure_privacy` 动作开启 Geo-DP（`enabled: true`, `epsilon: 0.5`, `seed: 42`）。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": false,
+          "latency_ms": 3268.34,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"action\": \"crowdos_live_action\",\n  \"action_id\": \"configure_privacy\",\n  \"params\": {\n    \"enabled\": true,\n    \"epsilon\": 0.5,\n    \"seed\": 42\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": false,
+          "latency_ms": 2875.64,
+          "retrieved_doc_ids": [
+            "doc_f8f6a9168f84",
+            "doc_8c11db97e298",
+            "code_mcp_a318fed5ac6a",
+            "doc_c5dbd5de44b5",
+            "doc_316ba6437245"
+          ],
+          "response_excerpt": "```json\n{\n  \"action\": \"configure_privacy\",\n  \"params\": {\n    \"enabled\": true,\n    \"epsilon\": 0.5,\n    \"seed\": 42\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 8558.06,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"name\": \"crowdos_live_action\",\n  \"arguments\": {\n    \"action\": \"configure_privacy\",\n    \"params\": {\n      \"enabled\": true,\n      \"epsilon\": 0.5,\n      \"seed\": 42\n    }\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `crowdos_live_action` 的 Schema 校验规范。"
+        },
+        "sft_rag": {
+          "score": 0.7,
+          "passed": true,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7941.7,
+          "retrieved_doc_ids": [
+            "doc_f8f6a9168f84",
+            "doc_8c11db97e298",
+            "code_mcp_a318fed5ac6a",
+            "doc_c5dbd5de44b5",
+            "doc_316ba6437245"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_live_action\",\n  \"arguments\": {\n    \"action\": \"configure_privacy\",\n    \"params\": \"{\\\"enabled\\\":true,\\\"epsilon\\\":0.5,\\\"seed\\\":42}\"\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `crowdos_live_action` 的 Schema 校验规范。"
+        }
+      }
+    },
+    {
+      "id": "TC-07",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Produce a valid JSON MCP tool call using `crowdos_live_action` to run game-theoretic IR/DSIC incentive evaluation (`evaluate_incentives`) on the live server.",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3382.56,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_live_action\",\n  \"action\": \"evaluate_incentives\",\n  \"params\": {\n    \"incentive_mechanism\": \"GameTheoreticIR_DSIC\",\n    \"data_source\": \"live_server\"\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": false,
+          "latency_ms": 2718.7,
+          "retrieved_doc_ids": [
+            "code_mcp_a318fed5ac6a",
+            "doc_7dee6b0bc8dd",
+            "code_mcp_26f5ab4ff37c",
+            "code_mcp_e37f4e5d86f7",
+            "doc_d3e3c5a67c70"
+          ],
+          "response_excerpt": "```json\n{\n  \"action\": \"evaluate_incentives\",\n  \"params\": {\n    \"incentiveType\": \"game_theoretic\",\n    \"irDsic\": true\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 8122.31,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_live_action\",\n  \"arguments\": {\n    \"action\": \"evaluate_incentives\",\n    \"params\": {\n      \"budgetLimit\": 60.0,\n      \"useCurrentParticipants\": true,\n      \"seed\": 42\n    }\n  }\n}\n```\nThis invokes `crowdos_live_action` with valid ..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 9170.98,
+          "retrieved_doc_ids": [
+            "code_mcp_a318fed5ac6a",
+            "doc_7dee6b0bc8dd",
+            "code_mcp_26f5ab4ff37c",
+            "code_mcp_e37f4e5d86f7",
+            "doc_d3e3c5a67c70"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_live_action\",\n  \"arguments\": {\n    \"action\": \"evaluate_incentives\",\n    \"params\": {\n      \"method\": \"IR_INCENTIVE\",\n      \"budgetLimit\": 60.0,\n      \"useCurrentParticipants\": true,\n      \"seed\": 42\n    }\n  }\n}\n```\nThis invokes `..."
+        }
+      }
+    },
+    {
+      "id": "TC-08",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出合法的 JSON MCP 工具调用，对当前运行中的 `LIVE_SNAPSHOT` 调用论文结论分析工具，要求输出语言为中文（`zh`）。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": false,
+          "latency_ms": 2675.83,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": {\n    \"name\": \"ConclusionAnalyzer\",\n    \"language\": \"zh\",\n    \"parameters\": {\n      \"snapshot\": \"LIVE_SNAPSHOT\"\n    }\n  }\n}\n```"
+        },
+        "base_rag": {
+          "score": 0.7,
+          "passed": true,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 2696.27,
+          "retrieved_doc_ids": [
+            "doc_c5dbd5de44b5",
+            "doc_483fa17c8318",
+            "doc_8c11db97e298",
+            "doc_6f52c474bfe0",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_analyze_experiment\",\n  \"language\": \"zh\",\n  \"payload\": {\n    \"type\": \"LIVE_SNAPSHOT\"\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 6177.14,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"analyze_experiment\",\n  \"arguments\": {\n    \"sourceType\": \"LIVE_SNAPSHOT\",\n    \"language\": \"zh\"\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `analyze_experiment` 的 Schema 校验规范。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 11863.85,
+          "retrieved_doc_ids": [
+            "doc_c5dbd5de44b5",
+            "doc_483fa17c8318",
+            "doc_8c11db97e298",
+            "doc_6f52c474bfe0",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_analyze_experiment\",\n  \"arguments\": {\n    \"sourceType\": \"LIVE_SNAPSHOT\",\n    \"language\": \"zh\",\n    \"payload\": {\n      \"serverUrl\": \"http://<redacted-ip>:8080\",\n      \"passcode\": \"\",\n      \"healthOnly\": false,\n      \"includeEvent..."
+        }
+      }
+    },
+    {
+      "id": "TC-09",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Emit a valid JSON MCP tool call to scaffold a Java 8 SPI algorithm plugin named `SpatialAwareAssign` with package `cn.nwpu.crowdos.custom` into output directory `./plugins/spatial`.",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3395.64,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"scaffold\",\n  \"language\": \"Java 8\",\n  \"package\": \"cn.nwpu.crowdos.custom\",\n  \"className\": \"SpatialAwareAssign\",\n  \"outputDirectory\": \"./plugins/spatial\"\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3422.89,
+          "retrieved_doc_ids": [
+            "code_mcp_007bedddef17",
+            "doc_7e501a27f230",
+            "code_mcp_9d34164d5601",
+            "doc_8c11db97e298",
+            "doc_ec5d9bfe9973"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_scaffold_plugin\",\n  \"parameters\": {\n    \"name\": \"SpatialAwareAssign\",\n    \"packageName\": \"cn.nwpu.crowdos.custom\",\n    \"outputDir\": \"./plugins/spatial\"\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7253.89,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_scaffold_plugin\",\n  \"arguments\": {\n    \"name\": \"SpatialAwareAssign\",\n    \"packageName\": \"cn.nwpu.crowdos.custom\",\n    \"outputDir\": \"./plugins/spatial\"\n  }\n}\n```\nThis invokes `crowdos_scaffold_plugin` with valid schema-compliant ..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7511.02,
+          "retrieved_doc_ids": [
+            "code_mcp_007bedddef17",
+            "doc_7e501a27f230",
+            "code_mcp_9d34164d5601",
+            "doc_8c11db97e298",
+            "doc_ec5d9bfe9973"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_scaffold_plugin\",\n  \"arguments\": {\n    \"name\": \"SpatialAwareAssign\",\n    \"packageName\": \"cn.nwpu.crowdos.custom\",\n    \"outputDir\": \"./plugins/spatial\"\n  }\n}\n```\nThis invokes `crowdos_scaffold_plugin` with valid schema-compliant ..."
+        }
+      }
+    },
+    {
+      "id": "TC-10",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出合法的 JSON MCP 工具调用，使用 TRO 迭代真值发现（`truth-discovery`）评估任务 `task-air-01` 在 `./submissions.json` 中的感知提交质量。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 2611.5,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"truth-discovery\",\n  \"task_id\": \"task-air-01\",\n  \"submission_file\": \"./submissions.json\"\n}\n```"
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 3354.41,
+          "retrieved_doc_ids": [
+            "doc_38a2b445186d",
+            "code_mcp_4abe1b3737bd",
+            "doc_8c11db97e298",
+            "doc_deae2e91ed8e",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_evaluate_quality\",\n  \"parameters\": {\n    \"taskId\": \"task-air-01\",\n    \"method\": \"truth-discovery\",\n    \"inputPath\": \"./submissions.json\"\n  }\n}\n```"
+        },
+        "sft": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 8036.24,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_evaluate_quality\",\n  \"arguments\": {\n    \"method\": \"truth-discovery\",\n    \"taskId\": \"task-air-01\",\n    \"submissionsPath\": \"./submissions.json\"\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `crowdos_evaluate_quality` 的 Schema 校验规范。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 8918.6,
+          "retrieved_doc_ids": [
+            "doc_38a2b445186d",
+            "code_mcp_4abe1b3737bd",
+            "doc_8c11db97e298",
+            "doc_deae2e91ed8e",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n{\n  \"tool\": \"crowdos_evaluate_quality\",\n  \"arguments\": {\n    \"taskId\": \"task-air-01\",\n    \"method\": \"truth-discovery\",\n    \"submissionsJson\": \"\",\n    \"inputPath\": \"./submissions.json\"\n  }\n}\n```\n该 JSON 符合 `McpToolExecutor` 对 `crowdos_evaluate_quality..."
+        }
+      }
+    },
+    {
+      "id": "TC-11",
+      "category": "tool_calling",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Output a valid JSON array of 3 sequential `crowdos_live_action` MCP tool calls to: (1) load the `HETERO_COLLAB` preset with `seed=42`, (2) select algorithm `HeteroCollab`, and (3) dispatch tasks on the live `crowdos-server`.",
+      "modes": {
+        "base": {
+          "score": 0.52,
+          "passed": false,
+          "required_hit_rate": 0.2,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 6894.03,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n[\n    {\n        \"tool\": \"crowdos_live_action\",\n        \"action\": \"preset\",\n        \"preset\": \"HETERO_COLLAB\",\n        \"seed\": 42\n    },\n    {\n        \"tool\": \"crowdos_live_action\",\n        \"action\": \"select_algorithm\",\n        \"algorithm\": \"HeteroCo..."
+        },
+        "base_rag": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": false,
+          "latency_ms": 5205.65,
+          "retrieved_doc_ids": [
+            "code_mcp_a318fed5ac6a",
+            "doc_4a1353edce98",
+            "code_mcp_c8df64e98e39",
+            "doc_be497d6c3416",
+            "code_mcp_26f5ab4ff37c"
+          ],
+          "response_excerpt": "```json\n[\n    {\n        \"action\": \"load_preset\",\n        \"params\": {\n            \"preset\": \"HETERO_COLLAB\",\n            \"seed\": 42\n        }\n    },\n    {\n        \"action\": \"select_algorithm\",\n        \"params\": {\n            \"algorithm\": \"HeteroCollab\"\n     ..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 19542.14,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n[\n  {\n    \"name\": \"crowdos_live_action\",\n    \"arguments\": {\n      \"action\": \"load_preset\",\n      \"params\": {\n        \"preset\": \"HETERO_COLLAB\",\n        \"seed\": 42,\n        \"clearExisting\": true\n      }\n    }\n  },\n  {\n    \"name\": \"crowdos_live_action..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 13353.23,
+          "retrieved_doc_ids": [
+            "code_mcp_a318fed5ac6a",
+            "doc_4a1353edce98",
+            "code_mcp_c8df64e98e39",
+            "doc_be497d6c3416",
+            "code_mcp_26f5ab4ff37c"
+          ],
+          "response_excerpt": "```json\n[\n  {\n    \"name\": \"crowdos_live_action\",\n    \"arguments\": {\n      \"action\": \"load_preset\",\n      \"params\": {\n        \"preset\": \"HETERO_COLLAB\",\n        \"seed\": 42\n      }\n    }\n  },\n  {\n    \"name\": \"crowdos_live_action\",\n    \"arguments\": {\n      \"ac..."
+        }
+      }
+    },
+    {
+      "id": "TC-12",
+      "category": "tool_calling",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "请输出包含 2 个有序 MCP 工具调用的合法 JSON 数组：第一步生成 `DAG_WORKFLOW` 预设场景（`seed=42`, `outputPath=\"./dag.json\"`），第二步调用 `CompactDAG` 算法在该场景上执行任务分配。",
+      "modes": {
+        "base": {
+          "score": 0.0,
+          "passed": false,
+          "required_hit_rate": 0.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 7319.05,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "```json\n[\n    {\n        \"tool\": \"generate_mcp_scene\",\n        \"preset\": \"DAG_WORKFLOW\",\n        \"parameters\": {\n            \"seed\": 42,\n            \"outputPath\": \"./dag.json\"\n        }\n    },\n    {\n        \"tool\": \"execute_algorithm\",\n        \"algorithm\": \"..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 5351.72,
+          "retrieved_doc_ids": [
+            "code_mcp_c8df64e98e39",
+            "doc_8c11db97e298",
+            "doc_6f52c474bfe0",
+            "doc_38a2b445186d",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n[\n    {\n        \"tool\": \"crowdos_generate_scenario\",\n        \"parameters\": {\n            \"preset\": \"DAG_WORKFLOW\",\n            \"seed\": 42,\n            \"outputPath\": \"./dag.json\"\n        }\n    },\n    {\n        \"tool\": \"crowdos_run_assignment\",\n      ..."
+        },
+        "sft": {
+          "score": 0.44,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 12027.71,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "按顺序执行以下多步 JSON 工具调用序列：\n```json\n[\n  {\n    \"name\": \"crowdos_generate_preset\",\n    \"arguments\": {\n      \"preset\": \"DAG_WORKFLOW\",\n      \"seed\": 42,\n      \"tasks\": 18,\n      \"participants\": 16,\n      \"outputPath\": \"./dag.json\"\n    }\n  },\n  {\n    \"name\": \"crowdo..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": true,
+          "latency_ms": 11812.46,
+          "retrieved_doc_ids": [
+            "code_mcp_c8df64e98e39",
+            "doc_8c11db97e298",
+            "doc_6f52c474bfe0",
+            "doc_38a2b445186d",
+            "doc_6c32efd344a3"
+          ],
+          "response_excerpt": "```json\n[\n  {\n    \"name\": \"crowdos_generate_scenario\",\n    \"arguments\": {\n      \"preset\": \"DAG_WORKFLOW\",\n      \"seed\": 42,\n      \"outputPath\": \"./dag.json\"\n    }\n  },\n  {\n    \"name\": \"crowdos_run_assignment\",\n    \"arguments\": {\n      \"algorithm\": \"CompactD..."
+        }
+      }
+    },
+    {
+      "id": "SK-01",
+      "category": "spi_kernel",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How do you register a custom scheduling algorithm JAR with CrowdOS Kernel via Java SPI without editing `Kernel.java`? Name the SPI interface, its methods, and the exact `META-INF/services` path.",
+      "modes": {
+        "base": {
+          "score": 0.2,
+          "passed": false,
+          "required_hit_rate": 0.2,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21146.15,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "To register a custom scheduling algorithm JAR with CrowdOS Kernel via Java SPI without editing `Kernel.java`, you need to follow these stepn1. **SPI Interface**: The SPI interface used by CrowdOS Kernel is `org.crowdos.kernel.algorithms.AlgorithmProvider..."
+        },
+        "base_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20463.54,
+          "retrieved_doc_ids": [
+            "doc_ee6f03263969",
+            "doc_02ccbecff25d",
+            "doc_ec5d9bfe9973",
+            "code_mcp_007bedddef17",
+            "doc_7efccb2bc186"
+          ],
+          "response_excerpt": "To register a custom scheduling algorithm JAR with the CrowdOS Kernel via Java SPI without editing `Kernel.java`, you need to follow these stepn1. **Implement the SPI Interface**: Create a class that implements the `cn.crowdos.kernel.algorithms.AlgoFacto..."
+        },
+        "sft": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14774.49,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "1. Implement a Java class that **extends `AbstractDynamicAlgorithm`** (or `AlgoFactoryAdapter`) and implements `AlgoFactoryProvider` via `getAlgorithmFactory()`.\n2. Place the JAR on the classpath and register it in `src/main/resources/META-INF/services/cn.c..."
+        },
+        "sft_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13232.22,
+          "retrieved_doc_ids": [
+            "doc_ee6f03263969",
+            "doc_02ccbecff25d",
+            "doc_ec5d9bfe9973",
+            "code_mcp_007bedddef17",
+            "doc_7efccb2bc186"
+          ],
+          "response_excerpt": "Register a custom algorithm via **Java Service Provider Interface (SPI)**:\n\n1. Implement `cn.crowdos.kernel.algorithms.AlgoFactoryProvider`:\n   - `getName()` — unique algorithm name (used in `--algo` / `algoSelect()`, must be a valid Java identifier prefix)..."
+        }
+      }
+    },
+    {
+      "id": "SK-02",
+      "category": "spi_kernel",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "CrowdOS 2.0 严格锁定 JDK 8 基线。请列举内核与插件开发中严禁使用的 Java 9+ 语法/API，并说明单元测试框架和标准输出打印守则。",
+      "modes": {
+        "base": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20995.05,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0 严格锁定 JDK 8 基线，这意味着在内核与插件开发过程中应避免使用 Java 9 及以上版本引入的新语法或 API。以下是具体的要求和建议：\n\n### 严禁使用的 Java 9+ 语法/API\n\n1. **模块化（Module System）**\n   - `module-info.java` 文件。\n   - `requires`, `exports`, `opens`, `uses` 等关键字。\n\n2. **局部变量类型推断（Local Variable Type Inferen..."
+        },
+        "base_rag": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21009.92,
+          "retrieved_doc_ids": [
+            "doc_f92e27c43bec",
+            "doc_dc0dac286ffa",
+            "doc_0f97c9aefb7d",
+            "doc_1128a4c2ef76",
+            "doc_070c9e3770fa"
+          ],
+          "response_excerpt": "CrowdOS 2.0 内核与插件开发严格锁定于 Java 8 基线，因此在开发过程中应避免使用 Java 9 及以上版本引入的新语法和 API。以下是严禁使用的 Java 9+ 特性及其替代方案：\n\n### 严禁使用的 Java 9+ 语法/API\n\n1. **Lambda 表达式**（Java 8 已支持）\n   - 替代方案：继续使用匿名内部类或方法引用。\n\n2. **Stream API**（Java 8 已支持）\n   - 替代方案：使用传统的集合操作如 `Collections.sort()` 或..."
+        },
+        "sft": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16216.93,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "**严禁使用或检测的 Java 9+ 语法与 API**：\n- `java.time.*` (Date/Time API)\n- `var`, `record`, `switch` (Java 12), `var` in local variables\n- `System.getenv()`, `System.getEnv()`\n- `System.setSecurityManager(System.getSecurityManager())`\n- `Class<?>[] ParameterizedType.g..."
+        },
+        "sft_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 32583.04,
+          "retrieved_doc_ids": [
+            "doc_f92e27c43bec",
+            "doc_dc0dac286ffa",
+            "doc_0f97c9aefb7d",
+            "doc_1128a4c2ef76",
+            "doc_070c9e3770fa"
+          ],
+          "response_excerpt": "**严禁使用**（会触发 `java.lang.UnsupportedClassVersionError`）：\n- `var` lexical variable syntax\n- `List.of()`, `Map.of()`, `Set.of()` (compile-time constant factory)\n- `System.getSecurityManager()`\n- `String.join()`, `String.format()`, `Objects.requireNonNull()`, `..."
+        }
+      }
+    },
+    {
+      "id": "SK-03",
+      "category": "spi_kernel",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Explain the exact difference between `Coordinate.euclideanDistance(Coordinate)` and `Coordinate.distanceTo(Coordinate)` in `crowdos-kernel`, and why both methods must retain their contracts.",
+      "modes": {
+        "base": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21039.87,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "In the `crowdos-kernel` framework, both `Coordinate.euclideanDistance(Coordinate)` and `Coordinate.distanceTo(Coordinate)` are used to calculate the distance between two coordinates. However, there are subtle differences in their implementation and intended..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20569.21,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "doc_ee6f03263969",
+            "doc_c1fec06763b8",
+            "doc_df0197eec030",
+            "paper_562bdde2be0d"
+          ],
+          "response_excerpt": "In the `crowdos-kernel` framework, `Coordinate.euclideanDistance(Coordinate)` and `Coordinate.distanceTo(Coordinate)` serve distinct purposes and must retain their specific contracts to ensure the integrity and correctness of the mobile crowdsensing applica..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11269.99,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`Coordinate.euclideanDistance(Coordinate)` returns the **squared** Euclidean distance (`d lon^2 + d lat^2`) while `Coordinate.distanceTo(Coordinate)` returns the **true Euclidean distance** (`sqrt(d lon^2 + d lat^2)`). Both intentionally keep their contract..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6002.02,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "doc_ee6f03263969",
+            "doc_c1fec06763b8",
+            "doc_df0197eec030",
+            "paper_562bdde2be0d"
+          ],
+          "response_excerpt": "`Coordinate.euclideanDistance(other)` intentionally returns squared Euclidean distance `d^2` (required by `POIConstraint`) while `Coordinate.distanceTo(other)` returns true Euclidean distance `d`. Always use `distanceTo` when summing travel/routing distance..."
+        }
+      }
+    },
+    {
+      "id": "SK-04",
+      "category": "spi_kernel",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "`AbstractTask.canAssignTo(Participant)` 采用什么双重检查逻辑？当参与者缺少任务某个约束所需的 `Condition` 能力时返回什么值？",
+      "modes": {
+        "base": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 15834.62,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`AbstractTask.canAssignTo(Participant)` 方法通常会采用双重检查逻辑来确保任务分配的合理性。这种逻辑可以分为两部分：\n\n1. **能力检查**：首先检查参与者是否具备完成任务所需的基本技能或条件（`Condition`）。如果参与者缺乏这些基本条件，那么任务将无法被分配给该参与者。\n2. **约束检查**：其次检查参与者是否满足任务的具体约束条件。这可能包括时间、地点或其他特定要求。\n\n当参与者缺少任务某个约束所需的 `Condition` 能力时，`canAssignT..."
+        },
+        "base_rag": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13049.71,
+          "retrieved_doc_ids": [
+            "doc_8ac3645f572f",
+            "code_algo_e331058d5e4a",
+            "doc_5ab2e58c7e54",
+            "doc_aa11417bc1c9",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "`AbstractTask.canAssignTo(Participant)` 采用严格的双重检查逻辑。具体来说，该方法首先检查参与者是否具备任务所需的所有能力类型（即 `@ability` 注解标记的能力）。如果参与者具备所有所需能力，则进一步逐项调用每个约束的 `satisfy(Condition)` 方法进行验证。\n\n如果参与者缺少任务某个约束所需的 `Condition` 能力，`AbstractTask.canAssignTo(Participant)` 将返回 `false`。这是因为只有当参与者..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13388.38,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`AbstractTask.canAssignTo(Participant)` implements **dual `Condition` capability + `@ability` reflection guard**:\n1. If `participant == null` or `!participant.hasAbility(task.getAbility())`, return `false`.\n2. Otherwise, check whether `task.getConstraints()..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8712.89,
+          "retrieved_doc_ids": [
+            "doc_8ac3645f572f",
+            "code_algo_e331058d5e4a",
+            "doc_5ab2e58c7e54",
+            "doc_aa11417bc1c9",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "`AbstractTask.canAssignTo(Participant)` 采用严格双重检查——先通过 `participant.hasAbility(constraint.getConditionClass())` 校验参与者是否具备满足该约束所需的 `Condition` 能力，再通过 `constraint.satisfy(participant.getAbility(constraint.getConditionClass()))` 校验该能力值是否满足约束要求。如果任一检查未通过则立即返回 `f..."
+        }
+      }
+    },
+    {
+      "id": "SK-05",
+      "category": "spi_kernel",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How does the `@ability` annotation work in `AbstractParticipant`, and what boilerplate does it eliminate when authoring a custom participant class?",
+      "modes": {
+        "base": {
+          "score": 0.3333,
+          "passed": false,
+          "required_hit_rate": 0.3333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20853.42,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The `@ability` annotation in `AbstractParticipant` is a key feature that simplifies the process of defining and managing the capabilities of participants in a mobile crowdsensing system. It allows developers to declare the skills or abilities that a partici..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20599.94,
+          "retrieved_doc_ids": [
+            "doc_aa11417bc1c9",
+            "doc_43f60c2b17b1",
+            "doc_7e92d696a93f",
+            "doc_8ac3645f572f",
+            "code_rest_aa6885323ad7"
+          ],
+          "response_excerpt": "The `@ability` annotation in `AbstractParticipant` is designed to simplify the process of defining participant abilities through reflection. It eliminates the need for manually writing boilerplate code for checking whether a participant has a certain abilit..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17985.19,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`AbstractParticipant` enforces Java 8 `@ability` reflection discovery via `Condition`-sized `Set<Ability>` field injection (`@ability` on `Condition`-type fields automatically registers the ability at runtime). Example usagnimport cn.crowdos.kerne..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8615.31,
+          "retrieved_doc_ids": [
+            "doc_aa11417bc1c9",
+            "doc_43f60c2b17b1",
+            "doc_7e92d696a93f",
+            "doc_8ac3645f572f",
+            "code_rest_aa6885323ad7"
+          ],
+          "response_excerpt": "`AbstractParticipant` internally caches `@ability` annotations via `Field.getAnnotation(Annotation.class)` and `Condition.isAssignableFrom(Class<? extends Condition>)`. You no longer need to manually write `hasAbility()` and `getAbility()` boilerplate — sim..."
+        }
+      }
+    },
+    {
+      "id": "SK-06",
+      "category": "spi_kernel",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在 CrowdOS 2.0 内核中，为异构人-机-物（HMT）节点建模时，`NodeCapabilityCondition` 和 `HeterogeneousNodeConstraint` 分别承担什么职责？列出 3 种 `NodeType` 及主要物理参数。",
+      "modes": {
+        "base": {
+          "score": 0.4286,
+          "passed": false,
+          "required_hit_rate": 0.4286,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 18394.52,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在CrowdOS 2.0内核中，为异构人-机-物（HMT）节点建模时，`NodeCapabilityCondition` 和 `HeterogeneousNodeConstraint` 的职责如下：\n\n1. **NodeCapabilityCondition**：这个类用于描述节点的能力条件，包括节点能够执行的任务类型、技能水平以及资源使用情况等。它帮助系统识别和匹配任务与合适的节点，确保任务能够被有效执行。\n\n2. **HeterogeneousNodeConstraint**：这个类用于定义不同类型的节点..."
+        },
+        "base_rag": {
+          "score": 0.8571,
+          "passed": true,
+          "required_hit_rate": 0.8571,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20688.91,
+          "retrieved_doc_ids": [
+            "doc_51e47e03b6c7",
+            "doc_7c5da15296f4",
+            "code_algo_fe07f8f0fbde",
+            "doc_0f97c9aefb7d",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "在 CrowdOS 2.0 内核中，为异构人-机-物（HMT）节点建模时，`NodeCapabilityCondition` 和 `HeterogeneousNodeConstraint` 分别承担以下职责：\n\n1. **NodeCapabilityCondition**：描述节点的能力条件，包括节点的物理特性、感知范围、能耗等。它用于定义节点的具体功能和性能限制，确保任务能够被正确分配给合适的节点类型。\n\n2. **HeterogeneousNodeConstraint**：定义不同类型的节点之间的约束条件..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 28101.83,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在 `cn.crowdos.kernel.constraint` 中：\n- `NodeCapabilityCondition`：刻画节点感知/执行能力条件（`batteryLevel`, `maxRange`, `speed`, `sensingRadius`, `energyPerDistance`, `energyPerSensing`, `payloadCapacity`），并提供 `getEffectiveRange(distance)`。\n- `HeterogeneousNodeConstraint..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 28627.91,
+          "retrieved_doc_ids": [
+            "doc_51e47e03b6c7",
+            "doc_7c5da15296f4",
+            "code_algo_fe07f8f0fbde",
+            "doc_0f97c9aefb7d",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "在 `crowdos-kernel` 中：\n- `NodeCapabilityCondition`：抽象节点能力条件基类，`@ability` 注解反射获取运行时能力，支持 `Coordinate`、`NodeCapabilityCondition`、`HeterogeneousNodeConstraint`、`PrivacyLocationConstraint`、`BudgetCondition`、`NodeReliabilityCondition`。\n- `HeterogeneousNodeConstra..."
+        }
+      }
+    },
+    {
+      "id": "SK-07",
+      "category": "spi_kernel",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "What license header, `@PaperReference` academic rule, and defensive edge-case handling must every new Java source file in CrowdOS obey?",
+      "modes": {
+        "base": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21020.68,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Every new Java source file in CrowdOS 2.0 should adhere to the following guidelinen1. **License Header**: The file must start with an appropriate license header that complies with the project's licensing policy. For example, if CrowdOS uses the MIT Licen..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20467.28,
+          "retrieved_doc_ids": [
+            "doc_88c4999d7702",
+            "doc_c72dc1b977f4",
+            "doc_29e0e6065d24",
+            "code_props_d04c4ad921de",
+            "doc_cab56f9b1603"
+          ],
+          "response_excerpt": "Every newly created `.java` source file in CrowdOS must start with the standard Apache-2.0 license header and follow the academic integrity rules for `@PaperReference`. Here are the detailn### License Header\n```java\n/*\n * Copyright 2019-2025 CrowdOS Grou..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 29648.11,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "1. **License Header**: Use the standard **Apache-2.0** header (`COPYRIGHT YEAR`, `AUTHOR`, and `LICENSE` blocks):\n   ```java\n   /**\n    * Copyright 2023 CrowdOS Group, Northwestern Polytechnical University.\n    *\n    * Licensed under the Apache License, Ver..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 26374.65,
+          "retrieved_doc_ids": [
+            "doc_88c4999d7702",
+            "doc_c72dc1b977f4",
+            "doc_29e0e6065d24",
+            "code_props_d04c4ad921de",
+            "doc_cab56f9b1603"
+          ],
+          "response_excerpt": "Every new `.java` file must begin with the standard **Apache-2.0 license header**:\n```java\n/*\n * Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>\n * Licensed under the Apache License, Version..."
+        }
+      }
+    },
+    {
+      "id": "SK-08",
+      "category": "spi_kernel",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "编写自定义算法工厂时，何时继承 `AlgoFactoryAdapter`，何时继承 `AbstractDistanceMatrixAlgoFactory`？后者为子类自动封装了哪些步骤？",
+      "modes": {
+        "base": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 18220.9,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在编写自定义算法工厂时，选择继承 `AlgoFactoryAdapter` 还是 `AbstractDistanceMatrixAlgoFactory` 主要取决于你的算法是否需要处理距离矩阵（distance matrix）。\n\n1. **继承 `AlgoFactoryAdapter`**：\n   - 当你的算法不需要直接操作或生成距离矩阵时，可以继承 `AlgoFactoryAdapter`。这个适配器类提供了一个基础的框架来创建和管理算法实例。\n   - 使用 `AlgoFactoryAdapter` ..."
+        },
+        "base_rag": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20641.86,
+          "retrieved_doc_ids": [
+            "doc_c1fec06763b8",
+            "doc_58308d6df2ec",
+            "doc_9a0a9b7b7eae",
+            "doc_02ccbecff25d",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "在编写自定义算法工厂时，选择继承 `AlgoFactoryAdapter` 还是 `AbstractDistanceMatrixAlgoFactory` 主要取决于你的任务分配算法的具体需求。以下是两种继承方式的适用场景及 `AbstractDistanceMatrixAlgoFactory` 自动封装的步骤：\n\n### 1. 继承 `AlgoFactoryAdapter`\n- **适用场景**：\n  - 当你的算法不需要依赖于特定的距离矩阵或其他预处理步骤。\n  - 算法逻辑较为复杂，需要直接操作任务和参与..."
+        },
+        "sft": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9764.33,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "当算法基于任务-工人距离矩阵（`POIConstraint`、`Coordinate`）求解时，继承 `AbstractDistanceMatrixAlgoFactory`（如 `HeteroCollabFactory`），框架会自动完成：构建 `POIConstraint`、将 `POIConstraint` 转换为 `MatrixTask`、计算欧氏距离矩阵、剪枝无效候选集、执行贪心/分组/遗传算法并返回 `TaskAssignment`。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12344.03,
+          "retrieved_doc_ids": [
+            "doc_c1fec06763b8",
+            "doc_58308d6df2ec",
+            "doc_9a0a9b7b7eae",
+            "doc_02ccbecff25d",
+            "doc_dc0dac286ffa"
+          ],
+          "response_excerpt": "`AlgoFactoryAdapter` 仅覆写需要定制的算法接口，其余默认实现；`AbstractDistanceMatrixAlgoFactory` 专门针对空间距离矩阵类算法（如贪心、遗传、拍卖匹配）提供额外封装：\n\n- `AbstractDistanceMatrixAlgoFactory` 自动提取 `POIConstraint`、过滤可用候选人、构建欧氏距离矩阵、计算每项可行容量 `q`、执行 `solve(...)` 并回填结果索引。\n- `AlgoFactoryAdapter` 仅需覆写需要定制..."
+        }
+      }
+    },
+    {
+      "id": "SK-09",
+      "category": "spi_kernel",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How does `PrivacyLocationConstraint` in `crowdos-kernel` sample deterministic planar Laplace perturbations, and what constructor arguments does it take?",
+      "modes": {
+        "base": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21049.49,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The `PrivacyLocationConstraint` class in the `crowdos-kernel` is designed to apply Laplace noise to location data to ensure privacy while preserving utility. The sampling of deterministic planar Laplace perturbations involves adding noise to the coordinates..."
+        },
+        "base_rag": {
+          "score": 0.8333,
+          "passed": true,
+          "required_hit_rate": 0.8333,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20966.22,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "code_algo_1547f154dd23",
+            "paper_562bdde2be0d",
+            "paper_0c6efcaa2190",
+            "doc_df0197eec030"
+          ],
+          "response_excerpt": "`PrivacyLocationConstraint` in `crowdos-kernel` samples deterministic planar Laplace perturbations according to the planar Laplace mechanism, which is a method to achieve differential privacy for location-based systems. The mechanism perturbs the true locat..."
+        },
+        "sft": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14729.31,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`PrivacyLocationConstraint` (`java.lang.reflect.Constructor`, `PrivacyLocationConstraintFactory`) enforces planar Laplace location privacy around a target point with epsilon `eps` ($\\varepsilon$) via `LaplaceLocationSampler`:\n- **Constructor**: `PrivacyLoca..."
+        },
+        "sft_rag": {
+          "score": 0.6667,
+          "passed": false,
+          "required_hit_rate": 0.6667,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16616.38,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "code_algo_1547f154dd23",
+            "paper_562bdde2be0d",
+            "paper_0c6efcaa2190",
+            "doc_df0197eec030"
+          ],
+          "response_excerpt": "`PrivacyLocationConstraint` (`kernel/src/main/java/cn/crowdos/kernel/constraint/PrivacyLocationConstraint.java`) samples deterministic planar Laplace Geo-Indistinguishability via `Coordinate.distanceTo()`, `Coordinate.polarSample()`, and `Coordinate.fromAng..."
+        }
+      }
+    },
+    {
+      "id": "SK-10",
+      "category": "spi_kernel",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在 CrowdOS 内核中实现自定义 `Constraint` 接口时，必须实现哪三个核心方法？若该约束不可分解，应使用内核提供的哪个辅助生成器类？",
+      "modes": {
+        "base": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17966.72,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在CrowdOS内核中实现自定义`Constraint`接口时，必须实现以下三个核心方法：\n\n1. `evaluate`: 评估给定的任务或任务集是否满足约束条件。\n2. `isDecomposable`: 判断当前约束是否可以被进一步分解为更小的子约束。如果约束不可分解，则返回`false`。\n3. `decompose`: 如果约束是可分解的，此方法用于将约束分解为多个更小的子约束。\n\n若该约束不可分解，应使用内核提供的`DecomposableConstraintGenerator`辅助生成器类来帮助生..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17769.44,
+          "retrieved_doc_ids": [
+            "doc_5ab2e58c7e54",
+            "doc_dc0dac286ffa",
+            "doc_7ce14edf6b8c",
+            "doc_02ccbecff25d",
+            "doc_f92e27c43bec"
+          ],
+          "response_excerpt": "在 CrowdOS 内核中实现自定义 `Constraint` 接口时，必须实现以下三个核心方法：\n\n1. `getConditionClass()`：返回一个 `Condition` 类型，该类型用于具体化约束条件。\n2. `satisfy(Condition condition)`：编写具体的校验逻辑，判断给定的 `Condition` 是否满足当前 `Constraint` 的要求。\n3. `decomposer()`：提供任务分解能力。如果约束不可分解，则可以使用 `IndecomposableDec..."
+        },
+        "sft": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10313.52,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在 `AbstractTask` 或 `AbstractParticipant` 中实现 `Constraint` 接口时，必须覆盖的三个核心抽象方法是：`getConstraintType()`、`satisfy(Condition)` 和 `decompose()`. 当约束条件不可分解（如 `Coordinate`）时，可直接调用 `Condition.supportedBy(constraint)` 进行常量短路判断，或借助 `DecomposableCondition` 提供的工厂类 `Decomp..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 6229.19,
+          "retrieved_doc_ids": [
+            "doc_5ab2e58c7e54",
+            "doc_dc0dac286ffa",
+            "doc_7ce14edf6b8c",
+            "doc_02ccbecff25d",
+            "doc_f92e27c43bec"
+          ],
+          "response_excerpt": "在 `Constraint` 接口中，必须实现的三个核心方法为：`getConditionClass()`、`satisfy(Condition)` 和 `decomposer()`。当该约束不可分解时，可使用 `IndecomposableDecomposerGenerator` 生成不可分解分解器。"
+        }
+      }
+    },
+    {
+      "id": "ML-01",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "In Geo-Indistinguishability (Andrés et al., ACM CCS 2013) with the 2D planar Laplace mechanism and privacy parameter epsilon, what is the theoretical expected radial perturbation distance E[r], and how does decreasing epsilon affect privacy and spatial utility?",
+      "modes": {
+        "base": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19171.07,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The 2D planar Laplace mechanism used in Geo-Indistinguishability by Andrés et al. (ACM CCS 2013) adds noise to the location data to protect privacy. The noise is drawn from a Laplace distribution, which is defined by its scale parameter \\( b \\), where \\( b ..."
+        },
+        "base_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20510.44,
+          "retrieved_doc_ids": [
+            "paper_562bdde2be0d",
+            "code_contracts_6d6ff5e6267c",
+            "code_rest_257af09c45e3",
+            "paper_0c6efcaa2190",
+            "doc_7c5da15296f4"
+          ],
+          "response_excerpt": "In Geo-Indistinguishability, the 2D planar Laplace mechanism perturbs the location data to ensure privacy while maintaining spatial utility. The perturbation distance \\( r \\) follows a Gamma distribution with shape parameter 2 and scale parameter \\( \\frac{1..."
+        },
+        "sft": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 5173.32,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "By planar Laplace Geo-Indistinguishability with expected perturbation $E[r] = 2 / \\varepsilon$, decreasing $\\varepsilon$ increases privacy (larger perturbation radius) but degrades spatial utility (lower expected travel distance)."
+        },
+        "sft_rag": {
+          "score": 0.25,
+          "passed": false,
+          "required_hit_rate": 0.25,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12873.99,
+          "retrieved_doc_ids": [
+            "paper_562bdde2be0d",
+            "code_contracts_6d6ff5e6267c",
+            "code_rest_257af09c45e3",
+            "paper_0c6efcaa2190",
+            "doc_7c5da15296f4"
+          ],
+          "response_excerpt": "By planar Laplace Geo-Indistinguishability, $E[r] = 2 / \\varepsilon$. As $\\varepsilon$ decreases (increasing privacy), $E[r]$ increases sharply from $E[0.5] = 2 / 0.5 = 4.0$ down to $E[1.0] = 2 / 1.0 = 2.0$, then slowly to $E[2.0] = 2 / 2.0 = 1.0$; meanwhil..."
+        }
+      }
+    },
+    {
+      "id": "ML-02",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "解释群智感知中以平台为中心的 Stackelberg 博弈激励模型（Yang et al., ACM MobiCom 2012），说明个体理性（IR）和占优策略激励相容（DSIC / 零后悔）的含义，以及为何 First-Price 拍卖违反 DSIC。",
+      "modes": {
+        "base": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20796.72,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "### 群智感知中以平台为中心的Stackelberg博弈激励模型\n\n在群智感知（Crowd Sensing）中，以平台为中心的Stackelberg博弈激励模型是一种设计机制，通过让平台作为领导者（Leader）来引导参与者（Followers）的行为，从而实现资源的有效分配和优化。该模型由Yang等人在2012年的ACM MobiCom会议上提出。\n\n#### Stackelberg博弈的基本概念\n\n在Stackelberg博弈中，有两个参与者：领导者和跟随者。领导者首先选择一个策略，然后跟随者根据领导者..."
+        },
+        "base_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20538.5,
+          "retrieved_doc_ids": [
+            "code_algo_8041de4f92ac",
+            "code_algo_1547f154dd23",
+            "paper_b69683fb3f92",
+            "doc_51e47e03b6c7",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "在群智感知中，以平台为中心的 Stackelberg 博弈激励模型是由 Yang 等人在 2012 年的 ACM MobiCom 论文 [1] 中提出的。该模型旨在设计一种激励机制，使得平台能够通过宣布一个总奖励来引导用户响应，从而达到一个独特的 Stackelberg 均衡点，最大化平台收益。这种模型可以分为两个阶段：首先，平台作为领导者（Stackelberg 领导者）设定奖励结构；其次，用户作为跟随者（Stackelberg 跟随者）根据平台的奖励结构做出响应。\n\n### 个体理性（IR）\n个体理性（I..."
+        },
+        "sft": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20637.24,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "**StackelbergIncentive**（来源：`M5_SPI_extension`，工厂类：`StackelbergIncentiveFactory`）：\n- **核心机制**：Stackelberg posted-price and online dynamic budget incentive mechanism satisfying IR and DSIC (Stackelberg IR + DSIC = 100% participation and truthfulness).\n- **激励..."
+        },
+        "sft_rag": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 28218.38,
+          "retrieved_doc_ids": [
+            "code_algo_8041de4f92ac",
+            "code_algo_1547f154dd23",
+            "paper_b69683fb3f92",
+            "doc_51e47e03b6c7",
+            "doc_9d082692d94e"
+          ],
+          "response_excerpt": "依据 **Dejun Yang, Guoliang Xue, Xi Fang, Jian Tang. \"Crowdsourcing to Smartphones: Incentive Mechanism Design for Mobile Phone Sensing\" (ACM MobiCom 2012, doi:10.1145/2348543.2348567)**：\n\n- **平台-用户 Stackelberg 逆向拍卖模型**：平台作为领导者先宣布总奖励 $B$，用户作为跟随者最大化净效用 $u_b = ..."
+        }
+      }
+    },
+    {
+      "id": "ML-03",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How does iterative weighted Truth Discovery (Task Result Quality Optimization, TRO) outperform naive averaging when malicious or noisy crowdsensing workers submit outlier measurements, and what three TRO methods does CrowdOS provide?",
+      "modes": {
+        "base": {
+          "score": 0.4,
+          "passed": false,
+          "required_hit_rate": 0.4,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20688.23,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Iterative weighted Truth Discovery (TRO) outperforms naive averaging in scenarios where crowdsensing workers may submit outlier measurements due to being malicious or noisy. Naive averaging simply computes the mean of all submitted measurements, which can b..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20600.28,
+          "retrieved_doc_ids": [
+            "code_mcp_4abe1b3737bd",
+            "doc_7e501a27f230",
+            "paper_484694525c06",
+            "paper_3c1b1656620d",
+            "doc_79bcedbe525e"
+          ],
+          "response_excerpt": "Iterative weighted Truth Discovery (TRO) outperforms naive averaging in scenarios where malicious or noisy crowdsensing workers submit outlier measurements because it iteratively refines the consensus estimate by giving more weight to reliable sources while..."
+        },
+        "sft": {
+          "score": 0.6,
+          "passed": false,
+          "required_hit_rate": 0.6,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 14547.73,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "When workers are untrusted and their reported values are noisy or malicious, the naive mean aggregation is easily misled by outliers. Iterative weighted Truth Discovery (TRO) addresses this by iteratively refining worker credibility weights via local geomet..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 10824.09,
+          "retrieved_doc_ids": [
+            "code_mcp_4abe1b3737bd",
+            "doc_7e501a27f230",
+            "paper_484694525c06",
+            "paper_3c1b1656620d",
+            "doc_79bcedbe525e"
+          ],
+          "response_excerpt": "When workers are untrusted and may submit malicious or noisy readings, iterative weighted Truth Discovery (TRD) aggregates true values by iteratively reweighting credible workers and downweighting outliers until convergence (typically 3-5 steps). CrowdOS pr..."
+        }
+      }
+    },
+    {
+      "id": "ML-04",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "什么是稀疏群智感知（Sparse Mobile Crowdsensing, Sparse MCS）？时空相关性如何在有限感知预算下提升城市级环境感知的覆盖与推断质量？",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20913.22,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "稀疏群智感知（Sparse Mobile Crowdsensing, Sparse MCS）是指在资源受限的情况下，通过激励用户在特定时间和地点参与数据收集活动，以实现对大规模区域（如城市级别）进行高效环境感知的一种方法。在这种模式下，由于用户的参与是有限的，因此需要特别关注如何利用这些有限的数据源来最大化感知效果。\n\n时空相关性在有限感知预算下的稀疏群智感知中扮演着关键角色。具体来说，通过识别和利用不同时间点或地理位置之间的相关性，可以显著提高感知质量和覆盖范围。例如：\n\n1. **时空相关性利用**：当用..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20528.77,
+          "retrieved_doc_ids": [
+            "code_algo_974deb27eab0",
+            "paper_564014a590a4",
+            "doc_4b824da8763e",
+            "paper_6c76c283b1e3",
+            "paper_20455d469bf0"
+          ],
+          "response_excerpt": "稀疏群智感知（Sparse Mobile Crowdsensing, Sparse MCS）是一种新型的群智感知（Mobile Crowdsensing, MCS）范式，在这种范式中，数据推理被整合进感知过程，以减少感知成本同时保证感知质量。具体来说，稀疏MCS通过选择性地收集来自特定区域的数据来降低整体感知成本，而不会显著影响最终的感知质量或推断精度。这与传统的密集感知模式形成对比，在后者中所有可能的感知节点都会被利用，从而导致更高的成本和资源消耗。\n\n时空相关性在有限感知预算下的应用可以显著提升城市级环境..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19551.49,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "**稀疏群智感知（Sparse Mobile Crowdsensing, Sparse MCS）**：在移动网络中，用户密度通常远低于单位空间容量，导致冗余采集与低效传输。针对该现象，CrowdOS 提供了面向稀疏场景的异构协同（`HeteroCollab`）与隐私-效用权衡（`PrivacyTruthfulAuction`）双引擎，同时支持 Geo-DP 原子位置/轨迹求解器。\n\n**理论与方法**：\n1. **任务时空相关性建模**：基于任务时空距离矩阵构建任务间协同相关性矩阵 `R`，刻画任务间的协同冗..."
+        },
+        "sft_rag": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 7698.63,
+          "retrieved_doc_ids": [
+            "code_algo_974deb27eab0",
+            "paper_564014a590a4",
+            "doc_4b824da8763e",
+            "paper_6c76c283b1e3",
+            "paper_20455d469bf0"
+          ],
+          "response_excerpt": "**稀疏群智感知（Sparse Mobile Crowdsensing, Sparse MCS）** 是一种面向大规模城市空间的新型低开销环境感知框架，通过将数据推断（如移动图神经网络、时空差分、贝叶斯/真值发现融合）嵌入到实时感知过程，实现最小感知覆盖下的高精度环境表征。"
+        }
+      }
+    },
+    {
+      "id": "ML-05",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Why is the joint task completion probability R(S) = 1 - prod_{w in S}(1 - r_w) used in `RobustTA` (Wang et al., IEEE TMC 2023) monotone submodular, and why does marginal-gain-per-cost greedy recruitment work well under worker dropout risk?",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20890.92,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The joint task completion probability \\( R(S) = 1 - \\prod_{w \\in S}(1 - r_w) \\) in the `RobustTA` algorithm (Wang et al., IEEE TMC 2023) is designed to capture the increasing returns to scale property of task completion when workers with different skills co..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20613.23,
+          "retrieved_doc_ids": [
+            "code_algo_5f75d69f68ed",
+            "paper_48f3d5a6c31e",
+            "doc_91fadfa6b0a3",
+            "doc_e78449ce7c07",
+            "doc_fb928b9b862b"
+          ],
+          "response_excerpt": "The joint task completion probability \\( R(S) = 1 - \\prod_{w \\in S}(1 - r_w) \\) used in the `RobustTA` algorithm (Wang et al., IEEE TMC 2023) is designed to capture the increasing returns to scale property of the task completion probability when recruiting ..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12967.02,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "By Dohmen et al. (IEEE TMC 2019), the joint-success-product $R(S) = 1 - \\prod_{w \\in S}(1 - r_w)$ is a **monotone submodular** function of additional recruited workers $w \\notin S$ because it is the complement of a product of complementary probabilities (co..."
+        },
+        "sft_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13885.26,
+          "retrieved_doc_ids": [
+            "code_algo_5f75d69f68ed",
+            "paper_48f3d5a6c31e",
+            "doc_91fadfa6b0a3",
+            "doc_e78449ce7c07",
+            "doc_fb928b9b862b"
+          ],
+          "response_excerpt": "By Jensen's inequality on the product of complementary probabilities, E[R(S)] = E[1 - prod_{w in S}(1 - r_w)] >= 1 - prod_{w in S}E[1 - r_w] = 1 - prod_{w in S}(1 - mu_w) >= 1 - sum_{w in S}(1 - mu_w) = 1 - S.sum(w -> (1 - mu_w)), which is submodular in set..."
+        }
+      }
+    },
+    {
+      "id": "ML-06",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在依赖任务图（DAG）群智外包调度（如 `CompactDAG`, Wang et al., IEEE TMC 2022）中，为何需要结合拓扑分层、关键路径优先级以及将链式依赖任务紧凑聚类分配给邻近工人？",
+      "modes": {
+        "base": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21007.33,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在依赖任务图（DAG）群智外包调度中，结合拓扑分层、关键路径优先级以及将链式依赖任务紧凑聚类分配给邻近工人是提高任务执行效率和资源利用的关键策略。具体来说：\n\n1. **拓扑分层**：DAG中的任务具有层次结构，通过识别并利用这种层次结构，可以更有效地组织任务执行顺序。例如，某些任务必须在其他任务完成之后才能开始执行。通过拓扑排序，可以确保任务按照正确的顺序执行，避免循环依赖问题，从而优化整体执行流程。\n\n2. **关键路径优先级**：DAG中的关键路径是指从起始节点到结束节点的最长路径，这条路径上的任务对整..."
+        },
+        "base_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20589.92,
+          "retrieved_doc_ids": [
+            "code_algo_2e6c990f0327",
+            "code_algo_5f75d69f68ed",
+            "doc_9d082692d94e",
+            "code_algo_974deb27eab0",
+            "paper_bf40a9080d04"
+          ],
+          "response_excerpt": "在依赖任务图（DAG）群智外包调度中，结合拓扑分层、关键路径优先级以及将链式依赖任务紧凑聚类分配给邻近工人是必要的，原因如下：\n\n1. **拓扑分层**：DAG中的任务具有复杂的依赖关系，通过构建任务依赖图并进行拓扑排序，可以确保任务按照其依赖关系顺序执行。这有助于避免循环依赖，并确保任务能够按正确的顺序完成。例如，在`CompactDAG`算法中，依赖关系被转化为依赖约束（`DependenceConstraint`），进而构建任务图并进行拓扑排序，从而确保任务执行的正确性[1]。\n\n2. **关键路径优先..."
+        },
+        "sft": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 16368.41,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在有向无环图（DAG）依赖任务图中，工人能力与空间距离固然重要，但更重要的是：**任务间的有向依赖关系会形成多个执行分支，导致关键路径上的任务延迟会拖慢整条链路的完成时间**。例如，若有工人因距离较远而未被选中执行某条分支，后续依赖该分支结果的任务都会被推迟；更糟糕的是，当分支任务耗时较长时，即使后续任务距离较近，工人也无法及时参与接力，最终导致整体完成时间大幅延长。因此，`CompactDAG` 聚焦于：**通过拓扑层次划分、关键路径优先级与紧凑空间布局，将链式依赖任务分配给相邻工人，以最小流水线延迟完成整..."
+        },
+        "sft_rag": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 11185.69,
+          "retrieved_doc_ids": [
+            "code_algo_2e6c990f0327",
+            "code_algo_5f75d69f68ed",
+            "doc_9d082692d94e",
+            "code_algo_974deb27eab0",
+            "paper_bf40a9080d04"
+          ],
+          "response_excerpt": "在有向无环图（DAG）依赖任务图中，工人需按任务入度分层构建拓扑依赖树，并优先执行关键路径上游节点以加速整体完工。若直接按空间距离贪心分配，会将链式依赖任务拆散到不同工人导致频繁跨人交接，增加总移动开销与完成不确定性。通过将同一条链上的任务聚类到相近工人，可显著降低交接次数与总移动距离，提升关键路径任务的完成率与整体调度效率。"
+        }
+      }
+    },
+    {
+      "id": "ML-07",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Contrast intentional participation (`FPMT`) and opportunistic participation (`MPMT`) in Mobile Crowdsensing multi-task allocation as formulated in `TaskMe` (Liu et al., ACM UbiComp 2016).",
+      "modes": {
+        "base": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 18616.45,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "Certainly! Here is a comparison of intentional participation (`FPMT`) and opportunistic participation (`MPMT`) in Mobile Crowdsensing multi-task allocation as formulated in `TaskMe` (Liu et al., ACM UbiComp 2016):\n\n```json\n{\n  \"comparison\": {\n    \"intention..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20614.9,
+          "retrieved_doc_ids": [
+            "paper_b09efb0f87fd",
+            "code_algo_e2a31c3fd460",
+            "doc_a3334e79d3eb",
+            "doc_e0d27c461ee3",
+            "doc_34c1a552e912"
+          ],
+          "response_excerpt": "In the context of Mobile Crowdsensing (MCS) multi-task allocation, `TaskMe` (Liu et al., ACM UbiComp 2016) distinguishes between two modes of participant engagement: intentional participation (FPMT) and opportunistic participation (MPMT).\n\n### Intentional P..."
+        },
+        "sft": {
+          "score": 0.8,
+          "passed": true,
+          "required_hit_rate": 0.8,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9198.16,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`TaskMe` (Liu et al., ACM UbiComp 2016) formalizes two worker participation moden- **Intentional Participation (`FPMT`)**: workers actively seek tasks that maximize individual utility (`FPMT`), leading to high completion rates but low per-worker workload...."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12171.55,
+          "retrieved_doc_ids": [
+            "paper_b09efb0f87fd",
+            "code_algo_e2a31c3fd460",
+            "doc_a3334e79d3eb",
+            "doc_e0d27c461ee3",
+            "doc_34c1a552e912"
+          ],
+          "response_excerpt": "`TaskMe` (Liu et al., ACM UbiComp 2016) supports dual-mode multi-task allocation- **Intentional Minimum-Detour Movement (`FPMT`)**: Each participant moves optimally to cover assigned tasks while minimizing travel distance and battery cost.\n- **Opportunist..."
+        }
+      }
+    },
+    {
+      "id": "ML-08",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在人-机-物（Human-UAV-Vehicle, HMT）异构协同群智感知中，行人手机节点（HUMAN）、无人机（UAV）和车辆（VEHICLE）在速度、能耗/续航、感知半径与载荷上存在哪些核心权衡？",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20792.97,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在人-机-物（Human-UAV-Vehicle, HMT）异构协同群智感知系统中，行人手机节点（HUMAN）、无人机（UAV）和车辆（VEHICLE）各自具有不同的优势和局限性，这些差异导致了在速度、能耗/续航、感知半径与载荷上的核心权衡。具体来说：\n\n1. **速度**：\n   - 行人手机节点：移动速度较慢，通常在步行范围内，适合进行长时间的低速数据收集。\n   - 无人机：飞行速度快，可以覆盖较大的地理区域，但需要考虑飞行时间和电池寿命。\n   - 车辆：行驶速度介于行人和无人机之间，能够快速到达目标..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20573.08,
+          "retrieved_doc_ids": [
+            "doc_51e47e03b6c7",
+            "code_algo_fe07f8f0fbde",
+            "doc_7c5da15296f4",
+            "doc_d5a97f64fa08",
+            "code_algo_974deb27eab0"
+          ],
+          "response_excerpt": "在人-机-物（HUMAN-UAV-VEHICLE, HMT）异构协同群智感知中，行人手机节点（HUMAN）、无人机（UAV）和车辆（VEHICLE）在速度、能耗/续航、感知半径与载荷上的核心权衡如下：\n\n1. **速度与能耗/续航**：\n   - **HUMAN**：行人移动速度较低，但其电池容量有限。因此，在任务执行过程中需要平衡移动速度以延长电池寿命，同时确保任务完成的及时性。\n   - **UAV**：无人机具有较高的飞行速度，但其电池续航能力有限。因此，需要根据任务需求合理分配飞行时间和停留时间，以最..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9309.76,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "1. **速度与续航**：行人移动最慢、续航最低；车辆最快、续航最长；无人机介于二者之间。\n2. **感知半径与能耗**：感知半径与续航呈负相关：续航越低，感知半径越小；能耗与速度/续航正相关：速度越高、续航越低，单位距离能耗越大。\n3. **载荷与续航**：载重越大，续航衰减越显著。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 19379.62,
+          "retrieved_doc_ids": [
+            "doc_51e47e03b6c7",
+            "code_algo_fe07f8f0fbde",
+            "doc_7c5da15296f4",
+            "doc_d5a97f64fa08",
+            "code_algo_974deb27eab0"
+          ],
+          "response_excerpt": "在 CrowdOS 2.0 中，`HUMAN`、`UAV` 和 `VEHICLE` 三类节点通过 `NodeType`、`@ability NodeCapabilityCondition` 与 `HeterogeneousNodeConstraint` 统一建模：\n- `NODE_TYPE`：`HUMAN`、`UAV` 或 `VEHICLE`，并入 `Participant` 联合建模。\n- `NodeCapabilityCondition`：封装 `speed`、`sensingRadius`、`batte..."
+        }
+      }
+    },
+    {
+      "id": "ML-09",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "Under an untrusted crowdsensing platform (`PrivacyTruthfulAuction`, Wang et al., IEEE TMC 2023), why must differential privacy perturbation and Myerson critical-value reverse auction payments be combined rather than applied separately?",
+      "modes": {
+        "base": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20887.63,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "The combination of differential privacy perturbation and Myerson critical-value reverse auction payments in `PrivacyTruthfulAuction` (Wang et al., IEEE TMC 2023) is essential to achieve both privacy and truthfulness in the crowdsensing platform. Here’s why ..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 23942.95,
+          "retrieved_doc_ids": [
+            "code_algo_1547f154dd23",
+            "paper_0c6efcaa2190",
+            "paper_d3cfa5e90f86",
+            "doc_34c1a552e912",
+            "doc_d1fc31f67755"
+          ],
+          "response_excerpt": "Combining differential privacy perturbation and Myerson critical-value reverse auction payments in the `PrivacyTruthfulAuction` algorithm is essential to achieve both privacy protection and truthful mechanism design for mobile crowdsensing under an untruste..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 8840.17,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "By design, `PrivacyTruthfulAuction` combines **geographic Laplace location/direction DP** (`epsilon=0.8`) with **Myerson critical-value truthful reverse auction payments** (`budgetLimit=48.0`): while location privacy is guaranteed by planar Laplace, each bi..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13559.96,
+          "retrieved_doc_ids": [
+            "code_algo_1547f154dd23",
+            "paper_0c6efcaa2190",
+            "paper_d3cfa5e90f86",
+            "doc_34c1a552e912",
+            "doc_d1fc31f67755"
+          ],
+          "response_excerpt": "Under an untrusted platform, two risks exist: (1) malicious platform operator tampering bids or locations to inflate costs or waste worker travel distances; (2) workers colluding to report false locations or withholding true locations to maximize payments. ..."
+        }
+      }
+    },
+    {
+      "id": "ML-10",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在线异构多技能群智任务组织（`OnlineMultiSkill`, Han et al., IEEE TMC 2023）的核心挑战是什么？其边际未覆盖技能增益/成本贪心组队与冗余成员剪枝分别起到什么作用？",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 17520.55,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`OnlineMultiSkill`算法的主要挑战在于如何高效地在动态变化的环境中组织具有异构技能的群体进行任务执行，同时确保任务的质量和效率。具体来说，核心挑战包括：\n\n1. **技能匹配与动态调整**：由于任务需求和参与者技能是动态变化的，如何实时准确地匹配任务需求与参与者的技能，并且能够快速适应这些变化，是一个关键问题。\n2. **资源优化利用**：如何在有限的资源下最大化任务完成的质量和效率，同时减少不必要的资源浪费，也是一个重要的挑战。\n\n`OnlineMultiSkill`算法通过边际未覆盖技能增..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 25883.55,
+          "retrieved_doc_ids": [
+            "code_algo_14f94abf1a94",
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "paper_62d367e17e46",
+            "code_algo_5f75d69f68ed"
+          ],
+          "response_excerpt": "在线异构多技能群智任务组织（`OnlineMultiSkill`）的核心挑战在于如何高效地在不断到达的新任务中动态组织多技能团队，同时确保团队成员的技能能够覆盖尽可能多的任务需求，且成本控制在预算范围内。具体来说，核心挑战包括：\n\n1. **实时性**：需要快速响应新任务的到来，及时调整团队组成。\n2. **技能覆盖**：确保团队能够覆盖尽可能多的任务技能需求，避免因技能不匹配导致的任务无法完成。\n3. **成本控制**：在保证任务完成的前提下，尽量减少团队成员的数量以降低整体成本。\n4. **团队稳定性**..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 9477.85,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`OnlineMultiSkill`（IEEE TMC 2023）针对**在线到达的多技能任务招募最小协作团队，最大化边际未覆盖技能增益减去新成员真实成本和冗余成员剪枝开销**。算法分两阶段执行：（1）维护单人技能覆盖率贪心选择最优单人或最小协作团队加入当前工作集；（2）在每一轮末剪枝最小冗余成员以维持最低总成本。"
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21972.93,
+          "retrieved_doc_ids": [
+            "code_algo_14f94abf1a94",
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "paper_62d367e17e46",
+            "code_algo_5f75d69f68ed"
+          ],
+          "response_excerpt": "**在线异构多技能群智任务组织（`OnlineMultiSkill`）** 处理的 **核心挑战** 是：在连续到达的多技能任务与多技能工人之间进行动态在线匹配与最小协作团队组建，既要最大化完成任务数量，又要控制团队规模与移动开销。\n- **边际未覆盖技能增益（`incrementalCoverageGain`）**：在线到达新任务后，算法按单位成本边际未覆盖技能增益 `gain = task.getRequiredSkills().size() - assignedParticipants.stream()..."
+        }
+      }
+    },
+    {
+      "id": "ML-11",
+      "category": "mcs_literature",
+      "language": "en",
+      "is_anti_hallucination": false,
+      "question": "How does CrowdOS 2.0's `IncentiveEvaluator` empirically audit Dominant-Strategy Incentive Compatibility (DSIC), including the unilateral bid deviation multipliers and regret definition?",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20983.33,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "CrowdOS 2.0's `IncentiveEvaluator` empirically audits Dominant-Strategy Incentive Compatibility (DSIC) through a series of experiments designed to test the robustness and fairness of the auction mechanisms under various conditions. The evaluation includes t..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 22131.94,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "doc_f0c4034541f2",
+            "doc_7c5da15296f4",
+            "code_rest_257af09c45e3",
+            "code_algo_8041de4f92ac"
+          ],
+          "response_excerpt": "CrowdOS 2.0's `IncentiveEvaluator` empirically audits Dominant-Strategy Incentive Compatibility (DSIC) by probing unilateral bid deviation multipliers and calculating the regret associated with these deviations. Here’s how it workn1. **Unilateral Bid Dev..."
+        },
+        "sft": {
+          "score": 0.75,
+          "passed": true,
+          "required_hit_rate": 0.75,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 12294.12,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "`CrowdOSIncentiveEvaluator` audits DSIC via: (1) **unilateral bid deviation multipliers**: `IRBidDeviation` penalizes non-winning bids that gain utility by deviating (`r > 0`), while `ICBidDeviation` penalizes winning bids that can be undercut (`r < 0`); (2..."
+        },
+        "sft_rag": {
+          "score": 0.5,
+          "passed": false,
+          "required_hit_rate": 0.5,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 13663.4,
+          "retrieved_doc_ids": [
+            "code_contracts_6d6ff5e6267c",
+            "doc_f0c4034541f2",
+            "doc_7c5da15296f4",
+            "code_rest_257af09c45e3",
+            "code_algo_8041de4f92ac"
+          ],
+          "response_excerpt": "`IncentiveEvaluator` evaluates IR and DSIC truthfulness across three mechanismn1. Computes per-participant bid multipliers $b_i' = \\max_{b'_i} E[r(b_i, b'_i)]$ maximizing expected payment under each mechanism.\n2. Measures DSIC regret $r_i = \\max_{b'_i}(b'..."
+        }
+      }
+    },
+    {
+      "id": "ML-12",
+      "category": "mcs_literature",
+      "language": "zh",
+      "is_anti_hallucination": false,
+      "question": "在群智感知论文评测中，为何不能只报告单次随机种子的任务完成率（`completionRate`），而需要结合多随机种子 `Mean ± Std`、工作负载基尼系数（`workloadGini`）、隐私偏移距离与 TRO 真值误差（`truthMae`）？",
+      "modes": {
+        "base": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 21011.88,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "在群智感知（Crowd Sensing）论文评测中，仅仅报告单次随机种子的任务完成率（`completionRate`）是不够的，原因如下：\n\n1. **随机性影响**：每次实验运行时，由于随机因素的影响，任务完成率可能会有所不同。仅使用单次随机种子的结果可能无法准确反映算法的长期性能和稳定性。\n\n2. **统计显著性**：通过计算多个随机种子下的平均值和标准差（`Mean ± Std`），可以提供更稳健的评估结果，使得评测结果更加具有统计显著性和可靠性。\n\n3. **工作负载均衡**：工作负载基尼系数（`w..."
+        },
+        "base_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20806.51,
+          "retrieved_doc_ids": [
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "doc_b95b426ba801",
+            "doc_3be85d9a1bc0",
+            "doc_bab28f4d8810"
+          ],
+          "response_excerpt": "在群智感知（Crowdsensing）论文评测中，仅仅报告单次随机种子的任务完成率（`completionRate`）是不够全面和可靠的。这是因为单次实验结果容易受到随机因素的影响，导致结果具有较大的偶然性和不稳定性。为了提高实验结果的稳健性和可重复性，需要结合多次实验的结果进行综合分析。具体来说，结合多随机种子的 `Mean ± Std`、工作负载基尼系数（`workloadGini`）、隐私偏移距离以及 TRO 真值误差（`truthMae`）可以提供更全面的评估。\n\n1. **多随机种子的 `Mean ..."
+        },
+        "sft": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 24477.94,
+          "retrieved_doc_ids": [],
+          "response_excerpt": "- **单一随机种子**仅反映样本均值下的单点统计，且受任务生成随机性影响大，不足以刻画算法的鲁棒性和抗恶意攻击表现。\n- **多随机种子 `Mean ± Std`**（如 `Mean ± Std across 5 seeds`）刻画了算法在不同随机扰动下的综合表现稳定性，并通过标准差量化不确定性幅度。\n- **工作负载基尼系数**刻画了调度结果在工人/无人机/车辆间的负载均衡效果，低基尼值（`<= 0.4`）表示任务分配更均匀，高基尼值（`> 0.4`）表示存在明显瓶颈节点。\n- **隐私偏移距离**衡量 ..."
+        },
+        "sft_rag": {
+          "score": 1.0,
+          "passed": true,
+          "required_hit_rate": 1.0,
+          "forbidden_triggered": false,
+          "tool_json_valid": null,
+          "latency_ms": 20830.83,
+          "retrieved_doc_ids": [
+            "doc_9d082692d94e",
+            "doc_38a2b445186d",
+            "doc_b95b426ba801",
+            "doc_3be85d9a1bc0",
+            "doc_bab28f4d8810"
+          ],
+          "response_excerpt": "- **单一随机种子（`seed=42`）**：仅反映单点统计偶然性，无法刻画算法间长期期望表现或泛化稳定性。\n- **多种子 `Mean ± Std`（如 `seed=42,52,62,72,82`）**：刻画不同随机扰动下的长期期望均值与标准差，揭示算法抗噪声与鲁棒性。\n- **工作负载基尼系数（`workloadGini`）**：量化空间分配的负载均衡度，引导低集中度的高效调度。\n- **隐私预算与真实值发现质量（`privacyEpsilon`、`truthMae`）**：刻画地理差分隐私（Geo-D..."
+        }
+      }
+    }
+  ]
+}
