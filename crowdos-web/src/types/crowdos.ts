@@ -18,6 +18,15 @@ export type FormFieldType =
 export type TaskStatus = 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | string
 export type TaskGroupType = 'SINGLE' | 'POLYGON_AREA' | 'POLYLINE_ROUTE' | 'SCHEDULED'
 export type TaskBundleStatus = 'OPEN' | 'CLAIMED' | 'COMPLETED'
+export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
+export type VisibleWhenOperator =
+  | 'EQUALS'
+  | 'NOT_EQUALS'
+  | 'IN'
+  | 'CONTAINS'
+  | 'GT'
+  | 'LT'
+  | 'NON_EMPTY'
 export type VerificationMode = 'MANUAL_REVIEW' | 'TRO_CONSENSUS' | 'AUTO_RULE'
 export type SubmissionReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'AUTO_ACCEPTED'
 export type AssignmentResponseStatus = 'ASSIGNED' | 'ACCEPTED' | 'DECLINED'
@@ -158,6 +167,13 @@ export interface MediaItemView {
   duplicateOfTaskId?: string | null
 }
 
+export interface VisibleWhenRule {
+  fieldId: string
+  operator: VisibleWhenOperator | string
+  value?: string | null
+  values?: string[]
+}
+
 export interface FormFieldSpec {
   id: string
   label: string
@@ -171,6 +187,7 @@ export interface FormFieldSpec {
   minPhotos?: number | null
   maxPhotos?: number | null
   cameraOnly?: boolean | null
+  visibleWhen?: VisibleWhenRule | null
 }
 
 export interface FormTemplate {
@@ -301,6 +318,12 @@ export interface LiveTaskView {
   interruptedAt?: number | null
   interruptReason?: string | null
   reusedFromSubmissionId?: string | null
+  workspaceId?: string | null
+  goldStandard?: boolean
+  goldExpectedNumeric?: number | null
+  goldNumericTolerance?: number | null
+  goldExpectedCategory?: string | null
+  minWorkerTier?: WorkerTier | string | null
 }
 
 export interface CreateTaskRequest {
@@ -342,6 +365,12 @@ export interface CreateTaskRequest {
   slaMinutes?: number | null
   expiresAt?: number | null
   maxReassignCount?: number | null
+  workspaceId?: string | null
+  goldStandard?: boolean | null
+  goldExpectedNumeric?: number | null
+  goldNumericTolerance?: number | null
+  goldExpectedCategory?: string | null
+  minWorkerTier?: WorkerTier | string | null
 }
 
 export interface LiveParticipantView {
@@ -374,6 +403,10 @@ export interface LiveParticipantView {
   longitude?: number | null
   locationAccuracyMeters?: number | null
   userId?: string | null
+  workerTier?: WorkerTier | string | null
+  goldAttempts?: number
+  goldPassed?: number
+  goldAccuracy?: number
 }
 
 export interface RegisterParticipantRequest {
@@ -549,6 +582,7 @@ export interface CampaignSummary {
   completedTaskCount: number
   submissionCount: number
   totalRewardPaid: number
+  workspaceId?: string | null
 }
 
 export interface CampaignDetail extends CampaignSummary {
@@ -584,6 +618,10 @@ export interface WorkerProfileResponse {
   totalRejectedSubmissions: number
   firstSeenAt: number
   lastSeenAt: number
+  workerTier?: WorkerTier | string | null
+  goldAttempts?: number
+  goldPassed?: number
+  goldAccuracy?: number
 }
 
 export interface ExperimentRunRecord {
@@ -677,6 +715,9 @@ export interface TaskSubmission {
   aiReviewIssues?: string[] | null
   sensorReadings?: Record<string, unknown> | null
   reusedFromSubmissionId?: string | null
+  goldEvaluated?: boolean | null
+  goldPassed?: boolean | null
+  goldScore?: number | null
 }
 
 export interface VlmConfigView {
@@ -791,6 +832,9 @@ export interface SubmitDataRequest {
   clientTakenAt?: number | null
   sensorReadings?: Record<string, unknown> | null
   reusedFromSubmissionId?: string | null
+  goldEvaluated?: boolean | null
+  goldPassed?: boolean | null
+  goldScore?: number | null
 }
 
 export interface SubmissionAckResponse {
@@ -1032,6 +1076,7 @@ export interface AgentChatRequest {
   activeRoute?: string
   selectedTaskId?: string | null
   sessionId?: string
+  images?: string[]
 }
 
 export interface AgentStatusResponse {
@@ -1042,6 +1087,7 @@ export interface AgentStatusResponse {
   defaultMode: string
   memoEntryCount: number
   totalTools: number
+  multimodalSupported?: boolean
 }
 
 export interface AgentChatResponse {
@@ -1415,4 +1461,62 @@ export interface SpatialHeatmapResponse {
   power: number
   cells: SpatialHeatmapCell[]
   samples: Record<string, unknown>[]
+}
+
+// =============================================================================
+// v1.6.0 Open Ecosystem & Quality-Gated Platform Contracts:
+// Workspaces, Scoped Developer API Keys, Gold Standards & S3/Local Media Status
+// =============================================================================
+
+export interface WorkspaceRecord {
+  workspaceId: string
+  name: string
+  slug: string
+  description?: string | null
+  defaultWorkspace: boolean
+  createdAt: number
+  updatedAt: number
+  taskCount: number
+  campaignCount: number
+}
+
+export interface CreateWorkspaceRequest {
+  name: string
+  slug?: string
+  description?: string
+}
+
+export interface AppApiKeyView {
+  keyId: string
+  workspaceId: string
+  name: string
+  keyPrefix: string
+  role: UserRole | string
+  scopes: string[]
+  enabled: boolean
+  createdAt: number
+  lastUsedAt?: number | null
+  expiresAt?: number | null
+}
+
+export interface CreateApiKeyRequest {
+  workspaceId?: string
+  name: string
+  role?: UserRole | string
+  scopes?: string[]
+  expiresInDays?: number | null
+}
+
+export interface CreateApiKeyResponse {
+  apiKey: AppApiKeyView
+  plaintextKey: string
+}
+
+export interface MediaStorageStatusView {
+  storageType: 'LOCAL' | 'S3' | string
+  endpoint?: string | null
+  bucket?: string | null
+  region?: string | null
+  keyPrefix?: string | null
+  healthy: boolean
 }

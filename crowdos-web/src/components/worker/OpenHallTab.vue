@@ -17,20 +17,26 @@ import type {
   CampusKey,
   LiveParticipantView,
   LiveTaskView,
-  TaskBundleRecord
+  TaskBundleRecord,
+  WorkerProfileResponse
 } from '@/types/crowdos'
 import {
   campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
   formatSlaCountdown,
+  getMinWorkerTierBadge,
   getSkillShortDisplay,
   getTaskGroupTypeBadge,
-  getVerificationModeBadge
+  getVerificationModeBadge,
+  getWorkerTierBadge,
+  meetsWorkerTier,
+  normalizeWorkerTier
 } from './workerUtils'
 
 const props = defineProps<{
   worker: LiveParticipantView | null
+  persistentProfile?: WorkerProfileResponse | null
   tasks: LiveTaskView[]
   bundles?: TaskBundleRecord[]
   campus: CampusKey
@@ -145,7 +151,21 @@ interface OpenTaskCardModel {
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
   groupBadge: ReturnType<typeof getTaskGroupTypeBadge>
   slaBadge: ReturnType<typeof formatSlaCountdown>
+  minTierBadge: ReturnType<typeof getMinWorkerTierBadge>
+  requiredTierBadge: ReturnType<typeof getWorkerTierBadge>
+  tierLocked: boolean
   navOptions: DropdownOption[]
+}
+
+const currentWorkerTier = computed(() =>
+  normalizeWorkerTier(props.worker?.workerTier ?? props.persistentProfile?.workerTier)
+)
+
+const currentWorkerTierBadge = computed(() => getWorkerTierBadge(currentWorkerTier.value))
+
+function isTaskTierLocked(task: LiveTaskView): boolean {
+  if (!props.worker) return false
+  return !meetsWorkerTier(currentWorkerTier.value, task.minWorkerTier)
 }
 
 function resolveTaskGeo(task: LiveTaskView): { lat: number; lng: number } {
@@ -211,6 +231,9 @@ const openTaskRows = computed<OpenTaskCardModel[]>(() => {
       verificationBadge: getVerificationModeBadge(task.verificationMode),
       groupBadge: getTaskGroupTypeBadge(task.groupType),
       slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value),
+      minTierBadge: getMinWorkerTierBadge(task.minWorkerTier),
+      requiredTierBadge: getWorkerTierBadge(task.minWorkerTier),
+      tierLocked: isTaskTierLocked(task),
       navOptions
     }
   })
@@ -339,6 +362,11 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
     emit('need-login')
     return
   }
+  if (isTaskTierLocked(task)) {
+    const reqBadge = getWorkerTierBadge(task.minWorkerTier)
+    message.warning(`该任务需要达到「${reqBadge.label}」等级方可抢单（你当前为 ${currentWorkerTierBadge.value.label}）`)
+    return
+  }
   claimingTaskId.value = task.id
   try {
     const claimed = await crowdosApi.claimTask(task.id, { participantId: props.worker.id })
@@ -418,18 +446,30 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
       >
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-sm font-bold truncate">{{ selectedMapTask.title }}</div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-sm font-bold truncate">{{ selectedMapTask.title }}</span>
+              <NTag
+                v-if="getMinWorkerTierBadge(selectedMapTask.minWorkerTier)"
+                size="tiny"
+                round
+                :type="getMinWorkerTierBadge(selectedMapTask.minWorkerTier)!.type"
+                :bordered="false"
+              >
+                {{ getMinWorkerTierBadge(selectedMapTask.minWorkerTier)!.label }}
+              </NTag>
+            </div>
             <div class="text-[11px] text-slate-500 crowdos-mono">
               {{ selectedMapTask.id }} · 奖励池 ¥{{ selectedMapTask.rewardPool }}
             </div>
           </div>
           <NButton
-            type="primary"
+            :type="isTaskTierLocked(selectedMapTask) ? 'default' : 'primary'"
             size="small"
+            :disabled="isTaskTierLocked(selectedMapTask)"
             :loading="claimingTaskId === selectedMapTask.id"
             @click="handleClaim(selectedMapTask)"
           >
-            ⚡ 抢单
+            {{ isTaskTierLocked(selectedMapTask) ? '🔒 等级不足' : '⚡ 抢单' }}
           </NButton>
         </div>
       </NCard>
@@ -552,7 +592,12 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
         v-for="row in openTaskRows"
         :key="row.task.id"
         size="small"
-        class="rounded-2xl shadow-sm border-slate-200/90 dark:border-slate-700/80"
+        class="rounded-2xl shadow-sm"
+        :class="
+          row.tierLocked
+            ? 'border-amber-300/70 dark:border-amber-700/60 opacity-90'
+            : 'border-slate-200/90 dark:border-slate-700/80'
+        "
       >
         <div class="space-y-2.5">
           <!-- Header -->
@@ -564,6 +609,14 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
                 </strong>
                 <NTag size="tiny" round :type="row.verificationBadge.type" :bordered="false">
                   {{ row.verificationBadge.label }}
+                </NTag>
+                <NTag
+                  v-if="row.minTierBadge"
+                  size="tiny"
+                  round
+                  :type="row.minTierBadge.type"
+                >
+                  {{ row.minTierBadge.label }}
                 </NTag>
                 <NTag
                   v-if="row.groupBadge"
@@ -674,6 +727,17 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
+          <!-- v1.6.0 Higher Tier Required Gate Warning -->
+          <div
+            v-if="row.tierLocked"
+            class="px-2.5 py-1.5 rounded-xl bg-amber-500/12 border border-amber-400/50 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-1.5"
+          >
+            <span>🔒</span>
+            <span>
+              本任务要求 <strong>{{ row.requiredTierBadge.label }}</strong> 方可接单（当前：{{ currentWorkerTierBadge.label }}，通过质检暗桩题可升级解锁）
+            </span>
+          </div>
+
           <!-- Footer + 1-Tap Claim Button -->
           <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
             <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono">
@@ -681,12 +745,13 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
               {{ row.task.submissionCount }}/{{ row.task.minSubmissions }}
             </div>
             <NButton
-              type="primary"
+              :type="row.tierLocked ? 'default' : 'primary'"
               size="small"
+              :disabled="row.tierLocked"
               :loading="claimingTaskId === row.task.id"
               @click="handleClaim(row.task)"
             >
-              ⚡ 立即抢单
+              {{ row.tierLocked ? '🔒 等级不足' : '⚡ 立即抢单' }}
             </NButton>
           </div>
         </div>

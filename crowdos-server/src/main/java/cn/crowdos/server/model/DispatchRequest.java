@@ -28,6 +28,7 @@ public class DispatchRequest {
     private List<String> taskIds;
     private String algorithm;
     private Double privacyEpsilon;
+    private String workspaceId;
 
     public DispatchRequest() {
     }
@@ -54,5 +55,13 @@ public class DispatchRequest {
 
     public void setPrivacyEpsilon(Double privacyEpsilon) {
         this.privacyEpsilon = privacyEpsilon;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = (workspaceId == null || workspaceId.trim().isEmpty()) ? null : workspaceId.trim();
     }
 }

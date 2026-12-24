@@ -1,0 +1,27 @@
+{
+  "name": "crowdos-worker-capacitor",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Official Capacitor 6 Android/iOS container wrapper template for the CrowdOS Worker mobile app",
+  "license": "Apache-2.0",
+  "scripts": {
+    "sync:web": "sh ./scripts/sync-web.sh",
+    "sync:web:win": "powershell -ExecutionPolicy Bypass -File ./scripts/sync-web.ps1",
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios",
+    "add:android": "cap add android",
+    "add:ios": "cap add ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/camera": "^6.0.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/geolocation": "^6.0.1",
+    "@capacitor/ios": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "typescript": "^5.6.3"
+  }
+}

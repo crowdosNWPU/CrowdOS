@@ -1,0 +1,550 @@
+# Copyright 2019-2025 CrowdOS Group, Northwestern Polytechnical University. <https://github.com/crowdosNWPU/CrowdOS>
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Zero-dependency HTTP client for CrowdOS v1.6.0 REST APIs.
+
+Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
+`json`, `dataclasses`, `typing`, `pathlib`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+
+API_KEY_HEADER = "X-CrowdOS-Api-Key"
+WORKSPACE_HEADER = "X-CrowdOS-Workspace"
+DEFAULT_WORKSPACE_ID = "ws-default"
+
+_TASK_FIELD_ALIASES: Dict[str, str] = {
+    "name": "title",
+    "title": "title",
+    "reward": "rewardPool",
+    "reward_pool": "rewardPool",
+    "rewardPool": "rewardPool",
+    "required_abilities": "requiredSkills",
+    "requiredAbilities": "requiredSkills",
+    "required_skills": "requiredSkills",
+    "requiredSkills": "requiredSkills",
+    "min_worker_tier": "minWorkerTier",
+    "gold_standard": "goldStandard",
+    "gold_expected_numeric": "goldExpectedNumeric",
+    "gold_numeric_tolerance": "goldNumericTolerance",
+    "gold_expected_category": "goldExpectedCategory",
+    "form_template_id": "formTemplateId",
+    "workspace_id": "workspaceId",
+}
+
+_PARTICIPANT_FIELD_ALIASES: Dict[str, str] = {
+    "abilities": "skills",
+    "skills": "skills",
+}
+
+_POLYGON_FIELD_ALIASES: Dict[str, str] = {
+    "name": "title",
+    "title": "title",
+    "reward": "rewardPerTask",
+    "reward_per_task": "rewardPerTask",
+    "required_abilities": "requiredSkills",
+    "requiredAbilities": "requiredSkills",
+    "required_skills": "requiredSkills",
+    "requiredSkills": "requiredSkills",
+}
+
+
+def _snake_to_camel(key: str) -> str:
+    """Convert snake_case keyword arguments to CrowdOS camelCase JSON keys."""
+    if "_" not in key:
+        return key
+    parts = key.split("_")
+    head = parts[0]
+    tail = "".join(part[:1].upper() + part[1:] for part in parts[1:] if part)
+    return head + tail
+
+
+def _map_kwargs(
+    kwargs: Mapping[str, Any],
+    aliases: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Normalize snake_case/alias kwargs into a CrowdOS JSON payload dict."""
+    mapped: Dict[str, Any] = {}
+    alias_map = aliases or {}
+    for raw_key, value in kwargs.items():
+        if value is None:
+            continue
+        target_key = alias_map.get(raw_key, _snake_to_camel(raw_key))
+        mapped[target_key] = value
+    return mapped
+
+
+def _normalize_polygon(polygon: Sequence[Any]) -> List[Dict[str, float]]:
+    """Normalize polygon vertices into CrowdOS GeoPointDto dicts ({lat, lng})."""
+    vertices: List[Dict[str, float]] = []
+    for item in polygon:
+        if isinstance(item, GeoPoint):
+            vertices.append({"lat": float(item.lat), "lng": float(item.lng)})
+        elif isinstance(item, Mapping):
+            if "lat" in item and "lng" in item:
+                vertices.append({"lat": float(item["lat"]), "lng": float(item["lng"])})
+            elif "latitude" in item and "longitude" in item:
+                vertices.append(
+                    {"lat": float(item["latitude"]), "lng": float(item["longitude"])}
+                )
+            else:
+                raise ValueError(
+                    "Polygon vertex dict must contain 'lat'/'lng' or 'latitude'/'longitude'"
+                )
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            vertices.append({"lat": float(item[0]), "lng": float(item[1])})
+        else:
+            raise ValueError(
+                "Each polygon vertex must be a GeoPoint, {'lat', 'lng'} dict, or (lat, lng) pair"
+            )
+    return vertices
+
+
+def _write_bytes_if_requested(
+    data: bytes,
+    output_path: Optional[Union[str, os.PathLike[str]]],
+) -> None:
+    if output_path is None:
+        return
+    target = Path(output_path)
+    if target.parent and not target.parent.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+@dataclass(frozen=True)
+class GeoPoint:
+    """WGS84 geographic coordinate pair used by spatial task decomposition."""
+
+    lat: float
+    lng: float
+
+
+@dataclass(frozen=True)
+class CrowdOSConfig:
+    """Immutable connection configuration for :class:`CrowdOSClient`."""
+
+    base_url: str
+    api_key: Optional[str] = None
+    workspace_id: Optional[str] = DEFAULT_WORKSPACE_ID
+    timeout: float = 15.0
+
+
+class CrowdOSError(Exception):
+    """Exception raised when a CrowdOS API call fails or returns HTTP >= 400."""
+
+    def __init__(self, status_code: int, message: str, body: Any = None) -> None:
+        self.status_code = int(status_code)
+        self.message = str(message)
+        self.body = body
+        super().__init__(f"CrowdOS HTTP {self.status_code}: {self.message}")
+
+
+class CrowdOSClient:
+    """Official zero-dependency Python client for CrowdOS v1.6.0.
+
+    Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
+    ``X-CrowdOS-Workspace`` headers to every request.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: Optional[str] = None,
+        workspace_id: Optional[str] = DEFAULT_WORKSPACE_ID,
+        timeout: float = 15.0,
+    ) -> None:
+        cleaned_url = (base_url or "").strip().rstrip("/")
+        if not cleaned_url:
+            raise ValueError("base_url must not be empty")
+        cleaned_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        self.config = CrowdOSConfig(
+            base_url=cleaned_url,
+            api_key=cleaned_key,
+            workspace_id=cleaned_ws,
+            timeout=float(timeout),
+        )
+        self.base_url = self.config.base_url
+        self.api_key = self.config.api_key
+        self.workspace_id = self.config.workspace_id
+        self.timeout = self.config.timeout
+
+    # ------------------------------------------------------------------
+    # Low-level HTTP transport
+    # ------------------------------------------------------------------
+
+    def _build_headers(
+        self,
+        accept: str = "application/json",
+        has_json_body: bool = False,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, str]:
+        headers: Dict[str, str] = {
+            "Accept": accept,
+            "User-Agent": "crowdos-python-sdk/1.6.0",
+        }
+        if has_json_body:
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        if self.api_key:
+            headers[API_KEY_HEADER] = self.api_key
+        effective_ws = workspace_id if workspace_id is not None else self.workspace_id
+        if effective_ws:
+            headers[WORKSPACE_HEADER] = effective_ws
+        return headers
+
+    def _build_url(
+        self,
+        path: str,
+        query: Optional[Mapping[str, Any]] = None,
+    ) -> str:
+        normalized_path = path if path.startswith("/") else f"/{path}"
+        url = f"{self.base_url}{normalized_path}"
+        if query:
+            pairs: List[Tuple[str, str]] = []
+            for key, value in query.items():
+                if value is None:
+                    continue
+                if isinstance(value, bool):
+                    pairs.append((key, "true" if value else "false"))
+                else:
+                    pairs.append((key, str(value)))
+            if pairs:
+                url = f"{url}?{urllib.parse.urlencode(pairs)}"
+        return url
+
+    @staticmethod
+    def _parse_error_body(raw_bytes: bytes) -> Tuple[Any, Optional[str]]:
+        if not raw_bytes:
+            return None, None
+        text = raw_bytes.decode("utf-8", errors="replace").strip()
+        if not text:
+            return None, None
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                msg = parsed.get("message") or parsed.get("error")
+                return parsed, str(msg) if msg else text
+            return parsed, text
+        except json.JSONDecodeError:
+            return text, text
+
+    def _request_raw(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: Optional[Any] = None,
+        query: Optional[Mapping[str, Any]] = None,
+        accept: str = "application/json",
+        workspace_id: Optional[str] = None,
+    ) -> bytes:
+        url = self._build_url(path, query=query)
+        data: Optional[bytes] = None
+        if payload is not None:
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = self._build_headers(
+            accept=accept,
+            has_json_body=data is not None,
+            workspace_id=workspace_id,
+        )
+        req = urllib.request.Request(url=url, data=data, headers=headers, method=method.upper())
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                status = getattr(resp, "status", resp.getcode())
+                raw = resp.read()
+                if status >= 400:
+                    parsed_body, msg = self._parse_error_body(raw)
+                    raise CrowdOSError(
+                        status_code=status,
+                        message=msg or f"HTTP {status}",
+                        body=parsed_body,
+                    )
+                return raw
+        except urllib.error.HTTPError as exc:
+            raw_err = b""
+            try:
+                raw_err = exc.read()
+            except Exception:
+                raw_err = b""
+            parsed_body, msg = self._parse_error_body(raw_err)
+            raise CrowdOSError(
+                status_code=exc.code,
+                message=msg or str(exc.reason) or f"HTTP {exc.code}",
+                body=parsed_body,
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise CrowdOSError(
+                status_code=0,
+                message=f"Network error contacting {url}: {exc.reason}",
+                body=None,
+            ) from exc
+
+    def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: Optional[Any] = None,
+        query: Optional[Mapping[str, Any]] = None,
+        workspace_id: Optional[str] = None,
+    ) -> Any:
+        raw = self._request_raw(
+            method,
+            path,
+            payload=payload,
+            query=query,
+            accept="application/json",
+            workspace_id=workspace_id,
+        )
+        if not raw:
+            return None
+        text = raw.decode("utf-8", errors="replace").strip()
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise CrowdOSError(
+                status_code=500,
+                message=f"Invalid JSON response from {path}: {exc}",
+                body=text,
+            ) from exc
+
+    # ------------------------------------------------------------------
+    # System & Storage Endpoints
+    # ------------------------------------------------------------------
+
+    def health(self) -> Dict[str, Any]:
+        """Fetch server health and live runtime counters (``GET /api/v1/system/health``)."""
+        return self._request_json("GET", "/api/v1/system/health")
+
+    def get_snapshot(self, workspace_id: Optional[str] = None) -> Dict[str, Any]:
+        """Fetch point-in-time live snapshot (``GET /api/v1/system/snapshot``)."""
+        query = {"workspaceId": workspace_id} if workspace_id is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/system/snapshot",
+            query=query,
+            workspace_id=workspace_id,
+        )
+
+    def get_media_storage_status(self) -> Dict[str, Any]:
+        """Inspect active media storage backend (LOCAL or S3/MinIO) status."""
+        return self._request_json("GET", "/api/v1/system/media-storage")
+
+    # ------------------------------------------------------------------
+    # Multi-Tenant Workspace Endpoints (v1.6.0)
+    # ------------------------------------------------------------------
+
+    def list_workspaces(self) -> List[Dict[str, Any]]:
+        """List all project workspaces (``GET /api/v1/workspaces``)."""
+        return self._request_json("GET", "/api/v1/workspaces")
+
+    def create_workspace(
+        self,
+        name: str,
+        slug: str,
+        description: str = "",
+    ) -> Dict[str, Any]:
+        """Create a new project workspace (``POST /api/v1/workspaces``)."""
+        payload: Dict[str, Any] = {
+            "name": name,
+            "slug": slug,
+            "description": description,
+        }
+        return self._request_json("POST", "/api/v1/workspaces", payload=payload)
+
+    # ------------------------------------------------------------------
+    # Task Lifecycle & Spatial Decomposition Endpoints
+    # ------------------------------------------------------------------
+
+    def create_task(
+        self,
+        name: str,
+        x: float,
+        y: float,
+        task_type: str = "NUMERIC",
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Create a live crowdsensing task (``POST /api/v1/tasks``).
+
+        Common optional kwargs:
+            ``latitude``, ``longitude``, ``reward`` (mapped to ``rewardPool``),
+            ``min_worker_tier``, ``gold_standard``, ``gold_expected_numeric``,
+            ``gold_numeric_tolerance``, ``gold_expected_category``,
+            ``required_abilities`` (mapped to ``requiredSkills``),
+            ``form_template_id``, ``workspace_id``, ``description``,
+            ``min_submissions``, ``verification_mode``, ``open_for_claim``,
+            ``geofence_meters``, ``sla_minutes``, ``require_watermark``.
+        """
+        extra = _map_kwargs(kwargs, _TASK_FIELD_ALIASES)
+        effective_ws = extra.get("workspaceId") or self.workspace_id
+        payload: Dict[str, Any] = {
+            "title": name,
+            "x": float(x),
+            "y": float(y),
+            "taskType": task_type,
+        }
+        payload.update(extra)
+        if effective_ws and "workspaceId" not in payload:
+            payload["workspaceId"] = effective_ws
+        return self._request_json(
+            "POST",
+            "/api/v1/tasks",
+            payload=payload,
+            workspace_id=effective_ws,
+        )
+
+    def list_tasks(self, workspace_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """List live tasks scoped to a workspace (``GET /api/v1/tasks``)."""
+        query = {"workspaceId": workspace_id} if workspace_id is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/tasks",
+            query=query,
+            workspace_id=workspace_id,
+        )
+
+    def get_task(self, task_id: str) -> Dict[str, Any]:
+        """Fetch a single live task by ID (``GET /api/v1/tasks/{taskId}``)."""
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        return self._request_json("GET", f"/api/v1/tasks/{encoded}")
+
+    def dispatch(
+        self,
+        algorithm: str = "DefaultAlgo",
+        task_ids: Optional[Sequence[str]] = None,
+        privacy_epsilon: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Dispatch ready tasks via the chosen algorithm (``POST /api/v1/tasks/dispatch``)."""
+        payload: Dict[str, Any] = {"algorithm": algorithm}
+        if task_ids is not None:
+            payload["taskIds"] = list(task_ids)
+        if privacy_epsilon is not None:
+            payload["privacyEpsilon"] = float(privacy_epsilon)
+        return self._request_json("POST", "/api/v1/tasks/dispatch", payload=payload)
+
+    def decompose_polygon(
+        self,
+        name: str,
+        polygon: Sequence[Any],
+        grid_rows: int = 2,
+        grid_cols: int = 2,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Decompose a WGS84 polygon into gridded sub-tasks (``POST /api/v1/tasks/decompose/polygon``)."""
+        extra = _map_kwargs(kwargs, _POLYGON_FIELD_ALIASES)
+        payload: Dict[str, Any] = {
+            "title": name,
+            "vertices": _normalize_polygon(polygon),
+            "gridRows": int(grid_rows),
+            "gridCols": int(grid_cols),
+        }
+        payload.update(extra)
+        return self._request_json("POST", "/api/v1/tasks/decompose/polygon", payload=payload)
+
+    # ------------------------------------------------------------------
+    # Participant & Submission Endpoints
+    # ------------------------------------------------------------------
+
+    def register_participant(
+        self,
+        name: str,
+        x: float = 50.0,
+        y: float = 50.0,
+        abilities: Optional[Sequence[str]] = None,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Register a human or virtual participant (``POST /api/v1/participants``)."""
+        extra = _map_kwargs(kwargs, _PARTICIPANT_FIELD_ALIASES)
+        payload: Dict[str, Any] = {
+            "name": name,
+            "x": float(x),
+            "y": float(y),
+        }
+        if abilities is not None:
+            payload["skills"] = list(abilities)
+        payload.update(extra)
+        return self._request_json("POST", "/api/v1/participants", payload=payload)
+
+    def submit_data(
+        self,
+        task_id: str,
+        participant_id: str,
+        value: Any = None,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Submit sensing data for a task (``POST /api/v1/tasks/{taskId}/submissions``)."""
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        extra = _map_kwargs(kwargs)
+        payload: Dict[str, Any] = {"participantId": participant_id}
+        if value is not None:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                payload["numericValue"] = float(value)
+            elif isinstance(value, str):
+                payload["categoryValue"] = value
+                payload["payload"] = value
+            else:
+                payload["payload"] = json.dumps(value, ensure_ascii=False)
+        payload.update(extra)
+        return self._request_json("POST", f"/api/v1/tasks/{encoded}/submissions", payload=payload)
+
+    # ------------------------------------------------------------------
+    # Deliverable Export Endpoints
+    # ------------------------------------------------------------------
+
+    def download_dataset_zip(
+        self,
+        output_path: Optional[Union[str, os.PathLike[str]]] = None,
+        campaign_id: str = "current",
+        only_approved: bool = True,
+    ) -> bytes:
+        """Download the campaign dataset ZIP archive and optionally save it to disk."""
+        encoded = urllib.parse.quote(str(campaign_id), safe="")
+        raw = self._request_raw(
+            "GET",
+            f"/api/v1/campaigns/{encoded}/export/dataset.zip",
+            query={"onlyApproved": only_approved},
+            accept="application/zip, application/octet-stream, */*",
+        )
+        _write_bytes_if_requested(raw, output_path)
+        return raw
+
+    def download_payout_csv(
+        self,
+        output_path: Optional[Union[str, os.PathLike[str]]] = None,
+        campaign_id: str = "current",
+    ) -> str:
+        """Download the UTF-8 worker payout CSV sheet and optionally save it to disk."""
+        encoded = urllib.parse.quote(str(campaign_id), safe="")
+        raw = self._request_raw(
+            "GET",
+            f"/api/v1/campaigns/{encoded}/export/payout.csv",
+            accept="text/csv, text/plain, */*",
+        )
+        _write_bytes_if_requested(raw, output_path)
+        return raw.decode("utf-8-sig", errors="replace")

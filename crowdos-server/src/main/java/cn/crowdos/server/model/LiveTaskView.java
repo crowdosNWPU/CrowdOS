@@ -88,6 +88,12 @@ public class LiveTaskView {
     private Long interruptedAt;
     private String interruptReason;
     private String reusedFromSubmissionId;
+    private String workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
+    private boolean goldStandard;
+    private Double goldExpectedNumeric;
+    private Double goldNumericTolerance = V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE;
+    private String goldExpectedCategory;
+    private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
 
     public LiveTaskView() {
     }
@@ -584,5 +590,57 @@ public class LiveTaskView {
 
     public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
         this.reusedFromSubmissionId = reusedFromSubmissionId;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = (workspaceId == null || workspaceId.trim().isEmpty())
+                ? V16Models.DEFAULT_WORKSPACE_ID
+                : workspaceId.trim();
+    }
+
+    public boolean isGoldStandard() {
+        return goldStandard;
+    }
+
+    public void setGoldStandard(boolean goldStandard) {
+        this.goldStandard = goldStandard;
+    }
+
+    public Double getGoldExpectedNumeric() {
+        return goldExpectedNumeric;
+    }
+
+    public void setGoldExpectedNumeric(Double goldExpectedNumeric) {
+        this.goldExpectedNumeric = goldExpectedNumeric;
+    }
+
+    public Double getGoldNumericTolerance() {
+        return goldNumericTolerance;
+    }
+
+    public void setGoldNumericTolerance(Double goldNumericTolerance) {
+        this.goldNumericTolerance = (goldNumericTolerance == null || !Double.isFinite(goldNumericTolerance) || goldNumericTolerance < 0.0)
+                ? V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE
+                : goldNumericTolerance;
+    }
+
+    public String getGoldExpectedCategory() {
+        return goldExpectedCategory;
+    }
+
+    public void setGoldExpectedCategory(String goldExpectedCategory) {
+        this.goldExpectedCategory = goldExpectedCategory;
+    }
+
+    public String getMinWorkerTier() {
+        return minWorkerTier;
+    }
+
+    public void setMinWorkerTier(String minWorkerTier) {
+        this.minWorkerTier = V16Models.WorkerTier.fromString(minWorkerTier, V16Models.WorkerTier.TRAINEE).name();
     }
 }

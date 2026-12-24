@@ -54,6 +54,10 @@ public class LiveParticipantView {
     private Double longitude;
     private Double locationAccuracyMeters;
     private String userId;
+    private String workerTier = V16Models.WorkerTier.TRAINEE.name();
+    private int goldAttempts;
+    private int goldPassed;
+    private double goldAccuracy;
 
     public LiveParticipantView() {
     }
@@ -292,5 +296,47 @@ public class LiveParticipantView {
 
     public void setUserId(String userId) {
         this.userId = userId;
+    }
+
+    public String getWorkerTier() {
+        return workerTier;
+    }
+
+    public void setWorkerTier(String workerTier) {
+        this.workerTier = V16Models.WorkerTier.fromString(workerTier, V16Models.WorkerTier.TRAINEE).name();
+    }
+
+    public int getGoldAttempts() {
+        return goldAttempts;
+    }
+
+    public void setGoldAttempts(int goldAttempts) {
+        this.goldAttempts = Math.max(0, goldAttempts);
+        recomputeGoldAccuracyIfDerived();
+    }
+
+    public int getGoldPassed() {
+        return goldPassed;
+    }
+
+    public void setGoldPassed(int goldPassed) {
+        this.goldPassed = Math.max(0, goldPassed);
+        recomputeGoldAccuracyIfDerived();
+    }
+
+    public double getGoldAccuracy() {
+        return goldAccuracy;
+    }
+
+    public void setGoldAccuracy(double goldAccuracy) {
+        if (Double.isFinite(goldAccuracy)) {
+            this.goldAccuracy = Math.max(0.0, Math.min(1.0, goldAccuracy));
+        }
+    }
+
+    private void recomputeGoldAccuracyIfDerived() {
+        if (this.goldAttempts > 0) {
+            this.goldAccuracy = Math.max(0.0, Math.min(1.0, (double) this.goldPassed / (double) this.goldAttempts));
+        }
     }
 }

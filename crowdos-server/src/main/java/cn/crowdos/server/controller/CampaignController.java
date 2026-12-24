@@ -23,6 +23,7 @@ import cn.crowdos.server.model.WorkerProfileResponse;
 import cn.crowdos.server.service.DeliverableExportService;
 import cn.crowdos.server.service.LiveCrowdService;
 import cn.crowdos.server.service.LiveCrowdServiceImpl;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -74,13 +75,18 @@ public class CampaignController {
     }
 
     /**
-     * Lists all active and archived field collection campaigns newest first.
+     * Lists active and archived field collection campaigns newest first, scoped to the active workspace.
      *
+     * @param workspaceId optional workspace filter ({@code "all"} or {@code "*"} for all workspaces)
+     * @param httpRequest servlet request for header / API key workspace resolution
      * @return ordered list of campaign summaries
      */
     @GetMapping("/campaigns")
-    public List<CampaignSummary> listCampaigns() {
-        return liveCrowdService.listCampaigns();
+    public List<CampaignSummary> listCampaigns(
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        return liveCrowdService.listCampaigns(resolvedWorkspace);
     }
 
     /**

@@ -69,6 +69,7 @@ import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.ExperimentRunRecord;
+import cn.crowdos.server.model.FormFieldSpec;
 import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.IncentiveEvaluateRequest;
 import cn.crowdos.server.model.IncentiveEvaluateResponse;
@@ -101,6 +102,7 @@ import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.V15Models;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
@@ -167,7 +169,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @Service
 public class LiveCrowdServiceImpl implements LiveCrowdService {
 
-    public static final String SERVER_VERSION = "1.5.0";
+    public static final String SERVER_VERSION = "1.6.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -388,9 +390,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
     @Override
     public SystemSnapshotResponse getSnapshot() {
+        return getSnapshot(null);
+    }
+
+    @Override
+    public SystemSnapshotResponse getSnapshot(String workspaceId) {
         lock.readLock().lock();
         try {
-            return buildSnapshotLocked();
+            return buildSnapshotLocked(workspaceId);
         } finally {
             lock.readLock().unlock();
         }
@@ -398,10 +405,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
     @Override
     public List<LiveTaskView> listTasks() {
+        return listTasks(null);
+    }
+
+    @Override
+    public List<LiveTaskView> listTasks(String workspaceId) {
         lock.readLock().lock();
         try {
             List<LiveTaskView> result = new ArrayList<>(tasksById.size());
             for (LiveTask task : tasksById.values()) {
+                if (!matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                    continue;
+                }
                 result.add(toTaskViewLocked(task));
             }
             return result;
@@ -570,6 +585,22 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     ? request.getMaxReassignCount().intValue()
                     : 3;
             task.setMaxReassignCount(Integer.valueOf(maxReassign));
+            task.setWorkspaceId(request.getWorkspaceId());
+            boolean isGold = Boolean.TRUE.equals(request.getGoldStandard());
+            if (request.getGoldExpectedNumeric() != null
+                    && !Double.isFinite(request.getGoldExpectedNumeric().doubleValue())) {
+                throw new IllegalArgumentException("goldExpectedNumeric must be finite");
+            }
+            if (request.getGoldNumericTolerance() != null
+                    && (!Double.isFinite(request.getGoldNumericTolerance().doubleValue())
+                    || request.getGoldNumericTolerance().doubleValue() < 0.0)) {
+                throw new IllegalArgumentException("goldNumericTolerance must be finite and >= 0");
+            }
+            task.setGoldStandard(isGold);
+            task.setGoldExpectedNumeric(request.getGoldExpectedNumeric());
+            task.setGoldNumericTolerance(request.getGoldNumericTolerance());
+            task.setGoldExpectedCategory(request.getGoldExpectedCategory());
+            task.setMinWorkerTier(request.getMinWorkerTier());
             ensureActiveCampaignInitializedLocked();
             task.setCampaignId(activeCampaign.getCampaignId());
 
@@ -587,6 +618,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             data.put("rewardPool", Double.valueOf(rewardPool));
             data.put("verificationMode", verificationMode.name());
             data.put("openForClaim", Boolean.valueOf(openForClaim));
+            data.put("workspaceId", task.getWorkspaceId());
+            data.put("goldStandard", Boolean.valueOf(task.isGoldStandard()));
+            data.put("minWorkerTier", task.getMinWorkerTier());
             events.add(buildEvent("TASK_CREATED", "Created task " + taskId + " (" + task.getTitle() + ")", data));
         } finally {
             lock.writeLock().unlock();
@@ -722,6 +756,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             temporarySwitch = !dispatchAlgo.equals(previousAlgo);
         }
 
+        String workspaceFilter = (request != null && request.getWorkspaceId() != null
+                && !request.getWorkspaceId().trim().isEmpty())
+                ? request.getWorkspaceId().trim()
+                : null;
         List<LiveTask> targetTasks = new ArrayList<>();
         if (request != null && request.getTaskIds() != null && !request.getTaskIds().isEmpty()) {
             Set<String> seen = new LinkedHashSet<>();
@@ -740,6 +778,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             }
         } else {
             for (LiveTask task : tasksById.values()) {
+                if (!matchesWorkspace(task.getWorkspaceId(), workspaceFilter)) {
+                    continue;
+                }
                 if ("READY".equals(task.getLiveStatus())
                         || ("IN_PROGRESS".equals(task.getLiveStatus())
                         && task.getAssignedParticipantIds().isEmpty())) {
@@ -824,7 +865,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         ? AlgorithmSupport.getAvailableParticipants(kernel.getSystemResourceCollection())
                         : Collections.<Participant>emptyList();
 
-                scheme = kernel.getTaskAssignmentScheme(kernelTasks);
+                scheme = computeTierGatedAssignmentSchemeLocked(targetTasks);
 
                 if (isAuctionAlgo && factory instanceof PrivacyTruthfulAuctionFactory) {
                     PrivacyTruthfulAuctionFactory auctionFactory = (PrivacyTruthfulAuctionFactory) factory;
@@ -979,10 +1020,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
             List<LiveParticipant> assignedWorkers = new ArrayList<>();
             Set<String> seenWorkers = new LinkedHashSet<>();
+            V16Models.WorkerTier requiredTier = V16Models.WorkerTier.fromString(
+                    task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
             for (Participant p : rawAssigned) {
                 if (p instanceof LiveParticipant) {
                     LiveParticipant lp = (LiveParticipant) p;
-                    if (participantsById.containsKey(lp.getId()) && seenWorkers.add(lp.getId())) {
+                    V16Models.WorkerTier workerTier = V16Models.WorkerTier.fromString(
+                            lp.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+                    );
+                    if (participantsById.containsKey(lp.getId())
+                            && workerTier.meetsMinimum(requiredTier)
+                            && seenWorkers.add(lp.getId())) {
                         assignedWorkers.add(lp);
                     }
                 }
@@ -1379,6 +1428,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
             int initialCred = LiveParticipant.DEFAULT_INITIAL_CREDIBILITY;
             double initialRewards = 0.0;
+            String initialTier = V16Models.WorkerTier.TRAINEE.name();
+            int initialGoldAttempts = 0;
+            int initialGoldPassed = 0;
             if ("HUMAN".equalsIgnoreCase(kind)) {
                 Optional<WorkerProfileResponse> existingProfile = stateStore.findWorkerProfile(participantId);
                 if (existingProfile.isPresent()) {
@@ -1386,12 +1438,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     if (prof.getTotalCompletedTasks() > 0
                             || prof.getTotalApprovedSubmissions() > 0
                             || prof.getTotalRejectedSubmissions() > 0
+                            || prof.getGoldAttempts() > 0
                             || prof.getCumulativeReward() > 0.0) {
                         initialCred = LiveParticipant.clampCredibility(
                                 (int) Math.round(prof.getCumulativeCredibility())
                         );
                         initialRewards = Math.max(0.0, prof.getCumulativeReward());
                     }
+                    initialTier = prof.getWorkerTier();
+                    initialGoldAttempts = prof.getGoldAttempts();
+                    initialGoldPassed = prof.getGoldPassed();
                 }
             }
 
@@ -1413,6 +1469,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     System.currentTimeMillis(),
                     capability
             );
+            participant.setWorkerTier(initialTier);
+            participant.setGoldAttempts(initialGoldAttempts);
+            participant.setGoldPassed(initialGoldPassed);
             if (hasPartGeo) {
                 participant.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
                 participant.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
@@ -1802,6 +1861,22 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         String effectiveCategory = request.getCategoryValue();
         Double effectiveNumeric = request.getNumericValue();
         String effectivePayload = request.getPayload();
+
+        // Validate visible required fields when a form schema is attached and formAnswers are submitted
+        FormTemplate effectiveFormSchema = task.getFormSchema();
+        if (effectiveFormSchema == null && task.getFormTemplateId() != null && formTemplateService != null) {
+            effectiveFormSchema = formTemplateService.findTemplate(task.getFormTemplateId()).orElse(null);
+        }
+        if (effectiveFormSchema != null && request.getFormAnswers() != null) {
+            validateVisibleRequiredFormFields(
+                    effectiveFormSchema,
+                    request.getFormAnswers(),
+                    allRequestedMediaIds,
+                    effectiveLat,
+                    effectiveLng
+            );
+        }
+
         if (request.getFormAnswers() != null && !request.getFormAnswers().isEmpty()) {
             for (Map.Entry<String, Object> entry : request.getFormAnswers().entrySet()) {
                 Object val = entry.getValue();
@@ -1933,6 +2008,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         ack.setSubmission(copySubmission(submission));
         ack.setTaskSubmissionCount(bucket.size());
         ack.setMedia(attachedMedia);
+
+        // v1.6.0 Gold Standard / Honeypot automatic calibration grading
+        if (task.isGoldStandard() && isGoldTaskGradable(task)) {
+            gradeGoldStandardSubmissionLocked(task, participant, submission, bucket, now, events);
+            ack.setSubmission(copySubmission(submission));
+            ack.setAutoEvaluated(true);
+            return ack;
+        }
 
         if (mode == VerificationMode.MANUAL_REVIEW) {
             events.add(buildEvent(
@@ -3356,6 +3439,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 }
                 try {
                     LiveParticipant lp = LiveParticipant.fromView(pView);
+                    Optional<WorkerProfileResponse> profOpt = stateStore.findWorkerProfile(lp.getId());
+                    if (profOpt.isPresent()) {
+                        WorkerProfileResponse prof = profOpt.get();
+                        lp.setWorkerTier(prof.getWorkerTier());
+                        lp.setGoldAttempts(prof.getGoldAttempts());
+                        lp.setGoldPassed(prof.getGoldPassed());
+                    }
                     participantsById.put(lp.getId(), lp);
                     if (participantPool != null) {
                         participantPool.add(lp);
@@ -3453,6 +3543,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     lt.setInterruptedAt(tView.getInterruptedAt());
                     lt.setInterruptReason(tView.getInterruptReason());
                     lt.setReusedFromSubmissionId(tView.getReusedFromSubmissionId());
+                    lt.setWorkspaceId(tView.getWorkspaceId());
+                    lt.setGoldStandard(tView.isGoldStandard());
+                    lt.setGoldExpectedNumeric(tView.getGoldExpectedNumeric());
+                    lt.setGoldNumericTolerance(tView.getGoldNumericTolerance());
+                    lt.setGoldExpectedCategory(tView.getGoldExpectedCategory());
+                    lt.setMinWorkerTier(tView.getMinWorkerTier());
 
                     tasksById.put(lt.getId(), lt);
                     submissionsByTask.put(lt.getId(), new ArrayList<TaskSubmission>());
@@ -3720,13 +3816,37 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     private SystemSnapshotResponse buildSnapshotLocked() {
+        return buildSnapshotLocked(null);
+    }
+
+    private SystemSnapshotResponse buildSnapshotLocked(String workspaceId) {
         SystemSnapshotResponse snapshot = new SystemSnapshotResponse();
-        snapshot.setHealth(buildHealthLocked());
+        SystemHealthResponse health = buildHealthLocked();
 
         List<LiveTaskView> taskViews = new ArrayList<>(tasksById.size());
+        Set<String> visibleTaskIds = new LinkedHashSet<>();
+        int wsTotalTasks = 0;
+        int wsCompletedTasks = 0;
+        int wsClosedTasks = 0;
         for (LiveTask task : tasksById.values()) {
+            if (!matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                continue;
+            }
             taskViews.add(toTaskViewLocked(task));
+            visibleTaskIds.add(task.getId());
+            wsTotalTasks++;
+            if ("COMPLETED".equals(task.getLiveStatus())) {
+                wsCompletedTasks++;
+            } else if ("CLOSED".equals(task.getLiveStatus())) {
+                wsClosedTasks++;
+            }
         }
+        if (workspaceId != null && !workspaceId.trim().isEmpty() && !isAllWorkspaces(workspaceId)) {
+            health.setTotalTasks(wsTotalTasks);
+            health.setCompletedTasks(wsCompletedTasks);
+            health.setActiveTasks(Math.max(0, wsTotalTasks - wsCompletedTasks - wsClosedTasks));
+        }
+        snapshot.setHealth(health);
         snapshot.setTasks(taskViews);
 
         List<LiveParticipantView> participantViews = new ArrayList<>(participantsById.size());
@@ -3766,8 +3886,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         snapshot.setParticipants(participantViews);
 
+        boolean filterEdges = workspaceId != null && !workspaceId.trim().isEmpty() && !isAllWorkspaces(workspaceId);
         List<AssignmentEdge> edgeCopies = new ArrayList<>(assignments.size());
         for (AssignmentEdge edge : assignments) {
+            if (filterEdges && !visibleTaskIds.contains(edge.getTaskId())) {
+                continue;
+            }
             edgeCopies.add(new AssignmentEdge(
                     edge.getTaskId(),
                     edge.getParticipantId(),
@@ -4194,6 +4318,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         copy.setAiReviewIssues(sub.getAiReviewIssues());
         copy.setSensorReadings(sub.getSensorReadings());
         copy.setReusedFromSubmissionId(sub.getReusedFromSubmissionId());
+        copy.setGoldEvaluated(sub.getGoldEvaluated());
+        copy.setGoldPassed(sub.getGoldPassed());
+        copy.setGoldScore(sub.getGoldScore());
         return copy;
     }
 
@@ -4476,6 +4603,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         + " / Worker status is " + w.getStatus().name());
             }
 
+            V16Models.WorkerTier requiredTier = V16Models.WorkerTier.fromString(
+                    task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
+            V16Models.WorkerTier actualTier = V16Models.WorkerTier.fromString(
+                    w.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
+            if (!actualTier.meetsMinimum(requiredTier)) {
+                codes.add("WORKER_TIER_TOO_LOW");
+                reasons.add("WORKER_TIER_TOO_LOW: 工人等级不足 (" + actualTier.name()
+                        + " < " + requiredTier.name() + ") / Worker tier too low");
+            }
+
             if (!task.getAllowedNodeTypes().isEmpty()
                     && !task.getAllowedNodeTypes().contains(w.getNodeType().name())) {
                 codes.add("NODE_TYPE_MISMATCH");
@@ -4594,6 +4733,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             return "NO_WORKERS_ONLINE";
         }
         List<String> priority = Arrays.asList(
+                "WORKER_TIER_TOO_LOW",
                 "MISSING_SKILLS",
                 "OUT_OF_RANGE",
                 "NODE_TYPE_MISMATCH",
@@ -4617,7 +4757,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private static String buildDiagnosticSummary(String reasonCode, int eligibleCount, int totalWorkers, LiveTask task) {
         String cnLabel;
         String enLabel;
-        if ("MISSING_SKILLS".equals(reasonCode)) {
+        if ("WORKER_TIER_TOO_LOW".equals(reasonCode)) {
+            cnLabel = "工人资质等级低于任务门槛 (" + task.getMinWorkerTier() + ")";
+            enLabel = "Worker qualification tier below task minimum (" + task.getMinWorkerTier() + ")";
+        } else if ("MISSING_SKILLS".equals(reasonCode)) {
             cnLabel = "缺少所需技能 " + task.getRequiredSkills();
             enLabel = "Missing required skills " + task.getRequiredSkills();
         } else if ("OUT_OF_RANGE".equals(reasonCode)) {
@@ -4732,6 +4875,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
     @Override
     public List<LiveTaskView> listOpenTasks(String participantId) {
+        return listOpenTasks(participantId, null);
+    }
+
+    @Override
+    public List<LiveTaskView> listOpenTasks(String participantId, String workspaceId) {
         String filterPid = (participantId == null || participantId.trim().isEmpty())
                 ? null
                 : participantId.trim();
@@ -4739,6 +4887,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         try {
             List<LiveTaskView> result = new ArrayList<>();
             for (LiveTask task : tasksById.values()) {
+                if (!matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                    continue;
+                }
                 if (!task.isOpenForClaim()) {
                     continue;
                 }
@@ -4775,6 +4926,20 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 throw new IllegalStateException("Task is not open for self-claim: " + task.getId());
             }
             LiveParticipant worker = requireParticipantLocked(pid);
+            V16Models.WorkerTier requiredTier = V16Models.WorkerTier.fromString(
+                    task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
+            V16Models.WorkerTier workerTier = V16Models.WorkerTier.fromString(
+                    worker.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
+            if (!workerTier.meetsMinimum(requiredTier)) {
+                throw new IllegalArgumentException(
+                        "该任务要求工人等级至少为 " + requiredTier.name()
+                                + "，当前等级为 " + workerTier.name()
+                                + " / Task requires minimum worker tier " + requiredTier.name()
+                                + ", current tier is " + workerTier.name()
+                );
+            }
 
             Set<String> merged = new LinkedHashSet<>(task.getAssignedParticipantIds());
             merged.add(worker.getId());
@@ -4986,14 +5151,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     }
                 }
                 participant.touchActive();
-                if (participant.isHuman()) {
-                    syncHumanWorkerProfileLocked(
-                            participant,
-                            0,
-                            "APPROVE".equals(decision) ? 1 : 0,
-                            "REJECT".equals(decision) ? 1 : 0
-                    );
-                }
+                updateWorkerProfileAndTierLocked(
+                        participant,
+                        0,
+                        "APPROVE".equals(decision) ? 1 : 0,
+                        "REJECT".equals(decision) ? 1 : 0,
+                        0,
+                        0,
+                        events
+                );
             }
 
             ensureActiveCampaignInitializedLocked();
@@ -5288,6 +5454,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
     @Override
     public List<CampaignSummary> listCampaigns() {
+        return listCampaigns(null);
+    }
+
+    @Override
+    public List<CampaignSummary> listCampaigns(String workspaceId) {
         lock.writeLock().lock();
         try {
             ensureActiveCampaignInitializedLocked();
@@ -5296,7 +5467,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         } finally {
             lock.writeLock().unlock();
         }
-        return stateStore.listCampaigns();
+        List<CampaignSummary> all = stateStore.listCampaigns();
+        if (workspaceId == null || workspaceId.trim().isEmpty() || isAllWorkspaces(workspaceId)) {
+            return all;
+        }
+        List<CampaignSummary> filtered = new ArrayList<>();
+        for (CampaignSummary c : all) {
+            if (matchesWorkspace(c.getWorkspaceId(), workspaceId)) {
+                filtered.add(c);
+            }
+        }
+        return filtered;
     }
 
     @Override
@@ -5395,6 +5576,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     hv.setCredibility(LiveParticipant.clampCredibility((int) Math.round(prof.getCumulativeCredibility())));
                     hv.setTrusted(hv.getCredibility() >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD);
                     hv.setTotalRewards(round4(prof.getCumulativeReward()));
+                    hv.setWorkerTier(prof.getWorkerTier());
+                    hv.setGoldAttempts(prof.getGoldAttempts());
+                    hv.setGoldPassed(prof.getGoldPassed());
+                    hv.setGoldAccuracy(prof.getGoldAccuracy());
                 }
                 LiveParticipant restored = LiveParticipant.fromView(hv);
                 restored.setStatus(Participant.ParticipantStatus.AVAILABLE);
@@ -5587,8 +5772,378 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         profile.setTotalCompletedTasks(Math.max(0, profile.getTotalCompletedTasks() + completedTaskDelta));
         profile.setTotalApprovedSubmissions(Math.max(0, profile.getTotalApprovedSubmissions() + approvedDelta));
         profile.setTotalRejectedSubmissions(Math.max(0, profile.getTotalRejectedSubmissions() + rejectedDelta));
+        profile.setWorkerTier(participant.getWorkerTier());
+        profile.setGoldAttempts(Math.max(profile.getGoldAttempts(), participant.getGoldAttempts()));
+        profile.setGoldPassed(Math.max(profile.getGoldPassed(), participant.getGoldPassed()));
         profile.setLastSeenAt(now);
         stateStore.saveWorkerProfile(profile);
+    }
+
+    private void updateWorkerProfileAndTierLocked(
+            LiveParticipant participant,
+            int completedTaskDelta,
+            int approvedDelta,
+            int rejectedDelta,
+            int goldAttemptDelta,
+            int goldPassDelta,
+            List<ServerEventPayload> events) {
+        if (participant == null) {
+            return;
+        }
+        V16Models.WorkerTier previousTier = V16Models.WorkerTier.fromString(
+                participant.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+        );
+
+        int approvedTotal;
+        int rejectedTotal;
+        int goldAttemptsTotal;
+        int goldPassedTotal;
+        WorkerProfileResponse profile = null;
+
+        if (participant.isHuman()) {
+            long now = System.currentTimeMillis();
+            Optional<WorkerProfileResponse> existingOpt = stateStore.findWorkerProfile(participant.getId());
+            if (existingOpt.isPresent()) {
+                profile = existingOpt.get();
+            } else {
+                profile = new WorkerProfileResponse();
+                profile.setParticipantId(participant.getId());
+                profile.setFirstSeenAt(now);
+            }
+            profile.setDisplayName(participant.getName());
+            profile.setNodeType(participant.getNodeType().name());
+            profile.setSkills(new ArrayList<>(participant.getSkills()));
+            profile.setCumulativeCredibility(participant.getCredibility());
+            profile.setCumulativeReliability(round4(participant.getReliability()));
+            profile.setCumulativeReward(round4(Math.max(profile.getCumulativeReward(), participant.getTotalRewards())));
+            profile.setTotalCompletedTasks(Math.max(0, profile.getTotalCompletedTasks() + completedTaskDelta));
+            profile.setTotalApprovedSubmissions(Math.max(0, profile.getTotalApprovedSubmissions() + approvedDelta));
+            profile.setTotalRejectedSubmissions(Math.max(0, profile.getTotalRejectedSubmissions() + rejectedDelta));
+            profile.setGoldAttempts(Math.max(0, profile.getGoldAttempts() + goldAttemptDelta));
+            profile.setGoldPassed(Math.max(0, profile.getGoldPassed() + goldPassDelta));
+            profile.setLastSeenAt(now);
+
+            approvedTotal = profile.getTotalApprovedSubmissions();
+            rejectedTotal = profile.getTotalRejectedSubmissions();
+            goldAttemptsTotal = profile.getGoldAttempts();
+            goldPassedTotal = profile.getGoldPassed();
+        } else {
+            goldAttemptsTotal = Math.max(0, participant.getGoldAttempts() + goldAttemptDelta);
+            goldPassedTotal = Math.max(0, participant.getGoldPassed() + goldPassDelta);
+            approvedTotal = goldPassedTotal;
+            rejectedTotal = Math.max(0, goldAttemptsTotal - goldPassedTotal);
+        }
+
+        V16Models.WorkerTier newTier = computeWorkerTier(
+                approvedTotal, rejectedTotal, goldAttemptsTotal, goldPassedTotal
+        );
+
+        participant.setGoldAttempts(goldAttemptsTotal);
+        participant.setGoldPassed(goldPassedTotal);
+        participant.setWorkerTier(newTier.name());
+
+        if (profile != null) {
+            profile.setWorkerTier(newTier.name());
+            stateStore.saveWorkerProfile(profile);
+        }
+
+        if (newTier != previousTier && events != null) {
+            Map<String, Object> tierData = new LinkedHashMap<>();
+            tierData.put("participantId", participant.getId());
+            tierData.put("participantName", participant.getName());
+            tierData.put("previousTier", previousTier.name());
+            tierData.put("newTier", newTier.name());
+            tierData.put("goldAttempts", Integer.valueOf(participant.getGoldAttempts()));
+            tierData.put("goldPassed", Integer.valueOf(participant.getGoldPassed()));
+            tierData.put("goldAccuracy", Double.valueOf(round4(participant.getGoldAccuracy())));
+            events.add(buildEvent(
+                    "WORKER_TIER_CHANGED",
+                    "Worker " + participant.getName() + " (" + participant.getId() + ") tier changed: "
+                            + previousTier.name() + " -> " + newTier.name(),
+                    tierData
+            ));
+        }
+    }
+
+    static V16Models.WorkerTier computeWorkerTier(
+            int approvedSubmissions,
+            int rejectedSubmissions,
+            int goldAttempts,
+            int goldPassed) {
+        int totalReviewed = approvedSubmissions + rejectedSubmissions;
+        double accuracy = totalReviewed > 0 ? ((double) approvedSubmissions / (double) totalReviewed) : 0.0;
+        double goldAccuracy = goldAttempts > 0 ? ((double) goldPassed / (double) goldAttempts) : 0.0;
+
+        if (goldAttempts >= 2 && goldAccuracy < 0.50) {
+            return V16Models.WorkerTier.TRAINEE;
+        }
+        boolean expert = (approvedSubmissions >= 5 && accuracy >= 0.85 && (goldAttempts == 0 || goldAccuracy >= 0.80))
+                || (goldPassed >= 3 && goldAccuracy >= 0.85);
+        if (expert) {
+            return V16Models.WorkerTier.EXPERT;
+        }
+        boolean verified = (approvedSubmissions >= 2 && accuracy >= 0.70 && (goldAttempts == 0 || goldAccuracy >= 0.60))
+                || (goldPassed >= 1 && goldAccuracy >= 0.60);
+        if (verified) {
+            return V16Models.WorkerTier.VERIFIED;
+        }
+        return V16Models.WorkerTier.TRAINEE;
+    }
+
+    private static boolean isGoldTaskGradable(LiveTask task) {
+        return task.getGoldExpectedNumeric() != null
+                || (task.getGoldExpectedCategory() != null && !task.getGoldExpectedCategory().trim().isEmpty())
+                || task.getTrueValue() != null;
+    }
+
+    private void gradeGoldStandardSubmissionLocked(
+            LiveTask task,
+            LiveParticipant participant,
+            TaskSubmission submission,
+            List<TaskSubmission> bucket,
+            long now,
+            List<ServerEventPayload> events) {
+        boolean passed;
+        String reviewComment;
+        Double expectedNumeric = task.getGoldExpectedNumeric() != null
+                ? task.getGoldExpectedNumeric()
+                : (task.getGoldExpectedCategory() == null ? task.getTrueValue() : null);
+
+        if (expectedNumeric != null) {
+            double expected = expectedNumeric.doubleValue();
+            double tolerance = task.getGoldNumericTolerance() != null
+                    ? task.getGoldNumericTolerance().doubleValue()
+                    : V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE;
+            Double actual = submission.getNumericValue();
+            passed = actual != null
+                    && Double.isFinite(actual.doubleValue())
+                    && Math.abs(actual.doubleValue() - expected) <= tolerance + 1e-12;
+            reviewComment = passed
+                    ? String.format(Locale.US,
+                    "Gold standard numeric check passed (submitted=%.4f, expected=%.4f +/- %.4f)",
+                    actual.doubleValue(), expected, tolerance)
+                    : String.format(Locale.US,
+                    "Gold standard numeric check failed (submitted=%s, expected=%.4f +/- %.4f)",
+                    actual == null ? "null" : String.format(Locale.US, "%.4f", actual.doubleValue()),
+                    expected, tolerance);
+        } else {
+            String expectedCat = task.getGoldExpectedCategory().trim();
+            String actualCat = submission.getCategoryValue();
+            if (actualCat == null || actualCat.trim().isEmpty()) {
+                actualCat = submission.getPayload();
+            }
+            passed = actualCat != null && expectedCat.equalsIgnoreCase(actualCat.trim());
+            reviewComment = passed
+                    ? "Gold standard category check passed (submitted='" + actualCat.trim()
+                            + "', expected='" + expectedCat + "')"
+                    : "Gold standard category check failed (submitted='"
+                            + (actualCat == null ? "" : actualCat.trim())
+                            + "', expected='" + expectedCat + "')";
+        }
+
+        double goldScore = passed ? 100.0 : 0.0;
+        double credDelta = passed ? 3.0 : -8.0;
+
+        submission.setGoldEvaluated(Boolean.TRUE);
+        submission.setGoldPassed(Boolean.valueOf(passed));
+        submission.setGoldScore(Double.valueOf(goldScore));
+        submission.setReviewStatus(passed
+                ? SubmissionReviewStatus.APPROVED.name()
+                : SubmissionReviewStatus.REJECTED.name());
+        submission.setReviewReason(reviewComment);
+        submission.setReviewedBy("GOLD_STANDARD_AUTO");
+        submission.setReviewedAt(Long.valueOf(now));
+
+        int nextCred = LiveParticipant.clampCredibility((int) Math.round(participant.getCredibility() + credDelta));
+        participant.setCredibility(nextCred);
+        CredibilityBasedIncentive incentive = extractKernelIncentive();
+        if (incentive != null) {
+            if (participant.isTrusted()) {
+                incentive.addTrustedParticipant(participant);
+            } else {
+                incentive.removeTrustedParticipant(participant);
+            }
+        }
+        participant.touchActive();
+
+        updateWorkerProfileAndTierLocked(
+                participant,
+                0,
+                passed ? 1 : 0,
+                passed ? 0 : 1,
+                1,
+                passed ? 1 : 0,
+                events
+        );
+
+        ensureActiveCampaignInitializedLocked();
+        SubmissionReviewRecord reviewRecord = new SubmissionReviewRecord();
+        reviewRecord.setReviewId("REV-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+        reviewRecord.setCampaignId(activeCampaign.getCampaignId());
+        reviewRecord.setTaskId(task.getId());
+        reviewRecord.setSubmissionId(submission.getSubmissionId());
+        reviewRecord.setParticipantId(participant.getId());
+        reviewRecord.setDecision(passed ? "APPROVE" : "REJECT");
+        reviewRecord.setReason(reviewComment);
+        reviewRecord.setCredibilityDelta(credDelta);
+        reviewRecord.setDistanceToTask(submission.getDistanceToTask());
+        reviewRecord.setDistanceWarning(Boolean.TRUE.equals(submission.getDistanceWarning()));
+        reviewRecord.setReviewer("GOLD_STANDARD_AUTO");
+        reviewRecord.setReviewedAt(now);
+        stateStore.saveSubmissionReview(reviewRecord);
+
+        syncTaskSubmissionsToRepo(task.getId(), bucket);
+        persistLocked();
+
+        Map<String, Object> goldData = new LinkedHashMap<>();
+        goldData.put("taskId", task.getId());
+        goldData.put("submissionId", submission.getSubmissionId());
+        goldData.put("participantId", participant.getId());
+        goldData.put("goldPassed", Boolean.valueOf(passed));
+        goldData.put("goldScore", Double.valueOf(goldScore));
+        goldData.put("reviewStatus", submission.getReviewStatus());
+        goldData.put("reviewComment", reviewComment);
+        goldData.put("credibility", Integer.valueOf(participant.getCredibility()));
+        goldData.put("workerTier", participant.getWorkerTier());
+        goldData.put("goldAttempts", Integer.valueOf(participant.getGoldAttempts()));
+        goldData.put("goldPassedCount", Integer.valueOf(participant.getGoldPassed()));
+        goldData.put("goldAccuracy", Double.valueOf(round4(participant.getGoldAccuracy())));
+        events.add(buildEvent(
+                "GOLD_STANDARD_EVALUATED",
+                "Gold standard task " + task.getId() + " submission " + submission.getSubmissionId()
+                        + (passed ? " PASSED (100)" : " FAILED (0)") + " for " + participant.getId(),
+                goldData
+        ));
+    }
+
+    private List<List<Participant>> computeTierGatedAssignmentSchemeLocked(List<LiveTask> targetTasks) {
+        boolean hasTierGate = false;
+        for (LiveTask task : targetTasks) {
+            if (V16Models.WorkerTier.fromString(task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE).rank() > 0) {
+                hasTierGate = true;
+                break;
+            }
+        }
+        if (!hasTierGate) {
+            return kernel.getTaskAssignmentScheme(new ArrayList<Task>(targetTasks));
+        }
+
+        List<List<Participant>> combined = new ArrayList<>(Collections.<List<Participant>>nCopies(
+                targetTasks.size(), Collections.<Participant>emptyList()
+        ));
+        Map<V16Models.WorkerTier, List<Integer>> indicesByTier = new LinkedHashMap<>();
+        for (int i = 0; i < targetTasks.size(); i++) {
+            V16Models.WorkerTier req = V16Models.WorkerTier.fromString(
+                    targetTasks.get(i).getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
+            );
+            indicesByTier.computeIfAbsent(req, k -> new ArrayList<Integer>()).add(Integer.valueOf(i));
+        }
+
+        for (Map.Entry<V16Models.WorkerTier, List<Integer>> entry : indicesByTier.entrySet()) {
+            V16Models.WorkerTier reqTier = entry.getKey();
+            List<Integer> idxs = entry.getValue();
+            ArrayList<Task> tierBatch = new ArrayList<>(idxs.size());
+            for (Integer idx : idxs) {
+                tierBatch.add(targetTasks.get(idx.intValue()));
+            }
+            Map<String, Participant.ParticipantStatus> savedStatuses = new LinkedHashMap<>();
+            if (reqTier.rank() > 0) {
+                for (LiveParticipant p : participantsById.values()) {
+                    V16Models.WorkerTier actual = V16Models.WorkerTier.fromString(
+                            p.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+                    );
+                    if (!actual.meetsMinimum(reqTier) && p.getStatus() != Participant.ParticipantStatus.DISABLED) {
+                        savedStatuses.put(p.getId(), p.getStatus());
+                        p.setStatus(Participant.ParticipantStatus.DISABLED);
+                    }
+                }
+            }
+            try {
+                boolean anyAvailable = false;
+                for (LiveParticipant p : participantsById.values()) {
+                    if (p.available()) {
+                        anyAvailable = true;
+                        break;
+                    }
+                }
+                if (anyAvailable) {
+                    List<List<Participant>> subScheme = kernel.getTaskAssignmentScheme(tierBatch);
+                    for (int k = 0; k < idxs.size(); k++) {
+                        List<Participant> assigned = (subScheme != null && k < subScheme.size() && subScheme.get(k) != null)
+                                ? subScheme.get(k)
+                                : Collections.<Participant>emptyList();
+                        combined.set(idxs.get(k).intValue(), assigned);
+                    }
+                }
+            } finally {
+                for (Map.Entry<String, Participant.ParticipantStatus> saved : savedStatuses.entrySet()) {
+                    LiveParticipant p = participantsById.get(saved.getKey());
+                    if (p != null) {
+                        p.setStatus(saved.getValue());
+                    }
+                }
+            }
+        }
+        return combined;
+    }
+
+    private static void validateVisibleRequiredFormFields(
+            FormTemplate formSchema,
+            Map<String, Object> answers,
+            List<String> attachedMediaIds,
+            Double effectiveLat,
+            Double effectiveLng) {
+        if (formSchema == null || formSchema.getFields() == null) {
+            return;
+        }
+        for (FormFieldSpec field : formSchema.getFields()) {
+            if (field == null || !field.isRequired()) {
+                continue;
+            }
+            if (!FormTemplateService.isFieldVisible(field, answers)) {
+                continue;
+            }
+            String fid = field.getId();
+            String ftype = field.getType() == null ? "TEXT" : field.getType().trim().toUpperCase(Locale.ROOT);
+            Object val = answers.get(fid);
+            boolean satisfied;
+            if ("PHOTO".equals(ftype)) {
+                satisfied = (attachedMediaIds != null && !attachedMediaIds.isEmpty())
+                        || FormTemplateService.isNonEmptyAnswer(val);
+            } else if ("LOCATION_CHECK".equals(ftype)) {
+                satisfied = GeoUtils.isValidLatLng(effectiveLat, effectiveLng)
+                        || FormTemplateService.isNonEmptyAnswer(val);
+            } else {
+                satisfied = FormTemplateService.isNonEmptyAnswer(val);
+            }
+            if (!satisfied) {
+                throw new IllegalArgumentException(
+                        "Missing required form field '" + fid + "' (" + field.getLabel() + ")"
+                );
+            }
+        }
+    }
+
+    static boolean isAllWorkspaces(String workspaceId) {
+        if (workspaceId == null) {
+            return false;
+        }
+        String trimmed = workspaceId.trim();
+        return "all".equalsIgnoreCase(trimmed) || "*".equals(trimmed);
+    }
+
+    static String normalizeWorkspaceId(String workspaceId) {
+        return (workspaceId == null || workspaceId.trim().isEmpty())
+                ? V16Models.DEFAULT_WORKSPACE_ID
+                : workspaceId.trim();
+    }
+
+    static boolean matchesWorkspace(String itemWorkspaceId, String requestedWorkspaceId) {
+        if (requestedWorkspaceId == null || requestedWorkspaceId.trim().isEmpty()
+                || isAllWorkspaces(requestedWorkspaceId)) {
+            return true;
+        }
+        return normalizeWorkspaceId(itemWorkspaceId).equals(requestedWorkspaceId.trim());
     }
 
     private void upsertAssignmentEdgeLocked(LiveTask task, LiveParticipant worker, Double payment) {
@@ -6204,6 +6759,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 }
                 if (!task.isOpenForClaim()) {
                     continue;
+                }
+                V16Models.WorkerTier reqTier = V16Models.WorkerTier.fromString(
+                        task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
+                );
+                V16Models.WorkerTier wTier = V16Models.WorkerTier.fromString(
+                        worker.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+                );
+                if (!wTier.meetsMinimum(reqTier)) {
+                    throw new IllegalArgumentException(
+                            "任务 " + task.getId() + " 要求工人等级至少为 " + reqTier.name()
+                                    + "，当前等级为 " + wTier.name()
+                    );
                 }
                 claimable.add(task);
             }

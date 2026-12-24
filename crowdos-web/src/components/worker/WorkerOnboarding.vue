@@ -29,7 +29,9 @@ import {
   formatTimeShort,
   getSkillShortDisplay,
   getWorkerDisplayCredibility,
+  getWorkerTierBadge,
   normalizeNodeType,
+  normalizeWorkerTier,
   type CachedWorkerDraft
 } from './workerUtils'
 
@@ -156,6 +158,31 @@ const displayApproved = computed(() =>
 const displayRejected = computed(() =>
   Math.max(props.rejectedCount, props.persistentProfile?.totalRejectedSubmissions ?? 0)
 )
+
+const currentWorkerTier = computed(() =>
+  normalizeWorkerTier(props.profile?.workerTier ?? props.persistentProfile?.workerTier)
+)
+
+const currentTierBadge = computed(() => getWorkerTierBadge(currentWorkerTier.value))
+
+const goldAttempts = computed(() =>
+  Math.max(props.profile?.goldAttempts ?? 0, props.persistentProfile?.goldAttempts ?? 0)
+)
+
+const goldPassed = computed(() =>
+  Math.max(props.profile?.goldPassed ?? 0, props.persistentProfile?.goldPassed ?? 0)
+)
+
+const goldAccuracyPct = computed<number | null>(() => {
+  if (goldAttempts.value > 0) {
+    return Math.round((goldPassed.value / goldAttempts.value) * 100)
+  }
+  const raw = props.profile?.goldAccuracy ?? props.persistentProfile?.goldAccuracy
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return Math.round(raw <= 1 ? raw * 100 : raw)
+  }
+  return null
+})
 
 const batteryPct = computed(() => {
   const val = props.profile?.batteryLevel ?? 100
@@ -321,6 +348,9 @@ defineExpose({
                 <NTag size="tiny" round :type="profile.status === 'AVAILABLE' ? 'success' : 'warning'">
                   {{ profile.status === 'AVAILABLE' ? '接单中' : '暂停接单' }}
                 </NTag>
+                <NTag size="tiny" round :type="currentTierBadge.type">
+                  {{ currentTierBadge.label }}
+                </NTag>
                 <NTag v-if="profile.trusted || displayCredibility >= 60" size="tiny" round type="info" :bordered="false">
                   🛡 可信
                 </NTag>
@@ -380,6 +410,30 @@ defineExpose({
               {{ displayRejected }}
             </div>
           </div>
+        </div>
+
+        <!-- v1.6.0 Worker Tier & Gold Standard Accuracy Strip -->
+        <div class="rounded-xl px-2.5 py-2 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-700/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <NTag size="tiny" round :type="currentTierBadge.type">
+              {{ currentTierBadge.label }}
+            </NTag>
+            <span class="font-medium text-amber-900 dark:text-amber-200 crowdos-mono">
+              🏆 暗桩通过 {{ goldPassed }}/{{ goldAttempts }}
+              <template v-if="goldAccuracyPct !== null">
+                · 准确率 {{ goldAccuracyPct }}%
+              </template>
+            </span>
+          </div>
+          <span class="text-[11px] text-amber-700/90 dark:text-amber-300/80">
+            {{
+              currentWorkerTier === 'EXPERT'
+                ? '已解锁全部高阶专家任务'
+                : currentWorkerTier === 'VERIFIED'
+                  ? '保持高准确度可晋升专家'
+                  : '通过质检任务可晋升认证/专家'
+            }}
+          </span>
         </div>
 
         <!-- Skills & Battery Compact Bar -->

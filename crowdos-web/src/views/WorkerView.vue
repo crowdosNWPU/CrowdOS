@@ -52,6 +52,7 @@ import {
   formatTimeShort,
   getMyAssignmentResponse,
   getMyLatestSubmissionForTask,
+  getWorkerTierBadge,
   gpsToCampusCoords,
   isEventRelevantToWorker,
   loadCachedWorkerDraft,
@@ -236,6 +237,12 @@ const persistentProfile = computed<WorkerProfileResponse | null>(() => {
     ) ?? null
   )
 })
+
+const headerTierBadge = computed(() =>
+  profile.value
+    ? getWorkerTierBadge(profile.value.workerTier ?? persistentProfile.value?.workerTier)
+    : null
+)
 
 const myTaskIds = computed<Set<string>>(() => {
   const set = new Set<string>()
@@ -1035,6 +1042,23 @@ watch(
             : '💰 任务已结单并发放奖励，请查看最新收益！'
         inlineNotice.value = { type: 'success', text }
         message.success(text, { duration: 5000 })
+      } else if (ev.type === 'WORKER_TIER_CHANGED') {
+        const newTierRaw =
+          extractEventField(data, 'newTier') ?? extractEventField(data, 'workerTier')
+        const badge = getWorkerTierBadge(typeof newTierRaw === 'string' ? newTierRaw : undefined)
+        const text = `🎖️ 你的采集员等级已更新为「${badge.label}」！`
+        inlineNotice.value = { type: 'success', text }
+        message.success(text, { duration: 5500 })
+      } else if (ev.type === 'GOLD_STANDARD_EVALUATED') {
+        const passed = Boolean(extractEventField(data, 'goldPassed') ?? extractEventField(data, 'passed'))
+        const scoreRaw = extractEventField(data, 'goldScore') ?? extractEventField(data, 'score')
+        const score = typeof scoreRaw === 'number' ? Math.round(scoreRaw) : passed ? 100 : 0
+        const text = passed
+          ? `🏆 质检暗桩题自动评定通过（${score}分），暗桩准确度已更新！`
+          : `❌ 质检暗桩题未通过（${score}分），请认真核对现场数据后再提交`
+        inlineNotice.value = { type: passed ? 'success' : 'warning', text }
+        if (passed) message.success(text, { duration: 5000 })
+        else message.warning(text, { duration: 5500 })
       }
     }
 
@@ -1143,6 +1167,15 @@ onBeforeUnmount(() => {
                     : '未上线'
                 }}
               </span>
+              <NTag
+                v-if="headerTierBadge"
+                size="tiny"
+                round
+                :type="headerTierBadge.type"
+                :bordered="false"
+              >
+                {{ headerTierBadge.label }}
+              </NTag>
             </div>
           </div>
         </div>
@@ -1398,6 +1431,7 @@ onBeforeUnmount(() => {
       <OpenHallTab
         v-else-if="activeTab === 'open-hall'"
         :worker="profile"
+        :persistent-profile="persistentProfile"
         :tasks="openTasks"
         :bundles="bundles"
         :campus="store.campus"

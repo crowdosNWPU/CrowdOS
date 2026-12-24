@@ -18,7 +18,7 @@ import {
 } from 'naive-ui'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
-import type { FormFieldSpec, FormTemplate } from '@/types/crowdos'
+import type { FormFieldSpec, FormTemplate, VisibleWhenOperator } from '@/types/crowdos'
 
 const props = defineProps<{
   show: boolean
@@ -65,6 +65,16 @@ const categoryOptions: SelectOption[] = [
   { label: '设施巡检', value: 'FACILITY_INSPECTION' },
   { label: '点位/门店核查', value: 'POI_AUDIT' },
   { label: '自定义场景', value: 'CUSTOM' }
+]
+
+const visibleWhenOperatorOptions: SelectOption[] = [
+  { label: '等于 (EQUALS)', value: 'EQUALS' },
+  { label: '不等于 (NOT_EQUALS)', value: 'NOT_EQUALS' },
+  { label: '属于列表 (IN)', value: 'IN' },
+  { label: '包含 (CONTAINS)', value: 'CONTAINS' },
+  { label: '大于 (GT)', value: 'GT' },
+  { label: '小于 (LT)', value: 'LT' },
+  { label: '非空即显示 (NON_EMPTY)', value: 'NON_EMPTY' }
 ]
 
 const fieldTypeBadge: Record<string, string> = {
@@ -120,13 +130,24 @@ function startEdit(tpl: FormTemplate): void {
   draft.defaultVerificationMode = String(tpl.defaultVerificationMode || 'MANUAL_REVIEW')
   draft.fields = tpl.fields.map((f) => ({
     ...f,
-    options: f.options ? [...f.options] : []
+    options: f.options ? [...f.options] : [],
+    visibleWhen: f.visibleWhen
+      ? {
+          fieldId: f.visibleWhen.fieldId,
+          operator: f.visibleWhen.operator || 'EQUALS',
+          value: f.visibleWhen.value ?? '',
+          values: f.visibleWhen.values ? [...f.visibleWhen.values] : []
+        }
+      : null
   }))
   editing.value = true
 }
 
 function addField(): void {
-  const idx = draft.fields.length + 1
+  let idx = draft.fields.length + 1
+  while (draft.fields.some((f) => f.id === `field_${idx}`)) {
+    idx += 1
+  }
   draft.fields.push({
     id: `field_${idx}`,
     label: `自定义字段 ${idx}`,
@@ -136,12 +157,109 @@ function addField(): void {
     options: ['选项一', '选项二'],
     minPhotos: 1,
     maxPhotos: 2,
-    cameraOnly: true
+    cameraOnly: true,
+    visibleWhen: null
   })
 }
 
 function removeField(idx: number): void {
+  const removed = draft.fields[idx]
   draft.fields.splice(idx, 1)
+  if (removed?.id) {
+    for (const f of draft.fields) {
+      if (f.visibleWhen?.fieldId === removed.id) {
+        f.visibleWhen = null
+      }
+    }
+  }
+}
+
+function getDependencyOptions(currentIdx: number): SelectOption[] {
+  const current = draft.fields[currentIdx]
+  const preceding: SelectOption[] = []
+  const following: SelectOption[] = []
+  draft.fields.forEach((f, i) => {
+    if (i === currentIdx || (current && f.id === current.id)) return
+    const opt: SelectOption = {
+      label: `${f.label || f.id} (${f.id})`,
+      value: f.id
+    }
+    if (i < currentIdx) preceding.push(opt)
+    else following.push(opt)
+  })
+  return [...preceding, ...following]
+}
+
+function getDependencyField(fieldId?: string | null): FormFieldSpec | undefined {
+  if (!fieldId) return undefined
+  return draft.fields.find((f) => f.id === fieldId)
+}
+
+function getDependencyValueOptions(fieldId?: string | null): SelectOption[] {
+  const dep = getDependencyField(fieldId)
+  if (!dep?.options || dep.options.length === 0) return []
+  return dep.options.map((opt) => ({ label: opt, value: opt }))
+}
+
+function enableVisibleWhen(field: FormFieldSpec, idx: number): void {
+  const candidates = getDependencyOptions(idx)
+  const firstId = candidates.length > 0 ? String(candidates[0].value) : ''
+  const dep = getDependencyField(firstId)
+  field.visibleWhen = {
+    fieldId: firstId,
+    operator: 'EQUALS',
+    value: dep?.options?.[0] ?? '',
+    values: []
+  }
+}
+
+function clearVisibleWhen(field: FormFieldSpec): void {
+  field.visibleWhen = null
+}
+
+function handleVisibleWhenOperatorChange(
+  field: FormFieldSpec,
+  op: VisibleWhenOperator | string
+): void {
+  if (!field.visibleWhen) return
+  field.visibleWhen.operator = op
+  if (op === 'NON_EMPTY') {
+    field.visibleWhen.value = ''
+    field.visibleWhen.values = []
+  } else if (op === 'IN') {
+    const existing = field.visibleWhen.values ?? []
+    if (existing.length === 0 && field.visibleWhen.value) {
+      field.visibleWhen.values = field.visibleWhen.value
+        .split(/[,，\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    }
+  }
+}
+
+function visibleWhenInToText(field: FormFieldSpec): string {
+  const rule = field.visibleWhen
+  if (!rule) return ''
+  if (Array.isArray(rule.values) && rule.values.length > 0) {
+    return rule.values.join('，')
+  }
+  return rule.value ?? ''
+}
+
+function updateVisibleWhenInText(field: FormFieldSpec, raw: string): void {
+  if (!field.visibleWhen) return
+  const parts = raw
+    .split(/[,，\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  field.visibleWhen.values = parts
+  field.visibleWhen.value = raw
+}
+
+function updateVisibleWhenInValues(field: FormFieldSpec, vals: string[]): void {
+  if (!field.visibleWhen) return
+  field.visibleWhen.values = [...vals]
+  field.visibleWhen.value = vals.join(',')
 }
 
 function optionsToText(options?: string[]): string {
@@ -187,13 +305,58 @@ async function handleSave(): Promise<void> {
   }
   saving.value = true
   try {
+    const normalizedFields: FormFieldSpec[] = draft.fields.map((f) => {
+      const rule = f.visibleWhen
+      if (!rule || !rule.fieldId || !rule.fieldId.trim()) {
+        return { ...f, visibleWhen: null }
+      }
+      const op = String(rule.operator || 'EQUALS').toUpperCase()
+      if (op === 'NON_EMPTY') {
+        return {
+          ...f,
+          visibleWhen: {
+            fieldId: rule.fieldId.trim(),
+            operator: 'NON_EMPTY',
+            value: null,
+            values: []
+          }
+        }
+      }
+      if (op === 'IN') {
+        const vals =
+          Array.isArray(rule.values) && rule.values.length > 0
+            ? rule.values.map((v) => v.trim()).filter(Boolean)
+            : String(rule.value ?? '')
+                .split(/[,，\n]+/)
+                .map((v) => v.trim())
+                .filter(Boolean)
+        return {
+          ...f,
+          visibleWhen: {
+            fieldId: rule.fieldId.trim(),
+            operator: 'IN',
+            value: vals.join(','),
+            values: vals
+          }
+        }
+      }
+      return {
+        ...f,
+        visibleWhen: {
+          fieldId: rule.fieldId.trim(),
+          operator: op,
+          value: rule.value ?? '',
+          values: []
+        }
+      }
+    })
     const payload: Partial<FormTemplate> = {
       name: draft.name.trim(),
       category: draft.category,
       description: draft.description.trim(),
       defaultGeofenceMeters: draft.defaultGeofenceMeters,
       defaultVerificationMode: draft.defaultVerificationMode,
-      fields: draft.fields
+      fields: normalizedFields
     }
     if (editingId.value) {
       await crowdosApi.updateFormTemplate(editingId.value, payload)
@@ -263,7 +426,8 @@ async function handleSave(): Promise<void> {
                 :bordered="false"
               >
                 {{ fieldTypeBadge[f.type] || f.type }} · {{ f.label }}{{ f.required ? '*' : ''
-                }}{{ f.type === 'PHOTO' && f.cameraOnly ? ' [实拍]' : '' }}
+                }}{{ f.type === 'PHOTO' && f.cameraOnly ? ' [实拍]' : ''
+                }}{{ f.visibleWhen?.fieldId ? ' [条件显示]' : '' }}
               </NTag>
             </div>
 
@@ -397,6 +561,123 @@ async function handleSave(): Promise<void> {
                 placeholder="输入框提示文案"
                 @update:value="(v) => (field.placeholder = v)"
               />
+            </div>
+
+            <!-- v1.6.0 Conditional Skip Logic (visibleWhen) Editor -->
+            <div class="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
+              <div v-if="!field.visibleWhen" class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-400 crowdos-mono">ID: {{ field.id }}</span>
+                <NButton
+                  size="tiny"
+                  quaternary
+                  type="info"
+                  :disabled="draft.fields.length < 2"
+                  @click="enableVisibleWhen(field, idx)"
+                >
+                  🔀 添加条件显示 (visibleWhen)
+                </NButton>
+              </div>
+
+              <div
+                v-else
+                class="p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-700/50 space-y-1.5"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    🔀 条件显示 (visibleWhen)
+                    <span class="font-normal text-slate-400 crowdos-mono ml-1">({{ field.id }})</span>
+                  </span>
+                  <NButton size="tiny" quaternary type="error" @click="clearVisibleWhen(field)">
+                    清除条件
+                  </NButton>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <NSelect
+                    :value="field.visibleWhen.fieldId || null"
+                    :options="getDependencyOptions(idx)"
+                    size="tiny"
+                    placeholder="选择依赖字段"
+                    @update:value="
+                      (v) => {
+                        if (field.visibleWhen) field.visibleWhen.fieldId = String(v ?? '')
+                      }
+                    "
+                  />
+                  <NSelect
+                    :value="field.visibleWhen.operator || 'EQUALS'"
+                    :options="visibleWhenOperatorOptions"
+                    size="tiny"
+                    @update:value="(v) => handleVisibleWhenOperatorChange(field, v as VisibleWhenOperator)"
+                  />
+                </div>
+
+                <div v-if="String(field.visibleWhen.operator || '').toUpperCase() !== 'NON_EMPTY'">
+                  <!-- IN operator with options vs free text -->
+                  <template v-if="String(field.visibleWhen.operator || '').toUpperCase() === 'IN'">
+                    <NSelect
+                      v-if="getDependencyValueOptions(field.visibleWhen.fieldId).length > 0"
+                      :value="field.visibleWhen.values ?? []"
+                      :options="getDependencyValueOptions(field.visibleWhen.fieldId)"
+                      multiple
+                      filterable
+                      tag
+                      size="tiny"
+                      placeholder="选择或输入多个触发值"
+                      @update:value="(vals) => updateVisibleWhenInValues(field, vals as string[])"
+                    />
+                    <NInput
+                      v-else
+                      :value="visibleWhenInToText(field)"
+                      size="tiny"
+                      placeholder="多个目标值用逗号分隔，例如：异常，严重隐患"
+                      @update:value="(v) => updateVisibleWhenInText(field, v)"
+                    />
+                  </template>
+
+                  <!-- EQUALS / NOT_EQUALS with dependency options -->
+                  <template
+                    v-else-if="
+                      (String(field.visibleWhen.operator || '').toUpperCase() === 'EQUALS' ||
+                        String(field.visibleWhen.operator || '').toUpperCase() === 'NOT_EQUALS') &&
+                      getDependencyValueOptions(field.visibleWhen.fieldId).length > 0
+                    "
+                  >
+                    <NSelect
+                      :value="field.visibleWhen.value ?? null"
+                      :options="getDependencyValueOptions(field.visibleWhen.fieldId)"
+                      filterable
+                      tag
+                      size="tiny"
+                      placeholder="选择或输入目标值"
+                      @update:value="
+                        (v) => {
+                          if (field.visibleWhen) field.visibleWhen.value = v == null ? '' : String(v)
+                        }
+                      "
+                    />
+                  </template>
+
+                  <!-- GT / LT / CONTAINS / plain EQUALS / NOT_EQUALS -->
+                  <template v-else>
+                    <NInput
+                      :value="field.visibleWhen.value ?? ''"
+                      size="tiny"
+                      :placeholder="
+                        String(field.visibleWhen.operator || '').toUpperCase() === 'GT' ||
+                        String(field.visibleWhen.operator || '').toUpperCase() === 'LT'
+                          ? '输入数值阈值，例如：65'
+                          : '输入目标匹配值，例如：异常'
+                      "
+                      @update:value="
+                        (v) => {
+                          if (field.visibleWhen) field.visibleWhen.value = v
+                        }
+                      "
+                    />
+                  </template>
+                </div>
+              </div>
             </div>
           </div>
         </div>

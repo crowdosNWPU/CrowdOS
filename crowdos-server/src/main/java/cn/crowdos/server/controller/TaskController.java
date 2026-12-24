@@ -32,6 +32,7 @@ import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.server.service.BulkTaskImportService;
 import cn.crowdos.server.service.LiveCrowdService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -86,25 +87,36 @@ public class TaskController {
     }
 
     /**
-     * Lists all live tasks managed by the server.
+     * Lists live tasks managed by the server, scoped to the active workspace
+     * ({@code ?workspaceId=}, {@code X-CrowdOS-Workspace}, API key workspace, or {@code ws-default}).
      *
+     * @param workspaceId optional workspace filter ({@code "all"} or {@code "*"} for all workspaces)
+     * @param httpRequest servlet request for header / API key workspace resolution
      * @return ordered list of task views
      */
     @GetMapping
-    public List<LiveTaskView> listTasks() {
-        return liveCrowdService.listTasks();
+    public List<LiveTaskView> listTasks(
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        return liveCrowdService.listTasks(resolvedWorkspace);
     }
 
     /**
      * Lists active tasks open for worker self-claim in the public task hall.
      *
      * @param participantId optional worker identifier to exclude already assigned tasks
+     * @param workspaceId   optional workspace filter
+     * @param httpRequest   servlet request for workspace resolution
      * @return ordered list of claimable task views
      */
     @GetMapping("/open")
     public List<LiveTaskView> listOpenTasks(
-            @RequestParam(value = "participantId", required = false) String participantId) {
-        return liveCrowdService.listOpenTasks(participantId);
+            @RequestParam(value = "participantId", required = false) String participantId,
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        return liveCrowdService.listOpenTasks(participantId, resolvedWorkspace);
     }
 
     /**
@@ -121,13 +133,25 @@ public class TaskController {
     /**
      * Creates a new live crowdsensing task and returns HTTP 201 Created.
      *
-     * @param request task creation payload
+     * @param request     task creation payload
+     * @param workspaceId optional query parameter workspace override
+     * @param httpRequest servlet request for workspace resolution
      * @return 201 Created response containing the created task view
      */
+    public ResponseEntity<LiveTaskView> createTask(CreateTaskRequest request) {
+        return createTask(request, null, null);
+    }
+
     @PostMapping
-    public ResponseEntity<LiveTaskView> createTask(@RequestBody CreateTaskRequest request) {
+    public ResponseEntity<LiveTaskView> createTask(
+            @RequestBody CreateTaskRequest request,
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Task creation request body must not be null");
+        }
+        if (request.getWorkspaceId() == null || request.getWorkspaceId().trim().isEmpty()) {
+            request.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
         }
         LiveTaskView created = liveCrowdService.createTask(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
@@ -154,12 +178,20 @@ public class TaskController {
     /**
      * Dispatches requested or ready live tasks using the active or requested scheduling algorithm.
      *
-     * @param request optional dispatch payload (defaults to empty {@link DispatchRequest} when omitted)
+     * @param request     optional dispatch payload (defaults to empty {@link DispatchRequest} when omitted)
+     * @param workspaceId optional workspace filter
+     * @param httpRequest servlet request for workspace resolution
      * @return dispatch summary and assignment edges
      */
     @PostMapping("/dispatch")
-    public DispatchResponse dispatch(@RequestBody(required = false) DispatchRequest request) {
+    public DispatchResponse dispatch(
+            @RequestBody(required = false) DispatchRequest request,
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
         DispatchRequest effective = (request != null) ? request : new DispatchRequest();
+        if (effective.getWorkspaceId() == null || effective.getWorkspaceId().trim().isEmpty()) {
+            effective.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
+        }
         return liveCrowdService.dispatch(effective);
     }
 

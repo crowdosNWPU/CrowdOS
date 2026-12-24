@@ -28,6 +28,7 @@ import {
   formatDistanceLabel,
   formatSlaCountdown,
   formatTimeShort,
+  getMinWorkerTierBadge,
   getMyAssignmentResponse,
   getMyLatestSubmissionForTask,
   getSkillShortDisplay,
@@ -90,6 +91,10 @@ interface EnrichedTaskRow {
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
   groupBadge: ReturnType<typeof getTaskGroupTypeBadge>
   slaBadge: ReturnType<typeof formatSlaCountdown>
+  minTierBadge: ReturnType<typeof getMinWorkerTierBadge>
+  goldEvaluated: boolean
+  goldPassed: boolean
+  goldScore: number
   reusedFromId: string | null
   distanceUnits: number | null
   distanceMeters: number | null
@@ -161,6 +166,19 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       verificationBadge: getVerificationModeBadge(task.verificationMode),
       groupBadge: getTaskGroupTypeBadge(task.groupType),
       slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value, isFinished),
+      minTierBadge: getMinWorkerTierBadge(task.minWorkerTier),
+      goldEvaluated: Boolean(
+        latestSub &&
+          (latestSub.goldEvaluated ||
+            (latestSub.goldPassed !== null && latestSub.goldPassed !== undefined))
+      ),
+      goldPassed: Boolean(latestSub?.goldPassed),
+      goldScore:
+        typeof latestSub?.goldScore === 'number' && Number.isFinite(latestSub.goldScore)
+          ? Math.round(latestSub.goldScore)
+          : latestSub?.goldPassed
+            ? 100
+            : 0,
       reusedFromId: task.reusedFromSubmissionId || latestSub?.reusedFromSubmissionId || null,
       distanceUnits,
       distanceMeters,
@@ -580,10 +598,12 @@ async function confirmDecline(): Promise<void> {
             </div>
           </div>
 
-          <!-- v1.5.0 SLA Countdown, Group Type, Bundle & Data Reuse Chips -->
+          <!-- v1.5.0 / v1.6.0 SLA Countdown, Tier Gate, Gold Verdict, Group Type, Bundle & Data Reuse Chips -->
           <div
             v-if="
               row.slaBadge ||
+              row.minTierBadge ||
+              row.goldEvaluated ||
               row.groupBadge ||
               row.reusedFromId ||
               row.task.bundleId ||
@@ -591,6 +611,26 @@ async function confirmDecline(): Promise<void> {
             "
             class="flex flex-wrap items-center gap-1.5"
           >
+            <NTag
+              v-if="row.minTierBadge"
+              size="tiny"
+              round
+              :type="row.minTierBadge.type"
+            >
+              {{ row.minTierBadge.label }}
+            </NTag>
+            <NTag
+              v-if="row.goldEvaluated"
+              size="tiny"
+              round
+              :type="row.goldPassed ? 'success' : 'error'"
+            >
+              {{
+                row.goldPassed
+                  ? `🏆 暗桩通过 ${row.goldScore}分`
+                  : `❌ 暗桩未过 ${row.goldScore}分`
+              }}
+            </NTag>
             <NTag
               v-if="row.slaBadge"
               size="tiny"

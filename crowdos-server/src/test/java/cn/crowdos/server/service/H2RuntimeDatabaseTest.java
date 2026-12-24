@@ -21,6 +21,7 @@ import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.V15Models;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -63,7 +64,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(6, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
@@ -80,7 +81,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(6, rs.getInt(1));
+            assertEquals(7, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
@@ -475,7 +476,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void schemaV6TaskGroupsSchedulesAndBundlesPersistAcrossReopenAndPostgresMode(@TempDir Path tempDir) {
         RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
-        assertEquals(6, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+        assertEquals(7, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
 
         V15Models.TaskGroupRecord group = new V15Models.TaskGroupRecord();
         group.setGroupId("GRP-1");
@@ -569,5 +570,118 @@ class H2RuntimeDatabaseTest {
         assertEquals(1, pgDb.listTaskGroups().size());
         assertEquals(1, pgDb.listTaskSchedules().size());
         assertEquals(1, pgDb.listTaskBundles().size());
+    }
+
+    @Test
+    void schemaV7WorkspacesApiKeysWorkerTiersAndCampaignWorkspacePersistAcrossH2AndPostgres(@TempDir Path tempDir) {
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+
+        // 1. Workspaces CRUD
+        V16Models.WorkspaceRecord wsDefault = new V16Models.WorkspaceRecord();
+        wsDefault.setWorkspaceId(V16Models.DEFAULT_WORKSPACE_ID);
+        wsDefault.setName("Default Workspace");
+        wsDefault.setSlug("default");
+        wsDefault.setDescription("Built-in default workspace");
+        wsDefault.setDefaultWorkspace(true);
+        wsDefault.setCreatedAt(1000L);
+        wsDefault.setUpdatedAt(1000L);
+        h2Store.saveWorkspace(wsDefault);
+
+        V16Models.WorkspaceRecord wsLab = new V16Models.WorkspaceRecord();
+        wsLab.setWorkspaceId("ws-urban-noise");
+        wsLab.setName("Urban Noise Lab");
+        wsLab.setSlug("urban-noise");
+        wsLab.setDescription("Acoustic monitoring tenant");
+        wsLab.setDefaultWorkspace(false);
+        wsLab.setCreatedAt(2000L);
+        wsLab.setUpdatedAt(2000L);
+        h2Store.saveWorkspace(wsLab);
+
+        // 2. Scoped API keys CRUD + hash lookup + touchLastUsed
+        V16Models.AppApiKeyRecord apiKey = new V16Models.AppApiKeyRecord();
+        apiKey.setKeyId("KEY-001");
+        apiKey.setWorkspaceId("ws-urban-noise");
+        apiKey.setName("Python SDK Runner");
+        apiKey.setKeyPrefix("ck_live_abcd");
+        apiKey.setKeyHash("sha256-test-hash-001");
+        apiKey.setRole("ADMIN");
+        apiKey.setScopes(Arrays.asList("tasks:write", "media:read"));
+        apiKey.setEnabled(true);
+        apiKey.setCreatedAt(3000L);
+        apiKey.setExpiresAt(Long.valueOf(9999999999999L));
+        h2Store.saveApiKey(apiKey);
+        h2Store.touchApiKeyLastUsed("KEY-001", 4500L);
+
+        // 3. Worker profile v7 tier & gold stats + campaign workspace_id
+        WorkerProfileResponse wp = new WorkerProfileResponse();
+        wp.setParticipantId("W-GOLD-1");
+        wp.setDisplayName("Gold Specialist");
+        wp.setWorkerTier("EXPERT");
+        wp.setGoldAttempts(10);
+        wp.setGoldPassed(9);
+        wp.setFirstSeenAt(1000L);
+        wp.setLastSeenAt(5000L);
+        h2Store.saveWorkerProfile(wp);
+
+        CampaignSummary camp = new CampaignSummary();
+        camp.setCampaignId("CMP-WS-1");
+        camp.setName("Urban Noise Wave 1");
+        camp.setWorkspaceId("ws-urban-noise");
+        camp.setCreatedAt(6000L);
+        h2Store.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}", null);
+
+        // 4. Reopen fresh H2 handle and verify full Schema v7 recovery
+        RuntimeStateStore reopened = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        List<V16Models.WorkspaceRecord> workspaces = reopened.listWorkspaces();
+        assertEquals(2, workspaces.size());
+        assertEquals(V16Models.DEFAULT_WORKSPACE_ID, workspaces.get(0).getWorkspaceId());
+        assertTrue(reopened.findWorkspaceBySlug("URBAN-NOISE").isPresent());
+
+        V16Models.AppApiKeyRecord loadedKey = reopened.findApiKeyByHash("sha256-test-hash-001").orElseThrow();
+        assertEquals("KEY-001", loadedKey.getKeyId());
+        assertEquals("ws-urban-noise", loadedKey.getWorkspaceId());
+        assertEquals(Arrays.asList("tasks:write", "media:read"), loadedKey.getScopes());
+        assertEquals(Long.valueOf(4500L), loadedKey.getLastUsedAt());
+        assertEquals(1, reopened.listApiKeys("ws-urban-noise").size());
+        assertEquals(0, reopened.listApiKeys(V16Models.DEFAULT_WORKSPACE_ID).size());
+
+        WorkerProfileResponse loadedWp = reopened.findWorkerProfile("W-GOLD-1").orElseThrow();
+        assertEquals("EXPERT", loadedWp.getWorkerTier());
+        assertEquals(10, loadedWp.getGoldAttempts());
+        assertEquals(9, loadedWp.getGoldPassed());
+        assertEquals(0.9, loadedWp.getGoldAccuracy(), 1e-6);
+
+        CampaignDetail loadedCamp = reopened.findCampaign("CMP-WS-1").orElseThrow();
+        assertEquals("ws-urban-noise", loadedCamp.getWorkspaceId());
+
+        assertTrue(reopened.deleteApiKey("KEY-001"));
+        assertTrue(reopened.listApiKeys().isEmpty());
+        assertTrue(reopened.deleteWorkspace("ws-urban-noise"));
+        assertEquals(1, reopened.listWorkspaces().size());
+
+        // 5. Verify MEMORY mode fallback consistency
+        RuntimeStateStore memStore = new RuntimeStateStore((Path) null, cn.crowdos.starter.CrowdOSProperties.StorageType.MEMORY);
+        memStore.saveWorkspace(wsLab);
+        assertTrue(memStore.findWorkspaceBySlug("urban-noise").isPresent());
+        memStore.saveApiKey(apiKey);
+        memStore.touchApiKeyLastUsed("KEY-001", 7777L);
+        assertEquals(Long.valueOf(7777L), memStore.findApiKeyByHash("sha256-test-hash-001").orElseThrow().getLastUsedAt());
+        assertTrue(memStore.deleteApiKey("KEY-001"));
+        assertTrue(memStore.deleteWorkspace("ws-urban-noise"));
+
+        // 6. Verify PostgreSQL DDL dialect compatibility via H2 MODE=PostgreSQL
+        String pgUrl = "jdbc:h2:mem:v16_pg_test_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg16"), pgUrl, "sa", "");
+        assertTrue(pgDb.isPostgresDialect());
+        pgDb.saveWorkspace(wsDefault);
+        pgDb.saveWorkspace(wsLab);
+        pgDb.saveApiKey(apiKey);
+        pgDb.saveWorkerProfile(wp);
+        pgDb.saveCampaign(camp, "{\"health\":{\"status\":\"UP\"}}");
+        assertEquals(2, pgDb.listWorkspaces().size());
+        assertTrue(pgDb.findApiKeyByHash("sha256-test-hash-001").isPresent());
+        assertEquals("EXPERT", pgDb.findWorkerProfile("W-GOLD-1").orElseThrow().getWorkerTier());
+        assertEquals("ws-urban-noise", pgDb.findCampaign("CMP-WS-1").orElseThrow().getWorkspaceId());
     }
 }
