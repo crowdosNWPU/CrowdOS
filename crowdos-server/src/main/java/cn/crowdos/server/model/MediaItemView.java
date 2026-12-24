@@ -23,6 +23,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 public class MediaItemView {
 
     private String id;
+    private String campaignId;
     private String taskId;
     private String participantId;
     private String fileName;
@@ -40,6 +41,7 @@ public class MediaItemView {
     public MediaItemView(MediaItemView other) {
         if (other != null) {
             this.id = other.id;
+            this.campaignId = other.campaignId;
             this.taskId = other.taskId;
             this.participantId = other.participantId;
             this.fileName = other.fileName;
@@ -59,6 +61,14 @@ public class MediaItemView {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public String getCampaignId() {
+        return campaignId;
+    }
+
+    public void setCampaignId(String campaignId) {
+        this.campaignId = campaignId;
     }
 
     public String getTaskId() {

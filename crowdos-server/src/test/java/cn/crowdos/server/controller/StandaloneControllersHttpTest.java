@@ -159,15 +159,28 @@ class StandaloneControllersHttpTest {
         List<String> expectedRoutes = Arrays.asList(
                 "GET /api/v1/system/health",
                 "GET /api/v1/system/snapshot",
+                "GET /api/v1/system/qr.svg",
                 "GET /api/v1/events/stream",
                 "GET /api/v1/openapi.json",
                 "GET /api/v1/tasks",
+                "GET /api/v1/tasks/open",
                 "GET /api/v1/tasks/{taskId}",
                 "POST /api/v1/tasks",
                 "DELETE /api/v1/tasks/{taskId}",
                 "POST /api/v1/tasks/dispatch",
+                "POST /api/v1/tasks/{taskId}/assign-manual",
+                "POST /api/v1/tasks/{taskId}/claim",
+                "POST /api/v1/tasks/{taskId}/respond",
+                "POST /api/v1/tasks/{taskId}/submissions/{submissionId}/review",
                 "POST /api/v1/tasks/{taskId}/evaluate",
+                "POST /api/v1/tasks/{taskId}/settle",
+                "POST /api/v1/tasks/{taskId}/close",
                 "POST /api/v1/tasks/{taskId}/submissions",
+                "GET /api/v1/campaigns",
+                "GET /api/v1/campaigns/{campaignId}",
+                "POST /api/v1/campaigns/archive-and-new",
+                "GET /api/v1/worker-profiles",
+                "GET /api/v1/experiments/history",
                 "GET /api/v1/participants",
                 "GET /api/v1/participants/{id}",
                 "POST /api/v1/participants",
@@ -190,6 +203,8 @@ class StandaloneControllersHttpTest {
                 "GET /api/v1/datasets",
                 "POST /api/v1/datasets/import",
                 "POST /api/v1/experiments/sweep",
+                "GET /api/v1/agent/status",
+                "POST /api/v1/agent/reset",
                 "POST /api/v1/agent/chat",
                 "POST /api/v1/agent/analyze-experiment"
         );
@@ -1029,6 +1044,11 @@ class StandaloneControllersHttpTest {
         @Bean
         PrivacyAndIncentiveController privacyAndIncentiveController(LiveCrowdService live) {
             return new PrivacyAndIncentiveController(live);
+        }
+
+        @Bean
+        CampaignController campaignController(LiveCrowdService live) {
+            return new CampaignController(live);
         }
 
         @Bean

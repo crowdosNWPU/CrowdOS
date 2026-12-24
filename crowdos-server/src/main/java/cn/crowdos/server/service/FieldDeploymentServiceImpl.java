@@ -339,8 +339,12 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
         if (meta == null) {
             Optional<StoredMediaPayload> fromDb = stateStore.loadMediaFromDb(normalizedId);
             if (fromDb.isPresent()) {
-                synchronized (fieldLock) {
-                    mediaById.put(normalizedId, new MediaItemView(fromDb.get().getMetadata()));
+                MediaItemView loadedMeta = fromDb.get().getMetadata();
+                if (loadedMeta != null
+                        && (loadedMeta.getCampaignId() == null || loadedMeta.getCampaignId().trim().isEmpty())) {
+                    synchronized (fieldLock) {
+                        mediaById.put(normalizedId, new MediaItemView(loadedMeta));
+                    }
                 }
                 return fromDb.get();
             }
@@ -732,7 +736,7 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
         return list.size();
     }
 
-    private double[] mapGpsToCanvas(String participantId, double lat, double lng) {
+    static double[] mapGpsToCampusCanvas(double lat, double lng) {
         if (lat >= 33.95 && lat <= 34.15 && lng >= 108.65 && lng <= 108.85) {
             double wx = ((lng - CHANGAN_LNG_MIN) / (CHANGAN_LNG_MAX - CHANGAN_LNG_MIN)) * 100.0;
             double wy = ((lat - CHANGAN_LAT_MIN) / (CHANGAN_LAT_MAX - CHANGAN_LAT_MIN)) * 100.0;
@@ -742,6 +746,14 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
             double wx = ((lng - YOUYI_LNG_MIN) / (YOUYI_LNG_MAX - YOUYI_LNG_MIN)) * 100.0;
             double wy = ((lat - YOUYI_LAT_MIN) / (YOUYI_LAT_MAX - YOUYI_LAT_MIN)) * 100.0;
             return new double[]{clampCanvas(wx), clampCanvas(wy)};
+        }
+        return null;
+    }
+
+    private double[] mapGpsToCanvas(String participantId, double lat, double lng) {
+        double[] campusMapped = mapGpsToCampusCanvas(lat, lng);
+        if (campusMapped != null) {
+            return campusMapped;
         }
 
         // Outside NWPU campus bounds: anchor deterministically to the participant's first GPS sample

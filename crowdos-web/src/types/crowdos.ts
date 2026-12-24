@@ -6,7 +6,20 @@ export type NodeType = 'HUMAN' | 'UAV' | 'VEHICLE'
 export type ParticipantKind = 'HUMAN' | 'VIRTUAL'
 export type ParticipantStatus = 'AVAILABLE' | 'BUSY' | 'OFFLINE'
 export type TaskType = 'NUMERIC' | 'CATEGORICAL'
-export type TaskStatus = 'READY' | 'IN_PROGRESS' | 'COMPLETED' | string
+export type TaskStatus = 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | string
+export type VerificationMode = 'MANUAL_REVIEW' | 'TRO_CONSENSUS' | 'AUTO_RULE'
+export type SubmissionReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'AUTO_ACCEPTED'
+export type AssignmentResponseStatus = 'ASSIGNED' | 'ACCEPTED' | 'DECLINED'
+export type CampaignStatus = 'ACTIVE' | 'ARCHIVED'
+export type ReviewDecision = 'APPROVE' | 'REJECT'
+export type WorkerResponseAction = 'ACCEPT' | 'DECLINE'
+export type ExperimentRunKind =
+  | 'BENCHMARK'
+  | 'SWEEP'
+  | 'PRIVACY_TRADEOFF'
+  | 'INCENTIVE_AUDIT'
+  | 'ANALYSIS'
+  | string
 export type SseConnectionState = 'connecting' | 'connected' | 'disconnected'
 
 export interface CampusConfig {
@@ -113,6 +126,7 @@ export interface QualityReport {
 
 export interface MediaItemView {
   id: string
+  campaignId?: string | null
   taskId?: string | null
   participantId?: string | null
   fileName?: string | null
@@ -153,6 +167,18 @@ export interface LiveTaskView {
   minPayloadCapacity?: number | null
   requiredRange?: number | null
   mediaAttachments: MediaItemView[]
+  verificationMode?: VerificationMode | string
+  autoSettleOnMinSubmissions?: boolean
+  openForClaim?: boolean
+  settled?: boolean
+  settledAt?: number | null
+  lastTruthPreview?: EvaluateTaskResponse | null
+  assignmentResponses?: Record<string, AssignmentResponseStatus | string>
+  campaignId?: string | null
+  pendingReviewCount?: number
+  approvedSubmissionCount?: number
+  rejectedSubmissionCount?: number
+  submissions?: TaskSubmission[]
 }
 
 export interface CreateTaskRequest {
@@ -175,6 +201,9 @@ export interface CreateTaskRequest {
   minSensingRadius?: number | null
   minPayloadCapacity?: number | null
   requiredRange?: number | null
+  verificationMode?: VerificationMode
+  autoSettleOnMinSubmissions?: boolean | null
+  openForClaim?: boolean | null
 }
 
 export interface LiveParticipantView {
@@ -287,12 +316,133 @@ export interface SystemSnapshotResponse {
   assignments: AssignmentEdge[]
   leaderboard: LeaderboardEntry[]
   recentEvents: ServerEventPayload[]
+  activeCampaign?: CampaignSummary | null
 }
 
 export interface DispatchRequest {
   taskIds?: string[]
   algorithm?: string
   privacyEpsilon?: number
+}
+
+export interface CandidateCheckDetail {
+  participantId: string
+  participantName: string
+  eligible: boolean
+  reasons: string[]
+}
+
+export interface UnassignedDiagnostic {
+  taskId: string
+  taskTitle: string
+  reasonCode: string
+  summary: string
+  candidateDetails: CandidateCheckDetail[]
+}
+
+export interface ManualAssignRequest {
+  participantIds: string[]
+  force?: boolean
+  note?: string
+}
+
+export interface WorkerClaimRequest {
+  participantId: string
+}
+
+export interface WorkerRespondRequest {
+  participantId: string
+  action: WorkerResponseAction
+  reason?: string
+}
+
+export interface SubmissionReviewRequest {
+  decision: ReviewDecision
+  reason?: string
+  credibilityDelta?: number | null
+  reviewer?: string
+}
+
+export interface SubmissionReviewRecord {
+  reviewId: string
+  campaignId?: string | null
+  taskId: string
+  submissionId: string
+  participantId: string
+  decision: ReviewDecision | string
+  reason?: string | null
+  credibilityDelta: number
+  distanceToTask?: number | null
+  distanceWarning: boolean
+  reviewer?: string | null
+  reviewedAt: number
+}
+
+export interface SettleTaskRequest {
+  distributeRewards?: boolean
+  note?: string
+}
+
+export interface CloseTaskRequest {
+  reason?: string
+}
+
+export interface CampaignSummary {
+  campaignId: string
+  name: string
+  description?: string | null
+  status: CampaignStatus | string
+  createdAt: number
+  archivedAt?: number | null
+  taskCount: number
+  completedTaskCount: number
+  submissionCount: number
+  totalRewardPaid: number
+}
+
+export interface CampaignDetail extends CampaignSummary {
+  snapshotJson?: string | null
+  snapshot?: SystemSnapshotResponse | null
+  mediaItems: MediaItemView[]
+  reviews: SubmissionReviewRecord[]
+  experimentRuns: ExperimentRunRecord[]
+}
+
+export interface ArchiveCampaignRequest {
+  name?: string
+  description?: string
+  keepHumanWorkers?: boolean
+}
+
+export interface ArchiveCampaignResponse {
+  archivedCampaign: CampaignSummary
+  activeCampaign: CampaignSummary
+  snapshot: SystemSnapshotResponse
+}
+
+export interface WorkerProfileResponse {
+  participantId: string
+  displayName: string
+  nodeType: NodeType | string
+  skills: string[]
+  cumulativeCredibility: number
+  cumulativeReliability: number
+  cumulativeReward: number
+  totalCompletedTasks: number
+  totalApprovedSubmissions: number
+  totalRejectedSubmissions: number
+  firstSeenAt: number
+  lastSeenAt: number
+}
+
+export interface ExperimentRunRecord {
+  runId: string
+  campaignId?: string | null
+  kind: ExperimentRunKind
+  title: string
+  summaryJson?: string | null
+  summary: Record<string, unknown>
+  createdAt: number
 }
 
 export interface IncentiveMechanismSummary {
@@ -323,10 +473,12 @@ export interface DispatchResponse {
   meanPerturbationDistance?: number | null
   travelOverheadRatio?: number | null
   incentiveSummary?: IncentiveMechanismSummary | null
+  unassignedDiagnostics?: UnassignedDiagnostic[]
 }
 
 export interface EvaluateTaskRequest {
   method?: string
+  previewOnly?: boolean
 }
 
 export interface EvaluateTaskResponse {
@@ -335,15 +487,28 @@ export interface EvaluateTaskResponse {
   qualityReport: QualityReport
   rewardAllocations: Record<string, number>
   leaderboardUpdated: boolean
+  previewOnly?: boolean
 }
 
 export interface TaskSubmission {
+  submissionId?: string | null
   taskId: string
   participantId: string
   numericValue?: number | null
   categoryValue?: string | null
   payload?: string | null
+  mediaId?: string | null
   timestamp: number
+  reviewStatus?: SubmissionReviewStatus | string | null
+  reviewReason?: string | null
+  reviewedAt?: number | null
+  reviewedBy?: string | null
+  distanceToTask?: number | null
+  distanceWarning?: boolean | null
+  submittedX?: number | null
+  submittedY?: number | null
+  submittedLat?: number | null
+  submittedLng?: number | null
 }
 
 export interface SubmitDataRequest {
@@ -354,6 +519,10 @@ export interface SubmitDataRequest {
   autoEvaluate?: boolean
   evaluationMethod?: string
   mediaId?: string | null
+  submittedX?: number | null
+  submittedY?: number | null
+  submittedLat?: number | null
+  submittedLng?: number | null
 }
 
 export interface SubmissionAckResponse {
@@ -496,6 +665,7 @@ export interface ParameterSweepResponse {
   bibtex: string
   svg: string
   svgByMetric: Record<string, string>
+  latexByMetric?: Record<string, string>
 }
 
 export interface ParticipantPrivacyOverlay {
@@ -574,14 +744,36 @@ export interface AgentToolStep {
   durationMs: number
 }
 
+export interface AgentLlmConfig {
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+}
+
 export interface AgentChatRequest {
-  prompt: string
+  prompt?: string
+  message?: string
   resetMemo?: boolean
   baseUrl?: string
   apiKey?: string
   model?: string
+  llmConfig?: AgentLlmConfig
   language?: string
   maxSteps?: number
+  workspaceMode?: WorkspaceMode
+  activeRoute?: string
+  selectedTaskId?: string | null
+  sessionId?: string
+}
+
+export interface AgentStatusResponse {
+  serverLlmConfigured: boolean
+  ragProxyConfigured: boolean
+  configuredModel?: string | null
+  configuredBaseUrl?: string | null
+  defaultMode: string
+  memoEntryCount: number
+  totalTools: number
 }
 
 export interface AgentChatResponse {

@@ -10,18 +10,19 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 2.0
+# CrowdOS 2.1
 
 **CrowdOS** is a ubiquitous operating system for [Crowdsourcing](https://en.wikipedia.org/wiki/Crowdsourcing) and [Mobile Crowdsensing (MCS)](https://en.wikipedia.org/wiki/Crowdsensing) developed by the **CrowdOS Group at Northwestern Polytechnical University (NWPU)** and hosted under the **OpenAtom Foundation**.
 
-Built on a unified pure **Java 8 (JDK 1.8) + Maven + Spring Boot 2.3.3.RELEASE + Zero-Build Native Web UI** stack, **CrowdOS 2.0 (Milestones 1–8)** unifies a pluggable crowdsensing kernel, **13 built-in and Java SPI algorithms** (including **6 verified NWPU top-venue research algorithms**), TRO truth discovery & multi-backend persistence (Memory / atomic JSON / embedded H2), a real-world dataset & publication-export research suite, Human-UAV-Vehicle (HMT) heterogeneous scheduling with Geo-Indistinguishability (Geo-DP) and game-theoretic incentives, campus field multimodal HTTPS/QR deployment, a full-stack **11-tool live AI Agent + MCP bridge**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain small language model & verified MCS literature Hybrid RAG module.
+Built on a modernized **Java 17 LTS + Maven + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite / Naive UI / Tailwind CSS** stack, **CrowdOS 2.1 (`v2.1.0`, Milestones 1–9)** unifies a pluggable crowdsensing kernel, **13 built-in and Java SPI algorithms** (including **6 verified NWPU top-venue research algorithms**), **Dual Workspaces** separating the **Real-World Operations Workbench (`/`)** from the **Research Experiment Platform (`/research`)** alongside the mobile-first **Human Worker H5 Client (`/worker`)**, a floating 3D **`CrowdBot`** AI Guide Drawer (with zero-config `crowdos-slm` RAG bridge), **3-mode task verification & Human-in-the-Loop (HITL) photo review**, **Unassigned Dispatch Diagnostics + Manual Assign + Open Hall Claim**, **Deep H2 v3 + Disk Media + Campaign Archiving**, a real-world dataset & publication-export research suite, Human-UAV-Vehicle (HMT) heterogeneous scheduling with Geo-DP and game-theoretic incentives, campus field multimodal HTTPS/QR deployment, an **11-tool live AI Agent + MCP bridge**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain small language model & verified MCS literature Hybrid RAG module.
 
 ---
 
 ## Navigation
 
 - [Quick Start](#quick-start)
-- [8-Module Architecture](#8-module-architecture)
+- [8-Module Architecture & Vue 3 Frontend](#8-module-architecture--vue-3-frontend)
+- [Production Field Ops, CrowdBot & Deep Persistence (M9 / v2.1.0)](#production-field-ops-crowdbot--deep-persistence-m9--v210)
 - [13 Built-in & SPI Algorithms](#13-built-in--spi-algorithms)
 - [Research & Publication Suite (M4)](#research--publication-suite-m4)
 - [Heterogeneous HMT, Geo-DP & Game Incentives (M5)](#heterogeneous-hmt-geo-dp--game-incentives-m5)
@@ -38,29 +39,39 @@ Built on a unified pure **Java 8 (JDK 1.8) + Maven + Spring Boot 2.3.3.RELEASE +
 
 ### Prerequisites
 
-- **JDK 8+** (full JDK recommended, including `keytool` for 1-click campus HTTPS)
-- **Maven 3.6+** (tested with Maven 3.9.9)
-- Zero external database, Redis, or Node.js installation required
+- **JDK 17 LTS+** (full JDK recommended, including `keytool` for 1-click campus HTTPS)
+- **Maven 3.9+** (tested with Maven 3.9.9)
+- **Node.js 20 LTS** *(only required when modifying and rebuilding the Vue 3 SPA in `crowdos-web/`; pre-built production assets are bundled directly into `crowdos-server`)*
+- Zero external MySQL or Redis installation required (embedded **H2** + disk media storage enabled by default)
 
 ### 1. Build & Launch the Runnable Live Platform
 
 ```bash
-# Build and test all modules
+# (Optional) Rebuild the Vue 3 / TypeScript frontend into crowdos-server static resources
+cd crowdos-web && npm ci && npm run build && cd ..
+
+# Build and test all 8 Maven modules under JDK 17
 mvn -B clean package
 
-# Option A: Launch live HTTP server directly
-java -jar crowdos-server/target/crowdos-server-1.0.4.jar
+# Option A: Launch live HTTP server directly (H2 + disk media enabled by default)
+java -jar crowdos-server/target/crowdos-server-2.1.0.jar
 
-# Option B: Use cross-platform helper scripts or Docker
+# Option B: Connect CrowdBot to a local crowdos-slm RAG proxy with zero client config
+java -jar crowdos-server/target/crowdos-server-2.1.0.jar \
+  --crowdos.agent.base-url=http://127.0.0.1:8000/v1 \
+  --crowdos.agent.model=crowdos-slm-rag
+
+# Option C: Use cross-platform helper scripts or Docker
 #   Windows:     crowdos-server\bin\start-server.cmd
 #   Linux/macOS: ./crowdos-server/bin/start-server.sh
 #   Docker:      docker compose up -d
 ```
 
-Once started (~2 seconds), open:
+Once started (~3 seconds), open:
 
-- **Admin Control Dashboard**: `http://localhost:8080/` — 4-step guided onboarding, 13-algorithm hot switching, 2D spatial canvas & optional Leaflet/OSM campus map, HMT battery/Geo-DP/trajectory/heatmap layers, TRO quality feedback, 3-mode Research Lab, and 11-tool Web AI Agent.
-- **Mobile / Browser Worker H5 Client**: `http://localhost:8080/worker` — live SSE task inbox, node type & battery management, compressed rear-camera photo upload, continuous GPS trajectory reporting, ambient dB sampling, and Geo-DP preview.
+- **Real-World Operations Workbench (`/`)**: `http://localhost:8080/` — clean 4-step Field Ops Ribbon (`Publish / QR Invite` → `Auto Dispatch or Manual Assign` → `Track Live Humans` → `HITL Review / Settle`), interactive NWPU Leaflet map, Unassigned Diagnostics banner, Manual Assign modal, per-submission photo review & distance warnings, Campaign Archiving, and the floating 3D **`CrowdBot`** AI Guide Drawer.
+- **Research Experiment Platform (`/research`)**: `http://localhost:8080/research` — completely isolated from real-world ops clutter: 6 synthetic presets & real dataset importers (GeoLife / Foursquare / Taxi), 13-algorithm multi-seed benchmarking, 7-dimension parameter sweeps, Geo-DP privacy-utility curves, HMT fleet & Stackelberg/Myerson IR/IC audits, persisted **Experiment History**, and 1-click LaTeX / BibTeX / SVG / AI paper analysis exports.
+- **Mobile-First Human Worker H5 Client (`/worker`)**: `http://localhost:8080/worker` — smartphone onboarding with persistent cross-campaign profile (default credibility `60`), **My Tasks** (Accept / Decline with reason, vivid red rejection banner with exact admin feedback), **Open Task Hall** (`1-tap Claim`), Canvas JPEG camera upload & pure photo submissions, continuous GPS trajectories, and real-time SSE review/earnings inbox.
 - **OpenAPI 3.0.3 Specification**: `http://localhost:8080/api/v1/openapi.json`
 - **Live SSE Event Stream**: `http://localhost:8080/api/v1/events/stream`
 
@@ -76,7 +87,7 @@ crowdos-server\bin\start-server-https.cmd --port 8443 --storage H2 --passcode NW
 ./crowdos-server/bin/start-server-https.sh --port 8443 --storage H2 --passcode NWPU2026
 ```
 
-Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline ISO/IEC 18004 SVG QR code, and onboard smartphones over Wi-Fi or a mobile hotspot. See [docs/FIELD_DEPLOY_GUIDE.md](docs/FIELD_DEPLOY_GUIDE.md).
+Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline ISO/IEC 18004 SVG QR code (`GET /api/v1/system/qr.svg`), and onboard smartphones over Wi-Fi or a mobile hotspot. See [docs/FIELD_DEPLOY_GUIDE.md](docs/FIELD_DEPLOY_GUIDE.md).
 
 ### 3. CLI, Live Server Bridge & Stdio MCP Server
 
@@ -99,46 +110,72 @@ Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline I
 ./crowdos-cli/bin/crowdos live action --action load_preset --params '{"preset":"HETERO_COLLAB"}'
 
 # Start the 11-tool Stdio JSON-RPC 2.0 MCP Server (for Antigravity / Claude Code / Cursor)
-java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp
+java -jar crowdos-cli/target/crowdos-cli-2.1.0.jar mcp
 ```
 
 ### 4. Maven Dependency (Embed `crowdos-kernel` or `crowdos-spring-boot-starter`)
 
-`crowdos-kernel` is published on Maven Central:
+`crowdos-kernel` is published on Maven Central (v`1.0.4` for JDK 8; build `2.1.0` locally from this JDK 17 reactor):
 
 ```xml
 <dependencies>
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.0.4</version>
+        <version>2.1.0</version>
     </dependency>
 </dependencies>
 ```
 
-When building from this reactor, add `crowdos-spring-boot-starter` for zero-config Spring Boot 2.x auto-wiring of `CrowdKernel`, `KernelEventBus`, optional `ALGO` REST endpoints, `DataService` repositories (`MEMORY` / `JSON` / `H2`), and `CrowdOSPluginSupport`.
+When building from this reactor, add `crowdos-spring-boot-starter` for zero-config Spring Boot 3.3.x auto-wiring (`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`) of `CrowdKernel`, `KernelEventBus`, optional `ALGO` REST endpoints, `DataService` repositories (`MEMORY` / `JSON` / `H2`), and `CrowdOSPluginSupport`.
 
 ---
 
-## 8-Module Architecture
+## 8-Module Architecture & Vue 3 Frontend
 
-The Maven reactor (`pom.xml` parent + 7 Java 8 child modules = **8 Maven reactor modules**), paired with `crowdos-plugin/` and `scripts/`, provides an end-to-end crowdsensing platform:
+The Maven reactor (`pom.xml` parent + 7 Java 17 child modules = **8 Maven reactor modules**), paired with `crowdos-web/`, `crowdos-plugin/`, `crowdos-slm/`, and `scripts/`, provides an end-to-end crowdsensing platform:
 
 ![CrowdOS Framework](https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/FrameWork.png)
 
 | Module / Directory | Artifact ID | Role & Key Capabilities |
 |---|---|---|
-| `pom.xml` | `cn.crowdos:CrowdOS` | Multi-module Maven reactor parent (Java 8, Spring Boot `2.3.3.RELEASE`, JUnit 5) |
-| `kernel/` | `crowdos-kernel` | Core `CrowdKernel`, constraint/condition double dispatch, `@ability` reflection, `AlgoFactoryProvider` SPI, `@PaperReference`, `NodeType` / `NodeCapabilityCondition` / `HeterogeneousNodeConstraint`, `PrivacyLocationConstraint` (Geo-DP), `KernelEventBus`, 5 built-in algorithms |
+| `pom.xml` | `cn.crowdos:CrowdOS` | Multi-module Maven reactor parent (Java 17 LTS, Spring Boot `3.3.6`, JUnit 5) |
+| `kernel/` | `crowdos-kernel` | Core `CrowdKernel`, constraint/condition double dispatch, `@ability` reflection, `AlgoFactoryProvider` SPI, `@PaperReference`, `NodeType` / `NodeCapabilityCondition` / `HeterogeneousNodeConstraint`, `PrivacyLocationConstraint` (Geo-DP), `TaskSubmission` (M9 HITL review & geo fields), `KernelEventBus`, 5 built-in algorithms |
 | `DataService/` | `crowdos-dataservice` | `Task`/`Participant`/`Submission` repositories (In-Memory & atomic JSON), TRO quality evaluators (`majority`, `truth-discovery`, `outlier-mean`), `QualityFeedbackService` credibility closed loop, `SensorPipelineService` |
 | `ALGO/` | `crowdos-aaas` | 6 verified NWPU `@PaperReference` SPI algorithms + 2 M5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`), `AlgorithmCatalog`, `StackelbergIncentiveMechanism`, `IncentiveEvaluator` (IR/IC audit), AaaS REST (`/api/v1/algorithms`, `/api/v1/assign`, `/api/v1/auction/settle`, `/api/v1/auction/stackelberg`) |
 | `SimulationSystem/` | `crowdos-simsys` | 6 seeded synthetic presets (`CAMPUS_MCS`..`HETERO_COLLAB`), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP/incentive `SimulationEngine`, `MultiSeedBenchmarkRunner`, 7-dimension `ParameterSweepRunner`, LaTeX / BibTeX / Okabe-Ito SVG exporters |
-| `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Zero-config Spring Boot 2.x auto-configuration (`crowdos.*` properties incl. `MEMORY`/`JSON`/`H2`), optional `ALGO` & `DataService` wiring, `CrowdOSPluginSupport` SPI validation SDK |
-| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.0.4.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
-| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.0.4.jar`) with REST/SSE/OpenAPI 3.0.3, JSON/H2 persistence, field media/trajectories/passcode, offline QR, 11-tool Web AI Agent & paper analyzer, zero-build Admin Dashboard (`/`) and Worker H5 (`/worker`), HTTP/HTTPS launch scripts & Docker |
+| `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Zero-config Spring Boot 3.3.x auto-configuration (`crowdos.*` properties incl. `MEMORY`/`JSON`/`H2`), optional `ALGO` & `DataService` wiring, `CrowdOSPluginSupport` SPI validation SDK |
+| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-2.1.0.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
+| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-2.1.0.jar`) with REST/SSE/OpenAPI 3.0.3, H2 v3 + disk media + Campaign Archiving, HITL review & diagnostics, offline QR SVG encoder, CrowdBot AI Guide & zero-config `crowdos-slm` bridge, bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5), HTTP/HTTPS launch scripts & Docker |
+| `crowdos-web/` | *(Vue 3 / TS SPA)* | Production **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** SPA compiling directly into `crowdos-server/src/main/resources/static/` (Dual Workspaces `/`, `/research`, `/worker` + Floating 3D `CrowdBot` Drawer) |
 | `crowdos-plugin/` | *(AI Plugin Bundle)* | Antigravity / Claude Code / Cursor plugin package (`plugin.json`, `mcp_config.json`, `SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, `install-local.{ps1,sh}`). See [crowdos-plugin/README.md](crowdos-plugin/README.md) |
-| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | Standalone domain small language model, verified arXiv MCS corpus collector, `bge-m3` + BM25 Hybrid RAG, OpenAI-compatible RAG proxy, 4-bit QLoRA trainer & 60-item `CrowdOS-Bench` (zero intrusion into the Java 8 Maven reactor). See [crowdos-slm/README.md](crowdos-slm/README.md) |
-| `scripts/` | *(Release Packager)* | Cross-platform local release scripts (`build-release.ps1`, `build-release.sh`) assembling `dist/crowdos-2.0/` with `crowdos-plugin-2.0.zip`, `RELEASE_NOTES.txt`, and verified `SHA256SUMS.txt` |
+| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | Standalone domain small language model, verified arXiv MCS corpus collector, `bge-m3` + BM25 Hybrid RAG, OpenAI-compatible RAG proxy, 4-bit QLoRA trainer & 60-item `CrowdOS-Bench` (zero intrusion into the Java 17 Maven reactor). See [crowdos-slm/README.md](crowdos-slm/README.md) |
+| `scripts/` | *(Release Packager)* | Cross-platform local release scripts (`build-release.ps1`, `build-release.sh`) assembling `dist/crowdos-2.1/` with `crowdos-plugin-2.1.zip`, `RELEASE_NOTES.txt`, and verified `SHA256SUMS.txt` |
+
+---
+
+## Production Field Ops, CrowdBot & Deep Persistence (M9 / v2.1.0)
+
+**CrowdOS 2.1 (Milestone 9)** transforms CrowdOS into a production-ready dual-workspace platform engineered for both real-world campus field teams and academic MCS researchers:
+
+- **Modernized Full Stack (Stage 9A)**: Upgraded end-to-end to **JDK 17 LTS**, **Spring Boot 3.3.6** (`jakarta.*` + `AutoConfiguration.imports`), and a decoupled **Vue 3 + TypeScript + Vite + Pinia + Naive UI + Tailwind CSS** SPA bundled directly inside `crowdos-server-2.1.0.jar`.
+- **Clean Dual Workspaces (`/`, `/research`, `/worker`)**:
+  - **`/` Real-World Ops Workbench**: Focused exclusively on real-human field operations (4-Step Ops Ribbon, interactive NWPU Leaflet map, task creation, diagnostics, manual assignment, photo review, worker leaderboard, and campaign archiving) with zero simulation/Geo-DP/sweep clutter.
+  - **`/research` Research Experiment Platform**: Dedicated academic workbench for the 13 algorithms catalog, 6 presets & real datasets, multi-seed benchmarking, 7-dimension parameter sweeps, Geo-DP privacy tradeoffs, HMT/Stackelberg IR-IC audits, persisted **Experiment History**, and LaTeX / BibTeX / SVG / AI paper analysis exports.
+  - **`/worker` Mobile-First Human H5**: Smartphone-ready workflow with persistent profile (default credibility `60`), **My Tasks** (`Accept` / `Decline`), **Open Task Hall** (`1-tap Claim`), Canvas JPEG camera capture, continuous GPS tracking, and live SSE review/earnings notifications.
+- **Floating 3D `CrowdBot` AI Guide Drawer**:
+  - Floats gently on `/` and `/research` (`/assets/crowdbot-avatar.png`) with collapsible right-edge docking (`»` / `«`), dynamic time greeting, route-aware (`FIELD_OPS` vs `RESEARCH`) quick prompts, collapsible tool-step cards, and live dispatch diagnosis.
+  - **Zero-Config `crowdos-slm` RAG Bridge**: Point `--crowdos.agent.base-url=http://127.0.0.1:8000/v1` (or `CROWDOS_AGENT_BASE_URL`) at your local `crowdos-slm` proxy (`GET /api/v1/agent/status` shows `crowdos-slm RAG 已直连`), or use the zero-network built-in 11-tool mode with zero setup.
+- **Unassigned Dispatch Diagnostics, Manual Assign & Open Hall Claim**:
+  - Automatic dispatch returns structured per-task diagnostics (`UnassignedDiagnostic` across 9 reason codes + per-worker `CandidateCheckDetail` pinpointing missing skills, out-of-range distance, low battery, etc.) paired with 1-click **Manual Assign** (`POST /api/v1/tasks/{id}/assign-manual`) and **Ask CrowdBot**.
+  - Tasks with `openForClaim=true` appear in the worker **Open Task Hall** (`GET /api/v1/tasks/open`, `POST /api/v1/tasks/{id}/claim`), and assigned workers explicitly **Accept** or **Decline** (`POST /api/v1/tasks/{id}/respond`).
+- **3-Mode Task Verification & Human-in-the-Loop (HITL) Photo Review**:
+  - **`MANUAL_REVIEW`** (default for photo/field tasks): Submissions enter `PENDING_REVIEW` with automatic distance calculation and red `distanceWarning` alerts for out-of-radius uploads. Admins review original photos inline, **Approve** or **Reject** (`POST /api/v1/tasks/{id}/submissions/{subId}/review` with exact reason & optional credibility delta, keeping the task open for resubmission), and explicitly **Settle & Pay Rewards** (`POST /api/v1/tasks/{id}/settle`) or **Close** (`POST /api/v1/tasks/{id}/close`).
+  - **`TRO_CONSENSUS`**: Decoupled **Preview Truth** (`POST /api/v1/tasks/{id}/evaluate` with `previewOnly=true`) computes truth estimates and worker reliability weights without mutating or prematurely closing the task.
+  - **`AUTO_RULE`**: Automatic acceptance for routine telemetry tasks.
+- **Deep H2 v3 + Disk Media + Campaign Archiving**:
+  - Default **H2 Schema v3** (`crowdos_campaigns`, `crowdos_worker_profiles`, `crowdos_submission_reviews`, `crowdos_experiment_runs`, `crowdos_media`, `crowdos_trajectories`, `crowdos_runtime_snapshot`) stores original photos physically on disk under `${crowdos.storage-dir}/media/` with path-traversal protection and seamless stop/restart recovery.
+  - **`Archive & Start New Campaign`** (`POST /api/v1/campaigns/archive-and-new`) safely freezes completed campaigns (tasks, original disk photos, review audit logs, reward payouts) into permanent history while preserving human worker profiles, cumulative credibility, and earnings across campaigns.
 
 ---
 
@@ -228,7 +265,7 @@ Full firewall, hotspot, certificate-trust, and field-ops handbook: **[docs/FIELD
 
 ### 3. `crowdos-mcp` 11-Tool Live Bridge & `crowdos live` CLI
 
-`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
+`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-2.1.0.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
 
 - `crowdos_live_snapshot` — query health or full live snapshot from a running `crowdos-server` (`CROWDOS_SERVER_URL` / `CROWDOS_SERVER_PASSCODE`).
 - `crowdos_live_action` — invoke live actions (`load_preset`, `create_task`, `spawn_workers`, `select_algorithm`, `dispatch`, `step`, `reset`, `configure_privacy`, `evaluate_incentives`, `privacy_tradeoff`, `agent_chat`).
@@ -238,10 +275,10 @@ Installation for Antigravity, Claude Code, and Cursor: **[crowdos-plugin/README.
 
 ### 4. Local Cross-Platform Release Packaging (`scripts/build-release.{ps1,sh}`)
 
-Assemble a self-contained, checksum-verified release folder in `dist/crowdos-2.0/` (gitignored):
+Assemble a self-contained, checksum-verified release folder in `dist/crowdos-2.1/` (gitignored):
 
 ```powershell
-# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-1.0.4.jar)
+# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-2.1.0.jar)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 ```
 
@@ -253,10 +290,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli
 Produced bundle layout:
 
 ```text
-dist/crowdos-2.0/
-├── crowdos-server-1.0.4.jar      # All-in-one Spring Boot live server
-├── crowdos-cli-1.0.4.jar         # CLI + interactive agent + 11-tool MCP server
-├── crowdos-plugin-2.0.zip        # Cross-platform Antigravity / MCP plugin archive
+dist/crowdos-2.1/
+├── crowdos-server-2.1.0.jar      # All-in-one Spring Boot 3.3.6 live server + Vue 3 SPA
+├── crowdos-cli-2.1.0.jar         # CLI + interactive agent + 11-tool MCP server
+├── crowdos-plugin-2.1.zip        # Cross-platform Antigravity / MCP plugin archive
 ├── bin/                          # start-server.{cmd,sh}, start-server-https.{cmd,sh}, crowdos{,.cmd}
 ├── docs/                         # DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 ├── README.md / README_zh.md / LICENSE

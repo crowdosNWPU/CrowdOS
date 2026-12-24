@@ -29,7 +29,10 @@ import cn.crowdos.kernel.constraint.SimpleTimeConstraint;
 import cn.crowdos.kernel.constraint.SkillSetConstraint;
 import cn.crowdos.kernel.resource.SimpleTask;
 import cn.crowdos.kernel.resource.Task;
+import cn.crowdos.server.model.AssignmentResponseStatus;
+import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.VerificationMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -80,6 +83,14 @@ public class LiveTask extends SimpleTask {
     private int submissionCount;
     private QualityReport qualityReport;
     private final Map<String, Double> rewardAllocations = new LinkedHashMap<>();
+    private VerificationMode verificationMode = VerificationMode.TRO_CONSENSUS;
+    private boolean autoSettleOnMinSubmissions = true;
+    private boolean openForClaim = true;
+    private boolean settled;
+    private Long settledAt;
+    private EvaluateTaskResponse lastTruthPreview;
+    private final Map<String, AssignmentResponseStatus> assignmentResponses = new LinkedHashMap<>();
+    private String campaignId;
 
     public LiveTask(
             String id,
@@ -335,6 +346,20 @@ public class LiveTask extends SimpleTask {
         view.setMinSensingRadius(minSensingRadius);
         view.setMinPayloadCapacity(minPayloadCapacity);
         view.setRequiredRange(requiredRange);
+        view.setVerificationMode(verificationMode != null ? verificationMode.name() : VerificationMode.TRO_CONSENSUS.name());
+        view.setAutoSettleOnMinSubmissions(autoSettleOnMinSubmissions);
+        view.setOpenForClaim(openForClaim);
+        view.setSettled(settled);
+        view.setSettledAt(settledAt);
+        view.setLastTruthPreview(lastTruthPreview);
+        Map<String, String> responseViews = new LinkedHashMap<>();
+        for (Map.Entry<String, AssignmentResponseStatus> entry : assignmentResponses.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                responseViews.put(entry.getKey(), entry.getValue().name());
+            }
+        }
+        view.setAssignmentResponses(responseViews);
+        view.setCampaignId(campaignId);
         return view;
     }
 
@@ -377,7 +402,7 @@ public class LiveTask extends SimpleTask {
     public void setLiveStatus(String statusStr) {
         String normalized = normalizeLiveStatus(statusStr);
         this.liveStatus = normalized;
-        if ("COMPLETED".equals(normalized)) {
+        if ("COMPLETED".equals(normalized) || "CLOSED".equals(normalized)) {
             setTaskStatus(TaskStatus.FINISHED);
         } else if ("IN_PROGRESS".equals(normalized)) {
             setTaskStatus(TaskStatus.IN_PROGRESS);
@@ -486,6 +511,102 @@ public class LiveTask extends SimpleTask {
         }
     }
 
+    public VerificationMode getVerificationMode() {
+        return verificationMode;
+    }
+
+    public void setVerificationMode(VerificationMode verificationMode) {
+        this.verificationMode = verificationMode == null ? VerificationMode.TRO_CONSENSUS : verificationMode;
+    }
+
+    public boolean isAutoSettleOnMinSubmissions() {
+        return autoSettleOnMinSubmissions;
+    }
+
+    public void setAutoSettleOnMinSubmissions(boolean autoSettleOnMinSubmissions) {
+        this.autoSettleOnMinSubmissions = autoSettleOnMinSubmissions;
+    }
+
+    public boolean isOpenForClaim() {
+        return openForClaim;
+    }
+
+    public void setOpenForClaim(boolean openForClaim) {
+        this.openForClaim = openForClaim;
+    }
+
+    public boolean isSettled() {
+        return settled;
+    }
+
+    public void setSettled(boolean settled) {
+        this.settled = settled;
+    }
+
+    public Long getSettledAt() {
+        return settledAt;
+    }
+
+    public void setSettledAt(Long settledAt) {
+        this.settledAt = settledAt;
+    }
+
+    public EvaluateTaskResponse getLastTruthPreview() {
+        return lastTruthPreview;
+    }
+
+    public void setLastTruthPreview(EvaluateTaskResponse lastTruthPreview) {
+        this.lastTruthPreview = lastTruthPreview;
+    }
+
+    public Map<String, AssignmentResponseStatus> getAssignmentResponses() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(assignmentResponses));
+    }
+
+    public void setAssignmentResponse(String participantId, AssignmentResponseStatus status) {
+        if (participantId != null && !participantId.trim().isEmpty()) {
+            String trimmed = participantId.trim();
+            if (status == null) {
+                assignmentResponses.remove(trimmed);
+            } else {
+                assignmentResponses.put(trimmed, status);
+            }
+        }
+    }
+
+    public void setAssignmentResponses(Map<String, AssignmentResponseStatus> responses) {
+        assignmentResponses.clear();
+        if (responses != null) {
+            for (Map.Entry<String, AssignmentResponseStatus> entry : responses.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().trim().isEmpty() && entry.getValue() != null) {
+                    assignmentResponses.put(entry.getKey().trim(), entry.getValue());
+                }
+            }
+        }
+    }
+
+    public void setAssignmentResponsesFromStrings(Map<String, String> responses) {
+        assignmentResponses.clear();
+        if (responses != null) {
+            for (Map.Entry<String, String> entry : responses.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().trim().isEmpty() && entry.getValue() != null) {
+                    assignmentResponses.put(
+                            entry.getKey().trim(),
+                            AssignmentResponseStatus.fromString(entry.getValue(), AssignmentResponseStatus.ASSIGNED)
+                    );
+                }
+            }
+        }
+    }
+
+    public String getCampaignId() {
+        return campaignId;
+    }
+
+    public void setCampaignId(String campaignId) {
+        this.campaignId = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+    }
+
     private static String normalizeTaskType(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return "NUMERIC";
@@ -498,6 +619,9 @@ public class LiveTask extends SimpleTask {
             return "READY";
         }
         String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if ("CLOSED".equals(upper)) {
+            return "CLOSED";
+        }
         if ("COMPLETED".equals(upper) || "FINISHED".equals(upper)) {
             return "COMPLETED";
         }

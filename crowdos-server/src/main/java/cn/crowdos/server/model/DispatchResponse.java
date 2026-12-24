@@ -37,6 +37,7 @@ public class DispatchResponse {
     private Double meanPerturbationDistance;
     private Double travelOverheadRatio;
     private IncentiveMechanismSummary incentiveSummary;
+    private List<UnassignedDiagnostic> unassignedDiagnostics = new ArrayList<>();
 
     public DispatchResponse() {
     }
@@ -123,5 +124,15 @@ public class DispatchResponse {
 
     public void setIncentiveSummary(IncentiveMechanismSummary incentiveSummary) {
         this.incentiveSummary = incentiveSummary;
+    }
+
+    public List<UnassignedDiagnostic> getUnassignedDiagnostics() {
+        return unassignedDiagnostics;
+    }
+
+    public void setUnassignedDiagnostics(List<UnassignedDiagnostic> unassignedDiagnostics) {
+        this.unassignedDiagnostics = unassignedDiagnostics == null
+                ? new ArrayList<UnassignedDiagnostic>()
+                : new ArrayList<>(unassignedDiagnostics);
     }
 }

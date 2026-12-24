@@ -12,12 +12,16 @@ import {
 import {
   NWPU_CAMPUSES,
   type AlgorithmEntry,
+  type ArchiveCampaignRequest,
+  type ArchiveCampaignResponse,
   type AssignmentEdge,
   type AuthStatusResponse,
+  type CampaignSummary,
   type CampusConfig,
   type CampusKey,
   type DispatchRequest,
   type DispatchResponse,
+  type ExperimentRunRecord,
   type HybridPresetRequest,
   type HybridStepRequest,
   type HybridStepResponse,
@@ -30,7 +34,9 @@ import {
   type ServerEventPayload,
   type SseConnectionState,
   type SystemHealthResponse,
-  type ThemeMode
+  type ThemeMode,
+  type UnassignedDiagnostic,
+  type WorkerProfileResponse
 } from '@/types/crowdos'
 
 const THEME_STORAGE_KEY = 'crowdos_theme'
@@ -63,6 +69,15 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const privacyConfig = ref<PrivacyConfigResponse | null>(null)
   const trajectories = ref<ParticipantTrajectoryResponse[]>([])
   const networkInfo = ref<NetworkInfoResponse | null>(null)
+
+  // Stage 9B shared state: Campaigns, Permanent Worker Profiles, Experiment History, Diagnostics & CrowdBot
+  const campaigns = ref<CampaignSummary[]>([])
+  const activeCampaign = ref<CampaignSummary | null>(null)
+  const workerProfiles = ref<WorkerProfileResponse[]>([])
+  const experimentRuns = ref<ExperimentRunRecord[]>([])
+  const lastDispatchDiagnostics = ref<UnassignedDiagnostic[]>([])
+  const crowdBotOpen = ref<boolean>(false)
+  const crowdBotDraftPrompt = ref<string>('')
 
   let sseClient: CrowdOSSseClient | null = null
   let refreshTimer: number | null = null
@@ -150,6 +165,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     assignments?: AssignmentEdge[]
     leaderboard?: LeaderboardEntry[]
     recentEvents?: ServerEventPayload[]
+    activeCampaign?: CampaignSummary | null
   }): void {
     if (snap.health) {
       health.value = snap.health
@@ -171,6 +187,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
     }
     if (Array.isArray(snap.recentEvents)) {
       recentEvents.value = snap.recentEvents.slice(0, 80)
+    }
+    if (snap.activeCampaign !== undefined) {
+      activeCampaign.value = snap.activeCampaign
     }
   }
 
@@ -246,6 +265,50 @@ export const useAppStore = defineStore('crowdos-app', () => {
     }
   }
 
+  async function refreshCampaigns(): Promise<void> {
+    try {
+      const list = await crowdosApi.listCampaigns()
+      campaigns.value = list ?? []
+      const currentActive = campaigns.value.find((c) => c.status === 'ACTIVE') ?? null
+      if (currentActive) {
+        activeCampaign.value = currentActive
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshWorkerProfiles(): Promise<void> {
+    try {
+      workerProfiles.value = (await crowdosApi.listWorkerProfiles()) ?? []
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshExperimentRuns(): Promise<void> {
+    try {
+      experimentRuns.value = (await crowdosApi.listExperimentRuns({ limit: 100 })) ?? []
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  function openCrowdBotWithPrompt(prompt: string): void {
+    crowdBotDraftPrompt.value = prompt
+    crowdBotOpen.value = true
+  }
+
+  function closeCrowdBot(): void {
+    crowdBotOpen.value = false
+  }
+
+  function consumeCrowdBotDraftPrompt(): string {
+    const draft = crowdBotDraftPrompt.value
+    crowdBotDraftPrompt.value = ''
+    return draft
+  }
+
   function scheduleDebouncedRefresh(): void {
     if (typeof window === 'undefined') return
     if (refreshTimer !== null) {
@@ -316,7 +379,10 @@ export const useAppStore = defineStore('crowdos-app', () => {
         refreshAlgorithms(),
         refreshPrivacy(),
         refreshTrajectories(),
-        refreshNetworkInfo()
+        refreshNetworkInfo(),
+        refreshCampaigns(),
+        refreshWorkerProfiles(),
+        refreshExperimentRuns()
       ])
       initialized.value = true
       connectSse()
@@ -343,7 +409,24 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   async function dispatchTasks(req: DispatchRequest = {}): Promise<DispatchResponse> {
     const res = await crowdosApi.dispatchTasks(req)
+    lastDispatchDiagnostics.value = res.unassignedDiagnostics ?? []
     await refreshSnapshot()
+    return res
+  }
+
+  async function archiveAndStartNewCampaign(
+    req: ArchiveCampaignRequest = {}
+  ): Promise<ArchiveCampaignResponse> {
+    const res = await crowdosApi.archiveAndNewCampaign(req)
+    if (res.snapshot) {
+      applySnapshot(res.snapshot)
+    }
+    if (res.activeCampaign) {
+      activeCampaign.value = res.activeCampaign
+    }
+    lastDispatchDiagnostics.value = []
+    trajectories.value = []
+    await Promise.all([refreshCampaigns(), refreshWorkerProfiles(), refreshPrivacy()])
     return res
   }
 
@@ -389,6 +472,13 @@ export const useAppStore = defineStore('crowdos-app', () => {
     privacyConfig,
     trajectories,
     networkInfo,
+    campaigns,
+    activeCampaign,
+    workerProfiles,
+    experimentRuns,
+    lastDispatchDiagnostics,
+    crowdBotOpen,
+    crowdBotDraftPrompt,
     activeTaskCount,
     humanWorkerCount,
     virtualWorkerCount,
@@ -406,9 +496,17 @@ export const useAppStore = defineStore('crowdos-app', () => {
     refreshAlgorithms,
     refreshPrivacy,
     refreshTrajectories,
+    refreshNetworkInfo,
+    refreshCampaigns,
+    refreshWorkerProfiles,
+    refreshExperimentRuns,
+    openCrowdBotWithPrompt,
+    closeCrowdBot,
+    consumeCrowdBotDraftPrompt,
     selectAlgorithm,
     loadPreset,
     dispatchTasks,
+    archiveAndStartNewCampaign,
     hybridStep,
     resetSystem
   }

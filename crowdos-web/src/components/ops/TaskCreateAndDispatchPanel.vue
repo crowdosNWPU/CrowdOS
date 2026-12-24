@@ -1,0 +1,835 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import {
+  NButton,
+  NCollapse,
+  NCollapseItem,
+  NEmpty,
+  NInput,
+  NInputNumber,
+  NPopconfirm,
+  NScrollbar,
+  NSelect,
+  NSpace,
+  NSwitch,
+  NTag,
+  useMessage,
+  type SelectOption
+} from 'naive-ui'
+import { crowdosApi } from '@/api/client'
+import { useAppStore } from '@/stores/app'
+import type { LiveTaskView, TaskType, UnassignedDiagnostic, VerificationMode } from '@/types/crowdos'
+import {
+  countTaskPendingReviews,
+  getAssignmentResponseMeta,
+  getTaskStatusMeta,
+  getVerificationModeMeta,
+  isClosedOrCompletedStatus,
+  isManualReviewTask,
+  isPendingTaskStatus,
+  resolveWorkerDisplayName,
+  translateReasonCode
+} from './opsContext'
+
+type CollectionKind = 'PHOTO' | 'NUMERIC' | 'CATEGORICAL'
+type TaskFilterKey = 'ALL' | 'PENDING' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'DONE'
+
+const props = defineProps<{
+  selectedMapPoint: { x: number; y: number } | null
+  selectedTaskId?: string | null
+  createExpandedTrigger?: number
+}>()
+
+const emit = defineEmits<{
+  (e: 'open-manual-assign', task: LiveTaskView): void
+  (e: 'open-review', taskId: string): void
+  (e: 'open-invite'): void
+  (e: 'select-task', taskId: string): void
+  (e: 'task-created', task: LiveTaskView): void
+}>()
+
+const store = useAppStore()
+const message = useMessage()
+
+const taskFilter = ref<TaskFilterKey>('ALL')
+const expandedCreateNames = ref<string[]>(['create'])
+const busyAction = ref<string | null>(null)
+const customSkillInput = ref('')
+const showDiagnostics = ref(true)
+
+const PRESET_SKILLS = ['photo', 'noise', 'air', 'traffic', 'temperature', 'gps', 'camera', 'wifi']
+
+const form = reactive({
+  title: '',
+  description: '',
+  x: 50,
+  y: 52,
+  radius: 25,
+  collectionKind: 'PHOTO' as CollectionKind,
+  verificationMode: 'MANUAL_REVIEW' as VerificationMode,
+  rewardPool: 80,
+  minSubmissions: 1,
+  skills: ['photo'] as string[],
+  openForClaim: true
+})
+
+const collectionKindOptions: Array<{ value: CollectionKind; label: string; hint: string }> = [
+  { value: 'PHOTO', label: '📷 拍照取证', hint: '现场拍图 + 文字说明' },
+  { value: 'NUMERIC', label: '📏 数值测量', hint: '分贝/温度/人流读数' },
+  { value: 'CATEGORICAL', label: '🏷️ 分类选项', hint: '拥堵等级/状态标注' }
+]
+
+const verificationModeOptions: SelectOption[] = [
+  { label: '人工审核（拍照/实景推荐）', value: 'MANUAL_REVIEW' },
+  { label: '群体真值发现 TRO（多人数值/分类）', value: 'TRO_CONSENSUS' },
+  { label: '规则自动通过', value: 'AUTO_RULE' }
+]
+
+const quickTemplates: Array<{
+  label: string
+  title: string
+  description: string
+  collectionKind: CollectionKind
+  verificationMode: VerificationMode
+  skills: string[]
+  minSubmissions: number
+  rewardPool: number
+}> = [
+  {
+    label: '📷 实景拍照巡检',
+    title: '图书馆正门现场环境拍照取证',
+    description: '请到达目标位置后拍摄清晰实景照片并简述现场情况',
+    collectionKind: 'PHOTO',
+    verificationMode: 'MANUAL_REVIEW',
+    skills: ['photo'],
+    minSubmissions: 1,
+    rewardPool: 60
+  },
+  {
+    label: '🔊 校园分贝测量',
+    title: '启真楼周边环境噪声数值采样',
+    description: '请使用手机分贝计测量 10 秒均值并上报 dB 数值',
+    collectionKind: 'NUMERIC',
+    verificationMode: 'TRO_CONSENSUS',
+    skills: ['noise'],
+    minSubmissions: 3,
+    rewardPool: 120
+  },
+  {
+    label: '🚦 校门人流状态',
+    title: '云天苑路口通行状况标注',
+    description: '请现场查看路口人流密度并填写「顺畅 / 适中 / 拥挤」',
+    collectionKind: 'CATEGORICAL',
+    verificationMode: 'MANUAL_REVIEW',
+    skills: ['traffic', 'photo'],
+    minSubmissions: 2,
+    rewardPool: 80
+  }
+]
+
+watch(
+  () => props.selectedMapPoint,
+  (pt) => {
+    if (pt) {
+      form.x = pt.x
+      form.y = pt.y
+    }
+  }
+)
+
+watch(
+  () => props.createExpandedTrigger,
+  () => {
+    if (!expandedCreateNames.value.includes('create')) {
+      expandedCreateNames.value = ['create']
+    }
+  }
+)
+
+watch(
+  () => store.lastDispatchDiagnostics,
+  (diags) => {
+    if (diags.length > 0) {
+      showDiagnostics.value = true
+    }
+  }
+)
+
+function selectCollectionKind(kind: CollectionKind): void {
+  form.collectionKind = kind
+  if (kind === 'PHOTO') {
+    form.verificationMode = 'MANUAL_REVIEW'
+    form.minSubmissions = 1
+    if (!form.skills.includes('photo')) {
+      form.skills = ['photo', ...form.skills.filter((s) => s !== 'photo')]
+    }
+  } else if (kind === 'NUMERIC') {
+    if (form.minSubmissions < 2 && form.verificationMode === 'TRO_CONSENSUS') {
+      form.minSubmissions = 3
+    }
+  }
+}
+
+function handleVerificationModeChange(mode: VerificationMode): void {
+  form.verificationMode = mode
+  if (mode === 'MANUAL_REVIEW') {
+    if (form.minSubmissions > 2) form.minSubmissions = 1
+  } else if (mode === 'TRO_CONSENSUS') {
+    if (form.minSubmissions < 2) form.minSubmissions = 3
+  }
+}
+
+function applyTemplate(tpl: (typeof quickTemplates)[number]): void {
+  form.title = tpl.title
+  form.description = tpl.description
+  form.collectionKind = tpl.collectionKind
+  form.verificationMode = tpl.verificationMode
+  form.skills = [...tpl.skills]
+  form.minSubmissions = tpl.minSubmissions
+  form.rewardPool = tpl.rewardPool
+  if (!expandedCreateNames.value.includes('create')) {
+    expandedCreateNames.value = ['create']
+  }
+}
+
+function toggleSkill(skill: string): void {
+  const idx = form.skills.indexOf(skill)
+  if (idx >= 0) {
+    form.skills.splice(idx, 1)
+  } else {
+    form.skills.push(skill)
+  }
+}
+
+function addCustomSkill(): void {
+  const cleaned = customSkillInput.value.trim().replace(/^#/, '')
+  if (!cleaned) return
+  if (!form.skills.includes(cleaned)) {
+    form.skills.push(cleaned)
+  }
+  customSkillInput.value = ''
+}
+
+const taskCounts = computed(() => {
+  let pending = 0
+  let inProgress = 0
+  let pendingReview = 0
+  let done = 0
+  for (const t of store.tasks) {
+    if (isPendingTaskStatus(t.status)) pending += 1
+    else if (t.status === 'IN_PROGRESS') inProgress += 1
+    else if (isClosedOrCompletedStatus(t.status)) done += 1
+    if (countTaskPendingReviews(t) > 0) pendingReview += 1
+  }
+  return {
+    all: store.tasks.length,
+    pending,
+    inProgress,
+    pendingReview,
+    done
+  }
+})
+
+const filteredTasks = computed<LiveTaskView[]>(() => {
+  return store.tasks.filter((t) => {
+    if (taskFilter.value === 'ALL') return true
+    if (taskFilter.value === 'PENDING') return isPendingTaskStatus(t.status)
+    if (taskFilter.value === 'IN_PROGRESS') return t.status === 'IN_PROGRESS'
+    if (taskFilter.value === 'PENDING_REVIEW') return countTaskPendingReviews(t) > 0
+    return isClosedOrCompletedStatus(t.status)
+  })
+})
+
+function findTaskById(taskId: string): LiveTaskView | undefined {
+  return store.tasks.find((t) => t.id === taskId)
+}
+
+function getWorkerName(participantId: string): string {
+  return resolveWorkerDisplayName(participantId, store.participants, store.workerProfiles)
+}
+
+function getAssigneePills(task: LiveTaskView): Array<{
+  participantId: string
+  name: string
+  status: string
+  meta: { label: string; type: 'warning' | 'success' | 'error' }
+}> {
+  const responseMap = task.assignmentResponses ?? {}
+  const seen = new Set<string>()
+  const result: Array<{
+    participantId: string
+    name: string
+    status: string
+    meta: { label: string; type: 'warning' | 'success' | 'error' }
+  }> = []
+
+  for (const pid of task.assignedParticipantIds) {
+    seen.add(pid)
+    const st = responseMap[pid] ?? 'ASSIGNED'
+    result.push({
+      participantId: pid,
+      name: getWorkerName(pid),
+      status: st,
+      meta: getAssignmentResponseMeta(st)
+    })
+  }
+  // Also surface anyone who declined so admin can see rejections clearly
+  for (const [pid, st] of Object.entries(responseMap)) {
+    if (!seen.has(pid) && st === 'DECLINED') {
+      result.push({
+        participantId: pid,
+        name: getWorkerName(pid),
+        status: st,
+        meta: getAssignmentResponseMeta(st)
+      })
+    }
+  }
+  return result
+}
+
+async function handleCreateTask(): Promise<void> {
+  if (!form.title.trim()) {
+    message.warning('请先填写实景任务标题')
+    return
+  }
+  busyAction.value = 'createTask'
+  try {
+    const taskType: TaskType = form.collectionKind === 'NUMERIC' ? 'NUMERIC' : 'CATEGORICAL'
+    const autoSettle = form.verificationMode === 'AUTO_RULE'
+    const created = await crowdosApi.createTask({
+      title: form.title.trim(),
+      description:
+        form.description.trim() ||
+        (form.collectionKind === 'PHOTO' ? '请到指定位置拍摄现场实景照片并提交' : undefined),
+      x: form.x,
+      y: form.y,
+      radius: form.radius,
+      taskType,
+      requiredSkills: [...form.skills],
+      rewardPool: form.rewardPool,
+      minSubmissions: form.minSubmissions,
+      verificationMode: form.verificationMode,
+      autoSettleOnMinSubmissions: autoSettle,
+      openForClaim: form.openForClaim
+    })
+    form.title = ''
+    form.description = ''
+    await store.refreshSnapshot()
+    message.success(`任务「${created.title}」发布成功！`)
+    emit('task-created', created)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '发布任务失败')
+  } finally {
+    busyAction.value = null
+  }
+}
+
+async function handleAutoDispatch(): Promise<void> {
+  busyAction.value = 'dispatch'
+  try {
+    const res = await store.dispatchTasks({ algorithm: store.activeAlgorithm })
+    const diagCount = res.unassignedDiagnostics?.length ?? 0
+    if (res.dispatchedTaskCount > 0 && diagCount === 0) {
+      message.success(
+        `自动派单成功：共派出 ${res.dispatchedTaskCount} 个任务，匹配 ${res.totalAssignedWorkers} 人次`
+      )
+    } else if (res.dispatchedTaskCount > 0 && diagCount > 0) {
+      message.warning(
+        `已派出 ${res.dispatchedTaskCount} 个任务，另有 ${diagCount} 个任务未匹配到工人，请查看下方派单诊断`
+      )
+    } else if (diagCount > 0) {
+      message.warning(`当前有 ${diagCount} 个任务未能自动派出，请查看下方诊断原因或手动指派`)
+    } else {
+      message.info('当前没有待派单的任务')
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '自动派单失败')
+  } finally {
+    busyAction.value = null
+  }
+}
+
+function handleAskCrowdBotForDiagnostic(diag: UnassignedDiagnostic): void {
+  const candidateLines = (diag.candidateDetails ?? [])
+    .slice(0, 6)
+    .map(
+      (c) =>
+        `- ${c.participantName || c.participantId}：${
+          c.eligible ? '条件满足' : (c.reasons ?? []).join('；') || '未满足约束'
+        }`
+    )
+    .join('\n')
+  const prompt = [
+    `我的实景任务「${diag.taskTitle}」(${diag.taskId}) 在自动派单时未能成功派出。`,
+    `诊断原因码：${diag.reasonCode}（${translateReasonCode(diag.reasonCode)}）`,
+    diag.summary ? `系统摘要：${diag.summary}` : '',
+    candidateLines ? `候选工人检查明细：\n${candidateLines}` : '',
+    `请用简洁的中文告诉我具体原因和最快的一步解决建议（比如要不要手动指派、调整技能/半径或扫码邀请真人）。`
+  ]
+    .filter(Boolean)
+    .join('\n')
+  store.openCrowdBotWithPrompt(prompt)
+}
+
+function handleManualAssignFromDiagnostic(diag: UnassignedDiagnostic): void {
+  const found = findTaskById(diag.taskId)
+  if (!found) {
+    message.warning('未在当前任务列表中找到该任务，请刷新后再试')
+    return
+  }
+  emit('open-manual-assign', found)
+}
+
+async function handleCloseTask(task: LiveTaskView): Promise<void> {
+  try {
+    await crowdosApi.closeTask(task.id, { reason: '管理员手动关闭' })
+    await store.refreshSnapshot()
+    message.info(`已关闭任务「${task.title}」`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '关闭任务失败')
+  }
+}
+
+async function handleDeleteTask(task: LiveTaskView): Promise<void> {
+  try {
+    await crowdosApi.deleteTask(task.id)
+    await store.refreshSnapshot()
+    message.info(`已删除任务「${task.title}」`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '删除任务失败')
+  }
+}
+</script>
+
+<template>
+  <div class="space-y-3">
+    <!-- Top Quick Action Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70">
+      <div class="text-xs text-slate-600 dark:text-slate-300">
+        待派单 <strong class="crowdos-mono text-sky-500">{{ taskCounts.pending }}</strong> · 在线真人
+        <strong class="crowdos-mono text-emerald-500">{{ store.humanWorkerCount }}</strong>
+      </div>
+      <NSpace :size="6" align="center">
+        <NButton size="small" secondary @click="emit('open-invite')">
+          📷 扫码邀人
+        </NButton>
+        <NButton
+          size="small"
+          type="primary"
+          :loading="busyAction === 'dispatch'"
+          @click="handleAutoDispatch"
+        >
+          ⚡ 一键自动派单
+        </NButton>
+      </NSpace>
+    </div>
+
+    <!-- Unassigned Diagnostics Alert Card -->
+    <div
+      v-if="showDiagnostics && store.lastDispatchDiagnostics.length > 0"
+      class="rounded-xl border-2 border-amber-400/80 dark:border-amber-500/60 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2.5"
+    >
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-base">🩺</span>
+          <div>
+            <div class="text-sm font-semibold text-amber-900 dark:text-amber-200">
+              派单诊断：有 {{ store.lastDispatchDiagnostics.length }} 个任务暂未自动派出
+            </div>
+            <div class="text-[11px] text-amber-700 dark:text-amber-300/85">
+              已逐人核对技能、距离、状态与可靠度；你可以直接手动指定真人或让 CrowdBot 协助排查
+            </div>
+          </div>
+        </div>
+        <NButton size="tiny" quaternary @click="showDiagnostics = false">收起</NButton>
+      </div>
+
+      <div class="space-y-2">
+        <div
+          v-for="diag in store.lastDispatchDiagnostics"
+          :key="diag.taskId"
+          class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/70 border border-amber-200/80 dark:border-amber-700/40 space-y-2"
+        >
+          <div class="flex items-start justify-between gap-2 flex-wrap">
+            <div>
+              <div class="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                <span>{{ diag.taskTitle }}</span>
+                <span class="crowdos-mono text-[11px] text-slate-400">({{ diag.taskId }})</span>
+                <NTag size="tiny" type="error" round :bordered="false">
+                  {{ translateReasonCode(diag.reasonCode) }}
+                </NTag>
+              </div>
+              <p class="m-0 mt-1 text-xs text-slate-600 dark:text-slate-300">
+                {{ diag.summary }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Per-worker candidate reasons -->
+          <div
+            v-if="diag.candidateDetails && diag.candidateDetails.length > 0"
+            class="space-y-1 pl-2 border-l-2 border-amber-300 dark:border-amber-600/60"
+          >
+            <div
+              v-for="cand in diag.candidateDetails"
+              :key="cand.participantId"
+              class="text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-1.5"
+            >
+              <strong class="text-slate-800 dark:text-slate-100">{{ cand.participantName || cand.participantId }}</strong>
+              <span v-if="cand.eligible" class="text-emerald-600 dark:text-emerald-400">满足约束</span>
+              <span v-else class="text-rose-600 dark:text-rose-400">
+                {{ (cand.reasons ?? []).join(' · ') || '不满足派单条件' }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 2 Recovery Buttons -->
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <NButton
+              size="tiny"
+              type="primary"
+              @click="handleManualAssignFromDiagnostic(diag)"
+            >
+              👤 仍手动指派给指定真人
+            </NButton>
+            <NButton
+              size="tiny"
+              type="info"
+              secondary
+              @click="handleAskCrowdBotForDiagnostic(diag)"
+            >
+              🤖 问问 CrowdBot 怎么解决
+            </NButton>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Task Creation Form -->
+    <NCollapse v-model:expanded-names="expandedCreateNames" class="rounded-xl border border-slate-200/90 dark:border-slate-700/80 px-3 py-2 bg-white/70 dark:bg-slate-900/35">
+      <NCollapseItem name="create">
+        <template #header>
+          <div class="flex items-center gap-2 text-sm font-semibold">
+            <span>➕ 发布实景采集任务</span>
+            <NTag size="tiny" type="info" :bordered="false">点击左侧地图自动选点</NTag>
+          </div>
+        </template>
+
+        <div class="space-y-2.5 pt-1">
+          <!-- One-click newcomer templates -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] text-slate-400">快速模板：</span>
+            <button
+              v-for="tpl in quickTemplates"
+              :key="tpl.label"
+              type="button"
+              class="px-2 py-0.5 text-[11px] rounded-full border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:text-sky-500 transition-colors bg-slate-50 dark:bg-slate-800/60"
+              @click="applyTemplate(tpl)"
+            >
+              {{ tpl.label }}
+            </button>
+          </div>
+
+          <NInput
+            v-model:value="form.title"
+            size="small"
+            placeholder="任务标题，例如：图书馆南广场现场环境拍照取证"
+          />
+
+          <NInput
+            v-model:value="form.description"
+            size="small"
+            placeholder="采集说明（可选）：拍摄角度、注意事项或现场要求"
+          />
+
+          <!-- Collection Type selector -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button
+              v-for="opt in collectionKindOptions"
+              :key="opt.value"
+              type="button"
+              class="p-2 rounded-lg border text-left transition-all"
+              :class="
+                form.collectionKind === opt.value
+                  ? 'border-sky-500 bg-sky-50/80 dark:bg-sky-950/40 ring-1 ring-sky-500/30'
+                  : 'border-slate-200 dark:border-slate-700/80 hover:border-sky-400/60'
+              "
+              @click="selectCollectionKind(opt.value)"
+            >
+              <div class="text-xs font-semibold text-slate-800 dark:text-slate-100">{{ opt.label }}</div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{{ opt.hint }}</div>
+            </button>
+          </div>
+
+          <!-- Coordinates & Radius -->
+          <div class="grid grid-cols-3 gap-2">
+            <NInputNumber v-model:value="form.x" size="small" :min="0" :max="100" :step="0.5">
+              <template #prefix><span class="text-[11px] text-slate-400">X</span></template>
+            </NInputNumber>
+            <NInputNumber v-model:value="form.y" size="small" :min="0" :max="100" :step="0.5">
+              <template #prefix><span class="text-[11px] text-slate-400">Y</span></template>
+            </NInputNumber>
+            <NInputNumber v-model:value="form.radius" size="small" :min="5" :max="100">
+              <template #prefix><span class="text-[11px] text-slate-400">半径</span></template>
+            </NInputNumber>
+          </div>
+
+          <!-- Verification Mode & Reward/MinSubmissions -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">验收方式</div>
+            <NSelect
+              :value="form.verificationMode"
+              :options="verificationModeOptions"
+              size="small"
+              @update:value="(v) => handleVerificationModeChange(v as VerificationMode)"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <NInputNumber v-model:value="form.rewardPool" size="small" :min="0" :step="10">
+              <template #prefix><span class="text-[11px] text-slate-400">奖励池 ¥</span></template>
+            </NInputNumber>
+            <NInputNumber v-model:value="form.minSubmissions" size="small" :min="1" :max="30">
+              <template #prefix><span class="text-[11px] text-slate-400">期望份数</span></template>
+            </NInputNumber>
+          </div>
+
+          <!-- Skill chips -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>技能要求（可留空，不限技能）</span>
+              <span v-if="form.skills.length > 0" class="cursor-pointer text-sky-500" @click="form.skills = []">
+                清空
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <NTag
+                v-for="sk in PRESET_SKILLS"
+                :key="sk"
+                size="small"
+                checkable
+                :checked="form.skills.includes(sk)"
+                @update:checked="() => toggleSkill(sk)"
+              >
+                #{{ sk }}
+              </NTag>
+              <NTag
+                v-for="extra in form.skills.filter((s) => !PRESET_SKILLS.includes(s))"
+                :key="extra"
+                size="small"
+                type="info"
+                closable
+                @close="toggleSkill(extra)"
+              >
+                #{{ extra }}
+              </NTag>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <NInput
+                v-model:value="customSkillInput"
+                size="tiny"
+                placeholder="输入自定义技能后回车添加（可选）"
+                @keyup.enter="addCustomSkill"
+              />
+              <NButton size="tiny" secondary @click="addCustomSkill">添加</NButton>
+            </div>
+          </div>
+
+          <!-- Open for Claim toggle & Submit -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
+            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-slate-700 dark:text-slate-200">
+              <NSwitch v-model:value="form.openForClaim" size="small" />
+              <span>允许工人公开大厅抢单</span>
+            </label>
+            <NButton
+              size="small"
+              type="primary"
+              :loading="busyAction === 'createTask'"
+              @click="handleCreateTask"
+            >
+              🚀 发布实景任务
+            </NButton>
+          </div>
+        </div>
+      </NCollapseItem>
+    </NCollapse>
+
+    <!-- Task Filter Pills -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <NButton
+        v-for="item in [
+          { key: 'ALL', label: `全部 (${taskCounts.all})` },
+          { key: 'PENDING', label: `待派单 (${taskCounts.pending})` },
+          { key: 'IN_PROGRESS', label: `采集中 (${taskCounts.inProgress})` },
+          { key: 'PENDING_REVIEW', label: `待审核 (${taskCounts.pendingReview})` },
+          { key: 'DONE', label: `已完成/关闭 (${taskCounts.done})` }
+        ] as const"
+        :key="item.key"
+        size="tiny"
+        :type="taskFilter === item.key ? 'primary' : 'default'"
+        :secondary="taskFilter !== item.key"
+        @click="taskFilter = item.key"
+      >
+        {{ item.label }}
+      </NButton>
+    </div>
+
+    <!-- Task List -->
+    <NScrollbar class="max-h-[470px] pr-1">
+      <NEmpty
+        v-if="filteredTasks.length === 0"
+        description="当前筛选下暂无实景任务，点击上方表单发布第一个实景任务吧"
+        class="py-8"
+      />
+      <div v-else class="space-y-2.5">
+        <div
+          v-for="task in filteredTasks"
+          :key="task.id"
+          class="p-3 rounded-xl border transition-all cursor-pointer"
+          :class="
+            props.selectedTaskId === task.id
+              ? 'border-sky-500 bg-sky-50/60 dark:bg-sky-950/30 shadow-sm'
+              : 'border-slate-200/90 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/35 hover:border-sky-400/60'
+          "
+          @click="emit('select-task', task.id)"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                  {{ task.title }}
+                </span>
+                <NTag size="tiny" :type="getTaskStatusMeta(task.status).type" round>
+                  {{ getTaskStatusMeta(task.status).label }}
+                </NTag>
+                <!-- Verification mode badge: NEVER mentions TRO/真值发现 for MANUAL_REVIEW tasks -->
+                <NTag
+                  v-if="isManualReviewTask(task)"
+                  size="tiny"
+                  type="info"
+                  :bordered="false"
+                  round
+                >
+                  👁️ 人工审图验收
+                </NTag>
+                <NTag
+                  v-else
+                  size="tiny"
+                  :type="getVerificationModeMeta(task.verificationMode).type"
+                  :bordered="false"
+                  round
+                >
+                  {{ getVerificationModeMeta(task.verificationMode).shortLabel }}
+                </NTag>
+                <NTag
+                  v-if="task.openForClaim && !isClosedOrCompletedStatus(task.status)"
+                  size="tiny"
+                  type="success"
+                  :bordered="false"
+                >
+                  📢 公开可抢
+                </NTag>
+                <NTag
+                  v-if="countTaskPendingReviews(task) > 0"
+                  size="tiny"
+                  type="error"
+                  round
+                  class="cursor-pointer"
+                  @click.stop="emit('open-review', task.id)"
+                >
+                  ⏳ 待审 {{ countTaskPendingReviews(task) }} 份
+                </NTag>
+                <NTag v-if="task.settled" size="tiny" type="success" :bordered="false">
+                  💰 已结单发奖
+                </NTag>
+              </div>
+
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                <span>{{ task.id }}</span>
+                <span>({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }}) · R={{ task.radius }}</span>
+                <span class="text-amber-600 dark:text-amber-400 font-semibold">¥{{ task.rewardPool }}</span>
+                <span>提交 {{ task.submissionCount }}/{{ task.minSubmissions }}</span>
+                <span v-if="(task.approvedSubmissionCount ?? 0) > 0" class="text-emerald-600 dark:text-emerald-400">
+                  通过 {{ task.approvedSubmissionCount }}
+                </span>
+                <span v-if="(task.rejectedSubmissionCount ?? 0) > 0" class="text-rose-500">
+                  驳回 {{ task.rejectedSubmissionCount }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Skills -->
+          <div v-if="task.requiredSkills.length > 0" class="mt-2 flex flex-wrap gap-1">
+            <NTag
+              v-for="sk in task.requiredSkills"
+              :key="sk"
+              size="tiny"
+              :bordered="false"
+              type="default"
+            >
+              #{{ sk }}
+            </NTag>
+          </div>
+
+          <!-- Assignee Acceptance Status Badges -->
+          <div v-if="getAssigneePills(task).length > 0" class="mt-2 flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] text-slate-400">指派动态：</span>
+            <NTag
+              v-for="ap in getAssigneePills(task)"
+              :key="ap.participantId"
+              size="tiny"
+              :type="ap.meta.type"
+              round
+              :bordered="false"
+            >
+              {{ ap.name }} · {{ ap.meta.label }}
+            </NTag>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-1.5">
+            <NSpace :size="6">
+              <NButton
+                v-if="!isClosedOrCompletedStatus(task.status)"
+                size="tiny"
+                type="primary"
+                secondary
+                @click.stop="emit('open-manual-assign', task)"
+              >
+                👤 手动指派
+              </NButton>
+              <NButton
+                v-if="task.submissionCount > 0 || (task.submissions && task.submissions.length > 0)"
+                size="tiny"
+                :type="countTaskPendingReviews(task) > 0 ? 'warning' : 'info'"
+                secondary
+                @click.stop="emit('open-review', task.id)"
+              >
+                🔍 {{ isManualReviewTask(task) ? '审图与结单' : '查看提交/验收' }} ({{ task.submissionCount }})
+              </NButton>
+            </NSpace>
+
+            <NSpace :size="4">
+              <NPopconfirm
+                v-if="!isClosedOrCompletedStatus(task.status)"
+                @positive-click="handleCloseTask(task)"
+              >
+                <template #trigger>
+                  <NButton size="tiny" quaternary @click.stop>🔒 关闭</NButton>
+                </template>
+                确定手动关闭任务「{{ task.title }}」吗？（不发放奖励）
+              </NPopconfirm>
+              <NPopconfirm @positive-click="handleDeleteTask(task)">
+                <template #trigger>
+                  <NButton size="tiny" type="error" quaternary @click.stop>删除</NButton>
+                </template>
+                确定永久删除任务「{{ task.title }}」吗？
+              </NPopconfirm>
+            </NSpace>
+          </div>
+        </div>
+      </div>
+    </NScrollbar>
+  </div>
+</template>

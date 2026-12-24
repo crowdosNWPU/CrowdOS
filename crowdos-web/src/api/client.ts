@@ -2,12 +2,18 @@ import type {
   ActiveAlgorithmResponse,
   AgentChatRequest,
   AgentChatResponse,
+  AgentStatusResponse,
   AlgorithmListResponse,
   AllTrajectoriesResponse,
   ApiErrorPayload,
+  ArchiveCampaignRequest,
+  ArchiveCampaignResponse,
   AuthStatusResponse,
   BenchmarkRunRequest,
   BenchmarkRunResponse,
+  CampaignDetail,
+  CampaignSummary,
+  CloseTaskRequest,
   CreateTaskRequest,
   DatasetImportRequest,
   DatasetImportResponse,
@@ -18,6 +24,7 @@ import type {
   EvaluateTaskResponse,
   ExperimentAnalysisRequest,
   ExperimentAnalysisResponse,
+  ExperimentRunRecord,
   HybridPresetRequest,
   HybridSpawnRequest,
   HybridStepRequest,
@@ -26,6 +33,7 @@ import type {
   IncentiveEvaluateResponse,
   LiveParticipantView,
   LiveTaskView,
+  ManualAssignRequest,
   MediaItemView,
   MediaUploadRequest,
   NetworkInfoResponse,
@@ -41,15 +49,21 @@ import type {
   SensorIngestResult,
   SensorSummary,
   ServerEventPayload,
+  SettleTaskRequest,
   SseConnectionState,
   SubmissionAckResponse,
+  SubmissionReviewRecord,
+  SubmissionReviewRequest,
   SubmitDataRequest,
   SystemHealthResponse,
   SystemSnapshotResponse,
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
-  WorkerAssignmentsResponse
+  WorkerAssignmentsResponse,
+  WorkerClaimRequest,
+  WorkerProfileResponse,
+  WorkerRespondRequest
 } from '@/types/crowdos'
 
 const PASSCODE_STORAGE_KEY = 'crowdos_passcode'
@@ -82,7 +96,16 @@ export const SSE_NAMED_EVENTS = [
   'BENCHMARK_COMPLETED',
   'PARAMETER_SWEEP_COMPLETED',
   'PRIVACY_CONFIG_UPDATED',
-  'INCENTIVE_EVALUATED'
+  'INCENTIVE_EVALUATED',
+  'TASK_MANUALLY_ASSIGNED',
+  'TASK_CLAIMED',
+  'ASSIGNMENT_ACCEPTED',
+  'ASSIGNMENT_DECLINED',
+  'SUBMISSION_REVIEWED',
+  'TASK_SETTLED',
+  'TASK_CLOSED',
+  'CAMPAIGN_ARCHIVED',
+  'EXPERIMENT_RECORDED'
 ] as const
 
 export class ApiError extends Error {
@@ -241,6 +264,9 @@ export const crowdosApi = {
   getHealth: () => apiRequest<SystemHealthResponse>('/api/v1/system/health'),
   getSnapshot: () => apiRequest<SystemSnapshotResponse>('/api/v1/system/snapshot'),
   getNetworkInfo: () => apiRequest<NetworkInfoResponse>('/api/v1/system/network-info'),
+  getFieldAccessInfo: () => apiRequest<NetworkInfoResponse>('/api/v1/system/network-info'),
+  getQrSvgUrl: (targetUrl: string) =>
+    withPasscodeQuery(`/api/v1/system/qr.svg?text=${encodeURIComponent(targetUrl)}`),
   getAuthStatus: () =>
     apiRequest<AuthStatusResponse>('/api/v1/auth/status', { suppressAuthCallback: true }),
   getOpenApiSpec: () => apiRequest<Record<string, unknown>>('/api/v1/openapi.json'),
@@ -254,8 +280,12 @@ export const crowdosApi = {
       body: { algorithm }
     }),
 
-  // Tasks
+  // Tasks & M9 Field Ops Closed-Loop
   listTasks: () => apiRequest<LiveTaskView[]>('/api/v1/tasks'),
+  listOpenTasks: (participantId?: string) => {
+    const qs = participantId ? `?participantId=${encodeURIComponent(participantId)}` : ''
+    return apiRequest<LiveTaskView[]>(`/api/v1/tasks/open${qs}`)
+  },
   getTask: (taskId: string) => apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}`),
   createTask: (request: CreateTaskRequest) =>
     apiRequest<LiveTaskView>('/api/v1/tasks', {
@@ -272,8 +302,47 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+  dispatch: (request: DispatchRequest = {}) =>
+    apiRequest<DispatchResponse>('/api/v1/tasks/dispatch', {
+      method: 'POST',
+      body: request
+    }),
+  manualAssign: (taskId: string, request: ManualAssignRequest) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/assign-manual`, {
+      method: 'POST',
+      body: request
+    }),
+  claimTask: (taskId: string, request: WorkerClaimRequest) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/claim`, {
+      method: 'POST',
+      body: request
+    }),
+  respondToAssignment: (taskId: string, request: WorkerRespondRequest) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/respond`, {
+      method: 'POST',
+      body: request
+    }),
+  reviewSubmission: (
+    taskId: string,
+    submissionId: string,
+    request: SubmissionReviewRequest
+  ) =>
+    apiRequest<SubmissionReviewRecord>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/review`,
+      { method: 'POST', body: request }
+    ),
   evaluateTask: (taskId: string, request: EvaluateTaskRequest = {}) =>
     apiRequest<EvaluateTaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/evaluate`, {
+      method: 'POST',
+      body: request
+    }),
+  settleTask: (taskId: string, request: SettleTaskRequest = {}) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/settle`, {
+      method: 'POST',
+      body: request
+    }),
+  closeTask: (taskId: string, request: CloseTaskRequest = {}) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/close`, {
       method: 'POST',
       body: request
     }),
@@ -282,6 +351,27 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+
+  // Campaigns, Permanent Worker Profiles & Experiment History (M9)
+  listCampaigns: () => apiRequest<CampaignSummary[]>('/api/v1/campaigns'),
+  getCampaign: (campaignId: string) =>
+    apiRequest<CampaignDetail>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}`),
+  archiveAndNewCampaign: (request: ArchiveCampaignRequest = {}) =>
+    apiRequest<ArchiveCampaignResponse>('/api/v1/campaigns/archive-and-new', {
+      method: 'POST',
+      body: request
+    }),
+  listWorkerProfiles: () => apiRequest<WorkerProfileResponse[]>('/api/v1/worker-profiles'),
+  listExperimentRuns: (
+    params: { campaignId?: string; kind?: string; limit?: number } = {}
+  ) => {
+    const query = new URLSearchParams()
+    if (params.campaignId) query.set('campaignId', params.campaignId)
+    if (params.kind) query.set('kind', params.kind)
+    if (params.limit !== undefined) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return apiRequest<ExperimentRunRecord[]>(`/api/v1/experiments/history${qs ? `?${qs}` : ''}`)
+  },
 
   // Participants & Sensors
   listParticipants: () => apiRequest<LiveParticipantView[]>('/api/v1/participants'),
@@ -296,6 +386,11 @@ export const crowdosApi = {
     apiRequest<LiveParticipantView>(`/api/v1/participants/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: request
+    }),
+  updateParticipantLocation: (id: string, x: number, y: number) =>
+    apiRequest<LiveParticipantView>(`/api/v1/participants/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { x, y }
     }),
   rechargeParticipant: (id: string, targetBattery = 100) =>
     apiRequest<LiveParticipantView>(`/api/v1/participants/${encodeURIComponent(id)}/recharge`, {
@@ -331,7 +426,17 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+  addSimulatedWorkers: (request: HybridSpawnRequest = {}) =>
+    apiRequest<LiveParticipantView[]>('/api/v1/hybrid/spawn', {
+      method: 'POST',
+      body: request
+    }),
   hybridStep: (request: HybridStepRequest = {}) =>
+    apiRequest<HybridStepResponse>('/api/v1/hybrid/step', {
+      method: 'POST',
+      body: request
+    }),
+  simulateRound: (request: HybridStepRequest = {}) =>
     apiRequest<HybridStepResponse>('/api/v1/hybrid/step', {
       method: 'POST',
       body: request
@@ -341,9 +446,14 @@ export const crowdosApi = {
       method: 'POST'
     }),
 
-  // Research: Datasets, Benchmark, Sweep
+  // Research: Datasets, Benchmark, Sweep & Publication Export Helpers
   listDatasets: () => apiRequest<DatasetSummary[]>('/api/v1/datasets'),
   importDataset: (request: DatasetImportRequest) =>
+    apiRequest<DatasetImportResponse>('/api/v1/datasets/import', {
+      method: 'POST',
+      body: request
+    }),
+  importRealDataset: (request: DatasetImportRequest) =>
     apiRequest<DatasetImportResponse>('/api/v1/datasets/import', {
       method: 'POST',
       body: request
@@ -358,10 +468,45 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+  runSweep: (request: ParameterSweepRequest) =>
+    apiRequest<ParameterSweepResponse>('/api/v1/experiments/sweep', {
+      method: 'POST',
+      body: request
+    }),
+  exportLatex: (
+    result: Pick<BenchmarkRunResponse, 'latex'> | Pick<ParameterSweepResponse, 'latex' | 'latexByMetric'>,
+    metric?: string
+  ): string => {
+    if (metric && 'latexByMetric' in result && result.latexByMetric?.[metric]) {
+      return result.latexByMetric[metric]
+    }
+    return result.latex ?? ''
+  },
+  exportBibtex: (result: Pick<BenchmarkRunResponse, 'bibtex'> | Pick<ParameterSweepResponse, 'bibtex'>): string =>
+    result.bibtex ?? '',
+  exportSvg: (
+    result:
+      | Pick<BenchmarkRunResponse, 'svg'>
+      | Pick<ParameterSweepResponse, 'svg' | 'svgByMetric'>
+      | Pick<PrivacyTradeoffResponse, 'svg'>
+      | Pick<IncentiveEvaluateResponse, 'svg'>,
+    metric?: string
+  ): string => {
+    if (metric && 'svgByMetric' in result && result.svgByMetric?.[metric]) {
+      return result.svgByMetric[metric]
+    }
+    return result.svg ?? ''
+  },
 
   // Privacy & Incentives
   getPrivacyConfig: () => apiRequest<PrivacyConfigResponse>('/api/v1/privacy/config'),
+  getGeoDpConfig: () => apiRequest<PrivacyConfigResponse>('/api/v1/privacy/config'),
   updatePrivacyConfig: (request: PrivacyConfigRequest) =>
+    apiRequest<PrivacyConfigResponse>('/api/v1/privacy/config', {
+      method: 'PUT',
+      body: request
+    }),
+  updateGeoDpConfig: (request: PrivacyConfigRequest) =>
     apiRequest<PrivacyConfigResponse>('/api/v1/privacy/config', {
       method: 'PUT',
       body: request
@@ -371,7 +516,17 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+  runPrivacyTradeoff: (request: PrivacyTradeoffRequest = {}) =>
+    apiRequest<PrivacyTradeoffResponse>('/api/v1/privacy/tradeoff', {
+      method: 'POST',
+      body: request
+    }),
   evaluateIncentives: (request: IncentiveEvaluateRequest = {}) =>
+    apiRequest<IncentiveEvaluateResponse>('/api/v1/incentives/evaluate', {
+      method: 'POST',
+      body: request
+    }),
+  runIncentiveAudit: (request: IncentiveEvaluateRequest = {}) =>
     apiRequest<IncentiveEvaluateResponse>('/api/v1/incentives/evaluate', {
       method: 'POST',
       body: request
@@ -383,6 +538,8 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
+  getMediaUrl: (mediaId: string) =>
+    withPasscodeQuery(`/api/v1/media/${encodeURIComponent(mediaId)}`),
   listMedia: (params: { taskId?: string; participantId?: string; limit?: number } = {}) => {
     const query = new URLSearchParams()
     if (params.taskId) query.set('taskId', params.taskId)
@@ -404,14 +561,50 @@ export const crowdosApi = {
     apiRequest<AllTrajectoriesResponse>(
       `/api/v1/trajectories?limitPerParticipant=${limitPerParticipant}`
     ),
+  listTrajectories: (limitPerParticipant = 200) =>
+    apiRequest<AllTrajectoriesResponse>(
+      `/api/v1/trajectories?limitPerParticipant=${limitPerParticipant}`
+    ),
 
-  // AI Agent & Paper Analysis
-  agentChat: (request: AgentChatRequest) =>
-    apiRequest<AgentChatResponse>('/api/v1/agent/chat', {
+  // AI Agent / CrowdBot & Paper Analysis
+  getAgentStatus: () => apiRequest<AgentStatusResponse>('/api/v1/agent/status'),
+  agentChat: (request: AgentChatRequest) => {
+    const payload = {
+      ...request,
+      prompt: request.prompt ?? request.message ?? '',
+      baseUrl: request.baseUrl ?? request.llmConfig?.baseUrl,
+      apiKey: request.apiKey ?? request.llmConfig?.apiKey,
+      model: request.model ?? request.llmConfig?.model
+    }
+    return apiRequest<AgentChatResponse>('/api/v1/agent/chat', {
+      method: 'POST',
+      body: payload
+    })
+  },
+  chatWithAgent: (request: AgentChatRequest) => {
+    const payload = {
+      ...request,
+      prompt: request.prompt ?? request.message ?? '',
+      baseUrl: request.baseUrl ?? request.llmConfig?.baseUrl,
+      apiKey: request.apiKey ?? request.llmConfig?.apiKey,
+      model: request.model ?? request.llmConfig?.model
+    }
+    return apiRequest<AgentChatResponse>('/api/v1/agent/chat', {
+      method: 'POST',
+      body: payload
+    })
+  },
+  resetAgentSession: (sessionId?: string) =>
+    apiRequest<AgentStatusResponse>('/api/v1/agent/reset', {
+      method: 'POST',
+      body: sessionId ? { sessionId } : {}
+    }),
+  analyzeExperiment: (request: ExperimentAnalysisRequest = {}) =>
+    apiRequest<ExperimentAnalysisResponse>('/api/v1/agent/analyze-experiment', {
       method: 'POST',
       body: request
     }),
-  analyzeExperiment: (request: ExperimentAnalysisRequest = {}) =>
+  generatePaperConclusion: (request: ExperimentAnalysisRequest = {}) =>
     apiRequest<ExperimentAnalysisResponse>('/api/v1/agent/analyze-experiment', {
       method: 'POST',
       body: request
@@ -428,7 +621,13 @@ export class CrowdOSSseClient {
   private retryTimer: number | null = null
   private retryDelayMs = 1500
   private manuallyClosed = false
+  private unloadBound = false
   private readonly callbacks: SseClientCallbacks
+  private readonly handleUnload = (): void => {
+    this.manuallyClosed = true
+    this.clearRetryTimer()
+    this.closeSourceOnly()
+  }
 
   constructor(callbacks: SseClientCallbacks) {
     this.callbacks = callbacks
@@ -438,6 +637,12 @@ export class CrowdOSSseClient {
     this.manuallyClosed = false
     this.clearRetryTimer()
     this.closeSourceOnly()
+
+    if (typeof window !== 'undefined' && !this.unloadBound) {
+      window.addEventListener('beforeunload', this.handleUnload)
+      window.addEventListener('pagehide', this.handleUnload)
+      this.unloadBound = true
+    }
 
     if (typeof EventSource === 'undefined') {
       this.callbacks.onStateChange('disconnected')

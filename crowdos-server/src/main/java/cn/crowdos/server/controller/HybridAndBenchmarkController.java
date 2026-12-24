@@ -16,6 +16,7 @@ package cn.crowdos.server.controller;
 
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentStatusResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.DatasetImportRequest;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -158,6 +160,31 @@ public class HybridAndBenchmarkController {
     public ParameterSweepResponse runParameterSweep(@RequestBody(required = false) ParameterSweepRequest request) {
         ParameterSweepRequest effective = (request != null) ? request : new ParameterSweepRequest();
         return liveCrowdService.runParameterSweep(effective);
+    }
+
+    /**
+     * Returns non-secret runtime configuration status for CrowdBot / MeCo AI assistant.
+     *
+     * @return agent status response
+     */
+    @GetMapping("/agent/status")
+    public AgentStatusResponse getAgentStatus() {
+        return agentChatService.getStatus();
+    }
+
+    /**
+     * Resets the agent session and clears MeCo task memoization cache.
+     *
+     * @param body optional payload containing {@code sessionId}
+     * @return updated agent status response after reset
+     */
+    @PostMapping("/agent/reset")
+    public AgentStatusResponse resetAgentSession(@RequestBody(required = false) Map<String, Object> body) {
+        String sessionId = null;
+        if (body != null && body.get("sessionId") != null) {
+            sessionId = String.valueOf(body.get("sessionId"));
+        }
+        return agentChatService.resetSession(sessionId);
     }
 
     /**

@@ -23,6 +23,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 public class EvaluateTaskRequest {
 
     private String method = "truth-discovery";
+    private Boolean previewOnly;
 
     public EvaluateTaskRequest() {
     }
@@ -31,11 +32,24 @@ public class EvaluateTaskRequest {
         this.method = method;
     }
 
+    public EvaluateTaskRequest(String method, Boolean previewOnly) {
+        this.method = method;
+        this.previewOnly = previewOnly;
+    }
+
     public String getMethod() {
         return method;
     }
 
     public void setMethod(String method) {
         this.method = method;
+    }
+
+    public Boolean getPreviewOnly() {
+        return previewOnly;
+    }
+
+    public void setPreviewOnly(Boolean previewOnly) {
+        this.previewOnly = previewOnly;
     }
 }

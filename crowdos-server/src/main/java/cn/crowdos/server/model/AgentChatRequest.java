@@ -29,6 +29,10 @@ public class AgentChatRequest {
     private String model;
     private String language;
     private Integer maxSteps = Integer.valueOf(6);
+    private String workspaceMode;
+    private String activeRoute;
+    private String selectedTaskId;
+    private String sessionId;
 
     public AgentChatRequest() {
     }
@@ -93,6 +97,49 @@ public class AgentChatRequest {
         this.maxSteps = maxSteps;
     }
 
+    /**
+     * Convenience alias for callers passing {@code message} instead of {@code prompt}.
+     *
+     * @param message user message text
+     */
+    public void setMessage(String message) {
+        if (this.prompt == null || this.prompt.trim().isEmpty()) {
+            this.prompt = message;
+        }
+    }
+
+    public String getWorkspaceMode() {
+        return workspaceMode;
+    }
+
+    public void setWorkspaceMode(String workspaceMode) {
+        this.workspaceMode = workspaceMode;
+    }
+
+    public String getActiveRoute() {
+        return activeRoute;
+    }
+
+    public void setActiveRoute(String activeRoute) {
+        this.activeRoute = activeRoute;
+    }
+
+    public String getSelectedTaskId() {
+        return selectedTaskId;
+    }
+
+    public void setSelectedTaskId(String selectedTaskId) {
+        this.selectedTaskId = selectedTaskId;
+    }
+
+    public String getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(String sessionId) {
+        this.sessionId = sessionId;
+    }
+
     @Override
     public String toString() {
         return "AgentChatRequest{"
@@ -103,6 +150,10 @@ public class AgentChatRequest {
                 + ", model='" + model + '\''
                 + ", language='" + language + '\''
                 + ", maxSteps=" + maxSteps
+                + ", workspaceMode='" + workspaceMode + '\''
+                + ", activeRoute='" + activeRoute + '\''
+                + ", selectedTaskId='" + selectedTaskId + '\''
+                + ", sessionId='" + sessionId + '\''
                 + '}';
     }
 }

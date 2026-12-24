@@ -29,6 +29,10 @@ public class SubmitDataRequest {
     private Boolean autoEvaluate = Boolean.TRUE;
     private String evaluationMethod = "truth-discovery";
     private String mediaId;
+    private Double submittedX;
+    private Double submittedY;
+    private Double submittedLat;
+    private Double submittedLng;
 
     public SubmitDataRequest() {
     }
@@ -87,5 +91,37 @@ public class SubmitDataRequest {
 
     public void setMediaId(String mediaId) {
         this.mediaId = mediaId;
+    }
+
+    public Double getSubmittedX() {
+        return submittedX;
+    }
+
+    public void setSubmittedX(Double submittedX) {
+        this.submittedX = submittedX;
+    }
+
+    public Double getSubmittedY() {
+        return submittedY;
+    }
+
+    public void setSubmittedY(Double submittedY) {
+        this.submittedY = submittedY;
+    }
+
+    public Double getSubmittedLat() {
+        return submittedLat;
+    }
+
+    public void setSubmittedLat(Double submittedLat) {
+        this.submittedLat = submittedLat;
+    }
+
+    public Double getSubmittedLng() {
+        return submittedLng;
+    }
+
+    public void setSubmittedLng(Double submittedLng) {
+        this.submittedLng = submittedLng;
     }
 }

@@ -23,11 +23,17 @@ import cn.crowdos.kernel.sensor.SensorData;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentStatusResponse;
 import cn.crowdos.server.model.AgentToolStep;
+import cn.crowdos.server.model.ArchiveCampaignRequest;
+import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CampaignDetail;
+import cn.crowdos.server.model.CampaignSummary;
 import cn.crowdos.server.model.CitedPaperInfo;
+import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
@@ -37,6 +43,7 @@ import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.ExperimentAnalysisRequest;
 import cn.crowdos.server.model.ExperimentAnalysisResponse;
+import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.HybridPresetRequest;
 import cn.crowdos.server.model.HybridSpawnRequest;
 import cn.crowdos.server.model.HybridStepRequest;
@@ -47,6 +54,7 @@ import cn.crowdos.server.model.IncentiveMechanismSummary;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ManualAssignRequest;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.ParticipantPrivacyOverlay;
@@ -59,12 +67,18 @@ import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
+import cn.crowdos.server.model.SettleTaskRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
+import cn.crowdos.server.model.SubmissionReviewRecord;
+import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.server.model.WorkerClaimRequest;
+import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.server.service.AgentChatService;
 import cn.crowdos.server.service.HybridCrowdService;
 import cn.crowdos.server.service.LiveCrowdService;
@@ -868,6 +882,140 @@ final class StubServerServices {
         public ScenarioSpec buildCurrentCanvasScenario(String name) {
             return null;
         }
+
+        @Override
+        public LiveTaskView manualAssign(String taskId, ManualAssignRequest request) {
+            maybeThrow();
+            LiveTaskView task = sampleTask(taskId);
+            if (request != null && request.getParticipantIds() != null) {
+                task.setAssignedParticipantIds(request.getParticipantIds());
+            }
+            return task;
+        }
+
+        @Override
+        public List<LiveTaskView> listOpenTasks(String participantId) {
+            maybeThrow();
+            return Collections.singletonList(sampleTask("task-1"));
+        }
+
+        @Override
+        public LiveTaskView claimTask(String taskId, WorkerClaimRequest request) {
+            maybeThrow();
+            return sampleTask(taskId);
+        }
+
+        @Override
+        public LiveTaskView respondToAssignment(String taskId, WorkerRespondRequest request) {
+            maybeThrow();
+            return sampleTask(taskId);
+        }
+
+        @Override
+        public SubmissionReviewRecord reviewSubmission(
+                String taskId, String submissionId, SubmissionReviewRequest request) {
+            maybeThrow();
+            SubmissionReviewRecord rec = new SubmissionReviewRecord();
+            rec.setReviewId("REV-1");
+            rec.setTaskId(taskId);
+            rec.setSubmissionId(submissionId);
+            rec.setParticipantId("w-1");
+            rec.setDecision(request != null && request.getDecision() != null ? request.getDecision() : "APPROVE");
+            rec.setReason(request != null ? request.getReason() : null);
+            rec.setReviewedAt(1700000010000L);
+            return rec;
+        }
+
+        @Override
+        public LiveTaskView settleTask(String taskId, SettleTaskRequest request) {
+            maybeThrow();
+            LiveTaskView task = sampleTask(taskId);
+            task.setStatus("COMPLETED");
+            task.setSettled(true);
+            task.setSettledAt(Long.valueOf(1700000010000L));
+            return task;
+        }
+
+        @Override
+        public LiveTaskView closeTask(String taskId, CloseTaskRequest request) {
+            maybeThrow();
+            LiveTaskView task = sampleTask(taskId);
+            task.setStatus("CLOSED");
+            return task;
+        }
+
+        @Override
+        public List<CampaignSummary> listCampaigns() {
+            maybeThrow();
+            CampaignSummary s = new CampaignSummary();
+            s.setCampaignId("CMP-1");
+            s.setName("Default Campaign");
+            s.setStatus("ACTIVE");
+            s.setCreatedAt(1700000000000L);
+            return Collections.singletonList(s);
+        }
+
+        @Override
+        public CampaignDetail getCampaign(String campaignId) {
+            maybeThrow();
+            if ("missing".equals(campaignId)) {
+                throw new NoSuchElementException("Campaign not found: " + campaignId);
+            }
+            CampaignDetail d = new CampaignDetail();
+            d.setCampaignId(campaignId);
+            d.setName("Campaign " + campaignId);
+            d.setStatus("ARCHIVED");
+            d.setSnapshot(sampleSnapshot());
+            return d;
+        }
+
+        @Override
+        public ArchiveCampaignResponse archiveAndStartNewCampaign(ArchiveCampaignRequest request) {
+            maybeThrow();
+            CampaignSummary archived = new CampaignSummary();
+            archived.setCampaignId("CMP-OLD");
+            archived.setName(request != null && request.getName() != null ? request.getName() : "Archived Campaign");
+            archived.setStatus("ARCHIVED");
+            CampaignSummary next = new CampaignSummary();
+            next.setCampaignId("CMP-NEW");
+            next.setName("New Campaign");
+            next.setStatus("ACTIVE");
+            return new ArchiveCampaignResponse(archived, next, sampleSnapshot());
+        }
+
+        @Override
+        public List<WorkerProfileResponse> listWorkerProfiles() {
+            maybeThrow();
+            WorkerProfileResponse p = new WorkerProfileResponse();
+            p.setParticipantId("w-1");
+            p.setDisplayName("Worker w-1");
+            p.setCumulativeCredibility(85.0);
+            p.setCumulativeReliability(0.92);
+            p.setCumulativeReward(120.5);
+            return Collections.singletonList(p);
+        }
+
+        @Override
+        public List<ExperimentRunRecord> listExperimentRuns() {
+            maybeThrow();
+            ExperimentRunRecord r = new ExperimentRunRecord();
+            r.setRunId("EXP-1");
+            r.setKind("BENCHMARK");
+            r.setTitle("Stub Benchmark");
+            r.setCreatedAt(1700000005000L);
+            return Collections.singletonList(r);
+        }
+
+        @Override
+        public ExperimentRunRecord recordExperimentRun(String kind, String title, Object summary) {
+            maybeThrow();
+            ExperimentRunRecord r = new ExperimentRunRecord();
+            r.setRunId("EXP-NEW");
+            r.setKind(kind);
+            r.setTitle(title);
+            r.setCreatedAt(1700000006000L);
+            return r;
+        }
     }
 
     static final class StubHybridCrowdService implements HybridCrowdService {
@@ -1063,6 +1211,24 @@ final class StubServerServices {
             metrics.put("topAlgorithm", "STCorrelatedMTA");
             resp.setGroundedMetrics(metrics);
             return resp;
+        }
+
+        @Override
+        public AgentStatusResponse getStatus() {
+            AgentStatusResponse status = new AgentStatusResponse();
+            status.setServerLlmConfigured(false);
+            status.setRagProxyConfigured(false);
+            status.setDefaultMode("OFFLINE_WORKFLOW");
+            status.setMemoEntryCount(1);
+            status.setTotalTools(11);
+            return status;
+        }
+
+        @Override
+        public AgentStatusResponse resetSession(String sessionId) {
+            AgentStatusResponse status = getStatus();
+            status.setMemoEntryCount(0);
+            return status;
         }
     }
 }

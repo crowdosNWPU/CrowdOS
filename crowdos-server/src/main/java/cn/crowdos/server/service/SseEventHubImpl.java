@@ -142,7 +142,7 @@ public class SseEventHubImpl implements SseEventHub {
                     .id("conn-" + sequence.incrementAndGet())
                     .name("connected")
                     .data(handshake));
-        } catch (IOException | IllegalStateException ex) {
+        } catch (Exception ex) {
             emitters.remove(emitter);
             LOGGER.debug("Failed to send SSE connected handshake: {}", ex.getMessage());
         }
@@ -183,7 +183,7 @@ public class SseEventHubImpl implements SseEventHub {
                 emitter.send(SseEmitter.event()
                         .id(normalized.getEventId())
                         .data(normalized));
-            } catch (IOException | IllegalStateException ex) {
+            } catch (Exception ex) {
                 if (deadEmitters == null) {
                     deadEmitters = new ArrayList<>();
                 }

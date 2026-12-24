@@ -31,6 +31,7 @@ public class EvaluateTaskResponse {
     private QualityReport qualityReport;
     private Map<String, Double> rewardAllocations = new LinkedHashMap<>();
     private boolean leaderboardUpdated;
+    private boolean previewOnly;
 
     public EvaluateTaskResponse() {
     }
@@ -75,5 +76,13 @@ public class EvaluateTaskResponse {
 
     public void setLeaderboardUpdated(boolean leaderboardUpdated) {
         this.leaderboardUpdated = leaderboardUpdated;
+    }
+
+    public boolean isPreviewOnly() {
+        return previewOnly;
+    }
+
+    public void setPreviewOnly(boolean previewOnly) {
+        this.previewOnly = previewOnly;
     }
 }
