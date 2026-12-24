@@ -158,8 +158,8 @@ const backendBadge = computed<{ label: string; type: 'success' | 'info' | 'defau
 const welcomeHeroPill = computed<{ label: string; prompt: string }>(() => {
   if (props.workspaceMode === 'RESEARCH') {
     return {
-      label: '✨ 3 分钟上手 13 算法横评与 LaTeX 论文导出',
-      prompt: '我是第一次使用 CrowdOS 科研实验平台，请分步骤告诉我如何跑 13 算法多种子横评并导出 LaTeX 表格和 BibTeX？'
+      label: '✨ 3 分钟上手 15 算法横评与 LaTeX 论文导出',
+      prompt: '我是第一次使用 CrowdOS 科研实验平台，请分步骤告诉我如何跑 15 算法多种子横评并导出 LaTeX 表格和 BibTeX？'
     }
   }
   return {
@@ -171,7 +171,7 @@ const welcomeHeroPill = computed<{ label: string; prompt: string }>(() => {
 const welcomeSuggestedPrompts = computed<string[]>(() => {
   if (props.workspaceMode === 'RESEARCH') {
     return [
-      '13 个调度算法里，哪几个有西工大论文支撑？各自适合什么场景？',
+      '15 个调度算法里，哪几个有已核验顶刊顶会论文支撑？各自适合什么场景？',
       '怎么运行 6 维参数扫描并导出高清 SVG 对比曲线？',
       'Geo-DP 位置隐私参数 ε 怎么选？对出行距离有何影响？',
       'Stackelberg 激励机制审计里的 IR 和 IC 分别代表什么？'

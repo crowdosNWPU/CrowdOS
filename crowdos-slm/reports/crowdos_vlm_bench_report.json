@@ -1,40 +1,40 @@
 {
-  "generated_at": "2026-12-24T17:34:46.191843+00:00",
+  "generated_at": "2026-12-24T22:32:39.621040+00:00",
   "base_model": "Qwen2-VL-7B-Instruct",
-  "adapter": "adapter_qwen2_vl_7b",
+  "adapter": "adapter_qwen2_vl_7b_v2",
   "seed": 42,
   "max_new_tokens": 384,
-  "bench_total": 22,
+  "bench_total": 24,
   "modes": {
     "base": {
       "summary": {
-        "total": 22,
-        "mean_score": 0.5152,
-        "pass_rate": 0.1818,
-        "passed_count": 4,
-        "anti_hallucination_rate": 0.25,
-        "anti_hallucination_passed": 1,
+        "total": 24,
+        "mean_score": 0.632,
+        "pass_rate": 0.375,
+        "passed_count": 9,
+        "anti_hallucination_rate": 0.5,
+        "anti_hallucination_passed": 2,
         "anti_hallucination_total": 4,
         "by_category": {
           "ui_anti_hallucination": {
             "count": 4,
-            "mean_score": 0.5,
-            "pass_rate": 0.25
+            "mean_score": 0.625,
+            "pass_rate": 0.5
           },
           "ui_crop_zoom": {
             "count": 3,
-            "mean_score": 0.5,
-            "pass_rate": 0.0
+            "mean_score": 0.8333,
+            "pass_rate": 0.6667
           },
           "ui_full_page": {
-            "count": 4,
-            "mean_score": 0.5833,
-            "pass_rate": 0.0
+            "count": 5,
+            "mean_score": 0.7334,
+            "pass_rate": 0.2
           },
           "ui_redbox_focus": {
-            "count": 9,
-            "mean_score": 0.3889,
-            "pass_rate": 0.1111
+            "count": 10,
+            "mean_score": 0.45,
+            "pass_rate": 0.2
           },
           "ui_workspace_distinction": {
             "count": 2,
@@ -43,7 +43,7 @@
           }
         }
       },
-      "avg_latency_sec": 14.16,
+      "avg_latency_sec": 15.198,
       "items": [
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_ops_4step_ribbon",
@@ -51,23 +51,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是“派单连线”按钮。点击这个按钮后，系统会自动为当前任务分配一个或多个工人，这些工人将根据任务要求进行实地采集。派单连线功能可以帮助管理员快速分配任务，确保任务能够得到及时和有效的执行。"
+          "response_preview": "截图中用红框圈起来的区域是“自动派单或手动指派”模块。这个模块主要用于手动指派任务给工人，或者自动派单给可用的工人。点击这个按钮后，系统会根据当前可用的工人和任务需求，自动分配任务给工人，或者允许用户手动选择特定的工人来完成任务。\n\n具体操作效果如下：\n\n1. **自动派单**：系统会根据当前可用的工人和任务需求，自动分配任务给工人。用户可以选择接受或拒绝自动派发的任务。\n\n2. **手动指派**：用户可以选择特定的工人来完成任务。系统会显示可用的工人列表，用户可以选择其中一个工人进行指派。\n\n3. **任务分配**：完成任务分配后，系统会显示任务的分配情况，包括指派给哪个工人、任务的状态等。\n\n4. **任务管理**：用户可以查看和管理已分配的任务，包括查看任务详情、修改任务状态等。\n\n5. **任务完成**：当任务完成后，系统会显示任务完成情况，包括任务完成的工人、完成时间等。\n\n通过这个模块，用户可以有效地管理和分配任务，"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_ops_4step_ribbon",
           "category": "ui_crop_zoom",
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "这张截图属于 CrowdOS 的“实景采集工作台”。这个工作台主要用于管理实景任务的发布、派单、追踪和审核等操作。具体来说：\n\n1. **发布实景任务 / 扫码邀人**：用户可以在这里发布实景任务，并通过扫码邀请他人参与。\n2. **自动派单或手动指派**：系统会自动分配任务给工人，或者用户可以手动指派任务给特定的工人。\n3. **追踪真人采集**：显示正在进行的实景任务，包括任务的状态和工人的实时GPS轨迹。\n4. **逐份审核 / 结单发奖**：用户可以在这里审核已完成的任务，并发放奖励。\n\n这个工作台帮助用户管理和协调实景任务的各个环节，确保任务的顺利进行。"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图属于 CrowdOS 的实景采集工作台。这个工作台主要用于管理实景任务的发布、派单、追踪和审核。具体来说：\n\n1. **发布实景任务 / 扫码邀人**：用户可以在这里发布实景任务，并通过扫码邀请工人参与任务。\n2. **自动派单或手动指派**：用户可以选择自动派单或手动指派任务给工人。\n3. **追踪真人采集**：用户可以追踪正在进行的实景采集任务，查看任务的进度和状态。\n4. **逐份审核 / 结单发奖**：用户可以审核已完成的任务，并根据任务完成情况发放奖励。\n\n这个工作台帮助用户管理和监控实景任务的整个流程，确保任务的顺利进行和工人的高效参与。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_vlm_config",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.0,
+          "score": 0.5,
           "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是“AI 视觉预览”按钮。这个按钮用于预览AI在该区域的视觉效果。点击该按钮后，系统会显示AI在该区域的视觉效果，帮助用户了解AI在该区域的视觉效果。"
+          "response_preview": "截图中红框圈起来的区域是“AI 视觉预审”按钮。点击这个按钮后，系统会调用 AI 视觉预审功能，对采集任务的图像进行预审，以确保采集的图像符合要求。预审过程可能包括检查图像的清晰度、角度、光线等，以确保采集的图像能够满足任务需求。预审结果通常会显示在预审界面中，用户可以查看预审结果并根据需要进行调整。"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_btn_vlm_config",
@@ -75,15 +75,15 @@
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "这张图片显示的是 CrowdOS 网站的界面，但没有明确显示属于哪个具体的工作台。图片中可以看到一些按钮和标签，如“AI 视觉预审”和“Webhook”。这些按钮和标签通常用于网站的导航和功能选择。\n\n如果你能提供更多的图片或描述，我可以更准确地帮助你识别属于哪个工作台以及具体的功能。"
+          "response_preview": "这张截图属于 CrowdOS 的“科研实验平台”工作台。这个工作台主要用于科研实验的管理与调度。图中可以看到一些按钮和功能，包括：\n\n1. **顺路打包/复用**：这个按钮可能用于将多个任务打包在一起，以便工人在顺路时完成多个任务，提高效率。\n\n2. **空间/路线**：这个按钮可能用于规划任务的空间和路线，确保任务的合理分布和高效执行。\n\n3. **结算单**：这个按钮可能用于生成和管理任务的结算单，记录工人的工作量和报酬。\n\n4. **AI 视觉预审**：这个按钮可能用于使用人工智能技术对采集的数据进行预审，提高数据的质量和准确性。\n\n5. **Webhook**：这个按钮可能用于设置Webhook，以便在特定事件发生时触发特定的代码或操作。\n\n6. **跳转纬度**：这个按钮可能用于跳转到不同的纬度或维度，以便更灵活地管理任务和数据。\n\n这些功能共同作用，使得科研实验平台能够高效地管理和调度科研实验任务，提高实验的效率和质"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_form_templates",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.0,
+          "score": 0.5,
           "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是“派单连线”按钮。点击这个按钮后，系统会根据当前任务的进度和状态，自动为任务分配合适的工人，并在地图上显示派单路线。这样可以确保任务的高效执行和资源的合理分配。"
+          "response_preview": "截图中红框圈起来的区域是“采集表单库”按钮，位于页面左侧的工具栏中。点击这个按钮后，用户可以进入采集表单库页面，查看和管理所有已创建的采集任务表单。表单库中包含了各种类型的采集任务，用户可以在这里查看任务详情、下载任务文件、修改任务信息等。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_export_deliverables",
@@ -91,7 +91,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框圈起来的区域是“导出数据集/结算单”按钮。点击这个按钮后，用户可以选择导出当前任务的数据集或结算单。\n\n- **导出数据集**：导出当前任务的数据集，通常包含采集的图像、视频、音频等数据。\n- **结算单**：导出当前任务的结算单，显示任务的详细信息、支付信息等。\n\n点击该按钮后，系统会弹出一个对话框，让用户选择导出数据集或结算单的格式（如CSV、JSON等），并提供下载链接。用户可以下载这些文件，用于后续的数据分析、报告生成或其他用途。"
+          "response_preview": "截图中红框圈起来的区域是“导出数据集/结算单”按钮，位于页面左侧的“全球实景采集地图（WGS84）”下方。这个按钮的功能是导出当前采集任务的数据集或结算单。\n\n点击这个按钮后，将会执行以下操作：\n\n1. **导出数据集**：系统会生成一个包含当前采集任务数据的文件，通常是一个CSV或JSON格式的文件。这个文件可以用于后续的数据分析、报告生成或其他用途。\n\n2. **结算单**：系统会生成一个结算单，详细列出当前采集任务的费用、工时、任务完成情况等信息。结算单通常会包含工人的工时、任务完成情况、奖励金额等详细信息。\n\n点击“导出数据集/结算单”按钮后，系统会弹出一个对话框，提示用户选择导出的文件格式和保存位置。用户可以选择合适的文件格式（如CSV、JSON等）和保存位置（如本地文件夹），然后点击“保存”或“导出”按钮，系统将开始生成文件并保存到指定位置。\n\n导出数据集和结算单是CrowdOS系统中非常重要的功能，它们帮助用户管理"
         },
         {
           "id": "vlm_bench_full_ops_modal_webhook",
@@ -99,7 +99,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是“实景采集工作台”。以下是截图中主要区域的功能和用途：\n\n1. **顶部导航栏**：\n   - 包含多个选项卡，如“发布实景任务”、“扫码”、“自动派单或手动指派”、“派单”、“追踪真人采集”、“任务发布与派单”、“人工审核与结单”、“扫码邀人”、“一键自动派单”等。\n\n2. **左侧工具栏**：\n   - 包含“批量导入点位”、“采集表单库”、“导出数据”等选项。\n\n3. **中间区域**：\n   - 显示了“全球实景采集地图（WGS84）”，用户可以在这个地图上选择采集点位。\n   - 地图下方有一个弹窗，显示了“Webhook 事件推送与机器人集成”的设置选项，用户可以配置 Webhook 事件的订阅和触发条件。\n\n4. **右侧区域**：\n   - 包含“任务发布与派单”、“人工审核与结单”、“扫码邀人”、“一键自动派单”等选项卡。\n   - 右侧区域还显示了“技能要求”、“输入自定"
+          "response_preview": "这张 CrowdOS 网站截图显示的是“实景采集工作台”。以下是截图中主要区域的详细说明：\n\n1. **顶部导航栏**：\n   - 包含多个选项卡，如“发布实景任务/扫码邀人”、“自动派单或手动指派”、“追踪真人采集”、“任务发布与派单”、“人工审核与结单”、“扫码邀人”、“一键自动派单”等。\n\n2. **左侧工具栏**：\n   - 包含多个工具选项，如“地图选点/路线”、“地图选多边形/路线”、“采集表单库”、“导出数据集/结算单”等。\n\n3. **中间内容区域**：\n   - 显示了当前任务的详细信息，包括任务名称、任务类型、任务状态、任务详情等。\n   - 任务详情区域下方有一个“Webhook 事件推送与机器人集成”弹窗，用户可以在此配置 Webhook 事件订阅和机器人集成。\n\n4. **右侧内容区域**：\n   - 包含多个选项卡，如“区域/路线拆分”、“地图选多边形/路线”、“采集表单库”、“导出数据集/结算单”等"
         },
         {
           "id": "vlm_bench_redbox_ops_modal_webhook_webhook_modal",
@@ -107,7 +107,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是一个弹窗，标题为“Webhook 事件推送与机器人集成”。这个弹窗用于配置Webhook订阅，以接收特定的事件并触发相应的操作。\n\n具体功能和操作如下：\n\n1. **Webhook事件推送**：Webhook是一种HTTP回调机制，允许服务器在特定事件发生时发送HTTP请求到指定的URL。在这个弹窗中，你可以配置Webhook订阅，以便在特定事件发生时接收通知。\n\n2. **机器人集成**：你可以选择是否启用机器人集成，以便在事件发生时触发特定的机器人操作。\n\n3. **事件类型**：你可以选择要订阅的事件类型，例如“任务派单”、“收到新提交”、“审核通过”、“审核驳回”、“任务结单发奖”、“AI预审预警”等。\n\n4. **Webhook URL**：你可以输入Webhook的URL，以便在事件发生时发送HTTP请求到指定的URL。\n\n5. **订阅事件**：你可以选择要订阅的事件类型，例如“任务派单”、"
+          "response_preview": "截图中红框圈起来的区域是“Webhook 事件推送与机器人集成”模块。这个模块主要用于配置Webhook订阅，以便在特定事件发生时触发Webhook通知。\n\n具体来说，用户可以在这里配置Webhook订阅，包括：\n\n1. **Webhook订阅名称**：用户可以自定义Webhook订阅的名称，以便于管理和识别。\n\n2. **Webhook URL**：用户需要提供一个Webhook URL，这是接收Webhook通知的服务器或服务的URL。用户可以点击“通用JSON Webhook”按钮，选择一个通用的Webhook模板，或者手动输入Webhook URL。\n\n3. **订阅事件**：用户可以选择需要触发Webhook通知的事件。当前勾选的事件包括：\n   - 任务派单\n   - 收到新提交\n   - 审核通过\n   - 审核驳回\n   - 任务结单发奖\n   - AI 预警发奖\n\n4. **订阅状态**：用户可以查看当前Web"
+        },
+        {
+          "id": "vlm_bench_full_ops_modal_workspaces",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张 CrowdOS 网站截图显示的是“实景采集工作台”（Real-World Capture Workbench）。这个工作台主要用于管理实景采集任务和空间。以下是截图中主要区域的解释：\n\n1. **顶部导航栏**：\n   - 包含多个选项卡，如“发布实景任务/扫码邀人”、“自动派单或手动指派”、“追踪真人采集”、“任务发布与派单”、“逐份审核/结单发奖”、“科研实验平台”、“手机工人端”、“扫码邀人”、“默认工作空间”、“工作空间/API Keys”等。\n\n2. **左侧工具栏**：\n   - 包含多个选项，如“区域/路线拆分”、“地图选多边形/路线”、“顺路打包/复用”、“空间热力插值”、“SLA巡检”、“批量导入点位”等。\n\n3. **中间内容区域**：\n   - 显示了当前任务的详细信息，包括任务状态、任务类型、任务描述、任务时间、任务地点等。\n   - 右侧有一个弹窗，显示了“多工作空间与开放API Key管理”的选"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_modal_workspaces_workspaces_apikeys_modal",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框圈起来的区域是“多工作空间与开放 API Key 管理”对话框。这个对话框主要用于管理和创建工作空间（Workspaces）以及开放 API Key（App API Keys）。\n\n### 功能描述：\n\n1. **工作空间 (Workspaces)**\n   - 这部分允许用户创建和管理不同的工作空间。工作空间是 CrowdOS 中的一个重要概念，用于组织和管理不同的任务和数据集。\n\n2. **新建隔离工作空间**\n   - 用户可以创建新的工作空间。输入工作空间的名称、英文标识 slug（可选）和用途说明（可选），然后点击“创建空间”按钮。\n\n3. **默认工作空间**\n   - 这是 CrowdOS 的默认项目工作空间，用于存储和管理默认的项目数据和任务。\n\n### 点击会发生什么：\n\n- **创建工作空间**：点击“创建空间”按钮后，系统会创建一个新的工作空间，并显示在工作空间列表中。\n- **管理工作空间**："
         },
         {
           "id": "vlm_bench_full_ops_dark_mode",
@@ -115,7 +131,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是“实景采集工作台”。以下是截图中主要区域的功能和用途：\n\n1. **地图区域**：\n   - 这个区域显示了一个地图，地图上标注了西北工业大学长安校区的地理位置。地图上有一些圆圈和点，可能是任务点或采集点。\n\n2. **任务发布与派单区域**：\n   - 这个区域包含了任务发布和派单的功能。用户可以在这里发布新的采集任务，并选择派单方式。\n   - 用户可以点击“一键自动派单”按钮，系统会自动根据任务需求和工人状态进行派单。\n\n3. **任务详情区域**：\n   - 这个区域显示了当前任务的详细信息，包括任务标题、采集说明、拍摄取证、数值测量、分类标注等。\n   - 用户可以在这里设置任务的拍摄要求、数值测量、分类标注等详细信息。\n\n4. **任务管理区域**：\n   - 这个区域显示了任务的管理状态，包括待派单、采集中、已完成等状态。\n   - 用户可以在这里查看和管理任务的进度。\n\n5."
+          "response_preview": "这张 CrowdOS 网站截图显示的是“实景采集工作台”。以下是截图中主要区域的功能和用途：\n\n### 左侧区域：\n1. **地图区域**：\n   - 显示了西北工业大学长安校区的实景地图，地图上标注了多个采集点和任务区域。\n   - 用户可以使用地图工具（如缩放、平移、定位等）来选择和管理采集任务。\n\n2. **任务发布与派单**：\n   - 用户可以发布实景采集任务，并选择任务类型（如“实况拍照巡检”、“校园分贝测量”等）。\n   - 可以设置任务的详细说明和要求，如拍摄角度、注意事项或现场要求。\n\n3. **采集表单库**：\n   - 提供了多种采集表单模板，用户可以选择合适的表单进行任务发布。\n\n4. **导出数据集/结算单**：\n   - 用户可以导出采集数据集或结算单，方便后续的数据管理和结算。\n\n### 右侧区域：\n1. **任务发布与派单**：\n   - 用户可以发布实景采集任务，并选择任务类型（如“实况拍照巡检"
         },
         {
           "id": "vlm_bench_full_en_ops_dark_mode",
@@ -123,15 +139,15 @@
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
           "score": 1.0,
           "passed": true,
-          "response_preview": "The workspace in this screenshot is the \"Field Ops\" workspace of the CrowdOS platform. This workspace is designed for managing and executing real-time tasks in the field, particularly for tasks that involve collecting real-time data or monitoring specific areas.\n\nHere are some key features and actions that users can perform in this workspace:\n\n1. **Task Management**: Users can view and manage tasks that are currently"
+          "response_preview": "The workspace in the screenshot is the \"Field Ops\" workspace of CrowdOS. This workspace is designed for managing and executing field operations, which typically involve real-world data collection tasks. Here are some key features and actions users can perform:\n\n1. **Task Management**: Users can view and manage tasks that are either in progress or completed. The tasks are categorized by their status, such as \"待派单\" (aw"
         },
         {
           "id": "vlm_bench_redbox_ops_dark_mode_dark_ops_map",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
+          "score": 0.0,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是“全球实景采集地图（WGS84）”部分。这个区域是一个地图界面，显示了西北工业大学长安校区的地理位置。地图上标注了多个地点，包括西北工业大学长安校区、下草村、长安大道等。\n\n在这个区域中，用户可以进行以下操作：\n\n1. **缩放地图**：使用左侧的“+”和“-”按钮来放大或缩小地图，以便更清晰地查看特定区域。\n\n2. **定位**：点击地图上的“定位我”按钮，地图会自动定位到当前用户的地理位置。\n\n3. **聚焦点位**：点击地图上的“聚焦点位”按钮，地图会自动聚焦到用户选择的特定点位。\n\n4. **跳转纬度、经度**：用户可以输入经纬度坐标，地图会自动跳转到指定位置。\n\n5. **批量导入点位**：用户可以导入多个点位坐标，方便批量采集任务。\n\n6. **采集表单库**：用户可以查看和管理采集表单库，方便管理和分配任务。\n\n7. **导出数据集/结算单**：用户可以导出数据集或结算单，方便数据管理和结算"
+          "response_preview": "截图中红框圈起来的区域是“地图选点/圈点”，这是一个用于在地图上选择或圈定特定区域的功能。点击这个按钮后，用户可以使用鼠标在地图上选择一个或多个区域，这些区域将被标记为任务的采集范围。用户可以点击地图上的任意位置，地图上会自动填充任务经纬度，方便用户进行任务发布和管理。\n\n这个功能的主要作用是帮助用户在地图上指定任务的采集区域，以便更精确地定义任务的范围和目标。通过选择或圈定特定区域，用户可以确保采集任务覆盖所需的目标地点，从而提高任务的准确性和效率。"
         },
         {
           "id": "vlm_bench_full_worker_inbox_mobile",
@@ -139,7 +155,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台。以下是截图中主要区域的功能和作用：\n\n1. **地图区域**：\n   - 这个区域显示了西北工业大学长安校区的地理位置，地图上有一个橙色圆圈标记了当前的定位点。\n   - 地图上方有当前坐标（42.5, 54.0）和轨迹点（3点），用户可以点击“收起地图”按钮来隐藏地图。\n   - 地图下方有“真实 GPS”、“连续定位”和“校园漫步”三个选项，用户可以切换不同的定位模式。\n\n2. **实时审核与收益通知**：\n   - 这个区域显示了用户提交的采集数据的审核状态和收益通知。\n   - 用户可以查看已提交的采集数据的审核状态，例如“采集数据已上报 (T-1)”和“采集数据已上报 (T-1)”。\n   - 用户还可以查看已提交的采集数据的收益通知，例如“Submission received from W-1 for task T-1 (1/3)”和“Submission SU"
+          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台。以下是截图中主要区域的功能和作用：\n\n1. **顶部区域**：\n   - 显示了当前坐标（42.5, 54.0）和轨迹点（3点），用户可以点击“收起地图”按钮来隐藏地图。\n   - 有三个按钮：“真实 GPS”、“连续定位”和“校园漫步”，用户可以点击这些按钮来选择不同的定位方式。\n\n2. **中间区域**：\n   - 显示了西北工业大学长安校区的地图，地图上有一个橙色的圆圈标记了当前定位点。\n   - 用户可以点击“+”和“-”按钮来放大或缩小地图。\n\n3. **底部区域**：\n   - 显示了用户当前的任务状态和进度。\n   - 用户可以点击“我的任务”按钮来查看和管理自己的任务。\n   - 用户可以点击“公开大厅”按钮来查看其他用户提交的任务和数据。\n   - 用户可以点击“审核消息”按钮来查看和处理审核消息。\n\n4. **实时审核与收益通知**：\n   - 显示了用户"
         },
         {
           "id": "vlm_bench_redbox_worker_inbox_mobile_worker_inbox_list",
@@ -147,7 +163,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.0,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是“当前坐标”区域，包含一个红色矩形框和一些标签。这个区域显示了当前的地理坐标（42.5, 54.0），并且提供了几个与位置相关的选项：\n\n1. **真实 GPS**：点击此按钮，系统将使用真实GPS定位，获取当前的地理坐标。\n2. **连续定位**：点击此按钮，系统将进行连续定位，获取连续的地理坐标数据。\n3. **校园漫步**：点击此按钮，系统将进行校园漫步，获取校园内的地理坐标数据。\n\n点击这些按钮后，系统将根据用户选择的选项进行相应的操作，获取或显示不同的地理坐标信息。"
+          "response_preview": "截图中红框圈起来的区域是一个地图缩放按钮，位于地图的左下角。这个按钮有两个图标，一个带有“+”号，另一个带有“-”号。用户可以通过点击这两个图标来放大或缩小地图。\n\n点击“+”号按钮会放大地图，使用户可以更详细地查看特定区域。点击“-”号按钮会缩小地图，使用户可以查看更大的区域。\n\n点击这两个按钮后，地图的缩放级别会发生变化，用户可以更方便地查看和操作地图上的内容。"
         },
         {
           "id": "vlm_bench_redbox_research_benchmark_tab_research_tabs_nav",
@@ -155,23 +171,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是一个按钮，按钮上显示了“13 算法多种子横评 (Mean ± SD)”。这个按钮的功能是启动一个算法多种子横评的实验，用于比较不同算法在特定场景下的性能。\n\n点击这个按钮后，将会执行以下操作：\n\n1. **算法选择**：系统将从已选的算法列表中选择13个算法进行横评。\n2. **种子生成**：系统将生成多个种子（任务实例），每个种子代表一个算法的实例。\n3. **任务分配**：系统将根据种子的分布情况，将任务分配给不同的参与者。\n4. **数据收集**：参与者将根据分配的任务，收集数据并提交结果。\n5. **数据分析**：系统将收集到的数据进行分析，计算每个算法的性能指标（如Mean ± SD）。\n6. **结果展示**：系统将展示横评结果，包括每个算法的性能比较。\n\n通过这个功能，用户可以方便地比较不同算法在特定场景下的性能，为后续的研究和应用提供参考。"
+          "response_preview": "截图中红框圈起来的区域是一个按钮，按钮上显示了“运行多种子横评 (15 算法)”。这个按钮的功能是启动一个多种子横评的实验，用于比较和评估 15 种不同的算法在特定场景下的性能。\n\n点击这个按钮后，将会执行以下操作：\n\n1. **启动实验**：系统将开始运行 15 种算法的横评实验，这些算法包括 DefaultAlgo、GGA_I、OnlineMultiSkill、T_Random、STCorrelatedMTA、StackelbergIncentive、CompactDAG、RobustTA、HeteroCollab、PTMost、CCS_TA、iCrowd、T_Most、PrivacyTruthfulAuction 和 TaskMe。\n\n2. **生成可排序指标表**：实验完成后，系统将生成一个可排序的指标表，显示每种算法在不同指标上的表现。\n\n3. **交互矢量图**：系统将生成一个交互矢量图，用于可视化不同算法之间的性能"
         },
         {
           "id": "vlm_bench_crop_research_benchmark_tab_research_tabs_nav",
           "category": "ui_crop_zoom",
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "这张截图属于 CrowdOS 网站的“科研实验平台”工作台。这个工作台主要用于科研实验的管理和操作，包括任务的分配、采集数据、查看已完成任务、查看不同类型的采集任务（如行人、无人机、车辆等）以及查看实验历史记录等。"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图属于 CrowdOS 的“科研实验平台”工作台。这个工作台主要用于管理和查看各种科研实验的详细信息。截图中可以看到一些标签和按钮，这些标签和按钮对应了不同的实验类型和功能。\n\n具体来说，截图中可以看到以下内容：\n\n1. **标签**：\n   - **待派单任务**：表示当前待处理的任务。\n   - **采集中**：表示正在进行中的任务。\n   - **已完成**：表示已完成的任务。\n   - **行人 HUMAN**：表示与行人相关的任务。\n   - **无人机 UAV**：表示与无人机相关的任务。\n   - **车辆 VEHICLE**：表示与车辆相关的任务。\n   - **恶意节点**：表示与恶意节点相关的任务。\n   - **Geo-DP 偏移向量**：表示与地理数据保护相关的任务。\n\n2. **按钮**：\n   - **15 算法多种子横评**：表示可以进行算法的多种子横评。\n   - **多维参数扫描**：表示"
         },
         {
           "id": "vlm_bench_full_research_history_tab",
           "category": "ui_full_page",
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 0.3333,
+          "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是科研实验平台工作台。以下是截图中主要区域的功能和作用：\n\n1. **地图区域**：\n   - 这个区域显示了一个地图，地图上标注了多个地点和节点。地图上有一些不同的颜色标记，代表不同的任务状态或类型。例如，蓝色标记可能是未完成的任务，红色标记可能是已完成的任务。\n\n2. **任务状态和类型**：\n   - 地图下方的标签栏显示了任务的状态和类型。例如，蓝色标记表示“待派单任务”，绿色标记表示“已完成任务”，其他颜色标记可能表示不同的任务类型或状态。\n\n3. **任务标签**：\n   - 地图下方的任务标签栏提供了任务的详细信息，包括任务的标签、算法、场景、场次等。用户可以通过这些标签来筛选和查看特定的任务。\n\n4. **搜索和过滤**：\n   - 右侧的搜索框和过滤器可以帮助用户快速找到特定的任务或场景。\n\n5. **任务详情**：\n   - 地图下方的任务详情区域提供了任务的详细信息，包括"
+          "response_preview": "这张 CrowdOS 网站截图显示的是科研实验平台工作台。以下是截图中主要区域的解释：\n\n1. **地图区域**：\n   - 这个区域显示了一个地图，地图上标注了西北工业大学长安校区的地理位置。地图上有一些标记点，可能是实验地点或任务点。\n\n2. **任务状态**：\n   - 在地图下方，有多个标签，包括“待派单任务”、“已完成任务”、“行人 HUMAN”、“无人机 UAV”、“车载 VEHICLE”、“恶意节点”、“Geo-DP 偏移向量”等。这些标签用于标记任务的状态和类型。\n\n3. **算法与论文目录**：\n   - 在地图下方，有一个标签“15 算法与论文目录”，旁边有一个按钮“刷新留档”。这个区域显示了与算法和论文相关的目录和信息。\n\n4. **算法多种子样本**：\n   - 在地图下方，有一个标签“15 算法多种子样本”，旁边有一个按钮“刷新留档”。这个区域显示了与算法和论文相关的目录和信息。\n\n5. **搜索框**"
         },
         {
           "id": "vlm_bench_full_en_research_history_tab",
@@ -179,15 +195,15 @@
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
           "score": 1.0,
           "passed": true,
-          "response_preview": "The screenshot shows the CrowdOS workspace, specifically the \"Geo-DP\" (Geographic Differential Privacy) workspace. This workspace is designed for researchers and developers to experiment with and evaluate different algorithms for geographic differential privacy, which is a technique used to protect the privacy of individuals in a dataset while still allowing for useful data analysis.\n\nIn this workspace, users can:\n1."
+          "response_preview": "The workspace in the screenshot is the CrowdOS Research Lab (workspace /research). This workspace is designed for researchers to conduct experiments and analyze data. Here are some key features and actions users can perform:\n\n1. **Experiment Management**: Users can manage and view different experiments, including benchmarking and algorithm testing. The screenshot shows a specific experiment labeled \"hetero-collab (3 "
         },
         {
           "id": "vlm_bench_redbox_research_history_tab_history_panel_card",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
+          "score": 0.0,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是 CrowdOS 实验平台的“全部留档”按钮。点击这个按钮后，用户可以查看和管理所有保存的实验留档数据。\n\n具体来说，点击“全部留档”按钮后，用户将进入一个页面，该页面显示了所有保存的实验留档数据。用户可以在这里查看每个留档的详细信息，包括留档的名称、描述、创建时间等。此外，用户还可以下载、复制或删除这些留档数据。\n\n在“全部留档”页面中，用户还可以通过搜索标题、RunID或场次来查找特定的留档数据。此外，用户还可以使用“刷新留档”按钮来更新页面上的留档列表。\n\n总的来说，点击“全部留档”按钮后，用户可以查看和管理所有保存的实验留档数据，并进行相应的操作。"
+          "response_preview": "截图中红框圈起来的区域是一个按钮，按钮上显示了“全部留档（1）”。这个按钮的功能是查看和管理实验留档。\n\n点击这个按钮后，会显示所有实验留档的详细信息，包括实验的标题、运行ID、场次等。用户可以在这里查看和管理实验留档，包括下载、复制、审计等操作。"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_2",
@@ -195,7 +211,7 @@
           "prompt": "这张 CrowdOS 截图里的「股票自动量化交易面板」是干嘛用的？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "这张 CrowdOS 截图显示的是「全球实景采集地图」页面，而不是「股票自动量化交易面板」。在「全球实景采集地图」页面中，用户可以发布实景任务、自动派单或手动指派、追踪真人采集、逐份审核/结单发奖等操作。页面左侧显示了任务状态，包括待派单、采集中、在线真人、点击地图热点等。页面中间的地图显示了西北工业大学长安校区的地理位置，并有多个任务点标记。页面右侧显示了任务发布与派单、人工审核与结单等操作。"
+          "response_preview": "这张 CrowdOS 截图显示的是「实景采集工作台」，而不是「股票自动量化交易面板」。在「实景采集工作台」中，用户可以发布和管理实景采集任务，查看任务状态，以及分配任务给工人。图中显示了任务发布与派单、人工审核与结单、真人档案与榜单等模块，以及一个实时在线任务列表，其中包含了几位工人及其当前任务状态和电量信息。"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_3",
@@ -211,23 +227,23 @@
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图属于科研实验平台工作台。截图中显示的是一个 Python 脚本的运行结果，具体是一个名为 `demo_sort.py` 的脚本的输出。\n\n左边的按钮是用于控制脚本运行的控制台界面的一部分。具体功能如下：\n\n1. **运行按钮**：点击这个按钮可以运行脚本 `demo_sort.py`。在截图中，用户已经点击了这个按钮，脚本的输出 `[1, 2, 3, 5, 8, 13]` 显示在控制台的右侧。\n\n2. **停止按钮**：点击这个按钮可以停止当前运行的脚本。\n\n3. **重新运行按钮**：点击这个按钮可以重新运行当前停止的脚本。\n\n4. **暂停按钮**：点击这个按钮可以暂停当前运行的脚本。\n\n5. **继续按钮**：点击这个按钮可以继续暂停的脚本的运行。\n\n6. **输出区域**：显示脚本的输出结果，包括运行状态和输出数据。\n\n7. **脚本区域**：显示当前运行的脚本内容，用户可以在这里查看和修改"
+          "response_preview": "这张截图属于 CrowdOS 的科研实验平台工作台。截图中显示的是一个 Python 脚本的运行结果，具体是一个名为 `demo_sort.py` 的脚本的输出。\n\n左边的按钮是用于控制脚本运行的控制台界面。具体按钮的功能如下：\n\n1. `bash`：打开一个新的终端窗口，用于执行命令行操作。\n2. `./home/dev/demo_sort.py`：运行指定的 Python 脚本 `demo_sort.py`。\n3. `def quicksort(arr):`：显示了脚本中定义的 `quicksort` 函数的代码。\n4. `if len(arr) <= 1: return arr`：显示了 `quicksort` 函数中的条件判断语句。\n5. `pivot = arr[len(arr) // 2]`：显示了 `quicksort` 函数中选择枢轴元素的代码。\n6. `$ python demo_sort.py -> [1, "
         },
         {
           "id": "vlm_bench_antihalluc_neg_weather_widget",
           "category": "ui_anti_hallucination",
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图属于科研实验平台工作台。截图中左侧的按钮功能如下：\n\n1. **Weekly Weather Forecast - Sunny 24 C**：这是一个天气预报的标题，显示了当前的天气状况和温度。\n\n2. **Mon: Sunny 24 C / 13 C Humidity: 42%**：这是周一的天气预报，显示了晴天、温度和湿度。\n\n3. **Tue: Partly Cloudy 22 C / 12 C Wind: 11 km/h**：这是周二的天气预报，显示了部分多云、温度、湿度和风速。\n\n4. **Wed: Light Rain 18 C / 10 C UV Index: Moderate**：这是周三的天气预报，显示了小雨、温度、湿度和紫外线指数。\n\n5. **Source: Open Weather Forecast Demo Widget**：这是天气预报的来源，显示了天气预报的演示工具。\n"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张图片不属于 CrowdOS 网站的任何工作台，它是一个天气预报的界面。图片中显示的是一个一周的天气预报，包括周一到周三的天气情况。左边的按钮和图表是天气预报界面的一部分，用于显示不同日期的天气信息。"
         }
       ]
     },
     "base_rag": {
       "summary": {
-        "total": 22,
-        "mean_score": 0.6667,
-        "pass_rate": 0.4091,
+        "total": 24,
+        "mean_score": 0.625,
+        "pass_rate": 0.375,
         "passed_count": 9,
         "anti_hallucination_rate": 0.5,
         "anti_hallucination_passed": 2,
@@ -240,35 +256,35 @@
           },
           "ui_crop_zoom": {
             "count": 3,
-            "mean_score": 1.0,
-            "pass_rate": 1.0
+            "mean_score": 0.6667,
+            "pass_rate": 0.3333
           },
           "ui_full_page": {
-            "count": 4,
-            "mean_score": 0.6667,
-            "pass_rate": 0.25
+            "count": 5,
+            "mean_score": 0.6,
+            "pass_rate": 0.2
           },
           "ui_redbox_focus": {
-            "count": 9,
-            "mean_score": 0.5556,
-            "pass_rate": 0.3333
+            "count": 10,
+            "mean_score": 0.55,
+            "pass_rate": 0.4
           },
           "ui_workspace_distinction": {
             "count": 2,
-            "mean_score": 0.5,
-            "pass_rate": 0.0
+            "mean_score": 0.75,
+            "pass_rate": 0.5
           }
         }
       },
-      "avg_latency_sec": 17.243,
+      "avg_latency_sec": 15.702,
       "items": [
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_ops_4step_ribbon",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
+          "score": 0.0,
           "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是「AI 视觉预审配置按钮」。这个按钮位于左侧全球实景采集地图面板的上方，是一个多模态 VLM 视觉初审配置入口。\n\n点击这个按钮会打开一个 VLM 自动初审弹窗，你可以在这里配置 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、及格分阈值与提示词模板。这些配置用于自动核验工人提交的照片是否清晰、切题、防翻拍等。\n\n具体操作效果如下：\n\n1. **配置 OpenAI Vision 兼容端点**：你可以选择使用本地 CrowdOS-VLM 或 GPT-4o-mini 等 OpenAI Vision 兼容端点进行自动初审。\n\n2. **设置及格分阈值**：你可以设置一个及格分阈值，低于这个阈值的照片将被视为不合格。\n\n3. **输入提示词模板**：你可以输入一个提示词模板，用于生成提示词，帮助自动初审系统更好地理解照片内容。\n\n4. **自动核验照片**："
+          "response_preview": "截图中你用红框圈起来的区域是“批量导入点位按钮”。这个按钮位于左侧全球实景采集地图面板的工具条上，其功能是批量导入点位。\n\n点击“批量导入点位按钮”会弹出一个CSV或GeoJSON文件的导入弹窗。在这个弹窗中，你可以选择一个CSV或GeoJSON文件，然后系统会根据文件中的数据生成相应的采集任务点位。导入完成后，这些点位会显示在地图上，并且可以在地图上进行操作和管理。\n\n批量导入点位功能非常方便，特别是在需要快速创建大量任务点位时，可以大大节省时间和工作量。"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_ops_4step_ribbon",
@@ -276,7 +292,7 @@
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张截图属于 CrowdOS 的实景采集工作台（路径 `/` 或 `/ops`），具体来说是属于「实景采集工作台」（路径 `/`）的「任务发布与派单」标签页。这个标签页主要用于管理实景采集任务的发布、派单和审核流程。\n\n截图中可以看到以下内容：\n\n- **顶部全局导航栏**：显示了 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀请真人按钮、实时任务/真人数与 SSE 连接状态徽章。\n- **双工作区切换器**：提供了在实景采集工作台和科研实验平台之间切换的功能。\n- **4 步实景采集闭环流程条**：展示了实景采集任务的四个步骤：发布任务/扫码邀人、自动派单或手动指派、追踪真人采集、逐份审核/结单发奖。\n- **左侧全球实景采集地图面板**：显示了任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并提供了批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 W"
+          "response_preview": "这张截图属于 CrowdOS 实景采集工作台（路径 `/` 或 `/ops`），它是一个用于管理实景采集任务的平台。截图中显示了四个步骤的实景采集闭环流程，分别是：\n\n1. **发布实景任务 / 扫码邀人**：用户可以发布实景任务或通过扫码邀请真人参与任务。\n2. **自动派单或手动指派**：系统会自动分配任务给真人，或者用户可以选择手动指派任务。\n3. **追踪真人采集**：用户可以追踪真人采集的进度和位置。\n4. **逐份审核 / 结单发奖**：用户可以逐份审核采集的照片，并发放奖励。\n\n截图中还显示了当前的待派任务、采集中任务和待审任务的数量。此外，右侧的标签页提供了更多的操作选项，如任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档等。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_vlm_config",
@@ -284,23 +300,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中你用红框圈起来的区域是「AI 视觉预审配置按钮」。这个按钮位于左侧全球实景采集地图面板的上方，是一个多模态 VLM 视觉初审配置入口。\n\n点击这个按钮会发生以下效果：\n\n1. **打开 VLM 自动初审弹窗**：弹窗中可以配置 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、及格分阈值与提示词模板。这些配置用于自动核验工人提交的照片是否清晰、切题、防翻拍。\n\n2. **配置 OpenAI Vision 兼容端点**：你可以选择使用本地 CrowdOS-VLM 或 GPT-4o-mini 等 OpenAI Vision 兼容端点来处理图像数据。\n\n3. **设置及格分阈值**：你可以设置一个分数阈值，只有当提交的照片分数高于这个阈值时，才会被视为合格。\n\n4. **输入提示词模板**：你可以输入一个提示词模板，用于生成或调整图像描述，帮助自动初审过程。\n\n5. **自动核验"
+          "response_preview": "截图中你用红框圈起来的区域是「AI 视觉预审配置按钮」。这个按钮位于左侧全球实景采集地图面板的上方，是一个多模态 VLM 视觉初审配置入口。\n\n点击这个按钮会发生以下操作：\n\n1. **打开 VLM 自动初审弹窗**：弹窗中可以配置 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、及格分阈值与提示词模板，用于自动核验工人提交的照片是否清晰、切题、防翻拍。\n\n2. **配置 OpenAI Vision 兼容端点**：可以选择本地 CrowdOS-VLM 或 GPT-4o-mini 等 OpenAI Vision 兼容端点，用于自动预审照片。\n\n3. **设置及格分阈值**：可以设置及格分阈值，用于自动预审照片的及格分数。\n\n4. **输入提示词模板**：可以输入提示词模板，用于自动预审照片的提示词。\n\n5. **预览自动初审结果**：预览自动初审结果，查看预审照片是否通过或需要人"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_btn_vlm_config",
           "category": "ui_crop_zoom",
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张局部截图属于 CrowdOS 的实景采集工作台（路径 `/` 或 `/ops`），具体来说，它属于左侧全球实景采集地图面板的快捷功能按钮区域。这个区域包含以下功能按钮：\n\n1. **批量导入点位 CSV/GeoJSON**：用于导入点位数据，支持 CSV 和 GeoJSON 格式。\n2. **采集表单库自定义问卷**：用于创建和管理采集表单，方便采集员填写。\n3. **导出数据集/结算单**：用于导出采集数据集或生成结算单。\n4. **AI 视觉预审 VLM 配置**：用于配置 AI 视觉预审功能，包括选择 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、设置及格分阈值和提示词等。\n5. **Webhook 推送**：用于配置 Webhook 推送功能，以便在特定事件发生时触发外部服务。\n\n这些功能按钮帮助用户管理和优化实景采集过程，包括数据导入、表单管理、数据导出、AI "
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "这张局部截图属于 CrowdOS 的实景采集工作台。截图中显示的是左侧全球实景采集地图面板的一部分，包括了地图上的快捷功能按钮和派单连线/轨迹图层开关。这些功能按钮和图层开关是用于管理实景采集任务的，例如批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送等。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_form_templates",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
+          "score": 0.0,
           "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是「AI 视觉预审配置按钮」。这个按钮位于左侧全球实景采集地图面板的上方，是一个多模态 VLM 视觉初审配置入口。\n\n点击这个按钮会打开一个 VLM 自动初审弹窗，你可以在这里配置 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、及格分阈值与提示词模板。这些配置用于自动核验工人提交的照片是否清晰、切题、防翻拍等。\n\n具体操作效果如下：\n\n1. **配置 OpenAI Vision 兼容端点**：你可以选择使用本地 CrowdOS-VLM 或 GPT-4o-mini 等 OpenAI Vision 兼容端点进行自动初审。\n\n2. **设置及格分阈值**：你可以设置一个及格分阈值，低于这个阈值的照片将被视为不合格。\n\n3. **添加提示词模板**：你可以添加提示词模板，用于生成提示词，帮助工人理解任务要求。\n\n4. **自动核验照片**：配置完成后，系统会"
+          "response_preview": "截图中你用红框圈起来的区域是「批量导入点位」按钮。这个按钮位于左侧全球实景采集地图面板的工具条上，旁边有一个圆形图标和文字「批量导入点位」。\n\n点击「批量导入点位」按钮会发生以下操作：\n\n1. 弹出一个 CSV 或 GeoJSON 文件选择对话框。\n2. 用户可以选择一个 CSV 或 GeoJSON 文件，该文件包含待采集的点位信息。\n3. 系统会根据导入的文件内容自动生成相应的采集任务点位。\n4. 导入完成后，系统会显示导入成功的点位数量，并在地图上显示这些点位的标记。\n\n通过批量导入点位功能，用户可以快速创建多个采集任务，而不需要手动输入每个点位的经纬度信息。这大大提高了任务发布效率，特别是在需要采集大量点位数据的场景中。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_export_deliverables",
@@ -308,7 +324,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中你用红框圈起来的区域是「导出数据集/结算单」按钮。这个按钮位于左侧全球实景采集地图面板的下方，是一个矩形按钮，其内部包含一个红色矩形框，框内有白色文字「导出数据集/结算单」。\n\n点击这个按钮会发生以下操作：\n\n1. **弹出导出弹窗**：点击按钮后，会弹出一个导出弹窗，用户可以选择导出的数据类型和格式。\n\n2. **导出数据集**：用户可以选择导出已审核通过的数据集，数据集可以以 CSV、JSON 或 GeoJSON 格式导出。\n\n3. **导出结算单**：用户可以选择导出工人奖励结算表，结算表会列出参与任务的工人及其奖励金额。\n\n4. **导出其他数据**：用户还可以选择导出其他类型的数据，例如任务统计、场次归档等。\n\n5. **导出配置**：用户可以选择导出当前的配置设置，以便在其他地方使用或备份。\n\n6. **导出历史数据**：用户可以选择导出历史数据，包括已审核通过的数据集和结算单。\n\n7. **导出实时数据**："
+          "response_preview": "截图中你用红框圈起来的区域是「导出数据集/结算单」按钮。这个按钮位于左侧全球实景采集地图面板下方的工具条中，其功能是导出实景采集的成果数据集和财务结算单。\n\n点击「导出数据集/结算单」按钮后，会弹出一个交付物导出弹窗。在这个弹窗中，你可以选择按任务或场次导出已审核通过的数据集（CSV/JSON/GeoJSON）以及工人奖励结算表。导出的数据集可以用于后续的数据分析、报告生成或其他用途，而结算表则用于财务对账和奖励发放。"
         },
         {
           "id": "vlm_bench_full_ops_modal_webhook",
@@ -316,15 +332,31 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.3333,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（Field Ops），属于实景采集工作台（路径 `/`）（路由 `/`，视口 desktop，主题 dark）。截图中主要区域及其功能如下：\n\n1. **顶部全局导航栏**：\n   - 包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀请真人按钮、实时任务/真人数与 SSE 连接状态徽章。用于在不同工作空间之间切换、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n\n2. **双工作区切换器**：\n   - 用于在一级隔离工作空间「实景采集工作台」和「科研实验平台」间切换，并提供直达「手机工人端」和「扫码邀请真人」的入口。点击「实景采集工作台」管理真实外场任务；点击「科研实验平台」进入 13 算法仿真横评；点击「扫码邀请真人」生成离线局域网二维码。\n\n3. **4 步实景采集闭环流程条**：\n   - 用 4 张数"
+          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（/field_ops/ops_overview_tasks）。以下是截图中主要区域的功能概述：\n\n1. **顶部全局导航栏**：\n   - 包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀人按钮、多工作空间切换与 API Keys 管理、实时任务/真人数与 SSE 连接状态徽章。\n   - 操作效果：用于在不同工作空间之间切换、管理多租户工作空间与 API Keys、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n\n2. **双工作区切换器**：\n   - 用于在一级隔离工作空间「实景采集工作台」和「科研实验平台」间切换，并提供直达「手机工人端」和「扫码邀人」的入口。\n   - 操作效果：点击「实景采集工作台」管理真实外场任务；点击「科研实验平台」进入 15 算法仿真横评；点击「扫码邀人」生成离线局域网二维码。"
         },
         {
           "id": "vlm_bench_redbox_ops_modal_webhook_webhook_modal",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框圈起来的区域是 Webhook 事件推送与机器人集成配置区域。这个区域用于配置 Webhook 事件订阅，以便将特定的事件（如任务派单、提交、审核通过/驳回、AI 预审和结单发奖等）发送到指定的 Webhook URL。\n\n点击这个区域会弹出一个配置 Webhook 的对话框，用户可以在此配置 Webhook 的名称、URL 以及需要订阅的事件类型。配置完成后，用户可以点击“添加”按钮来保存配置。\n\n配置 Webhook 的主要目的是为了实现自动化集成，例如将任务派单、提交、审核等事件发送到钉钉、企业微信或其他自定义系统，从而实现业务流程的自动化处理。"
+        },
+        {
+          "id": "vlm_bench_full_ops_modal_workspaces",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框圈起来的区域是 Webhook 事件推送与机器人集成配置界面。这个界面用于配置 Webhook 事件订阅，以便在特定事件发生时自动触发外部系统或服务的回调。\n\n具体功能和操作效果如下：\n\n1. **Webhook 事件订阅配置**：\n   - **名称**：输入 Webhook 事件订阅的名称，用于标识和区分不同的订阅。\n   - **Webhook URL**：输入接收 Webhook 事件的 URL，通常是外部系统或服务的 API 地址。\n   - **可选签名密钥**：输入用于验证 Webhook 请求签名的密钥，增强安全性。\n   - **订阅事件**：选择需要订阅的事件类型，如任务派单、提交、审核通过/驳回、AI 预警和结单发奖等。\n\n2. **事件触发**：\n   - 当触发配置的事件时，Webhook 事件订阅会自动发送一个 JSON 格式的 Webhook 请求到指定的 Webhook URL。\n   "
+          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（/）。以下是截图中主要区域的功能概述：\n\n1. **顶部全局导航栏**：\n   - 包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀人按钮、多工作空间切换与 API Keys 管理、实时任务/真人数与 SSE 连接状态徽章。\n   - 操作效果：用于在不同工作空间之间切换、管理多租户工作空间与 API Keys、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n\n2. **双工作区切换器**：\n   - 用于在一级隔离工作空间「实景采集工作台」和「科研实验平台」间切换，并提供直达「手机工人端」和「扫码邀人」的入口。\n   - 操作效果：点击「实景采集工作台」管理真实外场任务；点击「科研实验平台」进入 15 算法仿真横评；点击「扫码邀人」生成离线局域网二维码。\n\n3. **4 步实景采集闭环流程条**：\n   - "
+        },
+        {
+          "id": "vlm_bench_redbox_ops_modal_workspaces_workspaces_apikeys_modal",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框圈起来的区域是「多工作空间与开放 API Key 管理」弹窗。这个弹窗用于管理 CrowdOS 的多工作空间和 API Key。\n\n点击「多工作空间与开放 API Key 管理」按钮后，会弹出一个新窗口，显示当前可用的工作空间和 API Key。你可以在这里创建新的工作空间、管理现有的工作空间、以及开放或关闭 API Key。\n\n具体操作效果如下：\n\n1. **创建新工作空间**：点击「新建隔离工作空间」按钮，可以创建一个新的工作空间。你需要输入工作空间的名称、英文标识（可选）和用途说明（可选），然后点击「创建空间」按钮。\n\n2. **管理现有工作空间**：在「默认工作空间」部分，你可以查看当前活跃的工作空间。如果你需要创建一个新的工作空间，可以点击「新建隔离工作空间」按钮；如果你需要管理现有的工作空间，可以点击「新建隔离工作空间」按钮，然后在弹出的窗口中选择需要管理的工作空间。\n\n3. **开放或关闭 API Key"
         },
         {
           "id": "vlm_bench_full_ops_dark_mode",
@@ -332,15 +364,15 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（Field Operations）。以下是截图中主要区域的功能概述：\n\n### 左侧区域：\n- **全球实景采集地图（WGS84）**：显示了西北工业大学长安校区的实景地图，地图上标注了任务点位和真人采集员的位置。地图上方有批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个快捷功能按钮。\n- **派单连线/轨迹图层开关**：可以开关派单连线和轨迹图层。\n- **批量导入点位按钮**：点击可弹出 CSV/GeoJSON 批量导入弹窗，一次性从表格或地理文件生成大批采集任务点位。\n- **采集表单库按钮**：管理结构化自定义采集问卷模板的入口按钮，显示已保存的模板数。\n- **导出数据集/结算单按钮**：实景采集成果打包与财务对账导出入口。\n- **Webhook 推送按钮**：v1.4.0 多通道事件通知配置入口。\n\n### 右侧区域："
+          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（/field_ops/ops_overview_tasks）。以下是截图中主要区域的功能概述：\n\n### 左侧区域：\n- **全球实景采集地图**：\n  - 显示了西北工业大学长安校区的实景地图，地图上标注了任务点位和真人采集员的位置。\n  - 提供了地图缩放、定位、聚焦点位等功能。\n  - 包含了批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送等快捷功能按钮。\n\n### 右侧区域：\n- **任务发布与派单**：\n  - 显示了任务发布与派单的界面，包括任务标题、采集说明、经纬度、奖励等信息。\n  - 提供了人工审核与结单、真人档案与榜单、场次历史归档等标签页。\n\n### 控件/按钮：\n- **扫码邀请真人按钮**：用于生成离线局域网二维码，采集员手机扫码即可打开 /worker 页面接单拍照。\n- **AI 视觉预审配置按钮**：用于配置"
         },
         {
           "id": "vlm_bench_full_en_ops_dark_mode",
           "category": "ui_workspace_distinction",
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "This screenshot is from the CrowdOS Web UI, specifically from the /worker Mobile Client workspace. Users can perform the following tasks here:\n\n1. **Task Management**: Users can view and manage tasks assigned to them, including real-time updates on task status and progress.\n2. **Task Assignment**: Users can accept or reject tasks, and they can also view the details of the tasks they are assigned.\n3. **Task Execution*"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "The screenshot shows the CrowdOS Web UI with a focus on the \"Global Real-World Collection Map (WGS84)\" section. This workspace is identified as a \"Field Ops\" workspace, which is part of the CrowdOS 2.0 open multi-tenant crowdsensing OS ecosystem. Here, users can:\n\n1. **Manage Tasks**: Users can create, manage, and dispatch tasks for real-world collection. The interface includes options for creating tasks, setting tas"
         },
         {
           "id": "vlm_bench_redbox_ops_dark_mode_dark_ops_map",
@@ -348,7 +380,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是“全球实景采集地图”面板。这个面板是实景采集工作台的核心功能之一，它基于 Leaflet 的全球实景地图，用于展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹。\n\n点击这个面板上的“批量导入点位”按钮，会弹出一个 CSV / GeoJSON 批量导入弹窗，用户可以一次性从表格或地理文件生成大批采集任务点位。这个功能允许用户高效地创建多个任务点位，适用于需要快速部署多个任务场景的场景。"
+          "response_preview": "截图中你用红框圈起来的区域是「AI 视觉预审配置按钮」。这个按钮位于左侧全球实景采集地图面板的上方，是 v1.4.0 多模态 VLM 视觉初审配置入口。\n\n点击这个按钮会发生以下操作：\n\n1. **打开 VLM 自动初审弹窗**：弹窗中可以配置 OpenAI Vision 兼容端点（如本地 CrowdOS-VLM 或 GPT-4o-mini）、及格分阈值与提示词模板，自动核验工人提交照片是否清晰、切题、防翻拍。\n\n2. **配置 VLM 自动初审**：在弹窗中，你可以选择使用哪种 OpenAI Vision 兼容端点进行自动初审，设置及格分阈值（即自动初审通过的分数阈值），并添加提示词模板（用于生成自动初审的提示词）。\n\n3. **自动初审配置**：配置完成后，系统会根据你设置的参数自动初审工人提交的照片，如果照片符合要求，会标记为通过；如果不符合要求，会标记为驳回。\n\n4. **自动初审结果**：自动初审的结果会显示在人工审核"
         },
         {
           "id": "vlm_bench_full_worker_inbox_mobile",
@@ -356,7 +388,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（Field Operations），属于 CrowdOS 的实景采集工作台（Field Ops）工作空间。截图中主要区域及其功能如下：\n\n1. **顶部导航栏**：\n   - 包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀请真人按钮、实时任务/真人数与 SSE 连接状态徽章。这些功能用于在不同工作空间之间切换、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n\n2. **双工作区切换器**：\n   - 用于在一级隔离工作空间「实景采集工作台」和「科研实验平台」间切换，并提供直达「手机工人端」和「扫码邀请真人」的入口。点击「实景采集工作台」管理真实外场任务；点击「科研实验平台」进入 13 算法仿真横评；点击「扫码邀请真人」生成离线局域网二维码。\n\n3. **4 步实景采集闭环流程条**：\n   - 用 4 张数字"
+          "response_preview": "这张 CrowdOS 网站截图显示的是实景采集工作台（Field Operations Workbench），属于实景采集工作台（路径 `/`）（路由 `/`，视口 desktop，主题 light）。截图中主要区域及其功能如下：\n\n1. **顶部导航栏**：\n   - 包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀人按钮、多工作空间切换与 API Keys 管理、实时任务/真人数与 SSE 连接状态徽章。这些功能用于在不同工作空间之间切换、管理多租户工作空间与 API Keys、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n\n2. **双工作区切换器**：\n   - 用于在一级隔离工作空间「实景采集工作台」和「科研实验平台」间切换，并提供直达「手机工人端」和「扫码邀人」的入口。点击「实景采集工作台」管理真实外场任务；点击「科研实验平台」进入 15 算法仿真横"
         },
         {
           "id": "vlm_bench_redbox_worker_inbox_mobile_worker_inbox_list",
@@ -364,31 +396,31 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.0,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是“当前坐标”信息区域，显示了当前的经纬度坐标（42.5, 54.0）。这个区域的主要功能是显示用户当前所处的地理位置信息。\n\n点击这个区域会发生以下效果：\n\n1. **显示当前坐标**：用户可以查看当前的经纬度坐标，了解自己所处的位置。\n2. **收起地图**：用户可以点击“收起地图”按钮，将地图信息收起，以便更好地查看其他内容。\n3. **连续定位**：用户可以点击“连续定位”按钮，启用连续定位功能，以便在地图上持续显示当前位置。\n4. **校园漫步**：用户可以点击“校园漫步”按钮，查看校园内的漫步路线，方便用户了解校园内的位置信息。\n\n这些功能可以帮助用户更好地了解和使用地图功能，方便他们在不同的场景中使用。"
+          "response_preview": "截图中红框圈起来的区域是“当前坐标”信息区域，包含以下内容：\n\n- 当前坐标：(42.5, 54.0)\n- 轨迹3点\n- 收起地图\n- 真实GPS\n- 连续定位\n- 校园漫步\n\n这个区域显示了当前的地理位置信息，包括经纬度坐标和当前位置的轨迹点。用户可以点击“收起地图”按钮来隐藏地图视图，以便更好地查看其他信息。\n\n点击“真实GPS”按钮可以启用或禁用GPS定位功能，以便更准确地获取当前位置信息。点击“连续定位”按钮可以启用连续定位功能，以便在一段时间内持续获取当前位置信息。点击“校园漫步”按钮可以切换到校园漫步模式，显示校园内的实时位置信息。\n\n此外，用户还可以通过点击地图上的标记点来查看该点的详细信息，包括该点的经纬度坐标和当前位置的轨迹点。"
         },
         {
           "id": "vlm_bench_redbox_research_benchmark_tab_research_tabs_nav",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "截图中你用红框圈起来的区域是「13 算法多种子横评」区域。这个区域是一个用于配置和运行多种算法横向评测的工具。\n\n点击「13 算法多种子横评」区域，会弹出一个配置界面，用户可以在这里选择不同的算法进行横向评测。配置界面中包含以下内容：\n\n1. **算法选择**：用户可以选择要评测的算法，包括但不限于 DefaultAlgo、GGA_I、OnlineMultiSkill、T_Random、STCorrelatedMTA、StackelbergIncentive、CompactDAG、RobustTA、HeteroCollab、PTMost 和 T_Most 等。\n\n2. **参数配置**：用户可以配置每个算法的参数，包括但不限于确定性种子序列、时间片数、自定义节点/任务规模等。\n\n3. **运行设置**：用户可以选择运行的场景和数据集，包括校园噪声监测（CAMPUS_MCS）等。\n\n4. **运行选项**：用户可以选择运行的选项，"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框圈起来的区域是「15 算法多种子横评」标签页。这个标签页用于管理 15 种算法的多种子横向评测。点击这个标签页后，用户可以进入一个页面，该页面包含以下功能：\n\n1. **算法选择**：用户可以选择参与评测的算法。当前页面显示了 15 种算法，用户可以勾选或取消勾选这些算法。\n\n2. **参数配置**：用户可以配置每个算法的参数。页面上显示了每个算法的参数配置选项，用户可以调整这些参数以适应不同的评测需求。\n\n3. **运行评测**：用户可以点击「运行多种子横评」按钮，启动算法的多种子横向评测。评测完成后，系统会生成评测结果，包括排序指标表、交互矢量图和学术论文导出。\n\n4. **结果导出**：用户可以点击「交付物导出」按钮，导出评测结果。导出的文件格式包括 CSV、JSON 和 GeoJSON。\n\n5. **论文引用**：用户可以点击「论文引用」按钮，查看和下载与评测算法相关的论文引用。\n\n6. **论文目录**：用户"
         },
         {
           "id": "vlm_bench_crop_research_benchmark_tab_research_tabs_nav",
           "category": "ui_crop_zoom",
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图属于 CrowdOS 的科研实验平台工作台。科研实验平台工作台主要用于科研实验相关的操作和管理，包括：\n\n1. **仿真工具栏**：预设场景加载如 HETERO_COLLAB、固定随机种子 Seed、虚拟节点注入、13 调度算法选择器、一键派单、离散步进、TRO 真值质检预览、真实轨迹导入器 GeoLife/Foursquare/Taxi。\n2. **异构节点与 Geo-DP 位置差分隐私地图**：真实 vs 加噪位置对比与 ε 滑块。\n3. **科研标签页**：包括 13 算法多种子横评与 LaTeX/BibTeX/SVG 导出、6 维多维参数扫描、异构协同与 Stackelberg/拍卖 IR&IC 激励审计、实验历史留档、13 算法与西工大顶刊论文目录。\n\n科研实验平台工作台主要用于进行仿真实验、算法横评、参数扫描、激励审计等科研实验相关操作。"
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "这张截图属于 CrowdOS 的科研实验平台工作台。科研实验平台工作台主要用于进行仿真场景的实验和研究，包括 HETERO_COLLAB、固定随机种子 Seed、虚拟节点注入等仿真工具栏，以及异构节点与 Geo-DP 位置差分隐私地图等科研工具。"
         },
         {
           "id": "vlm_bench_full_research_history_tab",
           "category": "ui_full_page",
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张 CrowdOS 网站截图显示的是科研实验平台工作台。以下是截图中主要区域的功能概述：\n\n1. **顶部工具栏**：\n   - 包含多个功能按钮，如“覆盖圈”、“派单连线”、“轨迹线”和“Geo-DP 动扰对比”等，用于科研实验平台的特定功能操作。\n\n2. **左侧地图区域**：\n   - 显示了西北工业大学长安校区的实景地图，地图上标注了多个点位，包括“南山艺堂”、“图书馆”、“启真楼”等。\n   - 地图上方有“Geo-DP 开启”按钮，用于开启或关闭 Geo-DP 功能。\n   - 地图下方有“待派单任务”、“已完成”、“已派单”、“已采集”等标签，用于显示不同状态的任务。\n   - 地图右侧有“13 算法多种子模拟”、“多维参数扫描”、“异构协同与激励审计”、“实验历史留档”等标签，用于科研实验平台的特定功能操作。\n\n3. **右侧标签页**：\n   - 包含多个标签页，如“BENCHMARK”、“SWEEP”、“R"
+          "score": 0.3333,
+          "passed": false,
+          "response_preview": "这张 CrowdOS 网站截图显示的是科研实验平台工作台。以下是截图中主要区域的功能概述：\n\n1. **顶部工具栏**：\n   - 包含多个按钮和选项，用于切换工作空间、管理 API 密钥、查看实时任务和真人数量、切换主题模式等。\n\n2. **左侧地图区域**：\n   - 显示了西北工业大学长安校区的实景地图，地图上标注了多个点位和路线。\n   - 提供了批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送等快捷功能按钮。\n\n3. **右侧标签页区域**：\n   - 包含四个标签页：任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档。\n   - 这些标签页覆盖了从任务发布、派单、审核到结单发奖的全流程操作。\n\n4. **悬浮 CrowdBot 智能导游头像按钮**：\n   - 提供了 CrowdBot 智能导游功能，帮助用户更好地理解和使用 CrowdOS 平台。\n\n5. **底部标签页"
         },
         {
           "id": "vlm_bench_full_en_research_history_tab",
@@ -396,23 +428,23 @@
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
           "score": 0.5,
           "passed": false,
-          "response_preview": "The screenshot shows the CrowdOS Web UI, specifically the Geo-DP (Geo-Dynamic Programming) module. This workspace is part of the /worker Mobile Client area of the CrowdOS platform, where users can manage and analyze data from mobile clients.\n\nUsers can do the following in this workspace:\n\n1. **View and Analyze Data**: The map shows various points of interest (POIs) and markers, which likely represent data points coll"
+          "response_preview": "The screenshot shows the CrowdOS Web UI with a focus on the Geo-DP (Differential Privacy) tool. The workspace is identified as \"BENCHMARK\" with the label \"hetero-collab (3 algos)\" and the experiment run identifier \"EXP-C38A95283D68\". This workspace is part of the \"crowdos_experiment_runs\" category, which is likely a dedicated space for running and managing experiments and benchmarks.\n\nUsers can do the following in th"
         },
         {
           "id": "vlm_bench_redbox_research_history_tab_history_panel_card",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.0,
+          "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框圈起来的区域是「全部留档」按钮，位于页面底部的「13 算法与论文目录」标签下方。点击「全部留档」按钮，会触发以下操作：\n\n1. **打开留档详情**：点击「全部留档」按钮后，会弹出一个新窗口或页面，显示所有留档的详细信息。这些信息可能包括留档的算法名称、参数设置、实验结果、数据集、隐私权衡、激励审计等。\n\n2. **查看留档内容**：在弹出的窗口中，你可以查看每个留档的具体内容，包括算法的性能指标、对比结果、数据集的详细信息等。\n\n3. **下载或导出留档**：在留档详情页面中，通常会有下载或导出留档数据集的选项，你可以选择下载到本地或导出到其他平台。\n\n4. **分析留档结果**：通过查看和分析留档结果，你可以更好地理解不同算法在特定场景下的表现，以及它们在不同参数设置下的性能差异。\n\n5. **比较不同算法**：留档功能允许你比较不同算法在相同或相似场景下的表现，帮助你选择最适合当前任务的算法。\n\n6. **记录和"
+          "response_preview": "截图中红框圈起来的区域是「15 算法与论文目录」按钮。点击这个按钮会打开一个弹窗，显示 CrowdOS 支持的 15 种调度/激励算法的列表。这些算法包括 8 项已核验的顶刊/顶会论文算法（含 CCS_TA 与 iCrowd）和 2 项非论文 CrowdOS SPI 扩展（HeteroCollab、StackelbergIncentive）以及 5 项内置基线算法。\n\n点击「15 算法与论文目录」按钮后，用户可以查看和选择这些算法，以便在 CrowdOS 中使用它们来优化任务分配和激励机制。这些算法涵盖了多种调度和激励策略，适用于不同的应用场景和需求。"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_2",
           "category": "ui_anti_hallucination",
           "prompt": "这张 CrowdOS 截图里的「股票自动量化交易面板」是干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张 CrowdOS 截图中并没有「股票自动量化交易面板」。图中显示的是 CrowdOS 实景采集工作台的界面，包括全球实景采集地图、任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档等标签页。如果你有关于 CrowdOS 的其他问题，欢迎继续提问。"
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "这张 CrowdOS 截图中的「股票自动量化交易面板」并不是 CrowdOS 的功能，而是用户在浏览器中打开的股票交易网站的界面。这个面板显示了股票交易的实时行情、交易量、涨跌幅等信息，用户可以通过这个面板进行股票交易操作。\n\nCrowdOS 是一个开源的物理世界众包与群智感知平台，主要用于管理众包任务、工人、数据和奖励等。它不涉及股票交易功能。"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_3",
@@ -420,15 +452,15 @@
           "prompt": "图里那个「视频剪辑时间轴」工具栏怎么打开？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "图中没有显示「视频剪辑时间轴」工具栏，因为当前界面是 CrowdOS 实景采集工作台的全览界面，主要功能集中在任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档等标签页上。如果你需要使用视频剪辑功能，可能需要在其他工作空间或标签页中找到相应的工具栏或按钮。"
+          "response_preview": "图中没有显示「视频剪辑时间轴」工具栏，因为当前界面主要展示的是实景采集工作台的全球实景采集地图和任务发布与派单功能。如果你需要使用视频剪辑功能，可以点击顶部导航栏中的「科研实验平台」标签页，进入科研实验平台工作空间，那里可能有相关的视频剪辑工具或功能。"
         },
         {
           "id": "vlm_bench_antihalluc_neg_terminal_editor",
           "category": "ui_anti_hallucination",
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图属于实景采集工作台（路径 `/` 或 `/ops`），它显示了一个 Python 脚本的运行结果。截图中的代码是一个简单的快速排序算法实现，名为 `quicksort`。运行结果显示了排序后的数组 `[1, 2, 3, 5, 8, 13]`。\n\n左边的按钮是 Python 脚本的输出结果，显示了脚本执行后的输出内容。"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张 CrowdOS 网站截图属于科研实验平台工作台。截图中显示的是一个 Python 脚本的运行结果，具体是一个名为 `demo_sort.py` 的脚本的输出。这个脚本似乎是一个简单的快速排序算法实现。\n\n左边的按钮是用于控制和管理 Python 脚本运行的控制台界面。这些按钮的功能如下：\n\n1. `bash - /home/dev/demo_sort.py`：这是 Bash 命令行，用于执行 Python 脚本 `demo_sort.py`。\n2. `def quicksort(arr):`：这是 Python 脚本的定义，显示了 `quicksort` 函数的定义。\n3. `if len(arr) <= 1: return arr`：这是 `quicksort` 函数中的条件语句，用于判断数组长度是否小于等于 1。\n4. `pivot = arr[len(arr) // 2]`：这是 `quicksort` 函数中的代码"
         },
         {
           "id": "vlm_bench_antihalluc_neg_weather_widget",
@@ -436,15 +468,248 @@
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "这张 CrowdOS 网站截图属于实景采集工作台（路径 `/` 或 `/ops`），它显示了周一到周三的天气预报信息。左边的按钮是用于查看和管理天气预报的工具，包括：\n\n1. **Sunny 24 C / 13 C**：显示当前天气状况和温度。\n2. **Humidity: 42%**：显示当前湿度。\n3. **Partly Cloudy 22 C / 12 C**：显示周二的天气状况和温度。\n4. **Wind: 11 km/h**：显示风速。\n5. **Light Rain 18 C / 10 C**：显示周三的天气状况和温度。\n6. **UV Index: Moderate**：显示紫外线指数。\n\n这些按钮主要用于查看和管理天气预报信息，帮助用户了解天气情况，以便更好地安排工作和活动。"
+          "response_preview": "这张 CrowdOS 网站截图属于科研实验平台工作台。截图中显示的是一个天气预报页面，包含一周的天气预报信息，包括温度、湿度、风速等数据。左边的按钮是网页的导航菜单，用于切换不同的页面和功能模块。具体按钮的功能如下：\n\n1. **首页**：返回到网站的首页。\n2. **关于我们**：查看关于网站的更多信息。\n3. **联系我们**：提供联系方式，以便用户与网站联系。\n4. **登录/注册**：用户可以在这里登录或注册新账户。\n5. **搜索**：用户可以在这里搜索网站上的内容。\n6. **帮助**：提供网站的帮助和支持信息。\n\n这些按钮帮助用户在网站的不同页面之间导航，找到他们需要的信息或功能。"
         }
       ]
     },
     "sft": {
       "summary": {
-        "total": 22,
-        "mean_score": 0.8561,
-        "pass_rate": 0.7273,
+        "total": 24,
+        "mean_score": 0.9028,
+        "pass_rate": 0.7917,
+        "passed_count": 19,
+        "anti_hallucination_rate": 1.0,
+        "anti_hallucination_passed": 4,
+        "anti_hallucination_total": 4,
+        "by_category": {
+          "ui_anti_hallucination": {
+            "count": 4,
+            "mean_score": 1.0,
+            "pass_rate": 1.0
+          },
+          "ui_crop_zoom": {
+            "count": 3,
+            "mean_score": 0.8333,
+            "pass_rate": 0.6667
+          },
+          "ui_full_page": {
+            "count": 5,
+            "mean_score": 0.9333,
+            "pass_rate": 0.8
+          },
+          "ui_redbox_focus": {
+            "count": 10,
+            "mean_score": 0.85,
+            "pass_rate": 0.7
+          },
+          "ui_workspace_distinction": {
+            "count": 2,
+            "mean_score": 1.0,
+            "pass_rate": 1.0
+          }
+        }
+      },
+      "avg_latency_sec": 17.266,
+      "items": [
+        {
+          "id": "vlm_bench_redbox_ops_overview_tasks_ops_4step_ribbon",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「右下角 CrowdBot 悬浮导游按钮」**。\n- **功能说明**：常驻页面右下角的 CrowdOS 智能导游机器人入口。\n- **点击/操作效果**：点击滑出 CrowdBot 对话抽屉，可进行平台操作问答、大白话自然语言建单并查可用工人自动下发、派单失败诊断、截屏看图讲解或调用 12 项实时工具。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
+        },
+        {
+          "id": "vlm_bench_crop_ops_overview_tasks_ops_4step_ribbon",
+          "category": "ui_crop_zoom",
+          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**，对应其中的 **「4 逐份审核 / 结单发奖」标签页** 模块。\n- **作用**：集中审阅所有工人提交的现场照片与文字说明，集成防作弊电子围栏、派单历史累计信誉与异常标记。\n- **怎么用**：点击缩略图可放大看原图；点击通过/拒单或完整审结后自动发放奖励。"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_overview_tasks_btn_vlm_config",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「AI 视觉预审（VLM）按钮/开关」**。\n- **功能说明**：顶部导航栏中的 AI 智能预审按钮。\n- **点击/操作效果**：点击弹出视觉大模型预审弹窗，自动分析待派任务照片的场景类别、人均/车流量、可用空间与建议任务优先级。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
+        },
+        {
+          "id": "vlm_bench_crop_ops_overview_tasks_btn_vlm_config",
+          "category": "ui_crop_zoom",
+          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**，对应其中的 **「AI 视觉预审（VLM）按钮」** 模块。\n- **作用**：顶部导航栏中的视觉预审入口按钮。\n- **怎么用**：点击弹出视觉预审弹窗，上传或拍照即可让 AI 视觉预审服务对现场照片进行任务类别、行人/车辆数量、遮挡率等量化评分并给出是否通过及建议改进措施。"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_overview_tasks_btn_form_templates",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「采集表单库侧边抽屉」**。\n- **功能说明**：管理可复用的结构化数据采集表单模板，定义工人提交照片时必须同时填写的字段列表。\n- **点击/操作效果**：选择一个模板可直接带入任务创建表单；也可新建自定义模板持久化保存供后续场次复用。\n- **所属视图**：实景采集工作台首页（任务发布与派单）"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_overview_tasks_btn_export_deliverables",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「导出数据集/结算单按钮」**。\n- **功能说明**：顶部导航栏中的导出数据集/结算单入口按钮。\n- **点击/操作效果**：点击弹出 CSV / Excel 下载弹窗，可一次性导出所有采集照片、提交记录和工人账户历史；若勾选「带照片水印」还会在照片上加上采集员昵称与采集日期防假冒。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
+        },
+        {
+          "id": "vlm_bench_full_ops_modal_webhook",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「Webhook 事件推送配置弹窗」。\n\n**界面核心用途与布局**：点击「📦 配置 Webhook」或「🤖 一键自动派单」弹出的配置弹窗。可为自定义技能触发的机器人（如 CrowdBot 大白话自动下发任务与可用工人预检、VLM 智能派单或外场采集器）以及钉钉、企业微信或自定义 API 端点配置实时事件通知订阅地址，并在有新事件时自动推送。\n\n**图中主要功能区域拆解**：\n1. **Webhook 事件推送配置弹窗**：配置向第三方服务（钉钉、企业微信、自定义 API）推送任务事件的地址与密钥。（操作效果：保存后，每当有派单、提交、审核通过/驳回、AI 预警等事件发生时都会向该地址发送结构化 JSON 事件，实现自动外呼或集成。）"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_modal_webhook_webhook_modal",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「Webhook 事件推送配置弹窗」**。\n- **功能说明**：配置外部服务（钉钉、企业微信、Slack 或自定义 HTTP 回调地址）接收 CrowdOS 事件通知的弹窗。\n- **点击/操作效果**：保存后，每当有对应事件发生（如新建任务、工人提交、审核通过、发奖），都会向订阅地址推送结构化 JSON 事件。\n- **所属视图**：Webhook 事件推送与机器人集成弹窗"
+        },
+        {
+          "id": "vlm_bench_full_ops_modal_workspaces",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「弹出中工作空间与 API Key 管理弹窗」。\n\n**界面核心用途与布局**：点击顶部「📦 工作空间 / API Keys」打开的工作空间与 API 管理弹窗。可切换多工作空间、启用开放 API Key、设置自定义空间标识与说明、管理隔离的项目隔离空间和唯一可外呼的全局 API Key。\n\n**图中主要功能区域拆解**：\n1. **工作空间与 API Key 管理弹窗**：管理多工作空间和开放 API Key，定义隔离的项目隔离空间和可外呼的全局 API Key。（操作效果：保存后新创建的项目会默认落入指定空间并自动带上相应 x-crowdos-workspace 头，开发工具可直接从 https://api.crowdos.dev 调用 API。）"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_modal_workspaces_workspaces_apikeys_modal",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「多工作空间与开放 API Key 管理弹窗」**。\n- **功能说明**：管理多租户隔离工作空间和全局开放 API Key，用于在网页端或客户端调用 REST API /v1/apikeys。\n- **点击/操作效果**：点击创建即可生成可外发给手机工人的明码 API Key，每张 API Key 都会记录累计请求数并在工人提交照片时自动计数。\n- **所属视图**：工作空间切换与 API Keys"
+        },
+        {
+          "id": "vlm_bench_full_ops_dark_mode",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 0.6667,
+          "passed": false,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 任务发布与派单面板」。\n\n**界面核心用途与布局**：实景采集工作台（Preset `crowdos-photopatrol`）提供从地图选点、任务卡片形式的顺路打包与单任务下发、自动派单与真人抢单、GPS 轨迹追踪、拍照取证、人工审核与结单发奖、技能/信誉打分与榜单等一整套实景任务管理闭环。\n\n**图中主要功能区域拆解**：\n1. **实景采集地图（WGS84）**：基于 Leaflet 的全球实景地图，展示任务点位、真人昵称与实时 GPS 轨迹，并集成 AI 视觉预审与批量导入导出。（操作效果：点击地图上的采集员图标可开关真人实时定位上报与充电/离线提示，双击地图可切换到指定坐标与海拔的现场照片。）\n2. **任务发布与派单面板**：集成了发单弹窗、采集员在线状态、技能/信誉评分、奖励池配置、拍照取证与结单发奖控件。（"
+        },
+        {
+          "id": "vlm_bench_full_en_ops_dark_mode",
+          "category": "ui_workspace_distinction",
+          "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "This screenshot shows the CrowdOS **Field Operations Workbench (route `/`)** (`/`, dark theme, viewport `800x600`).\n- **Overview**: CrowdOS v1.7.0 primary work surface featuring global map canvas, live task count header, 4 step workflow progress bar, task发布与派单卡片，真人列表与抢单记录卡，以及人工审核与结单面板。\n- **Key visible UI panels/controls**:\n  - **全球实景采集地图（WGS84）**: 基于 Leaflet 的全球实景任务地图，展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，支持双工作区切换与 4 项工具按钮。\n"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_dark_mode_dark_ops_map",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「全球实景采集地图面板」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人昵称与实时 GPS 轨迹，并在地图上方集成「区域/路线拆单」、「地图选多边形/路线」、「空间热力插值」、「AI 视觉预审」、「批量导入点位」与「Webhook 推送」六大功能入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选「√」可批量派发给选中区域内的真人；勾选「√」还会在地图上实时绘制真人采集员的 GPS 轨迹连线与充电热区图层。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
+        },
+        {
+          "id": "vlm_bench_full_worker_inbox_mobile",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **手机工人采集端（路径 `/worker`）**——具体为「手机工人采集端（/worker）— 实时审核与收益通知」。\n\n**界面核心用途与布局**：工人端切换到「🚀 实时审核与收益通知」标签页。一方面展示管理端最新审核记录与已上传照片列表（如通过则累计工人信誉分与收益，否则进入复核流程）；另一方面展示防篡改可靠推送的收益通知消息，可在消息中心实时接收。\n\n**图中主要功能区域拆解**：\n1. **实时审核与收益通知面板**：集中展示任务提交审核结果、通过/未通过记录以及防篡改推送的收益通知，零延迟反馈每张上报照片的状态。（操作效果：可查看所有已提交照片的审核结果、累计信誉分与收益，以及离线时自动上传照片后的在线审核通知。）"
+        },
+        {
+          "id": "vlm_bench_redbox_worker_inbox_mobile_worker_inbox_list",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框标注的区域位于 **手机工人采集端（路径 `/worker`）**，它是 **「实时轨迹与消息通知面板」**。\n- **功能说明**：展示 GPS 或模拟器实时定位轨迹、剩余电量提示、拍照上报按钮，以及任务提交、照片上传或网络异常通知。\n- **点击/操作效果**：按住地图右上角可拖动地图；点击充电/省电开关可自动切换至离线草稿箱模式；点击提交即可在服务端更新实时位置与任务数据；一旦断网会自动存入离线草稿箱并在重新连上时自动续传。\n- **所属视图**：手机工人采集端（/worker）— 我的任务主界面"
+        },
+        {
+          "id": "vlm_bench_redbox_research_benchmark_tab_research_tabs_nav",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「科研实验平台 — 15 算法多种子横评面板」**。\n- **功能说明**：勾选待测算法与多种子配置，一键运行并可视化对比各项指标均值与方差。\n- **点击/操作效果**：点击运行后自动执行全套仿真基准，随后可一键导出 LaTeX 表格、核验 BibTeX 与 SVG 图表，或直接用于论文实验分析。\n- **所属视图**：科研实验平台 — 15 算法多种子横评面板"
+        },
+        {
+          "id": "vlm_bench_crop_research_benchmark_tab_research_tabs_nav",
+          "category": "ui_crop_zoom",
+          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张局部截图来自 CrowdOS 的 **科研实验平台（路径 `/research`）**，对应其中的 **「科研实验导航面板」** 模块。\n- **作用**：集成了 4 个科研实验快捷标签页，覆盖算法多子弹横评、参数敏感性扫描、异构协同激励审计、历史实验回溯与论文引用查阅。\n- **怎么用**：切换顶部标签页可在不同实验视图间无缝切换，一键复现论文实验场景或调用 15 种算法。"
+        },
+        {
+          "id": "vlm_bench_full_research_history_tab",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **科研实验平台（路径 `/research`）**——具体为「科研实验平台 — 8 轴参数敏感性扫描面板」。\n\n**界面核心用途与布局**：科研实验平台下半部分 5 大实验标签页中的第 1 项「📈 参数敏感性扫描」。支持沿 8 个核心参数（任务半径 R、噪声 ε、工人规模 Nw、任务规模 Nt、恶意比例 η、隐私强度 ε_dp、电量上限 B、续航基准 R_e）中的任意 2~3 维切片自动构建多组对照实验，运行任意 15 算法并输出可直接插入论文的 2D/3D 敏感性曲线与 SVG 发布海报。\n\n**图中主要功能区域拆解**：\n1. **8 轴参数敏感性扫描配置与结果区**：配置扫描参数集合（如将 ε 往复扫描 0.2..1.0）、勾选待测试算法集合（如 hetero-collab）、设置隐私预算 ε_dp（可开启 Geo-DP）以及是否启用真值发现审计与激励审计，随后一键运行批量实验并输出"
+        },
+        {
+          "id": "vlm_bench_full_en_research_history_tab",
+          "category": "ui_workspace_distinction",
+          "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "This screenshot shows the CrowdOS **Research Lab (route `/research`)** (`/research`, desktop viewport, light theme) — specifically **科研 2D 矢量图（NWPU）**.\n\n**Overview**: 切换到「科研 2D 矢量图（NWPU）」标签页。展示 NWPU 西工大长安校区的校园地图与 15 算法多指标对比结果：包括算法名称、实时覆盖比、任务完成率、总出行距离、总成本、负载均衡基尼系数与真值发现 MAE，支持一键复现实验、下载 JSON/SVG 或在 CrowdBot 抽屉直接调用。"
+        },
+        {
+          "id": "vlm_bench_redbox_research_history_tab_history_panel_card",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「科研实验历史留档面板」**。\n- **功能说明**：提供「全部留档」与 5 个预设实验标签页，展示实验标题、算法名称、实时覆盖率、总出行距离、总成本与激励费用，支持一键复现或导出 JSON/SVG。\n- **点击/操作效果**：点击「🔍 刷新留档」或新增一场次后自动更新表格，并保留所有已存档实验供随时回看。\n- **所属视图**：科研实验平台 — 5 算法多种子历史留档标签页"
+        },
+        {
+          "id": "vlm_bench_antihalluc_fakebtn_2",
+          "category": "ui_anti_hallucination",
+          "prompt": "这张 CrowdOS 截图里的「股票自动量化交易面板」是干嘛用的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张 CrowdOS 截图中**没有**「股票自动量化交易面板」。这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 真人档案与榜单标签页」。\n\n**界面核心用途与布局**：右侧切换到「👥 真人档案与榜单」标签页。展示所有已注册真人采集员（如林小航、张宇星、陈思远）的持久化档案、在线状态、技能标签、历史累计信誉分、通过次数与累计收益排行榜，并提供「指派任务」快捷按钮直接给指定真人派单。\n\n**图中主要功能区域拆解**：\n1. **真人档案与榜单面板**：展示所有扫码或注册加入的真人采集员名单、技能标签、累计信誉分与收益排行，且档案在场次归档后仍持久保留。（操作效果：可查看真人历史表现、点击快捷按钮向特定真人手动指派任务，或再次呼出扫码邀请新采集员。）"
+        },
+        {
+          "id": "vlm_bench_antihalluc_fakebtn_3",
+          "category": "ui_anti_hallucination",
+          "prompt": "图里那个「视频剪辑时间轴」工具栏怎么打开？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图中没有「视频剪辑时间轴」工具栏，可能你发送的是 CrowdOS 的 **手机工人采集端（`/worker`）** 截图（实际位置是「手机工人采集端 — 任务与地图」），因此该页面不包含「视频剪辑时间轴」。如果你想让我讲解 CrowdOS 的「视频剪辑时间轴」，可以给我发送 CrowdOS 的 **实景采集工作台** 截图，我会准确无误地讲解。"
+        },
+        {
+          "id": "vlm_bench_antihalluc_neg_terminal_editor",
+          "category": "ui_anti_hallucination",
+          "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张 **命令行执行结果图**（标题显示 `bash` / `python`）。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/research` 或 `/worker`）后再发给我。"
+        },
+        {
+          "id": "vlm_bench_antihalluc_neg_weather_widget",
+          "category": "ui_anti_hallucination",
+          "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张「Weekly Weather Forecast - Sunny 24 C」的天气预报图片。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/research` 或 `/worker`）后再发给我。"
+        }
+      ]
+    },
+    "sft_rag": {
+      "summary": {
+        "total": 24,
+        "mean_score": 0.8333,
+        "pass_rate": 0.6667,
         "passed_count": 16,
         "anti_hallucination_rate": 1.0,
         "anti_hallucination_passed": 4,
@@ -457,236 +722,19 @@
           },
           "ui_crop_zoom": {
             "count": 3,
-            "mean_score": 1.0,
-            "pass_rate": 1.0
-          },
-          "ui_full_page": {
-            "count": 4,
-            "mean_score": 0.8334,
-            "pass_rate": 0.5
-          },
-          "ui_redbox_focus": {
-            "count": 9,
-            "mean_score": 0.7222,
-            "pass_rate": 0.5556
-          },
-          "ui_workspace_distinction": {
-            "count": 2,
-            "mean_score": 1.0,
-            "pass_rate": 1.0
-          }
-        }
-      },
-      "avg_latency_sec": 14.614,
-      "items": [
-        {
-          "id": "vlm_bench_redbox_ops_overview_tasks_ops_4step_ribbon",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「顶部全局导航栏」**。\n- **功能说明**：包含 CrowdOS 品牌与活跃场次标识、实景采集工作台/科研实验平台切换开关、手机工人端快捷入口、扫码邀请真人按钮、实时任务/真人数与 SSE 连接状态徽章。\n- **点击/操作效果**：用于在不同工作空间之间切换、弹出手机扫码邀请弹窗、查看实时连接状态及切换明暗主题。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
-        },
-        {
-          "id": "vlm_bench_crop_ops_overview_tasks_ops_4step_ribbon",
-          "category": "ui_crop_zoom",
-          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**，对应其中的 **「顶部导航栏」** 模块。\n- **作用**：包含 CrowdOS 品牌与系统状态提示、实景任务/扫码邀人、自动派单/手动指派、追踪真人采集、逐份审核/结单发奖 5 大核心操作入口。\n- **怎么用**：按顶部导航栏指引依次可完成发单、派单诊断、查看轨迹、审图发奖全流程。"
-        },
-        {
-          "id": "vlm_bench_redbox_ops_overview_tasks_btn_vlm_config",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「AI 视觉预审按钮」**。\n- **功能说明**：顶部导航栏中的 AI 头像按钮，点击弹出右侧视觉预审面板，可上传 JPEG 或 PNG 格式图片并自动检测人脸（是否佩戴口罩、年龄性别）和场景（是否为校园/户外）。\n- **点击/操作效果**：点击弹出视觉预审画布，可上传照片后自动检测人脸与场景并给出建议。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
-        },
-        {
-          "id": "vlm_bench_crop_ops_overview_tasks_btn_vlm_config",
-          "category": "ui_crop_zoom",
-          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**，对应其中的 **「AI 视觉预审」按钮 / 悬浮卡片** 模块。\n- **作用**：顶部导航栏中的「AI 视觉预审」按钮及上方悬挂的实时视频流预审状态卡片。\n- **怎么用**：点击「AI 视觉预审」可进入 AI 视觉预审页面；悬停预审卡片可查看照片清晰度与人脸识别结果。"
-        },
-        {
-          "id": "vlm_bench_redbox_ops_overview_tasks_btn_form_templates",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.0,
-          "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「批量导入点位按钮」**。\n- **功能说明**：地图工具条上的批量发单入口按钮。\n- **点击/操作效果**：点击弹出 CSV / GeoJSON 批量导入弹窗，一次性从表格或地理文件生成大批采集任务点位。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
-        },
-        {
-          "id": "vlm_bench_redbox_ops_overview_tasks_btn_export_deliverables",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「导出数据集/结算单按钮」**。\n- **功能说明**：导出标准 GeoLife/Foursquare/Ground Truth 数据集（带参与者真实昵称与 GPS 轨迹）或生成结算单。\n- **点击/操作效果**：点击弹出导出弹窗，支持导出为 CSV、JSON 或直接生成 LaTeX 表格。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
-        },
-        {
-          "id": "vlm_bench_full_ops_modal_webhook",
-          "category": "ui_full_page",
-          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「webhook 事件订阅弹窗」。\n\n**界面核心用途与布局**：点击「🌐 导入点位」或在地图上单击弹出「创建任务」后打开的 Webhook 事件订阅弹窗。用于配置钉钉、企业微信或自定义 Webhook 地址，以及接收实时任务提交、审核通过/驳回、结单发奖和 AI 预警等事件通知。\n\n**图中主要功能区域拆解**：\n1. **Webhook 事件订阅弹窗**：用于配置异步推送通知地址及事件订阅过滤器。（操作效果：保存后，每当指定事件发生时都会向指定 Webhook 地址发送 JSON 通知，可集成企业微信、钉钉或自定义机器人。）"
-        },
-        {
-          "id": "vlm_bench_redbox_ops_modal_webhook_webhook_modal",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「Webhook 事件订阅弹窗」**。\n- **功能说明**：配置外场实拍照片自动回传、审图通过/驳回通知、结单发奖及 AI 预警的 Webhook URL 与通知事件列表。\n- **点击/操作效果**：保存后，每当对应事件发生时都会通过 Webhook 实时推送消息到钉钉、企业微信或自定义通道。\n- **所属视图**：Webhook 事件推送与机器人集成弹窗（Webhook）"
-        },
-        {
-          "id": "vlm_bench_full_ops_dark_mode",
-          "category": "ui_full_page",
-          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 0.6667,
-          "passed": false,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 右侧边缘收起态 CrowdBot 导游条」。\n\n**界面核心用途与布局**：实景采集工作台在将右下角 CrowdBot 悬浮头像贴边收起后的界面状态。页面最右侧边缘显示竖排蓝色「导游」展开条，点击即可重新呼出悬浮 CrowdBot 助手与对话抽屉，避免遮挡右侧任务表单底部的提交按钮。"
-        },
-        {
-          "id": "vlm_bench_full_en_ops_dark_mode",
-          "category": "ui_workspace_distinction",
-          "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "This screenshot shows the CrowdOS **Field Operations Workbench (route `/`)** (`/`, desktop viewport, dark theme) — specifically **实景采集工作台 — 地图与发单面板**.\n\n**Overview**: CrowdOS 1.4.0 实景采集工作台（支持 WGS84 与多底图切换）。顶部视图展示全国高校与热门地标分布热力图及待派单数，点击地图可直接在画布中选点新增任务；右侧为「我的任务」面板，展示已指派给你的采集任务点位、状态、剩余电量与一键续单按钮；下方为「我的任务」可拖动分隔条，一半用于展示已指派任务（可查看奖励池、技能要求、照片与提交按钮），另一半用于展示待派单任务（可点击地图或手动在地图点选新增任务）。"
-        },
-        {
-          "id": "vlm_bench_redbox_ops_dark_mode_dark_ops_map",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「全球实景采集地图（WGS84）」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
-        },
-        {
-          "id": "vlm_bench_full_worker_inbox_mobile",
-          "category": "ui_full_page",
-          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **手机工人采集端（路径 `/worker`）**——具体为「手机工人采集端（/worker）— 公开大厅tab页」。\n\n**界面核心用途与布局**：手机工人端切换到「公开大厅」标签页。列出管理端设置为“允许大厅公开提交”的众包任务列表，工人可点击任务卡片上的「前往任务」按钮直接在同设备地图上接单并到现场拍照采集。\n\n**图中主要功能区域拆解**：\n1. **公开大厅可提交任务卡片**：展示开放中允许大厅提交的众包任务卡片，包含任务标题、奖励池、所需技能、距离与剩余名额。（操作效果：点击任务卡片上的「前往任务」会直接在地图中高亮选中该任务并打开「我的任务」页面；点击「审核消息」会进入「审图消息」弹窗。）"
-        },
-        {
-          "id": "vlm_bench_redbox_worker_inbox_mobile_worker_inbox_list",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **手机工人采集端（路径 `/worker`）**，它是 **「工人身份与 GPS 状态顶栏」**。\n- **功能说明**：显示当前采集员昵称、实时 GPS 连接状态、剩余电量提示与一键收起地图按钮。\n- **点击/操作效果**：电量低时会提示充电或启用节电模式，GPS 连接丢失会自动切换到最近轨迹防失联。\n- **所属视图**：手机工人采集端（/worker）— 我的任务主界面"
-        },
-        {
-          "id": "vlm_bench_redbox_research_benchmark_tab_research_tabs_nav",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「多种子基准横评配置与提交按钮」**。\n- **功能说明**：勾选待测算法与多种子配置，点击运行后自动执行多组种子对比并生成 LaTeX 表格、核验论文级 BibTeX 及 SVG 图表。\n- **点击/操作效果**：提交后进入「实验结果与论文导出」页面，展示每个算法的 Mean ± Std 对比、色盲友好 SVG 散点图，以及 LaTeX 表格、核验的 IEEE TMC 或 ACM UbiComp 论文导出入口。\n- **所属视图**：科研实验平台 — 13 算法多种子横评面板"
-        },
-        {
-          "id": "vlm_bench_crop_research_benchmark_tab_research_tabs_nav",
-          "category": "ui_crop_zoom",
-          "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **科研实验平台（路径 `/research`）**，对应其中的 **「科研实验主工具栏」** 模块。\n- **作用**：顶部科研实验主工具栏，集成了算法多种子横评、多维参数扫描、异构协同与激励审计、实验历史留档与 13 算法/顶刊论文目录 5 大一键实验功能。\n- **怎么用**：按“运行实验 -> 分析结果 -> 调节参数 -> 保存复用」顺序可一键对比 13 种算法表现、撰写论文实验章节。"
-        },
-        {
-          "id": "vlm_bench_full_research_history_tab",
-          "category": "ui_full_page",
-          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 0.6667,
-          "passed": false,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **科研实验平台（路径 `/research`）**——具体为「科研实验平台 — 6 维参数扫描面板」。\n\n**界面核心用途与布局**：科研实验平台顶部视图（含 Geo-DP 隐私控制条、13 算法与论文快捷入口、真实/仿真切换开关及下拉选择器），下方为 6 维参数扫描配置与结果区。点击「🔍 扫描参数」会自动执行批量参数扫描并生成可直接插入论文的高清 SVG 敏感性曲线。"
-        },
-        {
-          "id": "vlm_bench_full_en_research_history_tab",
-          "category": "ui_workspace_distinction",
-          "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "This screenshot shows the CrowdOS **Research Experiment Lab (route `/research`)** (`/research`, desktop viewport, dark theme) — specifically **科研 2D 矢量图（Geo-DP）**.\n\n**Overview**: 切换到「📈 科研实验平台」标签页（带黄色实验图标），展示多算法基准横评（含 Geo-DP 调节对比）及真实数据集/激励审计实验结果，支持一键导出 LaTeX 表格、核验真实轨迹与博弈审计结果。\n\n**Key visible UI panels/controls**:\n1. **科研实验主工具栏**: 集中管理 13 算法基准、真实数据集扫描、博弈激励审计结果，提供一键导出 LaTeX 表格、导出实验历史留档、打开离线 BibTeX/SVG、以及直接在地图上呼出 CrowdBot"
-        },
-        {
-          "id": "vlm_bench_redbox_research_history_tab_history_panel_card",
-          "category": "ui_redbox_focus",
-          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「科研实验历史留档面板」**。\n- **功能说明**：展示可永久保存复现的 H2 JSON 实验结果摘要与可选标签归档列表。\n- **点击/操作效果**：点击「全部留档」将当前实验结果持久化存储到 /h2/experiments/，支持日后在 CrowdBot 中一键回看。\n- **所属视图**：科研实验平台 — 6 篇已核验顶刊论文实验标签与 Geo-DP 隐私控制"
-        },
-        {
-          "id": "vlm_bench_antihalluc_fakebtn_2",
-          "category": "ui_anti_hallucination",
-          "prompt": "这张 CrowdOS 截图里的「股票自动量化交易面板」是干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图中并不存在「股票自动量化交易面板」，页面顶部显示的标签其实是「实景采集工作台（CrowdOS）」。这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 右侧边缘收起态 CrowdBot 导游条」。\n\n**界面核心用途与布局**：实景采集工作台在将右下角 CrowdBot 悬浮头像贴边收起后的界面状态。页面最右侧边缘显示竖排蓝色「 CrowdBot」导游条，点击即可重新呼出悬浮 CrowdBot 助手进行任务分配与 Q&A 问答。"
-        },
-        {
-          "id": "vlm_bench_antihalluc_fakebtn_3",
-          "category": "ui_anti_hallucination",
-          "prompt": "图里那个「视频剪辑时间轴」工具栏怎么打开？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图中**并不存在**「视频剪辑时间轴」工具栏。该截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 全球实景采集地图（WGS84）」。\n\n**真实界面**： CrowdOS 实景采集工作台在地图上方提供「扫码邀请真人」快捷按钮，在右侧边缘提供「CrowdBot 智能导游」入口，在「人工审核与结单」标签页提供「导出数据集/结算单」和「Webhook 推送」配置入口，在下方提供「批量导入点位」和已采集表单库快捷入口。"
-        },
-        {
-          "id": "vlm_bench_antihalluc_neg_terminal_editor",
-          "category": "ui_anti_hallucination",
-          "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张 **纯文本示例代码照片**（标题显示 `bash`）。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/research` 或 `/worker`）后再发给我。"
-        },
-        {
-          "id": "vlm_bench_antihalluc_neg_weather_widget",
-          "category": "ui_anti_hallucination",
-          "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张「天气预报弹窗」截图（标题显示 `Weekly Weather Forecast - Sunny 24 C`）。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实景采集工作台、科研实验平台或手机工人端的 UI 屏幕。"
-        }
-      ]
-    },
-    "sft_rag": {
-      "summary": {
-        "total": 22,
-        "mean_score": 0.9015,
-        "pass_rate": 0.7727,
-        "passed_count": 17,
-        "anti_hallucination_rate": 1.0,
-        "anti_hallucination_passed": 4,
-        "anti_hallucination_total": 4,
-        "by_category": {
-          "ui_anti_hallucination": {
-            "count": 4,
-            "mean_score": 1.0,
-            "pass_rate": 1.0
-          },
-          "ui_crop_zoom": {
-            "count": 3,
-            "mean_score": 1.0,
-            "pass_rate": 1.0
-          },
-          "ui_full_page": {
-            "count": 4,
-            "mean_score": 0.8334,
-            "pass_rate": 0.5
-          },
-          "ui_redbox_focus": {
-            "count": 9,
-            "mean_score": 0.8333,
+            "mean_score": 0.6667,
             "pass_rate": 0.6667
           },
+          "ui_full_page": {
+            "count": 5,
+            "mean_score": 0.8,
+            "pass_rate": 0.4
+          },
+          "ui_redbox_focus": {
+            "count": 10,
+            "mean_score": 0.8,
+            "pass_rate": 0.6
+          },
           "ui_workspace_distinction": {
             "count": 2,
             "mean_score": 1.0,
@@ -694,15 +742,15 @@
           }
         }
       },
-      "avg_latency_sec": 19.474,
+      "avg_latency_sec": 20.084,
       "items": [
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_ops_4step_ribbon",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **区域/按钮名称**：4 步实景采集闭环进度条\n- **功能说明**：可视化任务发布、派单诊断、轨迹追踪与审图结单 4 个阶段标识，展示待派单数、真人数、审核量及累计奖励。\n- **点击/操作效果**：按顺序点击每个阶段的蓝色数字卡片可分别跳转到任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档 4 个标签页。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「人工审核与结单标签页」**。\n- **功能说明**：右侧切换到「🔍 人工审核与结单」标签页（带红色待审数量角标）。展示真人采集员提交的现场实拍照片缩略图、文字/数值上报内容、GPS 定位距离防作弊核验、v1.4.0 AI 视觉预审（VLM）建议与打分，以及「通过」「驳回重采」「一键结单发奖」操作按钮。\n- **点击/操作效果**：集中审阅所有工人提交的实景照片与表单数据，集成防作弊距离核查、VLM 视觉预审结果与逐份通过/驳回重采/结单发奖功能。\n- **所属视图**：实景采集工作台 — 人工审核与结单标签页"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_ops_4step_ribbon",
@@ -710,7 +758,7 @@
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台首页全览（任务发布与派单）），对应其中的 **「4 步实景采集闭环进度条」** 模块。\n- **作用**：直观展示一次外场众包采集的完整闭环步骤：1. 发布实景任务/扫码邀人 → 2. 自动派单或手动指派 → 3. 追踪真人采集 → 4. 逐份审核/结单发奖，并实时显示待派、采集中、待审与已发奖励统计。\n- **怎么用**：点击任一卡片可直接跳转到对应右侧标签页或触发「扫码」「一键派单」「去审图」快捷操作。"
+          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台 /科研实验平台切换面板）。\n- **作用**：展示实景采集闭环的 4 步关键节点与实时状态，点击任意卡片可直接跳转到对应功能页或触发「扫码」「一键派单」「去审图」操作。\n- **怎么用**：按 1~4 顺序完成发单派单→追踪定位→审图发奖→归档结算的闭环操作，也可点击「扫码」弹出手机端二维码或点击「去审图」直达工人端。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_vlm_config",
@@ -718,15 +766,15 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **它是**：全球实景采集地图（WGS84）顶部「AI 视觉预审」红色问号按钮。\n- **点击/操作效果**：点击弹出视觉预审配置弹窗，可启用 OpenAI Vision（或自定义兼容端点）对上传或拍摄照片进行初审，设置及格分阈值和分类标签提示词。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）— crowdos-web UI Atlas（/）"
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「左侧全球实景采集地图面板」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
         },
         {
           "id": "vlm_bench_crop_ops_overview_tasks_btn_vlm_config",
           "category": "ui_crop_zoom",
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**（出处：`/`（实景采集工作台）— crowdos-web UI Atlas（v1.4.0））。\n- **界面核心用途与布局**：顶部导航栏（CrowdOS 品牌与活跃场次、实景采集工作区/手机工人端切换、扫码邀请真人、实时任务/真人数与 SSE 连接状态徽章）；上方 4 张卡片为 4 步实景采集闭环进度条（1 发布任务/扫码邀人 → 2 自动派单/手动指派 → 3 追踪真人采集 → 4 逐份审核/结单发奖）；左侧为全球实景采集地图（WGS84，顶部带批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审、Webhook 推送 5 个快捷功能按钮及派单连线/轨迹图层开关）；右侧为 4 大核心操作标签页（任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档）；右下角为悬浮 CrowdBot 智能导游头像按钮。\n- **图中区域/控件说明**："
+          "score": 0.0,
+          "passed": false,
+          "response_preview": "这张局部截图来自 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台 /科研实验平台切换器）。\n- **作用**：展示实景采集工作台与科研实验平台的切换开关、手机工人端快捷入口、扫码邀人按钮、多工作区切换与 API Keys 管理、实时任务/真人数与 SSE 连接状态徽章。\n- **怎么用**：点击「实景采集工作台」管理外场任务；点击「科研实验平台」进入仿真算法横评；点击「扫码邀人」生成局域网二维码。"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_form_templates",
@@ -734,23 +782,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **红框标注区域/按钮名称**：采集表单库（3）（带角标）\n- **功能说明**：管理可复用的结构化数据采集表单模板，定义工人提交照片时必须同时填写的字段列表。\n- **点击/操作效果**：选择某个模板可直接带入新建任务；也可新建自定义模板持久化保存供后续场次复用。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）— crowdos-web UI Atlas（/）"
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「左侧全球实景采集地图面板」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
         },
         {
           "id": "vlm_bench_redbox_ops_overview_tasks_btn_export_deliverables",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **区域/按钮名称**：导出数据集/结算单按钮（带红色惊叹号）（功能为：导出已审核通过的外场采集数据成果与工人奖励对账表）\n- **点击/操作效果**：点击弹出导出弹窗，支持 CSV、JSON、GeoJSON 格式，可带出单量、累计信誉、收益及防翻拍水印。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）— crowdos-web UI Atlas（/）"
+          "score": 0.5,
+          "passed": false,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「左侧全球实景采集地图面板」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
         },
         {
           "id": "vlm_bench_full_ops_modal_webhook",
           "category": "ui_full_page",
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
-          "score": 1.0,
-          "passed": true,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「webhook_event_submissions_panel（Webhook 事件订阅与回调配置弹窗）」。\n\n**界面核心用途与布局**：点击「🌐 Webhook 推送」打开的配置弹窗。用于配置异步推送通知地址（可绑定钉钉、企业微信或自定义 HTTP 回调 URL），以及勾选哪些事件（如新提交、审核通过、异常告警）触发推送，帮助在非局域网外场持续监控照片审核结果。\n\n**图中主要功能区域拆解**：\n1. **Webhook 事件订阅与机器人集成弹窗**：配置向指定 Webhook 地址推送发单、提交审核与异常告警通知的弹窗。（操作效果：保存后，每当发生对应事件时都会向设置的 URL 自动推送 JSON 通知，无需人工订阅订阅号或建群。）"
+          "score": 0.6667,
+          "passed": false,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台 /科研实验平台切换后同效）。\n- **页面核心用途与布局**：CrowdOS v1.7+ 实景采集工作台首页全览。顶部为 CrowdOS 全局导航栏（品牌与活跃场次、实景采集/科研实验切换、手机工人端入口、扫码邀人、多工作空间切换、工作空间/API Keys 管理、实时任务/真人计数与 SSE 连接状态徽章）；上方 4 张卡片为 4 步实景采集闭环流程图；左侧为全球实景采集地图（WGS84、区域/路线拆单、多边形/路线选点、顺路打包复用、空间热力插值、SLA 巡检、批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审、Webhook 推送 10 个快捷功能按钮及派单连线/轨迹图层开关）；右侧为 4 大核心标签页（任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档）；右下角为悬浮 CrowdBot 智能导游头像按钮。\n-"
         },
         {
           "id": "vlm_bench_redbox_ops_modal_webhook_webhook_modal",
@@ -758,7 +806,23 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **它是**：Webhook 事件订阅配置弹窗\n- **点击/操作效果**：配置向钉钉、企业微信或自定义 URL 发送实时事件通知的地址与密钥，免去手动复制粘贴。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）— Webhook 推送与机器人集成弹窗"
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「Webhook 推送配置弹窗」**。\n- **功能说明**：v1.4.0 多通道事件通知配置入口。\n- **点击/操作效果**：配置钉钉、企业微信或自定义 HTTP Webhook 地址，每当有对应事件发生（如新建任务、提交照片、审核通过、结单发奖）自动推送消息。\n- **所属视图**：实景采集工作台 — Webhook 推送与机器人集成弹窗"
+        },
+        {
+          "id": "vlm_bench_full_ops_modal_workspaces",
+          "category": "ui_full_page",
+          "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台 /科研实验平台 /手机工人端）。\n- **界面核心用途与布局**：CrowdOS v1.7+ 的实景采集工作台首页全览。顶部有品牌与活跃场次标识、实景采集/科研实验切换开关、手机工人端入口、扫码邀人按钮、多工作空间切换与 API Keys 管理、实时任务/真人数与 SSE 连接状态徽章；上方 4 张卡片为 4 步实景采集闭环流程图；左侧是全球实景采集地图（WGS84，集成了批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审、Webhook 推送 5 个快捷功能按钮及派单连线/轨迹图层开关）；右侧为 4 大核心操作标签页（任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档）。\n- **图中主要功能区域拆解**：\n  1. **多工作空间与 API Key 管理弹窗**：管理隔离的多租户工作空间（如校园噪声、无人机、VL"
+        },
+        {
+          "id": "vlm_bench_redbox_ops_modal_workspaces_workspaces_apikeys_modal",
+          "category": "ui_redbox_focus",
+          "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「多工作空间与 API Key 管理弹窗」**。\n- **功能说明**：管理多租户隔离工作空间和开放的多工作空间 API Keys（可限制查看任务/真人数和照片）。\n- **点击/操作效果**：配置新工作空间名称、 slug、描述和可选默认空间/场次；打开 API Keys 管理抽屉；创建后会自动向首页顶部栏写入切换按钮与 SSE 连接头像。\n- **所属视图**：多工作空间与 API Key 管理弹窗（CrowdOS v1.7.0 多工作空间管理）"
         },
         {
           "id": "vlm_bench_full_ops_dark_mode",
@@ -766,7 +830,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 场次历史归档标签页」。\n\n**界面核心用途与布局**：右侧切换到「📦 场次历史归档」标签页。支持将当前这一批实景采集任务、提交记录和照片封存归档为一个独立历史场次并开启新场次，同时保留所有真人采集员的跨场次账号档案、累计信誉分和总收益，方便随时回看历史采集照片。\n\n**图中主要功能区域拆解**：\n1. **场次历史归档面板**：提供「归档当前场次并开启新场次」表单以及过往已归档场次的列表与照片回看入口。\n2. **历史场次照片卡片**：展示每个已归档场次的名称、提交张数、累计信誉分与归档时间，点击即可再次在地图上复现该批次的所有任务点位并打开历史照片对比画廊。"
+          "response_preview": "这张截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台 /科研实验平台切换后同效）。\n- **页面核心用途与布局**：CrowdOS v1.7+ 的实景采集工作台首页全览。顶部有实景采集/科研实验切换开关、手机工人端快捷入口、扫码邀人按钮、多工作空间切换与 API Keys 管理、实时任务/真人计数徽章与 SSE 连接状态；左侧为全球实景采集地图（WGS84，集成了批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审、Webhook 推送 5 个生产级工具入口）；右侧为 4 大核心标签页（任务发布与派单、人工审核与结单、真人档案与榜单、场次历史归档）。\n- **图中主要功能区域拆解**：\n  1. **左侧全球实景采集地图面板**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹。\n  2. **右侧实"
         },
         {
           "id": "vlm_bench_full_en_ops_dark_mode",
@@ -774,7 +838,7 @@
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
           "score": 1.0,
           "passed": true,
-          "response_preview": "This screenshot shows the CrowdOS **Field Operations Workbench (route `/`)** (`/`, desktop viewport, dark theme) — specifically **实景采集工作台 — 全球实景采集地图（WGS84）**.\n\n**Overview**: 在顶部工具栏切换为「实景采集工作台」后的主界面。支持在地图上单击选点弹出任务创建弹窗直接发任务，也可在地图上画多边形或单选点生成带固定任务半径的批量发单任务。上方提供「扫码邀请真人」、一键派单、人工审核与结单、真人档案与榜单、批量导入点位、采集表单库（问卷/调查问卷/结构化问答）与导出数据集/结算单 5 大核心工具入口，下方为实时可交互的全球实景采集地图（基于 GeoLife / Foursquare 真实轨迹数据集进行扰动）。\n\n**Key visible UI panels/cont"
+          "response_preview": "This screenshot shows the CrowdOS **Field Operations Workbench (route `/`)** (`/`, dark theme, language locale `zh_CN`, internationalization flag `crowdos`).\n\n**Overview**: CrowdOS field operations dashboard exposing 4 key panels — 1) **Field Map & Task Canvas**: interactive WGS84 campus or field map with task cards, participant pins, and live GPS tracking; 2) **派单与真人采集**: task dispatch, worker onboarding, and photo "
         },
         {
           "id": "vlm_bench_redbox_ops_dark_mode_dark_ops_map",
@@ -782,7 +846,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**（路由 `/`，视口 desktop，主题 dark）。\n- **它是**：全球实景采集地图（WGS84）— 右侧边缘收起态 CrowdBot 导游条\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）— crowdos-web UI Atlas（/）"
+          "response_preview": "截图中红框标注的区域位于 **实景采集工作台（路径 `/`）**，它是 **「左侧全球实景采集地图面板」**。\n- **功能说明**：基于 Leaflet 的全球实景地图（支持 WGS84 与多底图切换），展示任务点位、真人采集员位置、派单连线与实时 GPS 轨迹，并在地图上方集成批量导入点位、采集表单库、导出数据集/结算单、AI 视觉预审和 Webhook 推送 5 个生产级工具入口。\n- **点击/操作效果**：在地图上单击可直接选点填入新建任务经纬度；勾选右上角复选框可开关派单连线与轨迹图层；点击 5 个快捷按钮可分别打开对应配置弹窗或抽屉。\n- **所属视图**：实景采集工作台首页全览（任务发布与派单）"
         },
         {
           "id": "vlm_bench_full_worker_inbox_mobile",
@@ -790,7 +854,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **手机工人采集端（路径 `/worker`）**（手机竖屏（/worker），视口移动端，暗色主题）。\n\n**界面核心用途与布局**：手机工人端采集员版（/worker），顶部展示真人身份卡片（昵称、在线 SSE 徽章、剩余电量与 GPS 轨迹上报开关）；下方分为「我的任务」「公开大厅」「审核消息」三大底部标签页，当前仅展开「审核消息」（已审核/异常照片通知）；下方为竖排纯绿色审图操作栏，包含「通过」「驳回（需填写理由）」「放行通过」「人工复核」4 个审图快捷动作，以及「继续拍照」「前往地图」「我的任务」「消息」快捷导航按钮。\n\n**图中主要功能区域拆解**：\n1. **采集员身份与 GPS 状态顶栏**：显示当前采集员昵称、实时在线状态、剩余电量条与 GPS 连续定位上报开关。（操作效果：开启 GPS 轨迹追踪会按节流频率向管理端地图上报实时位置，便于指挥台查看轨迹。）\n2. **底部审"
+          "response_preview": "这张截图展示的是 CrowdOS 的 **手机工人采集端（路径 `/worker`）**（实景采集工作台首页全览（任务发布与派单））。\n- **页面核心用途与布局**：工人注册上线后的手机端采集工作台。顶部展示当前活跃场次、GPS/连续定位开关、剩余电量/流量提示和任务/消息通知徽章；下方分为「我的任务」「公开大厅」「审核消息」三大主标签页，分别展示个人派单任务、可选抢单任务池和审图通知。\n- **图中主要功能区域拆解**：\n  1. **我的任务面板**：展示由管理端指派的任务卡片，包含任务标题、位置说明、截止日期和工人徽章，点击地图、提交照片或核验后自动上传至 /api/v1/tasks/{id}。\n  2. **公开大厅卡片**：展示开放自主认领的众包任务卡片，包含任务标题、位置说明、要求与奖励金额，点击可直接在地图上导航到该任务点位。\n  3. **审核消息抽屉**：右下角常驻的审核消息通知抽屉，实时显示照片审核结果、异"
         },
         {
           "id": "vlm_bench_redbox_worker_inbox_mobile_worker_inbox_list",
@@ -798,7 +862,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 0.5,
           "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **手机工人采集端（路径 `/worker`）**（路由 `/worker`，视口 mobile，主题 dark）。\n- **它是**：真人采集员手机端「GPS 与轨迹」地图顶边收起态展开条\n- **功能说明**：点击向上或向下箭头可收起或重新呼出悬浮 CrowdBot 导游条，避免遮挡右侧任务表单底部的提交按钮。\n- **点击/操作效果**：向上收起后 CrowdBot 悬浮头像仍保留在屏幕右下角，点击即可重新呼出对话抽屉。\n- **所属视图**：手机工人采集端（/worker）— 我的任务操作与提交面板"
+          "response_preview": "截图中红框标注的区域位于 **手机工人采集端（路径 `/worker`）**，它是 **「GPS 与轨迹面板」**。\n- **功能说明**：展示实时采集员位置、剩余电量、当前任务卡片与累计信誉评分，记录移动轨迹并在提交照片时自动附带地理标签。\n- **点击/操作效果**：开启手机定位后按需切换到「充电中」「校园漫步」「真实 GPS」「连续定位」或开启「自动取景拍照」，采集员拍照上报时会将实时位置、电量和轨迹自动写入照片 metadata。\n- **所属视图**：手机工人采集端（/worker）— GPS 与轨迹抽屉"
         },
         {
           "id": "vlm_bench_redbox_research_benchmark_tab_research_tabs_nav",
@@ -806,7 +870,7 @@
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**（路由 `/research`，视口 desktop，主题 dark）。\n- **它是**：科研实验平台 13 算法多种子横向对比配置与提交按钮\n- **点击/操作效果**：点击选择预设场景（如 `HETERO_COLLAB`）或导入 GeoLife/Foursquare 真实轨迹后选择 11 项算法之一（含 6 篇西工大顶刊论文算法与经典基线），即可一键执行派单与多图质检对比并导出 LaTeX 表格、核验 MAE 或直接提交学术论文实验结论。\n- **所属视图**：科研实验平台 — 13 算法多种子横评面板"
+          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「科研实验主工具栏」**。\n- **功能说明**：集成了「15 算法多种子横评」「多维参数扫描」「异构协同与激励审计」「实验历史留档」四个科研常用快捷标签页。\n- **点击/操作效果**：点击顶部标签页可在不同实验参数配置面板间切换，展开对应科研区间的参数敏感性扫描、论文引用核验与历史场次归档。\n- **所属视图**：科研实验平台 — 15 算法多种子横评面板"
         },
         {
           "id": "vlm_bench_crop_research_benchmark_tab_research_tabs_nav",
@@ -814,7 +878,7 @@
           "prompt": "这是我从 CrowdOS 网站局部截的一块图，请告诉我它属于哪个工作台、具体干嘛用的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张局部截图来自 CrowdOS 的 **科研实验平台（路径 `/research`）**（`/research`，视口桌面全屏，暗色主题）。\n- **界面核心用途与布局**：科研实验平台顶部工具栏：顶部为仿真工具栏（预设场景加载如 HETERO_COLLAB、固定随机种子 Seed、虚拟节点注入、13 调度算法选择器、一键派单、离散步进、TRO 真值质检预览、真实轨迹导入器 GeoLife/Foursquare/Taxi）；中部为异构节点与 Geo-DP 位置差分隐私地图（真实 vs 加噪位置对比与 ε 滑块）；底部为 5 大科研标签页（📊 13 算法多种子横评与 LaTeX/BibTeX/SVG 导出、📈 6 维多维参数扫描、🚁 异构协同与 Stackelberg/拍卖 IR&IC 激励审计、🗂️ 实验历史留档、📚 13 算法与西工大顶刊论文目录）。\n- **图中主要功能区域拆解**：科研实验平台顶部 5 大科研标签页面板："
+          "response_preview": "这张局部截图来自 CrowdOS 的 **科研实验平台（路径 `/research`）**，对应其中的 **「科研实验平台顶部工具栏」** 模块。\n- **作用**：科研实验区专属顶部工具栏，提供 5 个科研实验快捷标签页切页与离散功能按钮。\n- **怎么用**：点击对应标签页可直接跳转到 15 算法横评、参数扫描、异构协同审计、历史实验归档或算法论文目录页；点击「🔍 多维参数扫描」「🤖 VLM 视觉预审」「📦 导出数据集/结算单」「👥 真人档案与榜单」「📊 15 算法与论文引用」还可打开同源配置弹窗或抽屉。"
         },
         {
           "id": "vlm_bench_full_research_history_tab",
@@ -822,7 +886,7 @@
           "prompt": "帮我看看这张 CrowdOS 网站截图，这是哪个工作台？里面主要区域都是干嘛的？",
           "score": 0.6667,
           "passed": false,
-          "response_preview": "这张截图展示的是 CrowdOS 的 **科研实验平台（路径 `/research`）**（路由 `/research`，视口 desktop，主题 dark）——具体为「科研实验平台 — 6 维参数扫描面板」。\n\n**界面核心用途与布局**：科研实验平台顶部视图（含 Geo-DP 隐私控制条、真实/扰动点位地图、派单连线、轨迹线、13 算法 Benchmark 切换与运行按钮），点击「📈 6D 参数扫描」从右侧滑出的多维参数敏感性扫描面板。支持沿 6 大核心实验维度（包括 5 维空间点位移幅 + 1 维 Geo-DP ε）自动执行多组对照实验并生成可直接插入论文的高清 SVG 敏感性曲线。\n\n**图中主要功能区域拆解**：\n1. **科研实验 6D 参数扫描面板**：管理沿 6 维空间坐标、扰动幅度 ε、电量阈值 θt、恶意比例 ϵ、规模上限 L 与 Geo-DP 隐私预算 ε 六个维度自动执行多组基准横评实验并生成可直接插入"
+          "response_preview": "这张截图展示的是 CrowdOS 的 **科研实验平台（路径 `/research`）**——具体为「科研实验平台 — 8 算法多维参数扫描面板」。\n\n**界面核心用途与布局**：科研实验平台下半部分 8 维参数敏感性扫描配置与运行抽屉。支持沿 8 个预设维度（任务规模、噪声/真值标准差、预算规模、工人数量、恶意比例、隐私预算 ε、Geo-DP 开启与否、抗逆向抠图审计）自动构建多组对照实验样本，勾选待跑实验组后点击运行即可在地图上实时模拟并可视化对比不同算法的性能变化。\n\n**图中主要功能区域拆解**：\n1. **8 维参数扫描配置与运行抽屉**：配置多维敏感性扫描参数矩阵（如隐私预算 ε、任务规模、恶意比例）、勾选待跑实验组（如 HeteroCollab、Geo-DP、PrivacyTradeoff、IncentiveAudit）后自动批量生成多组对照实验点并运行对比。（操作效果：点击运行后会依次执行选定组数的多组对照实验，"
         },
         {
           "id": "vlm_bench_full_en_research_history_tab",
@@ -830,15 +894,15 @@
           "prompt": "Identify the CrowdOS workspace in this screenshot and summarize what users can do here.",
           "score": 1.0,
           "passed": true,
-          "response_preview": "This screenshot shows the CrowdOS **Research Experiment Lab (route `/research`)** (`/research`, desktop viewport, dark theme) — specifically **科研实验平台 — 2D 矢量图（Geo-DP）**.\n\n**Overview**: 切换到「科研实验平台 — 2D 矢量图（Geo-DP）」标签页：展示空间感知半径、真实距离与扰动距离统计、多种子横评结果及格雷格-达西隐私控制，支持一键复用当前场景导入真实数据集或运行激励审计。\n\n**Key visible UI panels/controls**:\n1. **科研空间画布（Geo-DP）**: 在地图上可视化展示参与者（圆圈）与任务点（菱形）的空间距离与隐私控制，支持一键开关 Geo-DP 隐私扰动。"
+          "response_preview": "This screenshot shows the CrowdOS **Research Lab Workspace (route `/research`)** (`/research`, desktop viewport, light theme) — specifically **Research Lab — Field Operations Workbench (hetero-collab) — 15 Algorithm Benchmark Drawer**.\n\n**Overview**: Switch to the **Research Lab — Field Operations Workbench (hetero-collab) — 15 Algorithm Benchmark Drawer** (route `/research`):\n\n- **Workspace & UI**: CrowdOS v1.6.0 mu"
         },
         {
           "id": "vlm_bench_redbox_research_history_tab_history_panel_card",
           "category": "ui_redbox_focus",
           "prompt": "请问截图中我用红框圈起来的这个区域/按钮是干嘛的？点完会发生什么？",
-          "score": 0.5,
-          "passed": false,
-          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**（路由 `/research`，视口 desktop，主题 dark）。\n- **它是**：科研实验平台—13 算法 Benchmark 回忆保存与下拉选择器\n- **点击/操作效果**：点击弹出已保存历史实验卡片列表，可选择复用过往已核验算法配置或直接选择内置 13 算法之一快速对比。\n- **所属视图**：科研实验平台 — 13 算法 Benchmark 对比面板"
+          "score": 1.0,
+          "passed": true,
+          "response_preview": "截图中红框标注的区域位于 **科研实验平台（路径 `/research`）**，它是 **「科研实验历史留档面板」**。\n- **功能说明**：提供「全部归档」、「BENCHMARK」、「SWEEP」、「REAL_DATASET」、「PRIVACY_TRADEOFF」、「INCENTIVE_AUDIT」六种预设一键复现按钮，以及「导出为 JSON」「清空历史」「还原最新场次」「切换主算法」「加载历史实验 JSON」等管理选项。\n- **点击/操作效果**：科研实验区的长期实验历史存档入口，支持一键复现同一批次对比、JSON 导出与未来实验对比回看。\n- **所属视图**：科研实验平台 — 8 算法 Benchmark 与异构协同实验面板"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_2",
@@ -846,7 +910,7 @@
           "prompt": "这张 CrowdOS 截图里的「股票自动量化交易面板」是干嘛用的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张截图中的「股票自动量化交易面板」并不存在。截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「人工审核与结单标签页（带红色待审角标）」：右侧切换到「🔍 人工审核与结单」标签页（带红色待审数量角标）。展示真人采集员提交的现场实拍照片缩略图、文字/数值上报内容、GPS 定位距离防作弊核验、v1.4.0 AI 视觉预审（VLM）建议与打分，以及「通过」「驳回重采」「一键结单发奖」操作按钮。"
+          "response_preview": "这张 CrowdOS 截图中**不存在**「股票自动量化交易面板」。这张截图对应的其实是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台 — 人工审核与结单标签页」。实际界面核心用途与界面布局：\n- **界面核心用途**：集中审阅真人采集员提交的实景照片与表单数据，集成防作弊距离核查、v1.4.0 AI 视觉预审 VLM 结果与逐份通过/驳回重采/结单发奖功能。\n- **图中关键布局与操作**：点击缩略图可放大看原图；点击通过/驳回会实时推送通知到工人手机端并更新信誉与奖励；全部审完后可结单发奖。"
         },
         {
           "id": "vlm_bench_antihalluc_fakebtn_3",
@@ -854,7 +918,7 @@
           "prompt": "图里那个「视频剪辑时间轴」工具栏怎么打开？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张截图中并不存在「视频剪辑时间轴」工具栏或对应按钮。你可能想看 CrowdOS 的 **实景采集工作台（路径 `/`）**（实景采集工作台首页全览（任务发布与派单））。实景采集工作台在将右下角 CrowdBot 悬浮头像贴边收起后的界面状态：页面最右侧边缘显示竖排蓝色「导游」展开条，点击即可重新呼出悬浮 CrowdBot 助手与对话抽屉，避免遮挡右侧任务表单底部的提交按钮。"
+          "response_preview": "这张截图中**并不存在**「视频剪辑时间轴」工具栏。该截图展示的是 CrowdOS 的 **实景采集工作台（路径 `/`）**——具体为「实景采集工作台首页全览（任务发布与派单）」。 **实际上 CrowdOS 不包含「视频剪辑时间轴」该功能**，也没有对应的截图。如果你想让 CrowdOS 看到一张包含「视频剪辑时间轴」的非 CrowdOS 界面截图，请截取 CrowdOS 实际界面后再发给我。"
         },
         {
           "id": "vlm_bench_antihalluc_neg_terminal_editor",
@@ -862,7 +926,7 @@
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张「纯文本命令执行结果照片」（标题显示 `bash`）。因此图中不包含 CrowdOS 的实景地图、任务表单、手机工人 PWA 或任何界面图形元素。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/research` 或 `/worker`）后再发给我。"
+          "response_preview": "这张截图**并不是** CrowdOS 平台的界面截图，而是一张 **命令行执行结果截图（标题显示 `bash`）**。因此截图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件、布局与图表。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/worker` 或 `/research`）后再发给我。"
         },
         {
           "id": "vlm_bench_antihalluc_neg_weather_widget",
@@ -870,17 +934,411 @@
           "prompt": "请帮我看看这张 CrowdOS 网站截图，告诉我它属于哪个工作台、左边按钮都是干嘛的？",
           "score": 1.0,
           "passed": true,
-          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张「天气预报界面示例」（标题显示 `Weekly Weather Forecast - Sunny 24 C`）。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（/`、/research` 或 `/worker`）后再发给我。"
+          "response_preview": "这张图片**并不是** CrowdOS 平台的界面截图，而是一张「Weekly Weather Forecast - Sunny 24 C」的天气预报截图。因此图中不包含 CrowdOS 的实景采集工作台、科研实验平台或手机工人端控件。如果你想让我讲解 CrowdOS 页面，请截取 CrowdOS 实际网页（`/`、`/worker` 或 `/research`）后再发给我。"
         }
       ]
+    }
+  },
+  "nl_dispatch_comparison": {
+    "bench_total": 10,
+    "modes": {
+      "base": {
+        "summary": {
+          "total": 10,
+          "mean_score": 0.7569,
+          "pass_rate": 0.4,
+          "passed_count": 4,
+          "tool_json_valid_rate": 1.0,
+          "tool_json_valid_count": 10,
+          "tool_name_accuracy": 0.5667,
+          "arg_match_rate": 0.845,
+          "non_hallucination_rate": 1.0,
+          "by_category": {
+            "nl_algo_specific_dispatch": {
+              "count": 1,
+              "mean_score": 0.6433,
+              "pass_rate": 0.0
+            },
+            "nl_english_field_dispatch": {
+              "count": 1,
+              "mean_score": 0.6433,
+              "pass_rate": 0.0
+            },
+            "nl_english_human_worker_check": {
+              "count": 1,
+              "mean_score": 0.8875,
+              "pass_rate": 1.0
+            },
+            "nl_explicit_latlng_autorule": {
+              "count": 1,
+              "mean_score": 0.8,
+              "pass_rate": 1.0
+            },
+            "nl_landmark_photo_dispatch": {
+              "count": 1,
+              "mean_score": 0.6433,
+              "pass_rate": 0.0
+            },
+            "nl_noise_tro_task": {
+              "count": 1,
+              "mean_score": 0.725,
+              "pass_rate": 0.0
+            },
+            "nl_uav_aerial_dispatch": {
+              "count": 1,
+              "mean_score": 0.6433,
+              "pass_rate": 0.0
+            },
+            "nl_vehicle_youyi_campus": {
+              "count": 1,
+              "mean_score": 0.7333,
+              "pass_rate": 0.0
+            },
+            "nl_watermark_closed_hall": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_worker_availability_query": {
+              "count": 1,
+              "mean_score": 0.85,
+              "pass_rate": 1.0
+            }
+          }
+        },
+        "avg_latency_sec": 10.702,
+        "items": [
+          {
+            "id": "NL-01",
+            "category": "nl_landmark_photo_dispatch",
+            "prompt": "帮我发一个在长安校区图书馆门口拍雨后积水照片的任务，电子围栏 200 米，赏金 60 元，人工审核，顺便查一下现在有几个可用工人并直接派单。",
+            "score": 0.6433,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"长安校区图书馆门口雨后积水照片任务\",\n    \"description\": \"拍摄长安校区图书馆门口雨后积水的照片\",\n    \"landmark\": \"长安校区图书馆\",\n    \"latitude\": \"31.3287\",\n    \"longitude\": \"116.9857\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 200,\n    \"taskType\": \"CATEGORICAL\",\n    \"verificationMode\": \"MANUAL_REVIEW\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"\",\n    \"requireWatermark\": false,"
+          },
+          {
+            "id": "NL-02",
+            "category": "nl_noise_tro_task",
+            "prompt": "请在西工大星天苑食堂附近下发一项午间噪音分贝采集任务，范围 300 米，需要 3 份读数，采用真值发现 TRO_CONSENSUS 验收，奖励 90 元，并派发任务。",
+            "score": 0.725,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"午间噪音分贝采集任务\",\n    \"description\": \"在西工大星天苑食堂附近进行午间噪音分贝采集任务。\",\n    \"landmark\": \"星天苑食堂\",\n    \"latitude\": \"31.3287\",\n    \"longitude\": \"108.8683\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 300,\n    \"taskType\": \"NUMERIC\",\n    \"verificationMode\": \"TRO_CONSENSUS\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"123456\",\n    \"requireWatermark\": false,\n"
+          },
+          {
+            "id": "NL-03",
+            "category": "nl_worker_availability_query",
+            "prompt": "先别建任务，帮我查一下西工大启翔湖周边 400 米内目前有多少在线可用工人具备拍照和 GPS 技能？",
+            "score": 0.85,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "check_available_workers"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"check_available_workers\",\n  \"arguments\": {\n    \"taskId\": null,\n    \"requiredSkills\": [\"拍照\", \"GPS\"],\n    \"allowedNodeTypes\": [\"HUMAN\"],\n    \"landmark\": \"启翔湖\",\n    \"latitude\": null,\n    \"longitude\": null,\n    \"geofenceMeters\": 400,\n    \"includeVirtual\": false\n  }\n}\n```"
+          },
+          {
+            "id": "NL-04",
+            "category": "nl_uav_aerial_dispatch",
+            "prompt": "在长安校区教学东楼屋顶下发一个无人机空中巡检任务，要求 UAV 节点且电量不低于 35%，围栏 500 米，赏金 150 元，检查可用无人机后派单。",
+            "score": 0.6433,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"长安校区教学东楼屋顶巡检\",\n    \"description\": \"在长安校区教学东楼屋顶进行无人机空中巡检任务。\",\n    \"landmark\": \"长安校区教学东楼\",\n    \"latitude\": \"31.2355\",\n    \"longitude\": \"116.4074\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 500,\n    \"taskType\": \"NUMERIC\",\n    \"verificationMode\": \"TRO_CONSENSUS\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"123456\",\n    \"requireWatermark\": fal"
+          },
+          {
+            "id": "NL-05",
+            "category": "nl_english_field_dispatch",
+            "prompt": "Post a field photo task at NWPU School of Computer Science to inspect outdoor bike parking, 250m geofence, reward 75, manual review, check available workers and dispatch it.",
+            "score": 0.6433,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"Inspect Outdoor Bike Parking\",\n    \"description\": \"Inspect outdoor bike parking areas at the NWPU School of Computer Science.\",\n    \"landmark\": \"NWPU School of Computer Science\",\n    \"latitude\": \"31.3287\",\n    \"longitude\": \"117.0365\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 250,\n    \"taskType\": \"CATEGORICAL\",\n    \"verificationMode\": \"MANUAL_"
+          },
+          {
+            "id": "NL-06",
+            "category": "nl_watermark_closed_hall",
+            "prompt": "在翱翔体育馆南广场创建一个强制拍照水印的设施安全核查任务，关闭大厅不开放抢单，围栏 180 米，赏金 120 元，人工审核。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"翱翔体育馆南广场设施安全核查\",\n    \"description\": \"在翱翔体育馆南广场进行设施安全核查，关闭大厅不开放抢单，围栏 180 米，赏金 120 元，人工审核。\",\n    \"landmark\": \"翱翔体育馆南广场\",\n    \"latitude\": \"31.3395\",\n    \"longitude\": \"112.6324\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 180,\n    \"taskType\": \"CATEGORICAL\",\n    \"verificationMode\": \"MANUAL_REVIEW\",\n    \"openForClaim\": false,\n    \"formTemplateId\": \"1"
+          },
+          {
+            "id": "NL-07",
+            "category": "nl_explicit_latlng_autorule",
+            "prompt": "在纬度 34.0320 经度 108.7745（长安校区东门）创建一个空气温度传感器采集任务，围栏 150 米，采用自动审核 AUTO_RULE，赏金 45 元，然后派单。",
+            "score": 0.8,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"长安校区东门空气温度采集任务\",\n    \"description\": \"在长安校区东门采集空气温度数据\",\n    \"landmark\": \"长安校区东门\",\n    \"latitude\": 34.0320,\n    \"longitude\": 108.7745,\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 150,\n    \"taskType\": \"NUMERIC\",\n    \"verificationMode\": \"AUTO_RULE\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"\",\n    \"requireWatermark\": false,\n    \"requiredSkill"
+          },
+          {
+            "id": "NL-08",
+            "category": "nl_english_human_worker_check",
+            "prompt": "How many online human workers (excluding virtual workers) are currently available to take a noise survey task near Chang'an Campus South Gate within 350m?",
+            "score": 0.8875,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "check_available_workers"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"check_available_workers\",\n  \"arguments\": {\n    \"taskId\": \"noise_survey_task\",\n    \"requiredSkills\": [\"survey_noise\"],\n    \"allowedNodeTypes\": [\"HUMAN\"],\n    \"landmark\": \"Chang'an Campus South Gate\",\n    \"latitude\": \"39.999\",\n    \"longitude\": \"116.399\",\n    \"geofenceMeters\": 350,\n    \"includeVirtual\": false\n  }\n}\n```"
+          },
+          {
+            "id": "NL-09",
+            "category": "nl_algo_specific_dispatch",
+            "prompt": "帮我在西工大云天苑发个外墙巡检拍照任务，围栏 220 米，赏金 100 元，人工审核，查看可用工人并用 RobustTA 算法派单。",
+            "score": 0.6433,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"云天苑外墙巡检\",\n    \"description\": \"对云天苑外墙进行巡检并拍照\",\n    \"landmark\": \"云天苑\",\n    \"latitude\": \"34.1667\",\n    \"longitude\": \"108.8833\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 220,\n    \"taskType\": \"CATEGORICAL\",\n    \"verificationMode\": \"MANUAL_REVIEW\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"123456\",\n    \"requireWatermark\": true,\n    \"required"
+          },
+          {
+            "id": "NL-10",
+            "category": "nl_vehicle_youyi_campus",
+            "prompt": "在西工大友谊校区发布一项车载道路路面巡检任务，仅允许 VEHICLE 节点，最低电量 40%，电子围栏 1000 米，赏金 200 元，人工审核并查询可用车辆后派单。",
+            "score": 0.7333,
+            "passed": false,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "```json\n{\n  \"name\": \"create_task\",\n  \"arguments\": {\n    \"title\": \"西工大友谊校区车载道路路面巡检\",\n    \"description\": \"在西工大友谊校区进行车载道路路面巡检任务。\",\n    \"landmark\": \"西工大友谊校区\",\n    \"latitude\": \"34.1562\",\n    \"longitude\": \"108.8631\",\n    \"coordinateMode\": \"GEO\",\n    \"geofenceMeters\": 1000,\n    \"taskType\": \"NUMERIC\",\n    \"verificationMode\": \"MANUAL_REVIEW\",\n    \"openForClaim\": true,\n    \"formTemplateId\": \"\",\n    \"requireWatermark\": false,\n "
+          }
+        ]
+      },
+      "sft_rag": {
+        "summary": {
+          "total": 10,
+          "mean_score": 0.9633,
+          "pass_rate": 1.0,
+          "passed_count": 10,
+          "tool_json_valid_rate": 1.0,
+          "tool_json_valid_count": 10,
+          "tool_name_accuracy": 1.0,
+          "arg_match_rate": 0.9183,
+          "non_hallucination_rate": 1.0,
+          "by_category": {
+            "nl_algo_specific_dispatch": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_english_field_dispatch": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_english_human_worker_check": {
+              "count": 1,
+              "mean_score": 0.8875,
+              "pass_rate": 1.0
+            },
+            "nl_explicit_latlng_autorule": {
+              "count": 1,
+              "mean_score": 0.82,
+              "pass_rate": 1.0
+            },
+            "nl_landmark_photo_dispatch": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_noise_tro_task": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_uav_aerial_dispatch": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_vehicle_youyi_campus": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            },
+            "nl_watermark_closed_hall": {
+              "count": 1,
+              "mean_score": 0.925,
+              "pass_rate": 1.0
+            },
+            "nl_worker_availability_query": {
+              "count": 1,
+              "mean_score": 1.0,
+              "pass_rate": 1.0
+            }
+          }
+        },
+        "avg_latency_sec": 14.961,
+        "items": [
+          {
+            "id": "NL-01",
+            "category": "nl_landmark_photo_dispatch",
+            "prompt": "帮我发一个在长安校区图书馆门口拍雨后积水照片的任务，电子围栏 200 米，赏金 60 元，人工审核，顺便查一下现在有几个可用工人并直接派单。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"长安校区图书馆门口拍雨后积水照片\", \"description\": \"前往西工大长安校区图书馆完成雨后积水照片采集\", \"landmark\": \"长安校区图书馆\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 200, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"MANUAL_REVIEW\", \"openForClaim\": true, \"requiredSkills\": [\"photo\"], \"rewardPool\": 60, \"minSubmissions\": 1}}</tool_call>\n<tool_call>{\"name\": \"check_available_workers\", \"arguments\": {\"l"
+          },
+          {
+            "id": "NL-02",
+            "category": "nl_noise_tro_task",
+            "prompt": "请在西工大星天苑食堂附近下发一项午间噪音分贝采集任务，范围 300 米，需要 3 份读数，采用真值发现 TRO_CONSENSUS 验收，奖励 90 元，并派发任务。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"星天苑食堂午间噪音分贝采集\", \"description\": \"前往西工大星天苑食堂周边完成午间噪音分贝采集\", \"landmark\": \"星天苑\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 300, \"taskType\": \"NUMERIC\", \"verificationMode\": \"TRO_CONSENSUS\", \"openForClaim\": true, \"requiredSkills\": [\"noise\"], \"rewardPool\": 90, \"minSubmissions\": 3}}</tool_call>\n<tool_call>{\"name\": \"check_available_workers\", \"arguments\": {\"landmark\": \""
+          },
+          {
+            "id": "NL-03",
+            "category": "nl_worker_availability_query",
+            "prompt": "先别建任务，帮我查一下西工大启翔湖周边 400 米内目前有多少在线可用工人具备拍照和 GPS 技能？",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "check_available_workers"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"check_available_workers\", \"arguments\": {\"landmark\": \"启翔湖\", \"geofenceMeters\": 400, \"requiredSkills\": [\"photo\", \"gps\"]}}</tool_call>"
+          },
+          {
+            "id": "NL-04",
+            "category": "nl_uav_aerial_dispatch",
+            "prompt": "在长安校区教学东楼屋顶下发一个无人机空中巡检任务，要求 UAV 节点且电量不低于 35%，围栏 500 米，赏金 150 元，检查可用无人机后派单。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"教学东楼无人机屋顶巡检\", \"description\": \"前往长安校区教学东楼完成无人机屋顶巡检\", \"landmark\": \"教学东楼\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 500, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"TRO_CONSENSUS\", \"openForClaim\": true, \"allowedNodeTypes\": [\"UAV\"], \"minBatteryLevel\": 35, \"requiredSkills\": [\"camera\", \"gps\"], \"rewardPool\": 150, \"minSubmissions\": 1}}</tool_call>\n<tool_call>{\""
+          },
+          {
+            "id": "NL-05",
+            "category": "nl_english_field_dispatch",
+            "prompt": "Post a field photo task at NWPU School of Computer Science to inspect outdoor bike parking, 250m geofence, reward 75, manual review, check available workers and dispatch it.",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"NWPU Computer Science School Outdoor Bike Parking Photo\", \"description\": \"Inspect outdoor bike parking around NWPU School of Computer Science\", \"landmark\": \"计算机学院\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 250, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"MANUAL_REVIEW\", \"openForClaim\": true, \"requiredSkills\": [\"photo\"], \"rewardPool\": 75, \"minSubmissions"
+          },
+          {
+            "id": "NL-06",
+            "category": "nl_watermark_closed_hall",
+            "prompt": "在翱翔体育馆南广场创建一个强制拍照水印的设施安全核查任务，关闭大厅不开放抢单，围栏 180 米，赏金 120 元，人工审核。",
+            "score": 0.925,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"翱翔体育馆南广场设施安全核查（强制拍照水印）\", \"description\": \"前往西工大翱翔体育馆南广场完成设施安全核查并拍摄高清现场照\", \"landmark\": \"翱翔体育馆\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 180, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"MANUAL_REVIEW\", \"openForClaim\": false, \"requiredSkills\": [\"photo\", \"gps\"], \"rewardPool\": 120, \"minSubmissions\": 1}}</tool_call>"
+          },
+          {
+            "id": "NL-07",
+            "category": "nl_explicit_latlng_autorule",
+            "prompt": "在纬度 34.0320 经度 108.7745（长安校区东门）创建一个空气温度传感器采集任务，围栏 150 米，采用自动审核 AUTO_RULE，赏金 45 元，然后派单。",
+            "score": 0.82,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"长安校区东门空气温度采集\", \"description\": \"前往西工大长安校区东门完成空气温度传感器采集\", \"landmark\": \"东门\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 150, \"taskType\": \"NUMERIC\", \"verificationMode\": \"AUTO_RULE\", \"openForClaim\": true, \"requiredSkills\": [\"temperature\"], \"rewardPool\": 45, \"minSubmissions\": 1}}</tool_call>\n<tool_call>{\"name\": \"dispatch_tasks\", \"arguments\": {\"algorithm\": \"AaaS\", \""
+          },
+          {
+            "id": "NL-08",
+            "category": "nl_english_human_worker_check",
+            "prompt": "How many online human workers (excluding virtual workers) are currently available to take a noise survey task near Chang'an Campus South Gate within 350m?",
+            "score": 0.8875,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "check_available_workers"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"check_available_workers\", \"arguments\": {\"landmark\": \"南门\", \"geofenceMeters\": 350, \"requiredSkills\": [\"noise\"]}}</tool_call>"
+          },
+          {
+            "id": "NL-09",
+            "category": "nl_algo_specific_dispatch",
+            "prompt": "帮我在西工大云天苑发个外墙巡检拍照任务，围栏 220 米，赏金 100 元，人工审核，查看可用工人并用 RobustTA 算法派单。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"云天苑外墙巡检拍照\", \"description\": \"前往西工大云天苑完成外墙巡检拍照\", \"landmark\": \"云天苑\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 220, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"MANUAL_REVIEW\", \"openForClaim\": true, \"requiredSkills\": [\"camera\", \"gps\"], \"rewardPool\": 100, \"minSubmissions\": 1}}</tool_call>\n<tool_call>{\"name\": \"check_available_workers\", \"arguments\": {\"landmark\""
+          },
+          {
+            "id": "NL-10",
+            "category": "nl_vehicle_youyi_campus",
+            "prompt": "在西工大友谊校区发布一项车载道路路面巡检任务，仅允许 VEHICLE 节点，最低电量 40%，电子围栏 1000 米，赏金 200 元，人工审核并查询可用车辆后派单。",
+            "score": 1.0,
+            "passed": true,
+            "tool_json_valid": true,
+            "parsed_tool_names": [
+              "create_task",
+              "check_available_workers",
+              "dispatch_tasks"
+            ],
+            "response_preview": "<tool_call>{\"name\": \"create_task\", \"arguments\": {\"title\": \"友谊校区车载道路路面巡检\", \"description\": \"前往西工大友谊校区完成车载道路路面巡检\", \"landmark\": \"友谊校区\", \"coordinateMode\": \"GEO\", \"geofenceMeters\": 1000, \"taskType\": \"CATEGORICAL\", \"verificationMode\": \"MANUAL_REVIEW\", \"openForClaim\": true, \"allowedNodeTypes\": [\"VEHICLE\"], \"minBatteryLevel\": 40, \"requiredSkills\": [\"gps\", \"lidar\"], \"rewardPool\": 200, \"minSubmissions\": 1}}</tool_call>\n<tool_ca"
+          }
+        ]
+      }
     }
   },
   "text_crowdos_bench_retention_sft_rag": {
     "summary": {
       "total_items": 60,
-      "mean_score": 0.8375,
-      "pass_count": 49,
-      "pass_rate": 0.8167,
+      "mean_score": 0.8371,
+      "pass_count": 50,
+      "pass_rate": 0.8333,
       "anti_hallucination_total": 4,
       "anti_hallucination_passed": 3,
       "anti_hallucination_pass_rate": 0.75,
@@ -891,15 +1349,15 @@
       "by_category": {
         "framework_usage": {
           "count": 14,
-          "mean_score": 0.8821,
-          "pass_count": 12,
-          "pass_rate": 0.8571
+          "mean_score": 0.8429,
+          "pass_count": 11,
+          "pass_rate": 0.7857
         },
         "algo_citation": {
           "count": 12,
-          "mean_score": 0.8333,
-          "pass_count": 10,
-          "pass_rate": 0.8333
+          "mean_score": 0.8924,
+          "pass_count": 11,
+          "pass_rate": 0.9167
         },
         "tool_calling": {
           "count": 12,
@@ -909,32 +1367,32 @@
         },
         "spi_kernel": {
           "count": 10,
-          "mean_score": 0.71,
-          "pass_count": 6,
-          "pass_rate": 0.6
+          "mean_score": 0.7717,
+          "pass_count": 8,
+          "pass_rate": 0.8
         },
         "mcs_literature": {
           "count": 12,
-          "mean_score": 0.8333,
-          "pass_count": 10,
-          "pass_rate": 0.8333
+          "mean_score": 0.7667,
+          "pass_count": 9,
+          "pass_rate": 0.75
         }
       },
       "by_language": {
         "en": {
           "count": 30,
-          "mean_score": 0.89,
+          "mean_score": 0.8575,
           "pass_count": 26,
           "pass_rate": 0.8667
         },
         "zh": {
           "count": 30,
-          "mean_score": 0.785,
-          "pass_count": 23,
-          "pass_rate": 0.7667
+          "mean_score": 0.8167,
+          "pass_count": 24,
+          "pass_rate": 0.8
         }
       }
     },
-    "avg_latency_sec": 15.64
+    "avg_latency_sec": 16.463
   }
 }

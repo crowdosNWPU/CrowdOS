@@ -471,7 +471,7 @@ onBeforeUnmount(() => {
             与实景采集工作台彻底隔离
           </NTag>
           <NTag size="small" type="success" round :bordered="false" class="crowdos-mono">
-            {{ store.algorithms.length || 13 }} 算法 · 6 篇顶刊论文
+            {{ store.algorithms.length || 15 }} 算法 · {{ store.algorithms.filter((a) => a.hasPaperReference).length || 8 }} 篇顶刊论文
           </NTag>
         </div>
         <NSpace :size="6" align="center" :wrap="true">

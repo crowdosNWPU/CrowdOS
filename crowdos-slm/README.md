@@ -4,7 +4,7 @@
 
 `crowdos-slm/` is an independent Python 3.10 module for **CrowdOS 2.0** (zero intrusion into the 8-module Java 8 Maven reactor) that pairs:
 
-1. **Deterministic CrowdOS 2.0 Codebase Distillation** — dynamically parses real CrowdOS 2.0 Java/Markdown sources (all 13 built-in & SPI algorithms, 6 verified NWPU `@PaperReference` annotations, 11 MCP tools, 11 Web Agent tools, CLI subcommands, OpenAPI 3.0.3 REST routes, Spring Boot properties, and Java 8 SPI contracts) into 900+ bilingual (CN/EN) ChatML SFT examples + structured RAG chunks.
+1. **Deterministic CrowdOS Codebase Distillation** — dynamically parses real CrowdOS Java/Markdown sources (all **15 built-in & SPI algorithms**, **8 verified `@PaperReference` annotations** including `CCS_TA` & `iCrowd`, 11 MCP tools, **12 Web Agent tools** including `check_available_workers`, `PaperReproRunner`, CLI subcommands, OpenAPI 3.0.3 REST routes, Spring Boot properties, and Java SPI contracts) into 1,100+ bilingual (CN/EN) ChatML SFT examples + structured RAG chunks.
 2. **Verified MCS Academic Literature Corpus (Zero Fabrication)** — seeds the 6 NWPU `@PaperReference` papers, NWPU CrowdOS platform reference, and foundational MCS classics (Yang et al., ACM MobiCom 2012; Andrés et al., ACM CCS 2013), enriched via the official arXiv Atom API (`export.arxiv.org`, polite rate limiting, optional OpenAlex).
 3. **Hybrid Dense (`BAAI/bge-m3`) + Bilingual BM25 RAG** — weighted Reciprocal Rank Fusion (RRF) across `crowdos_docs`, `crowdos_code`, and `mcs_papers` with strict citation provenance.
 4. **Model-Agnostic Single-GPU 4-bit NF4 QLoRA Fine-Tuning** — defaults to `Qwen/Qwen2.5-7B-Instruct` (~10–12 GiB VRAM on a single 24 GiB RTX 3090 with CUDA 12.1/12.2), with assistant-only loss masking and deterministic decontamination against the held-out 60-item `CrowdOS-Bench`.
@@ -201,37 +201,48 @@ python -m unittest discover -s tests -v
 
 ---
 
-## Multimodal Extension: `CrowdOS-VLM` (Screenshot UI Guide & OpenAI Vision Proxy)
+## Multimodal Extension: `CrowdOS-VLM v2` (v1.7+ UI Guide, Plain-Language Task Dispatch & Strict-JSON Visual Pre-Review)
 
-`crowdos-slm/` now also supports **multimodal visual-language understanding (`CrowdOS-VLM`)** built on **`Qwen/Qwen2-VL-7B-Instruct`**, enabling users in CrowdOS Web Console's **CrowdBot** drawer to **paste (`Ctrl+V`), upload, or capture live page screenshots** (full pages, cropped panels, or red-boxed controls) and receive accurate region-by-region explanations — while simultaneously serving OpenAI Vision requests for v1.4.0 field-photo pre-review.
+`crowdos-slm/` ships **`CrowdOS-VLM v2`** built on **`Qwen/Qwen2-VL-7B-Instruct` + `bge-m3` Hybrid RAG (365 docs)**, delivering three real-world multimodal & agentic capabilities from a single 7B model:
+1. **CrowdOS v1.7+ Web UI Screenshot Guide**: Paste (`Ctrl+V`), upload (`🖼️`), or capture (`📸`) full pages, cropped panels, or red-boxed controls across `/`, `/worker`, and `/research` (including v1.5–v1.7 TRAF Decompose, IRM Bundles/Reuse, Multi-Workspace & API Keys, CrowdBot NL dispatch, and 15-algorithm catalog) for region-by-region explanations with **100% anti-hallucination refusal** on non-CrowdOS images or fabricated controls.
+2. **Native Plain-Language Natural-Language Task Dispatch & Worker Pre-Check**: Converts casual CN/EN field requests (e.g., *"帮我发一个长安校区图书馆门口拍积水照片的任务，奖励50元，顺便告诉我现在有几个可用工人并直接下发"*) into structured multi-step `create_task → check_available_workers → dispatch_tasks` tool calls with NWPU campus landmark geocoding and grounded worker availability reporting.
+3. **Strict-JSON Field-Photo Pre-Review (`VlmVisualReviewService`)**: Directly serves `PUT /api/v1/ai-review/config` (`usedRemoteVlm=true`), bypassing RAG/tool injection automatically when callers request strict JSON (`{"status","score","summary","issues"}`).
 
 ### Key Components
-- **`crowdos_slm/data/build_vlm_dataset.py`**: Turns a real CrowdOS UI screenshot atlas + DOM bounding boxes into multi-granularity visual QA (`ui_full_page`, `ui_redbox_focus`, `ui_crop_zoom`, `ui_workflow_guide`, `ui_anti_hallucination`), merges with existing pure-text SFT (`1,261` unified train / `107` val), exports a zero-leakage `22`-item held-out `CrowdOS-VLM-Bench`, and appends `26` structured UI guide docs to the `bge-m3` Hybrid RAG index (`286` docs total).
+- **`crowdos_slm/data/build_vlm_dataset.py`**: Turns the 29-shot `v1.7+` CrowdOS UI screenshot atlas + DOM bounding boxes into multi-granularity visual QA (`ui_full_page`, `ui_redbox_focus`, `ui_crop_zoom`, `ui_workflow_guide`, `ui_anti_hallucination`), generates `122` train / `12` val plain-language NL dispatch & worker pre-check multi-turn SFT + zero-leakage `10`-item `CrowdOS-NL-Dispatch-Bench`, synthesizes `60` train / `6` val strict-JSON field-photo pre-review SFT (exact `CrowdOSVlmProperties.DEFAULT_PROMPT_TEMPLATE`), merges `1,142` decontaminated 15-algo/8-paper text SFT → **`1,720` unified train / `148` val** (`0` image leaks, `0` NL prompt leaks), exports a `24`-item zero-leakage `CrowdOS-VLM-Bench`, and builds a **`365`-doc** `bge-m3` + BM25 Hybrid RAG index (`252` docs + `48` code + `65` papers).
 - **`crowdos_slm/train/train_vlm_qlora.py` + `configs/qlora_qwen2_vl_7b.yaml`**: Unified mixed text + image 4-bit NF4 QLoRA trainer with exact assistant-only `-100` loss masking (masking all prompt & `<|image_pad|>` vision tokens).
-  > **Critical Quantization Guardrail (`llm_int8_skip_modules=["visual", "lm_head"]`)**: Keeping `Qwen2-VL`'s ViT visual encoder in BF16 while quantizing the 7B LLM backbone to 4-bit NF4 is essential — quantizing `visual` to 4-bit destroys spatial OCR features (verified `38.6%` → `90.1%` jump on held-out `CrowdOS-VLM-Bench`).
-- **`crowdos_slm/serve/rag_openai_proxy.py` (`LocalPeftVlmGenerator`)**: Auto-detects `qwen2_vl`, decodes OpenAI `image_url` base64 attachments safely, preserves multimodal arrays through `bge-m3` RAG grounding, exposes `"multimodal": true` on `/health`, and auto-bypasses RAG prompt override when callers request strict JSON output.
+  > **Critical Quantization Guardrail (`llm_int8_skip_modules=["visual", "lm_head"]`)**: Keeping `Qwen2-VL`'s ViT visual encoder in BF16 while quantizing the 7B LLM backbone to 4-bit NF4 is essential — quantizing `visual` to 4-bit destroys spatial OCR features.
+- **`crowdos_slm/serve/rag_openai_proxy.py` (`LocalPeftVlmGenerator`)**: Auto-detects `qwen2_vl`, decodes OpenAI `image_url` base64 attachments safely, preserves multimodal arrays through `bge-m3` RAG grounding, supports multi-turn `role="tool"` + assistant `tool_calls` chat formatting, exposes `"multimodal": true` on `/health`, and auto-bypasses both RAG override and tool injection when callers request strict JSON output.
 
-### Measured `CrowdOS-VLM` Results (Single RTX 3090 · `Qwen2-VL-7B-Instruct` + `bge-m3`)
+### Measured `CrowdOS-VLM v2` Results (Single RTX 3090 · `Qwen2-VL-7B-Instruct` + `bge-m3`)
 
-- **Unified Multimodal QLoRA** ([`reports/vlm_training_summary.json`](reports/vlm_training_summary.json)): `1,261` train (`326` image-text + `935` pure-text) / `107` val, `2` epochs (`156` steps, `max_pixels=784000`, BF16 ViT + 4-bit NF4 LLM, LoRA `r=16, alpha=32`), peak VRAM **`16.08 GiB`**, final eval loss **`0.5945`** (perplexity **`1.8121`**).
-- **4-Way Held-Out `CrowdOS-VLM-Bench` (22 unseen screenshots / red-box crops / anti-hallucination probes, `seed=42`)** ([`reports/crowdos_vlm_bench_report.md`](reports/crowdos_vlm_bench_report.md)):
+- **Unified Multimodal QLoRA v2** ([`reports/vlm_training_summary.json`](reports/vlm_training_summary.json), [`reports/vlm_dataset_stats.json`](reports/vlm_dataset_stats.json), [`reports/vlm_index_meta.json`](reports/vlm_index_meta.json)): `1,720` train (`440` image-text + `1,280` text/NL-dispatch) / `148` val, `2` epochs (`214` steps, `max_pixels=784000`, BF16 ViT + 4-bit NF4 LLM, LoRA `r=16, alpha=32`, `40.37M` trainable = `0.7964%`), peak VRAM **`16.462 GiB`**, `train_loss=0.7384`, final **`eval_loss=0.4057`** (perplexity **`1.5003`**), runtime `76.4 min`.
+- **4-Way Held-Out `CrowdOS-VLM-Bench` (24 zero-leakage unseen `v1.7+` screenshots / red-box crops / anti-hallucination probes, `seed=42`)** ([`reports/crowdos_vlm_bench_report.md`](reports/crowdos_vlm_bench_report.md)):
 
 | Mode | Mean Score | Pass Rate | Anti-Hallucination | Unseen Full-Page | Unseen Red-Box | Unseen Crop | Avg Latency |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **`base`** | **51.5%** | 18.2% (4/22) | 25.0% (1/4) | 58.3% | 38.9% | 50.0% | 14.16 s |
-| **`base_rag`** | **66.7%** | 40.9% (9/22) | 50.0% (2/4) | 66.7% | 55.6% | **100.0%** | 17.24 s |
-| **`sft`** | **85.6%** | 72.7% (16/22) | **100.0% (4/4)** | **83.3%** | 72.2% | **100.0%** | 14.61 s |
-| **`sft_rag` (`CrowdOS-VLM`)** | **90.1%** | **77.3% (17/22)** | **100.0% (4/4)** | **83.3%** | **83.3%** | **100.0%** | 19.47 s |
+| **`base`** | **63.2%** | 37.5% (9/24) | 50.0% (2/4) | 73.3% | 45.0% | 83.3% | 15.20 s |
+| **`base_rag`** | **62.5%** | 37.5% (9/24) | 50.0% (2/4) | 60.0% | 55.0% | 66.7% | 15.70 s |
+| **`sft` (`CrowdOS-VLM v2`)** | **90.3%** | **79.2% (19/24)** | **100.0% (4/4)** | **93.3%** | **85.0%** | **83.3%** | 17.27 s |
+| **`sft_rag`** | **83.3%** | 66.7% (16/24) | **100.0% (4/4)** | 80.0% | 80.0% | 66.7% | 20.08 s |
 
-- **60-Item Pure-Text `CrowdOS-Bench` Retention (`sft_rag`)**: Mean **`83.8%`**, Pass **`81.7%` (49/60)**, Tool-JSON Valid **`100.0%` (12/12)**, Anti-Hallucination `75.0%` (3/4) — confirming strong retention of pure-text CrowdOS & MCS academic capability alongside multimodal UI comprehension.
+- **Held-Out `CrowdOS-NL-Dispatch-Bench` (10 zero-leakage plain-language task dispatch & worker pre-check prompts, `seed=42`)**:
 
-### Quickstart: Launch Multimodal `CrowdOS-VLM` Proxy
+| Mode | Mean Score | Pass Rate | Tool JSON Valid | Tool Name Acc | Arg Match | Non-Hallucination | Avg Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`base`** | **75.7%** | 40.0% (4/10) | 100.0% | 56.7% | 84.5% | 100.0% | 10.70 s |
+| **`sft_rag` (`CrowdOS-VLM v2`)** | **96.3%** | **100.0% (10/10)** | **100.0%** | **100.0%** | **91.8%** | **100.0%** | 14.96 s |
+
+- **60-Item Pure-Text `CrowdOS-Bench` Retention (`sft_rag`)**: Mean **`83.7%`**, Pass **`83.3%` (50/60)**, Tool-JSON Valid **`100.0%` (12/12)**, Anti-Hallucination `75.0%` (3/4) — proving strong pure-text retention alongside multimodal UI understanding and 10/10 plain-language task dispatch.
+- **Live Full-Stack Verification (`crowdos-server-1.7.0.jar` ↔ `rag_openai_proxy.py --vision-mode qwen2_vl`)**: **4/4 PASS** — (1) plain-language Chang'an Campus Library task dispatch executed real `create_task → check_available_workers → dispatch_tasks` (`usedLlm=true`, reported `2 online / 1 eligible`); (2) `VlmVisualReviewService` returned strict valid JSON (`usedRemoteVlm=true`, `5.77 s`, correctly rejected synthetic pixel-art image with score `24`); (3) unseen `v1.7+` `ops_modal_workspaces.png` accurately explained (`usedLlm=true`); (4) non-CrowdOS waveform image honestly refused (`usedLlm=true`).
+
+### Quickstart: Launch Multimodal `CrowdOS-VLM v2` Proxy
 
 ```bash
 python -m crowdos_slm.serve.rag_openai_proxy \
-    --index-dir ./work_vlm/rag_index \
+    --index-dir ./work_vlm_v2/rag_index \
     --base-model Qwen/Qwen2-VL-7B-Instruct \
-    --adapter-dir ./work_vlm/adapter_qwen2_vl_7b \
+    --adapter-dir ./work_vlm_v2/adapter_qwen2_vl_7b_v2 \
     --embedding-model BAAI/bge-m3 \
     --model-name crowdos-vlm-qwen2-vl-7b \
     --vision-mode qwen2_vl \
@@ -241,13 +252,13 @@ python -m crowdos_slm.serve.rag_openai_proxy \
     --port 8000
 ```
 
-Then open CrowdOS Web Console → click the floating **CrowdBot** drawer → paste (`Ctrl+V`), upload (`🖼️`), or capture (`📸`) any CrowdOS screenshot and ask what each panel or highlighted button does!
+Then open CrowdOS Web Console → click the floating **CrowdBot** drawer → type a plain-language task request (*"帮我发一个长安校区图书馆门口拍积水照片的任务，奖励50元，顺便告诉我现在有几个可用工人并直接下发"*), or paste (`Ctrl+V`) / upload (`🖼️`) / capture (`📸`) any CrowdOS screenshot, or configure `http://127.0.0.1:8000/v1` in **AI 视觉预审 (VLM)**!
 
 ---
 
 ## Academic Integrity & Security Guardrails
 
-- **Zero Fabricated Citations**: Only the **6 verified NWPU `@PaperReference` algorithms** (`STCorrelatedMTA`, `CompactDAG`, `OnlineMultiSkill`, `RobustTA`, `TaskMe`, `PrivacyTruthfulAuction`) carry `@PaperReference` paper metadata. Built-in baselines (`DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`) and Milestone 5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`) intentionally carry **no** `@PaperReference`.
+- **Zero Fabricated Citations**: Only the **8 verified `@PaperReference` algorithms** (`STCorrelatedMTA`, `CompactDAG`, `OnlineMultiSkill`, `RobustTA`, `TaskMe`, `PrivacyTruthfulAuction`, `CCS_TA`, `iCrowd`) carry `@PaperReference` paper metadata. Built-in baselines (`DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`) and Milestone 5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`) intentionally carry **no** `@PaperReference`.
 - **Zero Secrets or Heavy Artifacts in Git**: Model weights (`*.safetensors`, `*.gguf`), local caches, and `work/`/`outputs/`/`checkpoints/` are gitignored. Never hardcode private host IPs, usernames, or internal cluster paths.
 
 ---
