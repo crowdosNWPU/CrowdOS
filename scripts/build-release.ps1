@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 1.5.0 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.6.0 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.5.0
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.6.0
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,10 +13,10 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.5.0".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.6.0".
 
 .PARAMETER OutputDir
-    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.5".
+    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.6".
 
 .PARAMETER SkipTests
     Pass -DskipTests to Maven during packaging.
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.5.0.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.6.0.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,12 +37,12 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.5.0 -OutputDir dist/crowdos-1.5 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.6.0 -OutputDir dist/crowdos-1.6 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.5.0",
-    [string]$OutputDir = "dist/crowdos-1.5",
+    [string]$Version = "1.6.0",
+    [string]$OutputDir = "dist/crowdos-1.6",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
     [switch]$NoCleanCli,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.5.0.jar'
-$CliJarName = 'crowdos-cli-1.5.0.jar'
+$ServerJarName = 'crowdos-server-1.6.0.jar'
+$CliJarName = 'crowdos-cli-1.6.0.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -408,7 +408,7 @@ New-Item -ItemType Directory -Path $DocsOutDir -Force | Out-Null
 Copy-Item -LiteralPath $ServerJarSrc -Destination (Join-Path $ResolvedOutputDir $ServerJarName) -Force
 Copy-Item -LiteralPath $CliJarSrc -Destination (Join-Path $ResolvedOutputDir $CliJarName) -Force
 
-# 5. Create cross-platform forward-slash crowdos-plugin-1.5.zip
+# 5. Create cross-platform forward-slash crowdos-plugin-1.6.zip
 $PluginZipPath = Join-Path $ResolvedOutputDir $PluginZipName
 Write-Host "[STAGE] Creating cross-platform plugin archive: $PluginZipName" -ForegroundColor Cyan
 New-CrossPlatformPluginZip -SourceDir $PluginSrcDir -ZipPath $PluginZipPath -RootPrefix 'crowdos-plugin'
@@ -478,26 +478,27 @@ $ReleaseNotesLines = @(
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 1.5.0 Highlights (Modern Stack + IEEE TMC Paper OS + Milestones 1-9)",
+    "CrowdOS 1.6.0 Highlights (Open Multi-Tenant OS Ecosystem + Paper OS Core)",
     "------------------------------------------------------------------------",
-    "- Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,",
-    "  embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS",
-    "  + Leaflet frontend compiled into a single zero-Node Fat JAR.",
+    "- Open Multi-Tenant Ecosystem (v1.6.0, Schema v7): Multi-workspace isolation",
+    "  (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,",
+    "  SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,",
+    "  sdk/typescript), pure-JDK AWS SigV4 S3/MinIO media storage (--profile minio),",
+    "  conditional form skip logic (visibleWhen), Gold Standard auto-grading +",
+    "  WorkerTier (TRAINEE/VERIFIED/EXPERT) qualification gating, and decoupled",
+    "  Capacitor 6 & WeChat Mini Program mobile wrapper templates.",
+    "- Paper OS Core (v1.5.0): TRAF polygon/polyline task auto-decomposition &",
+    "  periodic patrol schedules, IRM cross-task data reuse & TSP route bundling,",
+    "  Kernel InterruptManager SLA watchdog, multimodal sensing & IDW heatmap.",
+    "- Modernized Stack: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6, embedded",
+    "  H2 2.2.224 / PostgreSQL 16, and Vue 3 + TypeScript + Vite + Naive UI +",
+    "  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR.",
     "- 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU",
     "  @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),",
     "  and 2 SPI extensions (HeteroCollab, StackelbergIncentive).",
-    "- Research & Publication Suite: GeoLife/Foursquare/Taxi adapters + samples,",
-    "  multi-seed Mean +/- Std benchmarks, 7-dimension sweeps (incl. PRIVACY_EPSILON),",
-    "  and 1-click LaTeX booktabs / verified BibTeX / Okabe-Ito SVG exports.",
-    "- HMT Heterogeneous + Geo-DP + Game Incentives: Human/UAV/Vehicle battery &",
-    "  range scheduling, interactive planar Laplace Geo-DP overlays & tradeoff curve,",
-    "  and Stackelberg / online dynamic budget incentives with IR/IC auditing.",
-    "- Campus Field Multimodal Deployment: Offline ISO/IEC 18004 SVG QR code,",
-    "  1-click JDK keytool HTTPS scripts, mobile /worker photo compression & GPS",
-    "  trajectories, optional embedded H2 persistence, and optional field passcode.",
-    "- Full-Stack Live AI Agent & 11-Tool MCP Bridge: Multi-step Tool-Calling web",
-    "  agent driving the live map, CN/EN paper experiment analysis API, crowdos live",
-    "  CLI commands, and 11-tool crowdos-mcp live bridge.",
+    "- Research, Field Multimodal & 11-Tool MCP Bridge: GeoLife/Foursquare/Taxi",
+    "  adapters, multi-seed benchmarks, 7-dim sweeps, LaTeX/BibTeX/SVG exports,",
+    "  VLM visual pre-review, offline PWA worker, webhooks, and 11-tool crowdos-mcp.",
     "",
     "Quick Start",
     "------------------------------------------------------------------------",

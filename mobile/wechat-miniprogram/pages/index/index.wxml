@@ -1,0 +1,18 @@
+<view class="container">
+  <web-view
+    wx:if="{{workerUrl && !loadError}}"
+    src="{{workerUrl}}"
+    bindmessage="onWebMessage"
+    bindload="onWebLoad"
+    binderror="onWebError"
+  />
+
+  <view wx:else class="fallback-card">
+    <view class="fallback-title">CrowdOS Worker 无法加载页面</view>
+    <view class="fallback-url">{{workerUrl || '未配置 serverOrigin'}}</view>
+    <view class="fallback-desc">{{loadError || '请确认已在 app.js 中配置 HTTPS 服务端域名，并在微信公众平台完成业务域名校验。'}}</view>
+    <view wx:if="{{locationNotice}}" class="location-notice">{{locationNotice}}</view>
+    <button class="retry-btn" type="primary" bindtap="onRetry">重新加载采集端</button>
+    <button class="secondary-btn" bindtap="onCheckLocation">检查定位权限</button>
+  </view>
+</view>

@@ -29,6 +29,7 @@ import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -92,15 +93,23 @@ public class RuntimeStateStore {
     private final Map<String, V15Models.TaskGroupRecord> memoryTaskGroups = new LinkedHashMap<>();
     private final Map<String, V15Models.TaskScheduleRecord> memoryTaskSchedules = new LinkedHashMap<>();
     private final Map<String, V15Models.TaskBundleRecord> memoryTaskBundles = new LinkedHashMap<>();
+    private final Map<String, V16Models.WorkspaceRecord> memoryWorkspaces = new LinkedHashMap<>();
+    private final Map<String, V16Models.AppApiKeyRecord> memoryApiKeys = new LinkedHashMap<>();
+    private final Map<String, String> mediaStorageRefs = new LinkedHashMap<>();
+    private MediaStorageProvider mediaStorageProvider;
 
     @Autowired
     public RuntimeStateStore(
             CrowdOSProperties properties,
-            ObjectProvider<CrowdOSDatabaseProperties> databasePropertiesProvider) {
+            ObjectProvider<CrowdOSDatabaseProperties> databasePropertiesProvider,
+            ObjectProvider<MediaStorageProvider> mediaStorageProviderProvider) {
         this(
                 properties,
                 databasePropertiesProvider == null ? null : databasePropertiesProvider.getIfAvailable()
         );
+        this.mediaStorageProvider = mediaStorageProviderProvider == null
+                ? null
+                : mediaStorageProviderProvider.getIfAvailable();
     }
 
     public RuntimeStateStore(CrowdOSProperties properties) {
@@ -253,6 +262,19 @@ public class RuntimeStateStore {
         return storageDir == null ? "" : storageDir.toString();
     }
 
+    public MediaStorageProvider getMediaStorageProvider() {
+        return mediaStorageProvider;
+    }
+
+    public synchronized void setMediaStorageProvider(MediaStorageProvider mediaStorageProvider) {
+        this.mediaStorageProvider = mediaStorageProvider;
+    }
+
+    private boolean hasExternalObjectStorage() {
+        return mediaStorageProvider != null
+                && S3MediaStorageProvider.STORAGE_TYPE.equalsIgnoreCase(mediaStorageProvider.getStorageType());
+    }
+
     /**
      * Loads the persisted runtime state from H2 or disk JSON if present and readable.
      * Missing, empty, or corrupt files return {@link Optional#empty()} without throwing.
@@ -343,7 +365,11 @@ public class RuntimeStateStore {
      * @param activeAlgorithm active algorithm name to retain
      */
     public synchronized void clear(String activeAlgorithm) {
+        if (hasExternalObjectStorage()) {
+            deleteActiveExternalMediaRefs();
+        }
         memoryMediaStore.clear();
+        mediaStorageRefs.clear();
         memoryTaskGroups.entrySet().removeIf(e -> e.getValue() == null || e.getValue().getCampaignId() == null);
         memoryTaskBundles.entrySet().removeIf(e -> e.getValue() == null || e.getValue().getCampaignId() == null);
         if (!enabled) {
@@ -360,7 +386,8 @@ public class RuntimeStateStore {
     }
 
     /**
-     * Persists binary media bytes to H2 BLOB storage, {@code ${storageDir}/media/}, or bounded memory.
+     * Persists binary media bytes to the active {@link MediaStorageProvider} ({@code S3} or
+     * {@code LOCAL}), H2/JSON disk storage, or bounded memory.
      *
      * @param meta  media metadata
      * @param bytes raw image bytes
@@ -369,12 +396,34 @@ public class RuntimeStateStore {
         if (meta == null || meta.getId() == null || meta.getId().trim().isEmpty() || bytes == null) {
             throw new IllegalArgumentException("Media metadata and bytes must not be null");
         }
+        String id = meta.getId().trim();
+        if (hasExternalObjectStorage()) {
+            String ref = mediaStorageProvider.store(id, meta.getContentType(), bytes);
+            mediaStorageRefs.put(id, ref);
+            if (isDatabaseMode()) {
+                h2Database.saveMediaWithExternalRef(meta, bytes.length, ref);
+            } else {
+                memoryMediaStore.put(id, new StoredMediaPayload(new MediaItemView(meta), bytes));
+            }
+            return;
+        }
         if (isDatabaseMode()) {
-            h2Database.saveMedia(meta, bytes);
+            if (mediaStorageProvider != null) {
+                String ref = mediaStorageProvider.store(id, meta.getContentType(), bytes);
+                mediaStorageRefs.put(id, ref);
+                h2Database.saveMediaWithExternalRef(meta, bytes.length, ref);
+            } else {
+                h2Database.saveMedia(meta, bytes);
+            }
             return;
         }
         if (isJsonMode() && mediaDir != null) {
-            String safeId = sanitizeMediaFileStem(meta.getId());
+            if (mediaStorageProvider != null) {
+                String ref = mediaStorageProvider.store(id, meta.getContentType(), bytes);
+                mediaStorageRefs.put(id, ref);
+                return;
+            }
+            String safeId = sanitizeMediaFileStem(id);
             String ext = extensionForMime(meta.getContentType());
             Path target = mediaDir.resolve(safeId + ext);
             Path tempFile = null;
@@ -405,7 +454,6 @@ public class RuntimeStateStore {
         }
 
         // MEMORY mode: bounded FIFO map
-        String id = meta.getId().trim();
         memoryMediaStore.put(id, new StoredMediaPayload(new MediaItemView(meta), bytes));
         while (memoryMediaStore.size() > MAX_MEMORY_MEDIA_ENTRIES) {
             Iterator<String> it = memoryMediaStore.keySet().iterator();
@@ -430,8 +478,17 @@ public class RuntimeStateStore {
         }
         String trimmed = mediaId.trim();
         if (isDatabaseMode()) {
-            Optional<StoredMediaPayload> loaded = h2Database.loadMedia(trimmed);
+            Optional<StoredMediaPayload> loaded = h2Database.loadMedia(trimmed, mediaStorageProvider);
             return loaded.isPresent() ? Optional.of(loaded.get().getBytes()) : Optional.empty();
+        }
+        if (mediaStorageProvider != null) {
+            String knownRef = mediaStorageRefs.get(trimmed);
+            if (knownRef != null) {
+                byte[] bytes = mediaStorageProvider.load(knownRef);
+                if (bytes != null) {
+                    return Optional.of(bytes);
+                }
+            }
         }
         if (isJsonMode() && mediaDir != null && Files.isDirectory(mediaDir)) {
             String safeId = sanitizeMediaFileStem(trimmed);
@@ -464,7 +521,7 @@ public class RuntimeStateStore {
         }
         String trimmed = mediaId.trim();
         if (isDatabaseMode()) {
-            return h2Database.loadMedia(trimmed);
+            return h2Database.loadMedia(trimmed, mediaStorageProvider);
         }
         StoredMediaPayload mem = memoryMediaStore.get(trimmed);
         return Optional.ofNullable(mem);
@@ -514,11 +571,30 @@ public class RuntimeStateStore {
      * Clears field-deployment media and trajectory artifacts in the active backend.
      */
     public synchronized void clearFieldStorage() {
+        if (hasExternalObjectStorage()) {
+            deleteActiveExternalMediaRefs();
+        }
         memoryMediaStore.clear();
+        mediaStorageRefs.clear();
         if (isDatabaseMode()) {
             h2Database.clearFieldTables();
         } else if (isJsonMode()) {
             clearJsonMediaDirectory();
+        }
+    }
+
+    private void deleteActiveExternalMediaRefs() {
+        if (mediaStorageProvider == null) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            for (String ref : h2Database.listActiveMediaRefs()) {
+                mediaStorageProvider.delete(ref);
+            }
+        } else {
+            for (String ref : mediaStorageRefs.values()) {
+                mediaStorageProvider.delete(ref);
+            }
         }
     }
 
@@ -1224,6 +1300,176 @@ public class RuntimeStateStore {
         return memoryTaskBundles.remove(bundleId.trim()) != null;
     }
 
+    // -------------------------------------------------------------------------
+    // v1.6.0 Workspaces & Scoped Developer API Keys
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveWorkspace(V16Models.WorkspaceRecord workspace) {
+        if (workspace == null || workspace.getWorkspaceId() == null || workspace.getWorkspaceId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveWorkspace(workspace);
+            return;
+        }
+        V16Models.WorkspaceRecord copy = new V16Models.WorkspaceRecord(workspace);
+        if (copy.getSlug() == null || copy.getSlug().trim().isEmpty()) {
+            copy.setSlug(copy.getWorkspaceId().trim().toLowerCase(Locale.ROOT));
+        } else {
+            copy.setSlug(copy.getSlug().trim().toLowerCase(Locale.ROOT));
+        }
+        long now = System.currentTimeMillis();
+        if (copy.getCreatedAt() <= 0L) {
+            copy.setCreatedAt(now);
+        }
+        if (copy.getUpdatedAt() <= 0L) {
+            copy.setUpdatedAt(now);
+        }
+        memoryWorkspaces.put(copy.getWorkspaceId().trim(), copy);
+    }
+
+    public synchronized Optional<V16Models.WorkspaceRecord> findWorkspace(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findWorkspace(workspaceId);
+        }
+        V16Models.WorkspaceRecord found = memoryWorkspaces.get(workspaceId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V16Models.WorkspaceRecord(found));
+    }
+
+    public synchronized Optional<V16Models.WorkspaceRecord> findWorkspaceBySlug(String slug) {
+        if (slug == null || slug.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findWorkspaceBySlug(slug);
+        }
+        String normalized = slug.trim().toLowerCase(Locale.ROOT);
+        for (V16Models.WorkspaceRecord ws : memoryWorkspaces.values()) {
+            if (ws.getSlug() != null && normalized.equals(ws.getSlug().trim().toLowerCase(Locale.ROOT))) {
+                return Optional.of(new V16Models.WorkspaceRecord(ws));
+            }
+        }
+        return Optional.empty();
+    }
+
+    public synchronized List<V16Models.WorkspaceRecord> listWorkspaces() {
+        if (isDatabaseMode()) {
+            return h2Database.listWorkspaces();
+        }
+        List<V16Models.WorkspaceRecord> out = new ArrayList<>();
+        for (V16Models.WorkspaceRecord ws : memoryWorkspaces.values()) {
+            out.add(new V16Models.WorkspaceRecord(ws));
+        }
+        out.sort((a, b) -> {
+            int defCmp = Boolean.compare(b.isDefaultWorkspace(), a.isDefaultWorkspace());
+            if (defCmp != 0) {
+                return defCmp;
+            }
+            return Long.compare(a.getCreatedAt(), b.getCreatedAt());
+        });
+        return out;
+    }
+
+    public synchronized boolean deleteWorkspace(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteWorkspace(workspaceId);
+        }
+        return memoryWorkspaces.remove(workspaceId.trim()) != null;
+    }
+
+    public synchronized void saveApiKey(V16Models.AppApiKeyRecord apiKey) {
+        if (apiKey == null || apiKey.getKeyId() == null || apiKey.getKeyId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveApiKey(apiKey);
+            return;
+        }
+        V16Models.AppApiKeyRecord copy = new V16Models.AppApiKeyRecord(apiKey);
+        if (copy.getCreatedAt() <= 0L) {
+            copy.setCreatedAt(System.currentTimeMillis());
+        }
+        memoryApiKeys.put(copy.getKeyId().trim(), copy);
+    }
+
+    public synchronized Optional<V16Models.AppApiKeyRecord> findApiKey(String keyId) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findApiKey(keyId);
+        }
+        V16Models.AppApiKeyRecord found = memoryApiKeys.get(keyId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V16Models.AppApiKeyRecord(found));
+    }
+
+    public synchronized Optional<V16Models.AppApiKeyRecord> findApiKeyByHash(String keyHash) {
+        if (keyHash == null || keyHash.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findApiKeyByHash(keyHash);
+        }
+        String trimmed = keyHash.trim();
+        for (V16Models.AppApiKeyRecord k : memoryApiKeys.values()) {
+            if (trimmed.equals(k.getKeyHash())) {
+                return Optional.of(new V16Models.AppApiKeyRecord(k));
+            }
+        }
+        return Optional.empty();
+    }
+
+    public synchronized List<V16Models.AppApiKeyRecord> listApiKeys() {
+        return listApiKeys(null);
+    }
+
+    public synchronized List<V16Models.AppApiKeyRecord> listApiKeys(String workspaceId) {
+        if (isDatabaseMode()) {
+            return h2Database.listApiKeys(workspaceId);
+        }
+        String cleanWs = (workspaceId == null || workspaceId.trim().isEmpty()) ? null : workspaceId.trim();
+        List<V16Models.AppApiKeyRecord> out = new ArrayList<>();
+        for (V16Models.AppApiKeyRecord k : memoryApiKeys.values()) {
+            if (cleanWs != null && !cleanWs.equals(k.getWorkspaceId())) {
+                continue;
+            }
+            out.add(new V16Models.AppApiKeyRecord(k));
+        }
+        out.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        return out;
+    }
+
+    public synchronized boolean deleteApiKey(String keyId) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deleteApiKey(keyId);
+        }
+        return memoryApiKeys.remove(keyId.trim()) != null;
+    }
+
+    public synchronized void touchApiKeyLastUsed(String keyId, long usedAtEpochMs) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return;
+        }
+        long ts = usedAtEpochMs > 0L ? usedAtEpochMs : System.currentTimeMillis();
+        if (isDatabaseMode()) {
+            h2Database.touchApiKeyLastUsed(keyId, ts);
+            return;
+        }
+        V16Models.AppApiKeyRecord existing = memoryApiKeys.get(keyId.trim());
+        if (existing != null) {
+            existing.setLastUsedAt(Long.valueOf(ts));
+        }
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
         List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
@@ -1321,7 +1567,7 @@ public class RuntimeStateStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 6;
+        private int schemaVersion = 7;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

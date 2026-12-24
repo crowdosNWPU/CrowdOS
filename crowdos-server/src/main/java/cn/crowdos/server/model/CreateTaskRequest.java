@@ -63,6 +63,12 @@ public class CreateTaskRequest {
     private Integer slaMinutes;
     private Long expiresAt;
     private Integer maxReassignCount;
+    private String workspaceId;
+    private Boolean goldStandard;
+    private Double goldExpectedNumeric;
+    private Double goldNumericTolerance;
+    private String goldExpectedCategory;
+    private String minWorkerTier;
 
     public CreateTaskRequest() {
     }
@@ -375,5 +381,53 @@ public class CreateTaskRequest {
 
     public void setMaxReassignCount(Integer maxReassignCount) {
         this.maxReassignCount = maxReassignCount;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = workspaceId;
+    }
+
+    public Boolean getGoldStandard() {
+        return goldStandard;
+    }
+
+    public void setGoldStandard(Boolean goldStandard) {
+        this.goldStandard = goldStandard;
+    }
+
+    public Double getGoldExpectedNumeric() {
+        return goldExpectedNumeric;
+    }
+
+    public void setGoldExpectedNumeric(Double goldExpectedNumeric) {
+        this.goldExpectedNumeric = goldExpectedNumeric;
+    }
+
+    public Double getGoldNumericTolerance() {
+        return goldNumericTolerance;
+    }
+
+    public void setGoldNumericTolerance(Double goldNumericTolerance) {
+        this.goldNumericTolerance = goldNumericTolerance;
+    }
+
+    public String getGoldExpectedCategory() {
+        return goldExpectedCategory;
+    }
+
+    public void setGoldExpectedCategory(String goldExpectedCategory) {
+        this.goldExpectedCategory = goldExpectedCategory;
+    }
+
+    public String getMinWorkerTier() {
+        return minWorkerTier;
+    }
+
+    public void setMinWorkerTier(String minWorkerTier) {
+        this.minWorkerTier = minWorkerTier;
     }
 }

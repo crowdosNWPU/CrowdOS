@@ -64,6 +64,9 @@ public class TaskSubmission {
     private List<String> aiReviewIssues;
     private Map<String, Object> sensorReadings;
     private String reusedFromSubmissionId;
+    private Boolean goldEvaluated;
+    private Boolean goldPassed;
+    private Double goldScore;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -389,6 +392,30 @@ public class TaskSubmission {
 
     public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
         this.reusedFromSubmissionId = reusedFromSubmissionId;
+    }
+
+    public Boolean getGoldEvaluated() {
+        return goldEvaluated;
+    }
+
+    public void setGoldEvaluated(Boolean goldEvaluated) {
+        this.goldEvaluated = goldEvaluated;
+    }
+
+    public Boolean getGoldPassed() {
+        return goldPassed;
+    }
+
+    public void setGoldPassed(Boolean goldPassed) {
+        this.goldPassed = goldPassed;
+    }
+
+    public Double getGoldScore() {
+        return goldScore;
+    }
+
+    public void setGoldScore(Double goldScore) {
+        this.goldScore = goldScore;
     }
 
     public boolean hasNumericValue() {

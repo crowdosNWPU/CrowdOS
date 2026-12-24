@@ -33,6 +33,7 @@ public class CampaignSummary {
     private int completedTaskCount;
     private int submissionCount;
     private double totalRewardPaid;
+    private String workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
 
     public CampaignSummary() {
     }
@@ -49,6 +50,9 @@ public class CampaignSummary {
             this.completedTaskCount = other.completedTaskCount;
             this.submissionCount = other.submissionCount;
             this.totalRewardPaid = other.totalRewardPaid;
+            this.workspaceId = (other.workspaceId == null || other.workspaceId.trim().isEmpty())
+                    ? V16Models.DEFAULT_WORKSPACE_ID
+                    : other.workspaceId.trim();
         }
     }
 
@@ -130,5 +134,15 @@ public class CampaignSummary {
 
     public void setTotalRewardPaid(double totalRewardPaid) {
         this.totalRewardPaid = totalRewardPaid;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = (workspaceId == null || workspaceId.trim().isEmpty())
+                ? V16Models.DEFAULT_WORKSPACE_ID
+                : workspaceId.trim();
     }
 }

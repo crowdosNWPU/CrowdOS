@@ -701,7 +701,7 @@ class V15PaperOsFeaturesTest {
 
         int restartedPort = startServer(tempDir);
         String restartedBase = "http://127.0.0.1:" + restartedPort;
-        assertEquals(6, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
 
         HttpResponse<String> reloadedGroup = send("GET", restartedBase + "/api/v1/task-groups/" + groupId, adminHeaders, null);
         assertEquals(200, reloadedGroup.statusCode());

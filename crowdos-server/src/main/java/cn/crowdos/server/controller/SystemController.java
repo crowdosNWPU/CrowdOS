@@ -14,16 +14,25 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.model.DispatchRequest;
+import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.service.LiveCrowdService;
+import cn.crowdos.server.service.MediaStorageProvider;
 import cn.crowdos.server.service.QrSvgEncoder;
 import cn.crowdos.server.service.SseEventHub;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,11 +50,32 @@ public class SystemController {
 
     private final LiveCrowdService liveCrowdService;
     private final SseEventHub sseEventHub;
+    private final MediaStorageProvider mediaStorageProvider;
     private final Map<String, Object> openApiSpec;
 
+    @Autowired
+    public SystemController(
+            LiveCrowdService liveCrowdService,
+            SseEventHub sseEventHub,
+            ObjectProvider<MediaStorageProvider> mediaStorageProviderProvider) {
+        this(
+                liveCrowdService,
+                sseEventHub,
+                mediaStorageProviderProvider == null ? null : mediaStorageProviderProvider.getIfAvailable()
+        );
+    }
+
     public SystemController(LiveCrowdService liveCrowdService, SseEventHub sseEventHub) {
+        this(liveCrowdService, sseEventHub, (MediaStorageProvider) null);
+    }
+
+    public SystemController(
+            LiveCrowdService liveCrowdService,
+            SseEventHub sseEventHub,
+            MediaStorageProvider mediaStorageProvider) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
         this.sseEventHub = Objects.requireNonNull(sseEventHub, "sseEventHub must not be null");
+        this.mediaStorageProvider = mediaStorageProvider;
         this.openApiSpec = OpenApiSpecBuilder.build();
     }
 
@@ -60,14 +90,47 @@ public class SystemController {
     }
 
     /**
-     * Returns a full point-in-time snapshot of live tasks, participants, assignments,
+     * Returns a workspace-scoped point-in-time snapshot of live tasks, participants, assignments,
      * leaderboard rankings, and recent events.
      *
+     * @param workspaceId optional workspace filter ({@code "all"} or {@code "*"} for all workspaces)
+     * @param httpRequest servlet request for header / API key workspace resolution
      * @return system snapshot response
      */
     @GetMapping("/system/snapshot")
-    public SystemSnapshotResponse getSnapshot() {
-        return liveCrowdService.getSnapshot();
+    public SystemSnapshotResponse getSnapshot(
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        return liveCrowdService.getSnapshot(resolvedWorkspace);
+    }
+
+    /**
+     * Returns sanitized status information for the active media storage backend ({@code LOCAL} or {@code S3}).
+     *
+     * @return media storage status view
+     */
+    @GetMapping("/system/media-storage")
+    public V16Models.MediaStorageStatusView getMediaStorageStatus() {
+        if (mediaStorageProvider != null) {
+            return mediaStorageProvider.getStatusView();
+        }
+        return new V16Models.MediaStorageStatusView("LOCAL", null, null, null, null, true);
+    }
+
+    /**
+     * Workspace-scoped dispatch alias delegating to {@link LiveCrowdService#dispatch(DispatchRequest)}.
+     */
+    @PostMapping("/dispatch")
+    public DispatchResponse dispatchAlias(
+            @RequestBody(required = false) DispatchRequest request,
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        DispatchRequest effective = request != null ? request : new DispatchRequest();
+        if (effective.getWorkspaceId() == null || effective.getWorkspaceId().trim().isEmpty()) {
+            effective.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
+        }
+        return liveCrowdService.dispatch(effective);
     }
 
     /**

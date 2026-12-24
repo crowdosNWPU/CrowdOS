@@ -26,7 +26,7 @@ mvn -B test
 
 # 3. Package runnable Fat JARs
 mvn -B package
-java -jar crowdos-server/target/crowdos-server-1.5.0.jar
+java -jar crowdos-server/target/crowdos-server-1.6.0.jar
 ```
 
 For fast frontend hot-reload during development, start `crowdos-server` on `:8080` and run `npm run dev` inside `crowdos-web/` (Vite proxies `/api/*` automatically).

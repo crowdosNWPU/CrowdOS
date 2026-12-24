@@ -6,7 +6,8 @@ import type {
   TaskGroupRecord,
   TaskSubmission,
   VerificationMode,
-  WorkerProfileResponse
+  WorkerProfileResponse,
+  WorkerTier
 } from '@/types/crowdos'
 
 export const OPEN_INVITE_MODAL_KEY: InjectionKey<() => void> = Symbol('crowdos:openInviteModal')
@@ -113,6 +114,9 @@ export function translateReasonCode(code?: string | null): string {
       return '设备电量不足'
     case 'DEPENDENCY_UNMET':
       return '前置任务未完成'
+    case 'INSUFFICIENT_WORKER_TIER':
+    case 'WORKER_TIER_TOO_LOW':
+      return '工人等级未达任务门槛'
     default:
       return code || '暂未匹配到工人'
   }
@@ -234,6 +238,65 @@ export function formatSlaBadge(
       type: closed ? 'default' : 'info',
       expired: false
     }
+  }
+  return null
+}
+
+export function normalizeWorkerTier(tier?: WorkerTier | string | null): WorkerTier {
+  const norm = String(tier || 'TRAINEE').trim().toUpperCase()
+  if (norm === 'EXPERT') return 'EXPERT'
+  if (norm === 'VERIFIED') return 'VERIFIED'
+  return 'TRAINEE'
+}
+
+export function workerTierRank(tier?: WorkerTier | string | null): number {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') return 2
+  if (norm === 'VERIFIED') return 1
+  return 0
+}
+
+export function getWorkerTierMeta(tier?: WorkerTier | string | null): {
+  tier: WorkerTier
+  label: string
+  shortLabel: string
+  type: 'default' | 'success' | 'warning'
+} {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') {
+    return {
+      tier: 'EXPERT',
+      label: '⭐ 专家 EXPERT',
+      shortLabel: '⭐ 专家',
+      type: 'warning'
+    }
+  }
+  if (norm === 'VERIFIED') {
+    return {
+      tier: 'VERIFIED',
+      label: '✅ 认证 VERIFIED',
+      shortLabel: '✅ 认证',
+      type: 'success'
+    }
+  }
+  return {
+    tier: 'TRAINEE',
+    label: '🌱 新手 TRAINEE',
+    shortLabel: '🌱 新手',
+    type: 'default'
+  }
+}
+
+export function getMinWorkerTierBadge(tier?: WorkerTier | string | null): {
+  label: string
+  type: 'warning' | 'info'
+} | null {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') {
+    return { label: '⭐ 仅限专家', type: 'warning' }
+  }
+  if (norm === 'VERIFIED') {
+    return { label: '✅ 认证以上', type: 'info' }
   }
   return null
 }

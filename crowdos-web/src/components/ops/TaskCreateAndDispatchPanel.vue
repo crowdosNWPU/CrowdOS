@@ -19,11 +19,18 @@ import {
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { compressImageFile } from '@/components/worker/workerUtils'
-import type { LiveTaskView, TaskType, UnassignedDiagnostic, VerificationMode } from '@/types/crowdos'
+import type {
+  LiveTaskView,
+  TaskType,
+  UnassignedDiagnostic,
+  VerificationMode,
+  WorkerTier
+} from '@/types/crowdos'
 import {
   countTaskPendingReviews,
   formatSlaBadge,
   getAssignmentResponseMeta,
+  getMinWorkerTierBadge,
   getTaskGroupTypeMeta,
   getTaskStatusMeta,
   getVerificationModeMeta,
@@ -101,7 +108,12 @@ const form = reactive({
   openForClaim: true,
   requireWatermark: false,
   referenceMediaId: '' as string,
-  referenceImageUrl: '' as string
+  referenceImageUrl: '' as string,
+  minWorkerTier: 'TRAINEE' as WorkerTier,
+  goldStandard: false,
+  goldExpectedNumeric: null as number | null,
+  goldNumericTolerance: 0.05 as number | null,
+  goldExpectedCategory: ''
 })
 const uploadingRefPhoto = ref(false)
 
@@ -156,6 +168,12 @@ const verificationModeOptions: SelectOption[] = [
   { label: '人工审核（拍照/实景推荐）', value: 'MANUAL_REVIEW' },
   { label: '群体真值发现 TRO（多人数值/分类）', value: 'TRO_CONSENSUS' },
   { label: '规则自动通过', value: 'AUTO_RULE' }
+]
+
+const workerTierOptions: SelectOption[] = [
+  { label: '🌱 新手可接 (TRAINEE)', value: 'TRAINEE' },
+  { label: '✅ 认证工人 (VERIFIED)', value: 'VERIFIED' },
+  { label: '⭐ 专家工人 (EXPERT)', value: 'EXPERT' }
 ]
 
 const quickTemplates: Array<{
@@ -382,6 +400,16 @@ async function handleCreateTask(): Promise<void> {
     message.warning('请先填写实景任务标题')
     return
   }
+  if (form.goldStandard) {
+    if (form.collectionKind === 'NUMERIC' && form.goldExpectedNumeric === null) {
+      message.warning('已开启暗桩题：请填写标准参考数值（goldExpectedNumeric）')
+      return
+    }
+    if (form.collectionKind === 'CATEGORICAL' && !form.goldExpectedCategory.trim()) {
+      message.warning('已开启暗桩题：请填写标准参考分类（goldExpectedCategory）')
+      return
+    }
+  }
   busyAction.value = 'createTask'
   try {
     const taskType: TaskType = form.collectionKind === 'NUMERIC' ? 'NUMERIC' : 'CATEGORICAL'
@@ -406,12 +434,29 @@ async function handleCreateTask(): Promise<void> {
       openForClaim: form.openForClaim,
       referenceMediaId: form.referenceMediaId || null,
       referenceImageUrl: form.referenceImageUrl || null,
-      requireWatermark: form.requireWatermark
+      requireWatermark: form.requireWatermark,
+      minWorkerTier: form.minWorkerTier,
+      goldStandard: form.goldStandard,
+      goldExpectedNumeric:
+        form.goldStandard && form.collectionKind === 'NUMERIC' ? form.goldExpectedNumeric : null,
+      goldNumericTolerance:
+        form.goldStandard && form.collectionKind === 'NUMERIC'
+          ? (form.goldNumericTolerance ?? 0.05)
+          : null,
+      goldExpectedCategory:
+        form.goldStandard && form.collectionKind !== 'NUMERIC'
+          ? (form.goldExpectedCategory.trim() || null)
+          : null
     })
     form.title = ''
     form.description = ''
     form.referenceMediaId = ''
     form.referenceImageUrl = ''
+    form.minWorkerTier = 'TRAINEE'
+    form.goldStandard = false
+    form.goldExpectedNumeric = null
+    form.goldNumericTolerance = 0.05
+    form.goldExpectedCategory = ''
     await store.refreshSnapshot()
     message.success(`任务「${created.title}」发布成功！`)
     emit('task-created', created)
@@ -713,15 +758,92 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             />
           </div>
 
-          <!-- Verification Mode & Reward/MinSubmissions -->
-          <div class="space-y-1.5">
-            <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">验收方式</div>
-            <NSelect
-              :value="form.verificationMode"
-              :options="verificationModeOptions"
-              size="small"
-              @update:value="(v) => handleVerificationModeChange(v as VerificationMode)"
-            />
+          <!-- Verification Mode & Worker Tier Gate (v1.6.0) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="space-y-1">
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">验收方式</div>
+              <NSelect
+                :value="form.verificationMode"
+                :options="verificationModeOptions"
+                size="small"
+                @update:value="(v) => handleVerificationModeChange(v as VerificationMode)"
+              />
+            </div>
+            <div class="space-y-1">
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                工人准入等级 (minWorkerTier)
+              </div>
+              <NSelect
+                v-model:value="form.minWorkerTier"
+                :options="workerTierOptions"
+                size="small"
+              />
+            </div>
+          </div>
+
+          <!-- v1.6.0 Gold Standard (暗桩质检题) Toggle & Answer Panel -->
+          <div
+            class="p-2.5 rounded-xl border transition-colors space-y-2"
+            :class="
+              form.goldStandard
+                ? 'border-amber-400/80 bg-amber-50/70 dark:bg-amber-950/30'
+                : 'border-slate-200/70 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40'
+            "
+          >
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
+                <NSwitch v-model:value="form.goldStandard" size="small" />
+                <span>🏆 黄金标准暗桩题 (Gold Standard)</span>
+              </label>
+              <NTag v-if="form.goldStandard" size="tiny" type="warning" round :bordered="false">
+                自动判分 & 晋级考评
+              </NTag>
+            </div>
+
+            <div v-if="form.goldStandard" class="space-y-2 pt-1">
+              <div v-if="form.collectionKind === 'NUMERIC'" class="grid grid-cols-2 gap-2">
+                <div>
+                  <div class="text-[11px] text-amber-800 dark:text-amber-300 mb-0.5">
+                    标准参考数值 *
+                  </div>
+                  <NInputNumber
+                    v-model:value="form.goldExpectedNumeric"
+                    size="small"
+                    :step="0.5"
+                    placeholder="例如：55.0"
+                    class="w-full"
+                  />
+                </div>
+                <div>
+                  <div class="text-[11px] text-amber-800 dark:text-amber-300 mb-0.5">
+                    允许误差容差 (默认 0.05)
+                  </div>
+                  <NInputNumber
+                    v-model:value="form.goldNumericTolerance"
+                    size="small"
+                    :min="0"
+                    :step="0.01"
+                    placeholder="0.05"
+                    class="w-full"
+                  />
+                </div>
+              </div>
+
+              <div v-else class="space-y-1">
+                <div class="text-[11px] text-amber-800 dark:text-amber-300">
+                  标准参考分类答案{{ form.collectionKind === 'CATEGORICAL' ? ' *' : '（可选，建议切至分类/数值模式）' }}
+                </div>
+                <NInput
+                  v-model:value="form.goldExpectedCategory"
+                  size="small"
+                  placeholder="例如：正常 / 拥挤 / 晴朗（忽略首尾空格自动判分）"
+                />
+              </div>
+
+              <div class="text-[11px] text-amber-700/90 dark:text-amber-300/80">
+                提交后系统将自动比对标准答案并即时评定 100/0 分，同时更新工人的暗桩通过率与等级（新手 → 认证 → 专家）。
+              </div>
+            </div>
           </div>
 
           <div class="grid grid-cols-3 gap-2">
@@ -911,6 +1033,23 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                   round
                 >
                   {{ getVerificationModeMeta(task.verificationMode).shortLabel }}
+                </NTag>
+                <NTag
+                  v-if="task.goldStandard"
+                  size="tiny"
+                  type="warning"
+                  round
+                >
+                  🏆 暗桩题
+                </NTag>
+                <NTag
+                  v-if="getMinWorkerTierBadge(task.minWorkerTier)"
+                  size="tiny"
+                  :type="getMinWorkerTierBadge(task.minWorkerTier)!.type"
+                  :bordered="false"
+                  round
+                >
+                  {{ getMinWorkerTierBadge(task.minWorkerTier)!.label }}
                 </NTag>
                 <NTag
                   v-if="task.openForClaim && !isClosedOrCompletedStatus(task.status)"

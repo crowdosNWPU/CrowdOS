@@ -8,7 +8,8 @@ import {
   type MediaItemView,
   type NodeType,
   type ServerEventPayload,
-  type TaskSubmission
+  type TaskSubmission,
+  type WorkerTier
 } from '@/types/crowdos'
 
 export type WorkerOfflineSubmissionDraft = OfflineSubmissionDraft & {
@@ -671,7 +672,9 @@ export function isEventRelevantToWorker(
     'BUNDLE_CLAIMED',
     'TASK_INTERRUPTED',
     'TASK_REASSIGNED',
-    'DATA_REUSED'
+    'DATA_REUSED',
+    'WORKER_TIER_CHANGED',
+    'GOLD_STANDARD_EVALUATED'
   ])
   if (taskId && myTaskIds.has(taskId) && relevantTaskTypes.has(ev.type)) {
     return true
@@ -723,4 +726,47 @@ export function getWorkerDisplayCredibility(
     return Math.round(Math.max(0, Math.min(100, persistentCredibility)))
   }
   return 60
+}
+
+export function normalizeWorkerTier(tier?: WorkerTier | string | null): WorkerTier {
+  const norm = String(tier || 'TRAINEE').trim().toUpperCase()
+  if (norm === 'EXPERT') return 'EXPERT'
+  if (norm === 'VERIFIED') return 'VERIFIED'
+  return 'TRAINEE'
+}
+
+export function workerTierRank(tier?: WorkerTier | string | null): number {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') return 2
+  if (norm === 'VERIFIED') return 1
+  return 0
+}
+
+export function meetsWorkerTier(
+  workerTier?: WorkerTier | string | null,
+  minTier?: WorkerTier | string | null
+): boolean {
+  return workerTierRank(workerTier) >= workerTierRank(minTier)
+}
+
+export function getWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') {
+    return { label: '⭐ 专家 EXPERT', type: 'warning' }
+  }
+  if (norm === 'VERIFIED') {
+    return { label: '✅ 认证 VERIFIED', type: 'success' }
+  }
+  return { label: '🌱 新手 TRAINEE', type: 'default' }
+}
+
+export function getMinWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta | null {
+  const norm = normalizeWorkerTier(tier)
+  if (norm === 'EXPERT') {
+    return { label: '⭐ 仅限专家', type: 'warning' }
+  }
+  if (norm === 'VERIFIED') {
+    return { label: '✅ 认证以上', type: 'info' }
+  }
+  return null
 }

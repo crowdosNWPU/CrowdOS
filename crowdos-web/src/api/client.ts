@@ -7,6 +7,7 @@ import type {
   AlgorithmListResponse,
   AllTrajectoriesResponse,
   ApiErrorPayload,
+  AppApiKeyView,
   ArchiveCampaignRequest,
   ArchiveCampaignResponse,
   AuthLoginResponse,
@@ -22,8 +23,11 @@ import type {
   CampaignSummary,
   ClaimBundleRequest,
   CloseTaskRequest,
+  CreateApiKeyRequest,
+  CreateApiKeyResponse,
   CreateScheduleRequest,
   CreateTaskRequest,
+  CreateWorkspaceRequest,
   DatasetImportRequest,
   DatasetImportResponse,
   DatasetSummary,
@@ -48,6 +52,7 @@ import type {
   LiveTaskView,
   ManualAssignRequest,
   MediaItemView,
+  MediaStorageStatusView,
   MediaUploadRequest,
   NetworkInfoResponse,
   ParameterSweepRequest,
@@ -91,13 +96,18 @@ import type {
   WorkerAssignmentsResponse,
   WorkerClaimRequest,
   WorkerProfileResponse,
-  WorkerRespondRequest
+  WorkerRespondRequest,
+  WorkspaceRecord
 } from '@/types/crowdos'
 
 const PASSCODE_STORAGE_KEY = 'crowdos_passcode'
 const JWT_TOKEN_STORAGE_KEY = 'crowdos_jwt_token'
+const WORKSPACE_STORAGE_KEY = 'crowdos_active_workspace'
+const API_KEY_STORAGE_KEY = 'crowdos_api_key'
 const DEFAULT_PASSCODE_HEADER = 'X-CrowdOS-Passcode'
 const DEFAULT_PASSCODE_QUERY = 'passcode'
+const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
+const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 
 export const SSE_NAMED_EVENTS = [
   'connected',
@@ -142,7 +152,10 @@ export const SSE_NAMED_EVENTS = [
   'BUNDLE_CREATED',
   'BUNDLE_CLAIMED',
   'TASK_INTERRUPTED',
-  'TASK_REASSIGNED'
+  'TASK_REASSIGNED',
+  'WORKSPACE_UPDATED',
+  'WORKER_TIER_CHANGED',
+  'GOLD_STANDARD_EVALUATED'
 ] as const
 
 export class ApiError extends Error {
@@ -161,9 +174,65 @@ export class ApiError extends Error {
 
 let activePasscode = ''
 let activeJwtToken = ''
+let activeWorkspaceId = ''
+let activeApiKey = ''
 let passcodeHeaderName = DEFAULT_PASSCODE_HEADER
 let passcodeQueryParamName = DEFAULT_PASSCODE_QUERY
 let unauthorizedListener: (() => void) | null = null
+
+export function getActiveWorkspaceId(): string {
+  if (activeWorkspaceId) return activeWorkspaceId
+  try {
+    const saved = localStorage.getItem(WORKSPACE_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      activeWorkspaceId = saved.trim()
+      return activeWorkspaceId
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return ''
+}
+
+export function setActiveWorkspaceId(workspaceId: string): void {
+  activeWorkspaceId = workspaceId.trim()
+  try {
+    if (activeWorkspaceId) {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, activeWorkspaceId)
+    } else {
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getStoredApiKey(): string {
+  if (activeApiKey) return activeApiKey
+  try {
+    const saved = sessionStorage.getItem(API_KEY_STORAGE_KEY)
+    if (saved && saved.trim()) {
+      activeApiKey = saved.trim()
+      return activeApiKey
+    }
+  } catch {
+    // Ignore restricted sessionStorage environments
+  }
+  return ''
+}
+
+export function setStoredApiKey(apiKey: string): void {
+  activeApiKey = apiKey.trim()
+  try {
+    if (activeApiKey) {
+      sessionStorage.setItem(API_KEY_STORAGE_KEY, activeApiKey)
+    } else {
+      sessionStorage.removeItem(API_KEY_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function getStoredJwtToken(): string {
   if (activeJwtToken) return activeJwtToken
@@ -295,6 +364,16 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const code = getStoredPasscode()
   if (code) {
     headers[passcodeHeaderName] = code
+  }
+
+  const workspaceId = getActiveWorkspaceId()
+  if (workspaceId && !headers[WORKSPACE_HEADER]) {
+    headers[WORKSPACE_HEADER] = workspaceId
+  }
+
+  const apiKey = getStoredApiKey()
+  if (apiKey && !headers[API_KEY_HEADER]) {
+    headers[API_KEY_HEADER] = apiKey
   }
 
   let body: BodyInit | undefined
@@ -944,7 +1023,46 @@ export const crowdosApi = {
     if (params.campaignId) query.set('campaignId', params.campaignId)
     const qs = query.toString()
     return apiRequest<SpatialHeatmapResponse>(`/api/v1/analytics/heatmap${qs ? `?${qs}` : ''}`)
-  }
+  },
+
+  // v1.6.0 Multi-Tenant Workspaces, Scoped Developer API Keys & Media Storage Status
+  listWorkspaces: () => apiRequest<WorkspaceRecord[]>('/api/v1/workspaces'),
+  createWorkspace: (req: CreateWorkspaceRequest) =>
+    apiRequest<WorkspaceRecord>('/api/v1/workspaces', {
+      method: 'POST',
+      body: req
+    }),
+  updateWorkspace: (workspaceId: string, req: Partial<CreateWorkspaceRequest>) =>
+    apiRequest<WorkspaceRecord>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
+      method: 'PUT',
+      body: req
+    }),
+  deleteWorkspace: (workspaceId: string) =>
+    apiRequest<{ workspaceId: string; deleted: boolean }>(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: 'DELETE' }
+    ),
+  listApiKeys: (workspaceId?: string) => {
+    const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''
+    return apiRequest<AppApiKeyView[]>(`/api/v1/api-keys${qs}`)
+  },
+  createApiKey: (req: CreateApiKeyRequest) =>
+    apiRequest<CreateApiKeyResponse>('/api/v1/api-keys', {
+      method: 'POST',
+      body: req
+    }),
+  toggleApiKey: (keyId: string, enabled: boolean) =>
+    apiRequest<AppApiKeyView>(`/api/v1/api-keys/${encodeURIComponent(keyId)}`, {
+      method: 'PATCH',
+      body: { enabled }
+    }),
+  deleteApiKey: (keyId: string) =>
+    apiRequest<{ keyId: string; deleted: boolean }>(
+      `/api/v1/api-keys/${encodeURIComponent(keyId)}`,
+      { method: 'DELETE' }
+    ),
+  getMediaStorageStatus: () =>
+    apiRequest<MediaStorageStatusView>('/api/v1/system/media-storage')
 }
 
 export interface SseClientCallbacks {

@@ -40,6 +40,7 @@ public class FormFieldSpec {
     private Integer minPhotos;
     private Integer maxPhotos;
     private Boolean cameraOnly;
+    private VisibleWhenRule visibleWhen;
 
     public FormFieldSpec() {
     }
@@ -58,6 +59,7 @@ public class FormFieldSpec {
             this.minPhotos = other.minPhotos;
             this.maxPhotos = other.maxPhotos;
             this.cameraOnly = other.cameraOnly;
+            this.visibleWhen = other.visibleWhen == null ? null : new VisibleWhenRule(other.visibleWhen);
         }
     }
 
@@ -155,5 +157,13 @@ public class FormFieldSpec {
 
     public void setCameraOnly(Boolean cameraOnly) {
         this.cameraOnly = cameraOnly;
+    }
+
+    public VisibleWhenRule getVisibleWhen() {
+        return visibleWhen;
+    }
+
+    public void setVisibleWhen(VisibleWhenRule visibleWhen) {
+        this.visibleWhen = visibleWhen == null ? null : new VisibleWhenRule(visibleWhen);
     }
 }

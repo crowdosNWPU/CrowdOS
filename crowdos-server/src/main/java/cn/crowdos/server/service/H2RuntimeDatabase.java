@@ -24,6 +24,7 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
+import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -72,7 +73,7 @@ public class H2RuntimeDatabase {
     public static final String DATABASE_BASE_NAME = "crowdos-h2";
     public static final String SNAPSHOT_KEY_CURRENT = "CURRENT";
     public static final String MEDIA_DIR_NAME = "media";
-    public static final int CURRENT_SCHEMA_VERSION = 6;
+    public static final int CURRENT_SCHEMA_VERSION = 7;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(H2RuntimeDatabase.class);
     private static final String H2_DRIVER_CLASS = "org.h2.Driver";
@@ -363,6 +364,48 @@ public class H2RuntimeDatabase {
             "CREATE INDEX IF NOT EXISTS idx_task_bundles_campaign "
                     + "ON crowdos_task_bundles (campaign_id, created_at)";
 
+    private static final String DDL_WORKSPACES =
+            "CREATE TABLE IF NOT EXISTS crowdos_workspaces ("
+                    + "workspace_id VARCHAR(64) PRIMARY KEY, "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "slug VARCHAR(128) NOT NULL UNIQUE, "
+                    + "description VARCHAR(1024), "
+                    + "default_workspace BOOLEAN NOT NULL, "
+                    + "created_at BIGINT NOT NULL, "
+                    + "updated_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_APP_API_KEYS =
+            "CREATE TABLE IF NOT EXISTS crowdos_app_api_keys ("
+                    + "key_id VARCHAR(64) PRIMARY KEY, "
+                    + "workspace_id VARCHAR(64) NOT NULL, "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "key_prefix VARCHAR(32) NOT NULL, "
+                    + "key_hash VARCHAR(128) NOT NULL UNIQUE, "
+                    + "role VARCHAR(32) NOT NULL, "
+                    + "scopes_json CLOB, "
+                    + "enabled BOOLEAN NOT NULL, "
+                    + "created_at BIGINT NOT NULL, "
+                    + "last_used_at BIGINT, "
+                    + "expires_at BIGINT"
+                    + ")";
+
+    private static final String DDL_APP_API_KEYS_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_api_keys_ws "
+                    + "ON crowdos_app_api_keys (workspace_id, created_at)";
+
+    private static final String DDL_WORKER_PROFILES_MIGRATE_TIER =
+            "ALTER TABLE crowdos_worker_profiles ADD COLUMN IF NOT EXISTS worker_tier VARCHAR(32)";
+
+    private static final String DDL_WORKER_PROFILES_MIGRATE_GOLD_ATTEMPTS =
+            "ALTER TABLE crowdos_worker_profiles ADD COLUMN IF NOT EXISTS gold_attempts INT";
+
+    private static final String DDL_WORKER_PROFILES_MIGRATE_GOLD_PASSED =
+            "ALTER TABLE crowdos_worker_profiles ADD COLUMN IF NOT EXISTS gold_passed INT";
+
+    private static final String DDL_CAMPAIGNS_MIGRATE_WORKSPACE_ID =
+            "ALTER TABLE crowdos_campaigns ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(64)";
+
     private final Path storageDir;
     private final Path mediaDir;
     private final Path databaseFile;
@@ -533,6 +576,42 @@ public class H2RuntimeDatabase {
         String exifSource = trimToMax(meta.getExifSource(), 32);
 
         String relativeFilePath = writeMediaBytesToDisk(mediaId, contentType, bytes);
+        saveMediaMetadataRow(meta, bytes.length, relativeFilePath);
+    }
+
+    /**
+     * Persists media metadata alongside an external storage reference (e.g., S3 object key or
+     * {@link MediaStorageProvider} reference) without duplicating binary bytes on local disk.
+     *
+     * @param meta       media metadata
+     * @param sizeBytes  payload size in bytes
+     * @param storageRef external object key or relative path stored in {@code file_path}
+     */
+    public synchronized void saveMediaWithExternalRef(MediaItemView meta, int sizeBytes, String storageRef) {
+        if (meta == null || meta.getId() == null || meta.getId().trim().isEmpty()) {
+            throw new IllegalArgumentException("MediaItemView with non-blank id is required");
+        }
+        if (storageRef == null || storageRef.trim().isEmpty()) {
+            throw new IllegalArgumentException("storageRef must not be null or blank");
+        }
+        saveMediaMetadataRow(meta, Math.max(0, sizeBytes), trimToMax(storageRef, 512));
+    }
+
+    private void saveMediaMetadataRow(MediaItemView meta, int sizeBytes, String filePath) {
+        String mediaId = meta.getId().trim();
+        String campaignId = trimToMax(meta.getCampaignId(), 64);
+        String taskId = trimToMax(meta.getTaskId(), 64);
+        String participantId = trimToMax(meta.getParticipantId(), 64);
+        String fileName = trimToMax(meta.getFileName(), 255);
+        String contentType = trimToMax(meta.getContentType(), 64);
+        if (contentType == null) {
+            contentType = "application/octet-stream";
+        }
+        String caption = trimToMax(meta.getCaption(), 512);
+        long createdAt = meta.getCreatedAt() > 0L ? meta.getCreatedAt() : System.currentTimeMillis();
+        String sha256 = trimToMax(meta.getSha256(), 64);
+        String exifDevice = trimToMax(meta.getExifDevice(), 128);
+        String exifSource = trimToMax(meta.getExifSource(), 32);
 
         try (Connection conn = openConnection()) {
             int updated;
@@ -549,12 +628,12 @@ public class H2RuntimeDatabase {
                 setNullableString(updatePs, 3, participantId);
                 setNullableString(updatePs, 4, fileName);
                 updatePs.setString(5, contentType);
-                updatePs.setInt(6, bytes.length);
+                updatePs.setInt(6, sizeBytes);
                 setNullableInt(updatePs, 7, meta.getWidth());
                 setNullableInt(updatePs, 8, meta.getHeight());
                 setNullableString(updatePs, 9, caption);
                 updatePs.setLong(10, createdAt);
-                updatePs.setString(11, relativeFilePath);
+                updatePs.setString(11, filePath);
                 setNullableString(updatePs, 12, sha256);
                 setNullableLong(updatePs, 13, meta.getExifTakenAt());
                 setNullableDouble(updatePs, 14, meta.getExifLat());
@@ -577,12 +656,12 @@ public class H2RuntimeDatabase {
                     setNullableString(insertPs, 4, participantId);
                     setNullableString(insertPs, 5, fileName);
                     insertPs.setString(6, contentType);
-                    insertPs.setInt(7, bytes.length);
+                    insertPs.setInt(7, sizeBytes);
                     setNullableInt(insertPs, 8, meta.getWidth());
                     setNullableInt(insertPs, 9, meta.getHeight());
                     setNullableString(insertPs, 10, caption);
                     insertPs.setLong(11, createdAt);
-                    insertPs.setString(12, relativeFilePath);
+                    insertPs.setString(12, filePath);
                     setNullableString(insertPs, 13, sha256);
                     setNullableLong(insertPs, 14, meta.getExifTakenAt());
                     setNullableDouble(insertPs, 15, meta.getExifLat());
@@ -650,6 +729,10 @@ public class H2RuntimeDatabase {
     }
 
     public synchronized Optional<StoredMediaPayload> loadMedia(String mediaId) {
+        return loadMedia(mediaId, null);
+    }
+
+    public synchronized Optional<StoredMediaPayload> loadMedia(String mediaId, MediaStorageProvider provider) {
         if (mediaId == null || mediaId.trim().isEmpty()) {
             return Optional.empty();
         }
@@ -664,7 +747,13 @@ public class H2RuntimeDatabase {
                 if (rs.next()) {
                     MediaItemView meta = mapMediaMetadata(rs);
                     String filePath = rs.getString("file_path");
-                    byte[] payload = readDiskMediaIfPresent(filePath);
+                    byte[] payload = null;
+                    if (provider != null && filePath != null && !filePath.trim().isEmpty()) {
+                        payload = provider.load(filePath);
+                    }
+                    if (payload == null) {
+                        payload = readDiskMediaIfPresent(filePath);
+                    }
                     if (payload == null) {
                         payload = rs.getBytes("payload_bytes");
                     }
@@ -677,6 +766,25 @@ public class H2RuntimeDatabase {
             return Optional.empty();
         } catch (SQLException ex) {
             throw new IllegalStateException("Failed to load media " + mediaId + " from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<String> listActiveMediaRefs() {
+        List<String> refs = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT file_path FROM crowdos_media WHERE campaign_id IS NULL AND file_path IS NOT NULL");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String ref = rs.getString(1);
+                if (ref != null && !ref.trim().isEmpty()) {
+                    refs.add(ref.trim());
+                }
+            }
+            return refs;
+        } catch (SQLException ex) {
+            LOGGER.warn("Failed to list active media refs from H2: {}", ex.getMessage());
+            return refs;
         }
     }
 
@@ -861,6 +969,10 @@ public class H2RuntimeDatabase {
         if (status == null) {
             status = "ACTIVE";
         }
+        String workspaceId = trimToMax(summary.getWorkspaceId(), 64);
+        if (workspaceId == null) {
+            workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
+        }
         long createdAt = summary.getCreatedAt() > 0L ? summary.getCreatedAt() : System.currentTimeMillis();
 
         try (Connection conn = openConnection()) {
@@ -869,7 +981,7 @@ public class H2RuntimeDatabase {
                     "UPDATE crowdos_campaigns "
                             + "SET name = ?, description = ?, status = ?, created_at = ?, archived_at = ?, "
                             + "task_count = ?, completed_task_count = ?, submission_count = ?, "
-                            + "total_reward_paid = ?, snapshot_json = ? "
+                            + "total_reward_paid = ?, snapshot_json = ?, workspace_id = ? "
                             + "WHERE campaign_id = ?")) {
                 ps.setString(1, name);
                 setNullableString(ps, 2, description);
@@ -881,15 +993,17 @@ public class H2RuntimeDatabase {
                 ps.setInt(8, Math.max(0, summary.getSubmissionCount()));
                 ps.setDouble(9, safeFinite(summary.getTotalRewardPaid(), 0.0));
                 setNullableClob(ps, 10, snapshotJson);
-                ps.setString(11, campaignId);
+                ps.setString(11, workspaceId);
+                ps.setString(12, campaignId);
                 updated = ps.executeUpdate();
             }
             if (updated == 0) {
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO crowdos_campaigns "
                                 + "(campaign_id, name, description, status, created_at, archived_at, "
-                                + "task_count, completed_task_count, submission_count, total_reward_paid, snapshot_json) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                                + "task_count, completed_task_count, submission_count, total_reward_paid, "
+                                + "snapshot_json, workspace_id) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, campaignId);
                     ps.setString(2, name);
                     setNullableString(ps, 3, description);
@@ -901,6 +1015,7 @@ public class H2RuntimeDatabase {
                     ps.setInt(9, Math.max(0, summary.getSubmissionCount()));
                     ps.setDouble(10, safeFinite(summary.getTotalRewardPaid(), 0.0));
                     setNullableClob(ps, 11, snapshotJson);
+                    ps.setString(12, workspaceId);
                     ps.executeUpdate();
                 }
             }
@@ -914,7 +1029,7 @@ public class H2RuntimeDatabase {
         try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT campaign_id, name, description, status, created_at, archived_at, "
-                             + "task_count, completed_task_count, submission_count, total_reward_paid "
+                             + "task_count, completed_task_count, submission_count, total_reward_paid, workspace_id "
                              + "FROM crowdos_campaigns "
                              + "ORDER BY COALESCE(archived_at, created_at) DESC, created_at DESC, campaign_id DESC");
              ResultSet rs = ps.executeQuery()) {
@@ -935,7 +1050,8 @@ public class H2RuntimeDatabase {
         try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT campaign_id, name, description, status, created_at, archived_at, "
-                             + "task_count, completed_task_count, submission_count, total_reward_paid, snapshot_json "
+                             + "task_count, completed_task_count, submission_count, total_reward_paid, "
+                             + "workspace_id, snapshot_json "
                              + "FROM crowdos_campaigns WHERE campaign_id = ?")) {
             ps.setString(1, trimmed);
             try (ResultSet rs = ps.executeQuery()) {
@@ -969,6 +1085,11 @@ public class H2RuntimeDatabase {
             nodeType = "HUMAN";
         }
         String skillsJson = serializeStringList(profile.getSkills());
+        String workerTier = V16Models.WorkerTier.fromString(
+                profile.getWorkerTier(), V16Models.WorkerTier.TRAINEE
+        ).name();
+        int goldAttempts = Math.max(0, profile.getGoldAttempts());
+        int goldPassed = Math.max(0, profile.getGoldPassed());
         long now = System.currentTimeMillis();
         long firstSeen = profile.getFirstSeenAt() > 0L ? profile.getFirstSeenAt() : now;
         long lastSeen = profile.getLastSeenAt() > 0L ? profile.getLastSeenAt() : now;
@@ -980,7 +1101,8 @@ public class H2RuntimeDatabase {
                             + "SET display_name = ?, node_type = ?, skills_json = ?, "
                             + "cumulative_credibility = ?, cumulative_reliability = ?, cumulative_reward = ?, "
                             + "total_completed_tasks = ?, total_approved_submissions = ?, "
-                            + "total_rejected_submissions = ?, first_seen_at = ?, last_seen_at = ? "
+                            + "total_rejected_submissions = ?, first_seen_at = ?, last_seen_at = ?, "
+                            + "worker_tier = ?, gold_attempts = ?, gold_passed = ? "
                             + "WHERE participant_id = ?")) {
                 ps.setString(1, displayName);
                 ps.setString(2, nodeType);
@@ -993,7 +1115,10 @@ public class H2RuntimeDatabase {
                 ps.setInt(9, Math.max(0, profile.getTotalRejectedSubmissions()));
                 ps.setLong(10, firstSeen);
                 ps.setLong(11, lastSeen);
-                ps.setString(12, pid);
+                ps.setString(12, workerTier);
+                ps.setInt(13, goldAttempts);
+                ps.setInt(14, goldPassed);
+                ps.setString(15, pid);
                 updated = ps.executeUpdate();
             }
             if (updated == 0) {
@@ -1002,8 +1127,8 @@ public class H2RuntimeDatabase {
                                 + "(participant_id, display_name, node_type, skills_json, "
                                 + "cumulative_credibility, cumulative_reliability, cumulative_reward, "
                                 + "total_completed_tasks, total_approved_submissions, total_rejected_submissions, "
-                                + "first_seen_at, last_seen_at) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                                + "first_seen_at, last_seen_at, worker_tier, gold_attempts, gold_passed) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, pid);
                     ps.setString(2, displayName);
                     ps.setString(3, nodeType);
@@ -1016,6 +1141,9 @@ public class H2RuntimeDatabase {
                     ps.setInt(10, Math.max(0, profile.getTotalRejectedSubmissions()));
                     ps.setLong(11, firstSeen);
                     ps.setLong(12, lastSeen);
+                    ps.setString(13, workerTier);
+                    ps.setInt(14, goldAttempts);
+                    ps.setInt(15, goldPassed);
                     ps.executeUpdate();
                 }
             }
@@ -1034,7 +1162,7 @@ public class H2RuntimeDatabase {
                      "SELECT participant_id, display_name, node_type, skills_json, "
                              + "cumulative_credibility, cumulative_reliability, cumulative_reward, "
                              + "total_completed_tasks, total_approved_submissions, total_rejected_submissions, "
-                             + "first_seen_at, last_seen_at "
+                             + "first_seen_at, last_seen_at, worker_tier, gold_attempts, gold_passed "
                              + "FROM crowdos_worker_profiles WHERE participant_id = ?")) {
             ps.setString(1, trimmed);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1055,7 +1183,7 @@ public class H2RuntimeDatabase {
                      "SELECT participant_id, display_name, node_type, skills_json, "
                              + "cumulative_credibility, cumulative_reliability, cumulative_reward, "
                              + "total_completed_tasks, total_approved_submissions, total_rejected_submissions, "
-                             + "first_seen_at, last_seen_at "
+                             + "first_seen_at, last_seen_at, worker_tier, gold_attempts, gold_passed "
                              + "FROM crowdos_worker_profiles "
                              + "ORDER BY cumulative_reward DESC, cumulative_credibility DESC, last_seen_at DESC");
              ResultSet rs = ps.executeQuery()) {
@@ -1719,6 +1847,13 @@ public class H2RuntimeDatabase {
             st.execute(adaptDdl(DDL_TASK_SCHEDULES_IDX));
             st.execute(adaptDdl(DDL_TASK_BUNDLES));
             st.execute(adaptDdl(DDL_TASK_BUNDLES_IDX));
+            st.execute(adaptDdl(DDL_WORKSPACES));
+            st.execute(adaptDdl(DDL_APP_API_KEYS));
+            st.execute(adaptDdl(DDL_APP_API_KEYS_IDX));
+            st.execute(adaptDdl(DDL_WORKER_PROFILES_MIGRATE_TIER));
+            st.execute(adaptDdl(DDL_WORKER_PROFILES_MIGRATE_GOLD_ATTEMPTS));
+            st.execute(adaptDdl(DDL_WORKER_PROFILES_MIGRATE_GOLD_PASSED));
+            st.execute(adaptDdl(DDL_CAMPAIGNS_MIGRATE_WORKSPACE_ID));
         } catch (SQLException ex) {
             throw new IllegalStateException(
                     "Failed to initialize runtime database schema (" + getDialectName() + ") at " + jdbcUrl + ": " + ex.getMessage(), ex
@@ -2553,6 +2688,339 @@ public class H2RuntimeDatabase {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // v1.6.0 Schema v7 Tables: crowdos_workspaces & crowdos_app_api_keys
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveWorkspace(V16Models.WorkspaceRecord workspace) {
+        if (workspace == null || workspace.getWorkspaceId() == null || workspace.getWorkspaceId().trim().isEmpty()) {
+            throw new IllegalArgumentException("WorkspaceRecord with non-blank workspaceId is required");
+        }
+        String workspaceId = trimToMax(workspace.getWorkspaceId(), 64);
+        String name = trimToMax(workspace.getName(), 255);
+        if (name == null) {
+            name = workspaceId;
+        }
+        String slug = trimToMax(workspace.getSlug(), 128);
+        if (slug == null) {
+            slug = workspaceId.toLowerCase(Locale.ROOT);
+        } else {
+            slug = slug.toLowerCase(Locale.ROOT);
+        }
+        String description = trimToMax(workspace.getDescription(), 1024);
+        long now = System.currentTimeMillis();
+        long createdAt = workspace.getCreatedAt() > 0L ? workspace.getCreatedAt() : now;
+        long updatedAt = workspace.getUpdatedAt() > 0L ? workspace.getUpdatedAt() : now;
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_workspaces "
+                            + "SET name = ?, slug = ?, description = ?, default_workspace = ?, "
+                            + "created_at = ?, updated_at = ? "
+                            + "WHERE workspace_id = ?")) {
+                ps.setString(1, name);
+                ps.setString(2, slug);
+                setNullableString(ps, 3, description);
+                ps.setBoolean(4, workspace.isDefaultWorkspace());
+                ps.setLong(5, createdAt);
+                ps.setLong(6, updatedAt);
+                ps.setString(7, workspaceId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_workspaces "
+                                + "(workspace_id, name, slug, description, default_workspace, created_at, updated_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, workspaceId);
+                    ps.setString(2, name);
+                    ps.setString(3, slug);
+                    setNullableString(ps, 4, description);
+                    ps.setBoolean(5, workspace.isDefaultWorkspace());
+                    ps.setLong(6, createdAt);
+                    ps.setLong(7, updatedAt);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save workspace " + workspaceId + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V16Models.WorkspaceRecord> findWorkspace(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = workspaceId.trim();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT workspace_id, name, slug, description, default_workspace, created_at, updated_at "
+                             + "FROM crowdos_workspaces WHERE workspace_id = ?")) {
+            ps.setString(1, trimmed);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapWorkspace(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find workspace " + trimmed + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V16Models.WorkspaceRecord> findWorkspaceBySlug(String slug) {
+        if (slug == null || slug.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String normalized = slug.trim().toLowerCase(Locale.ROOT);
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT workspace_id, name, slug, description, default_workspace, created_at, updated_at "
+                             + "FROM crowdos_workspaces WHERE LOWER(slug) = ?")) {
+            ps.setString(1, normalized);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapWorkspace(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find workspace by slug " + normalized + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<V16Models.WorkspaceRecord> listWorkspaces() {
+        List<V16Models.WorkspaceRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT workspace_id, name, slug, description, default_workspace, created_at, updated_at "
+                             + "FROM crowdos_workspaces "
+                             + "ORDER BY default_workspace DESC, created_at ASC, workspace_id ASC");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapWorkspace(rs));
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list workspaces from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteWorkspace(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM crowdos_workspaces WHERE workspace_id = ?")) {
+            ps.setString(1, workspaceId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete workspace " + workspaceId + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void saveApiKey(V16Models.AppApiKeyRecord apiKey) {
+        if (apiKey == null || apiKey.getKeyId() == null || apiKey.getKeyId().trim().isEmpty()) {
+            throw new IllegalArgumentException("AppApiKeyRecord with non-blank keyId is required");
+        }
+        String keyId = trimToMax(apiKey.getKeyId(), 64);
+        String workspaceId = trimToMax(apiKey.getWorkspaceId(), 64);
+        if (workspaceId == null) {
+            workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
+        }
+        String name = trimToMax(apiKey.getName(), 255);
+        if (name == null) {
+            name = keyId;
+        }
+        String keyPrefix = trimToMax(apiKey.getKeyPrefix(), 32);
+        if (keyPrefix == null) {
+            keyPrefix = "ck_";
+        }
+        String keyHash = trimToMax(apiKey.getKeyHash(), 128);
+        if (keyHash == null) {
+            throw new IllegalArgumentException("AppApiKeyRecord with non-blank keyHash is required");
+        }
+        String role = trimToMax(apiKey.getRole(), 32);
+        if (role == null) {
+            role = "ADMIN";
+        }
+        String scopesJson = serializeStringList(apiKey.getScopes());
+        long createdAt = apiKey.getCreatedAt() > 0L ? apiKey.getCreatedAt() : System.currentTimeMillis();
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_app_api_keys "
+                            + "SET workspace_id = ?, name = ?, key_prefix = ?, key_hash = ?, role = ?, "
+                            + "scopes_json = ?, enabled = ?, created_at = ?, last_used_at = ?, expires_at = ? "
+                            + "WHERE key_id = ?")) {
+                ps.setString(1, workspaceId);
+                ps.setString(2, name);
+                ps.setString(3, keyPrefix);
+                ps.setString(4, keyHash);
+                ps.setString(5, role);
+                setNullableClob(ps, 6, scopesJson);
+                ps.setBoolean(7, apiKey.isEnabled());
+                ps.setLong(8, createdAt);
+                setNullableLong(ps, 9, apiKey.getLastUsedAt());
+                setNullableLong(ps, 10, apiKey.getExpiresAt());
+                ps.setString(11, keyId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_app_api_keys "
+                                + "(key_id, workspace_id, name, key_prefix, key_hash, role, scopes_json, "
+                                + "enabled, created_at, last_used_at, expires_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, keyId);
+                    ps.setString(2, workspaceId);
+                    ps.setString(3, name);
+                    ps.setString(4, keyPrefix);
+                    ps.setString(5, keyHash);
+                    ps.setString(6, role);
+                    setNullableClob(ps, 7, scopesJson);
+                    ps.setBoolean(8, apiKey.isEnabled());
+                    ps.setLong(9, createdAt);
+                    setNullableLong(ps, 10, apiKey.getLastUsedAt());
+                    setNullableLong(ps, 11, apiKey.getExpiresAt());
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save API key " + keyId + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V16Models.AppApiKeyRecord> findApiKey(String keyId) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = keyId.trim();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT key_id, workspace_id, name, key_prefix, key_hash, role, scopes_json, "
+                             + "enabled, created_at, last_used_at, expires_at "
+                             + "FROM crowdos_app_api_keys WHERE key_id = ?")) {
+            ps.setString(1, trimmed);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapApiKey(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find API key " + trimmed + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<V16Models.AppApiKeyRecord> findApiKeyByHash(String keyHash) {
+        if (keyHash == null || keyHash.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = keyHash.trim();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT key_id, workspace_id, name, key_prefix, key_hash, role, scopes_json, "
+                             + "enabled, created_at, last_used_at, expires_at "
+                             + "FROM crowdos_app_api_keys WHERE key_hash = ?")) {
+            ps.setString(1, trimmed);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapApiKey(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find API key by hash in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<V16Models.AppApiKeyRecord> listApiKeys(String workspaceId) {
+        List<V16Models.AppApiKeyRecord> list = new ArrayList<>();
+        String cleanWs = trimToMax(workspaceId, 64);
+        String sql = cleanWs == null
+                ? "SELECT key_id, workspace_id, name, key_prefix, key_hash, role, scopes_json, "
+                        + "enabled, created_at, last_used_at, expires_at "
+                        + "FROM crowdos_app_api_keys ORDER BY created_at DESC, key_id DESC"
+                : "SELECT key_id, workspace_id, name, key_prefix, key_hash, role, scopes_json, "
+                        + "enabled, created_at, last_used_at, expires_at "
+                        + "FROM crowdos_app_api_keys WHERE workspace_id = ? ORDER BY created_at DESC, key_id DESC";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (cleanWs != null) {
+                ps.setString(1, cleanWs);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapApiKey(rs));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list API keys from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteApiKey(String keyId) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM crowdos_app_api_keys WHERE key_id = ?")) {
+            ps.setString(1, keyId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete API key " + keyId + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void touchApiKeyLastUsed(String keyId, long usedAtEpochMs) {
+        if (keyId == null || keyId.trim().isEmpty()) {
+            return;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_app_api_keys SET last_used_at = ? WHERE key_id = ?")) {
+            ps.setLong(1, usedAtEpochMs > 0L ? usedAtEpochMs : System.currentTimeMillis());
+            ps.setString(2, keyId.trim());
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            LOGGER.warn("Failed to update last_used_at for API key {}: {}", keyId, ex.getMessage());
+        }
+    }
+
+    private static V16Models.WorkspaceRecord mapWorkspace(ResultSet rs) throws SQLException {
+        V16Models.WorkspaceRecord w = new V16Models.WorkspaceRecord();
+        w.setWorkspaceId(rs.getString("workspace_id"));
+        w.setName(rs.getString("name"));
+        w.setSlug(rs.getString("slug"));
+        w.setDescription(rs.getString("description"));
+        w.setDefaultWorkspace(rs.getBoolean("default_workspace"));
+        w.setCreatedAt(rs.getLong("created_at"));
+        w.setUpdatedAt(rs.getLong("updated_at"));
+        return w;
+    }
+
+    private static V16Models.AppApiKeyRecord mapApiKey(ResultSet rs) throws SQLException {
+        V16Models.AppApiKeyRecord k = new V16Models.AppApiKeyRecord();
+        k.setKeyId(rs.getString("key_id"));
+        k.setWorkspaceId(rs.getString("workspace_id"));
+        k.setName(rs.getString("name"));
+        k.setKeyPrefix(rs.getString("key_prefix"));
+        k.setKeyHash(rs.getString("key_hash"));
+        k.setRole(rs.getString("role"));
+        k.setScopes(deserializeStringList(rs.getString("scopes_json")));
+        k.setEnabled(rs.getBoolean("enabled"));
+        k.setCreatedAt(rs.getLong("created_at"));
+        k.setLastUsedAt(readNullableLong(rs, "last_used_at"));
+        k.setExpiresAt(readNullableLong(rs, "expires_at"));
+        return k;
+    }
+
     private void ensureStorageDirectory() {
         if (!Files.exists(storageDir)) {
             try {
@@ -2691,6 +3159,7 @@ public class H2RuntimeDatabase {
         s.setCompletedTaskCount(rs.getInt("completed_task_count"));
         s.setSubmissionCount(rs.getInt("submission_count"));
         s.setTotalRewardPaid(rs.getDouble("total_reward_paid"));
+        s.setWorkspaceId(rs.getString("workspace_id"));
         return s;
     }
 
@@ -2708,6 +3177,11 @@ public class H2RuntimeDatabase {
         p.setTotalRejectedSubmissions(rs.getInt("total_rejected_submissions"));
         p.setFirstSeenAt(rs.getLong("first_seen_at"));
         p.setLastSeenAt(rs.getLong("last_seen_at"));
+        p.setWorkerTier(rs.getString("worker_tier"));
+        Integer attempts = readNullableInt(rs, "gold_attempts");
+        Integer passed = readNullableInt(rs, "gold_passed");
+        p.setGoldAttempts(attempts == null ? 0 : attempts.intValue());
+        p.setGoldPassed(passed == null ? 0 : passed.intValue());
         return p;
     }
 

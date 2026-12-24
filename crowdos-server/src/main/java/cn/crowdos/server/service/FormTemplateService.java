@@ -17,15 +17,18 @@ package cn.crowdos.server.service;
 import cn.crowdos.server.model.FormFieldSpec;
 import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.VerificationMode;
+import cn.crowdos.server.model.VisibleWhenRule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +55,12 @@ public class FormTemplateService {
     private static final Set<String> VALID_FIELD_TYPES = Collections.unmodifiableSet(
             new LinkedHashSet<>(Arrays.asList(
                     "PHOTO", "SINGLE_SELECT", "MULTI_SELECT", "NUMBER", "TEXT", "LOCATION_CHECK"
+            ))
+    );
+
+    private static final Set<String> VALID_VISIBLE_WHEN_OPERATORS = Collections.unmodifiableSet(
+            new LinkedHashSet<>(Arrays.asList(
+                    "EQUALS", "NOT_EQUALS", "IN", "CONTAINS", "GT", "LT", "NON_EMPTY"
             ))
     );
 
@@ -208,6 +217,29 @@ public class FormTemplateService {
                     clean.setCameraOnly(Boolean.TRUE);
                 }
             }
+            VisibleWhenRule rule = clean.getVisibleWhen();
+            if (rule != null) {
+                if (rule.getFieldId() == null || rule.getFieldId().trim().isEmpty()) {
+                    clean.setVisibleWhen(null);
+                } else {
+                    String depId = rule.getFieldId().trim();
+                    if (fid.equals(depId)) {
+                        throw new IllegalArgumentException(
+                                "visibleWhen on field '" + fid + "' cannot reference itself"
+                        );
+                    }
+                    String op = (rule.getOperator() == null || rule.getOperator().trim().isEmpty())
+                            ? "EQUALS"
+                            : rule.getOperator().trim().toUpperCase(Locale.ROOT);
+                    if (!VALID_VISIBLE_WHEN_OPERATORS.contains(op)) {
+                        throw new IllegalArgumentException(
+                                "Unsupported visibleWhen operator '" + op + "' in field " + fid
+                        );
+                    }
+                    VisibleWhenRule cleanRule = new VisibleWhenRule(depId, op, rule.getValue(), rule.getValues());
+                    clean.setVisibleWhen(cleanRule);
+                }
+            }
             cleanedFields.add(clean);
             idx++;
         }
@@ -241,6 +273,146 @@ public class FormTemplateService {
         out.setCreatedAt(raw.getCreatedAt() > 0L ? raw.getCreatedAt() : now);
         out.setUpdatedAt(now);
         return out;
+    }
+
+    /**
+     * Evaluates a {@link FormFieldSpec}'s optional {@link VisibleWhenRule} against submitted
+     * {@code answers}. Fields without a {@code visibleWhen} rule are always visible.
+     *
+     * @param field   form field definition
+     * @param answers submitted form answers map
+     * @return {@code true} if the field should be shown and validated; {@code false} if hidden
+     */
+    public static boolean isFieldVisible(FormFieldSpec field, Map<String, Object> answers) {
+        if (field == null || field.getVisibleWhen() == null) {
+            return true;
+        }
+        VisibleWhenRule rule = field.getVisibleWhen();
+        if (rule.getFieldId() == null || rule.getFieldId().trim().isEmpty()) {
+            return true;
+        }
+        Object depVal = answers == null ? null : answers.get(rule.getFieldId().trim());
+        String op = (rule.getOperator() == null || rule.getOperator().trim().isEmpty())
+                ? "EQUALS"
+                : rule.getOperator().trim().toUpperCase(Locale.ROOT);
+        String expected = rule.getValue() == null ? "" : rule.getValue().trim();
+
+        if ("NON_EMPTY".equals(op)) {
+            return isNonEmptyAnswer(depVal);
+        }
+        if ("EQUALS".equals(op)) {
+            if (depVal == null) {
+                return expected.isEmpty();
+            }
+            return String.valueOf(depVal).trim().equalsIgnoreCase(expected);
+        }
+        if ("NOT_EQUALS".equals(op)) {
+            String actual = depVal == null ? "" : String.valueOf(depVal).trim();
+            return !actual.equalsIgnoreCase(expected);
+        }
+        if ("IN".equals(op)) {
+            List<String> candidates = new ArrayList<>();
+            if (rule.getValues() != null && !rule.getValues().isEmpty()) {
+                for (String v : rule.getValues()) {
+                    if (v != null && !v.trim().isEmpty()) {
+                        candidates.add(v.trim());
+                    }
+                }
+            } else if (!expected.isEmpty()) {
+                for (String part : expected.split(",")) {
+                    if (!part.trim().isEmpty()) {
+                        candidates.add(part.trim());
+                    }
+                }
+            }
+            if (candidates.isEmpty() || depVal == null) {
+                return false;
+            }
+            if (depVal instanceof Collection<?>) {
+                for (Object item : (Collection<?>) depVal) {
+                    if (item == null) {
+                        continue;
+                    }
+                    String s = String.valueOf(item).trim();
+                    for (String c : candidates) {
+                        if (s.equalsIgnoreCase(c)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            String actual = String.valueOf(depVal).trim();
+            for (String c : candidates) {
+                if (actual.equalsIgnoreCase(c)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if ("CONTAINS".equals(op)) {
+            if (depVal == null || expected.isEmpty()) {
+                return false;
+            }
+            if (depVal instanceof Collection<?>) {
+                for (Object item : (Collection<?>) depVal) {
+                    if (item != null && String.valueOf(item).trim().toLowerCase(Locale.ROOT)
+                            .contains(expected.toLowerCase(Locale.ROOT))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return String.valueOf(depVal).trim().toLowerCase(Locale.ROOT)
+                    .contains(expected.toLowerCase(Locale.ROOT));
+        }
+        if ("GT".equals(op) || "LT".equals(op)) {
+            Double actualNum = parseFiniteDouble(depVal);
+            Double expectedNum = parseFiniteDouble(expected);
+            if (actualNum == null || expectedNum == null) {
+                return false;
+            }
+            return "GT".equals(op)
+                    ? actualNum.doubleValue() > expectedNum.doubleValue()
+                    : actualNum.doubleValue() < expectedNum.doubleValue();
+        }
+        return true;
+    }
+
+    public static boolean isNonEmptyAnswer(Object value) {
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof String) {
+            return !((String) value).trim().isEmpty();
+        }
+        if (value instanceof Collection<?>) {
+            return !((Collection<?>) value).isEmpty();
+        }
+        if (value instanceof Map<?, ?>) {
+            return !((Map<?, ?>) value).isEmpty();
+        }
+        return true;
+    }
+
+    private static Double parseFiniteDouble(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number) {
+            double v = ((Number) raw).doubleValue();
+            return Double.isFinite(v) ? Double.valueOf(v) : null;
+        }
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        try {
+            double v = Double.parseDouble(s);
+            return Double.isFinite(v) ? Double.valueOf(v) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private void ensureBuiltInTemplates() {

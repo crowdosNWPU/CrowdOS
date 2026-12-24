@@ -5,8 +5,10 @@ import {
   capturePasscodeFromUrl,
   configurePasscodeTransport,
   crowdosApi,
+  getActiveWorkspaceId,
   getStoredJwtToken,
   getStoredPasscode,
+  setActiveWorkspaceId,
   setStoredJwtToken,
   setStoredPasscode,
   setUnauthorizedListener
@@ -32,6 +34,7 @@ import {
   type LeaderboardEntry,
   type LiveParticipantView,
   type LiveTaskView,
+  type MediaStorageStatusView,
   type NetworkInfoResponse,
   type ParticipantTrajectoryResponse,
   type PrivacyConfigResponse,
@@ -41,7 +44,8 @@ import {
   type ThemeMode,
   type UnassignedDiagnostic,
   type UserAccountView,
-  type WorkerProfileResponse
+  type WorkerProfileResponse,
+  type WorkspaceRecord
 } from '@/types/crowdos'
 
 const THEME_STORAGE_KEY = 'crowdos_theme'
@@ -87,14 +91,21 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const crowdBotOpen = ref<boolean>(false)
   const crowdBotDraftPrompt = ref<string>('')
 
+  // v1.6.0 Multi-Workspace & Media Storage Status state
+  const workspaces = ref<WorkspaceRecord[]>([])
+  const activeWorkspaceId = ref<string>(getActiveWorkspaceId() || 'ws-default')
+  const mediaStorageStatus = ref<MediaStorageStatusView | null>(null)
+
   let sseClient: CrowdOSSseClient | null = null
   let refreshTimer: number | null = null
+  let pendingWorkspaceRefresh = false
+  let pendingProfileRefresh = false
 
   const campusConfig = computed<CampusConfig>(() => NWPU_CAMPUSES[campus.value])
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.5.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.6.0'
   })
 
   const activeTaskCount = computed<number>(
@@ -358,6 +369,44 @@ export const useAppStore = defineStore('crowdos-app', () => {
     }
   }
 
+  async function refreshWorkspaces(): Promise<void> {
+    try {
+      const list = (await crowdosApi.listWorkspaces()) ?? []
+      workspaces.value = list
+      if (list.length > 0 && !list.some((w) => w.workspaceId === activeWorkspaceId.value)) {
+        const fallback = list.find((w) => w.defaultWorkspace) ?? list[0]
+        activeWorkspaceId.value = fallback.workspaceId
+        if (getActiveWorkspaceId()) {
+          setActiveWorkspaceId(fallback.workspaceId)
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function switchWorkspace(workspaceId: string): Promise<void> {
+    const target = workspaceId.trim() || 'ws-default'
+    activeWorkspaceId.value = target
+    setActiveWorkspaceId(target)
+    lastDispatchDiagnostics.value = []
+    await Promise.all([
+      refreshSnapshot(),
+      refreshCampaigns(),
+      refreshTrajectories(),
+      refreshWorkerProfiles(),
+      refreshFormTemplates()
+    ])
+  }
+
+  async function refreshMediaStorageStatus(): Promise<void> {
+    try {
+      mediaStorageStatus.value = await crowdosApi.getMediaStorageStatus()
+    } catch {
+      // Non-fatal
+    }
+  }
+
   function openCrowdBotWithPrompt(prompt: string): void {
     crowdBotDraftPrompt.value = prompt
     crowdBotOpen.value = true
@@ -373,15 +422,30 @@ export const useAppStore = defineStore('crowdos-app', () => {
     return draft
   }
 
-  function scheduleDebouncedRefresh(): void {
+  function scheduleDebouncedRefresh(options?: {
+    workspaces?: boolean
+    profiles?: boolean
+  }): void {
+    if (options?.workspaces) pendingWorkspaceRefresh = true
+    if (options?.profiles) pendingProfileRefresh = true
     if (typeof window === 'undefined') return
     if (refreshTimer !== null) {
       window.clearTimeout(refreshTimer)
     }
     refreshTimer = window.setTimeout(() => {
       refreshTimer = null
+      const shouldRefreshWorkspaces = pendingWorkspaceRefresh
+      const shouldRefreshProfiles = pendingProfileRefresh
+      pendingWorkspaceRefresh = false
+      pendingProfileRefresh = false
       void refreshSnapshot()
       void refreshTrajectories()
+      if (shouldRefreshWorkspaces) {
+        void refreshWorkspaces()
+      }
+      if (shouldRefreshProfiles) {
+        void refreshWorkerProfiles()
+      }
     }, 280)
   }
 
@@ -394,10 +458,11 @@ export const useAppStore = defineStore('crowdos-app', () => {
         onEvent: (eventName, payload) => {
           if (eventName !== 'connected' && payload && typeof payload === 'object') {
             const p = payload as Partial<ServerEventPayload>
+            const resolvedType = String(p.type ?? eventName)
             if (p.eventId || p.summary) {
               const entry: ServerEventPayload = {
                 eventId: p.eventId ?? `evt-${Date.now()}`,
-                type: p.type ?? eventName,
+                type: resolvedType,
                 timestamp: p.timestamp ?? Date.now(),
                 summary: p.summary ?? eventName,
                 data: (p.data as Record<string, unknown>) ?? {}
@@ -406,7 +471,17 @@ export const useAppStore = defineStore('crowdos-app', () => {
                 recentEvents.value = [entry, ...recentEvents.value].slice(0, 80)
               }
             }
-            scheduleDebouncedRefresh()
+            const isWorkspaceEvt =
+              eventName === 'WORKSPACE_UPDATED' || resolvedType === 'WORKSPACE_UPDATED'
+            const isTierOrGoldEvt =
+              eventName === 'WORKER_TIER_CHANGED' ||
+              resolvedType === 'WORKER_TIER_CHANGED' ||
+              eventName === 'GOLD_STANDARD_EVALUATED' ||
+              resolvedType === 'GOLD_STANDARD_EVALUATED'
+            scheduleDebouncedRefresh({
+              workspaces: isWorkspaceEvt,
+              profiles: isTierOrGoldEvt
+            })
           }
         }
       })
@@ -447,7 +522,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
         refreshCampaigns(),
         refreshWorkerProfiles(),
         refreshExperimentRuns(),
-        refreshFormTemplates()
+        refreshFormTemplates(),
+        refreshWorkspaces(),
+        refreshMediaStorageStatus()
       ])
       initialized.value = true
       connectSse()
@@ -547,6 +624,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
     workerProfiles,
     experimentRuns,
     formTemplates,
+    workspaces,
+    activeWorkspaceId,
+    mediaStorageStatus,
     lastDispatchDiagnostics,
     crowdBotOpen,
     crowdBotDraftPrompt,
@@ -575,6 +655,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
     refreshWorkerProfiles,
     refreshExperimentRuns,
     refreshFormTemplates,
+    refreshWorkspaces,
+    switchWorkspace,
+    refreshMediaStorageStatus,
     openCrowdBotWithPrompt,
     closeCrowdBot,
     consumeCrowdBotDraftPrompt,
