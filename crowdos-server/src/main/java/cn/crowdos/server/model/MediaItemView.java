@@ -34,6 +34,14 @@ public class MediaItemView {
     private String caption;
     private long createdAt;
     private String url;
+    private String sha256;
+    private Long exifTakenAt;
+    private Double exifLat;
+    private Double exifLng;
+    private String exifDevice;
+    private String exifSource;
+    private String duplicateOfMediaId;
+    private String duplicateOfTaskId;
 
     public MediaItemView() {
     }
@@ -52,6 +60,14 @@ public class MediaItemView {
             this.caption = other.caption;
             this.createdAt = other.createdAt;
             this.url = other.url;
+            this.sha256 = other.sha256;
+            this.exifTakenAt = other.exifTakenAt;
+            this.exifLat = other.exifLat;
+            this.exifLng = other.exifLng;
+            this.exifDevice = other.exifDevice;
+            this.exifSource = other.exifSource;
+            this.duplicateOfMediaId = other.duplicateOfMediaId;
+            this.duplicateOfTaskId = other.duplicateOfTaskId;
         }
     }
 
@@ -149,5 +165,69 @@ public class MediaItemView {
 
     public void setUrl(String url) {
         this.url = url;
+    }
+
+    public String getSha256() {
+        return sha256;
+    }
+
+    public void setSha256(String sha256) {
+        this.sha256 = sha256;
+    }
+
+    public Long getExifTakenAt() {
+        return exifTakenAt;
+    }
+
+    public void setExifTakenAt(Long exifTakenAt) {
+        this.exifTakenAt = exifTakenAt;
+    }
+
+    public Double getExifLat() {
+        return exifLat;
+    }
+
+    public void setExifLat(Double exifLat) {
+        this.exifLat = exifLat;
+    }
+
+    public Double getExifLng() {
+        return exifLng;
+    }
+
+    public void setExifLng(Double exifLng) {
+        this.exifLng = exifLng;
+    }
+
+    public String getExifDevice() {
+        return exifDevice;
+    }
+
+    public void setExifDevice(String exifDevice) {
+        this.exifDevice = exifDevice;
+    }
+
+    public String getExifSource() {
+        return exifSource;
+    }
+
+    public void setExifSource(String exifSource) {
+        this.exifSource = exifSource;
+    }
+
+    public String getDuplicateOfMediaId() {
+        return duplicateOfMediaId;
+    }
+
+    public void setDuplicateOfMediaId(String duplicateOfMediaId) {
+        this.duplicateOfMediaId = duplicateOfMediaId;
+    }
+
+    public String getDuplicateOfTaskId() {
+        return duplicateOfTaskId;
+    }
+
+    public void setDuplicateOfTaskId(String duplicateOfTaskId) {
+        this.duplicateOfTaskId = duplicateOfTaskId;
     }
 }

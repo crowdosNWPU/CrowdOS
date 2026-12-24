@@ -2,17 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  NAlert,
   NButton,
-  NInput,
   NLayout,
   NLayoutContent,
   NLayoutHeader,
-  NModal,
   NSpace,
   NTag,
   NTooltip
 } from 'naive-ui'
+import AuthModal from '@/components/auth/AuthModal.vue'
+import UserManagementModal from '@/components/auth/UserManagementModal.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
 import { OPEN_INVITE_MODAL_KEY } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
@@ -21,10 +20,8 @@ const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
 
-const passcodeInput = ref('')
-const passcodeError = ref('')
-const unlocking = ref(false)
 const inviteModalOpen = ref(false)
+const userMgmtOpen = ref(false)
 
 function openInviteModal(): void {
   inviteModalOpen.value = true
@@ -57,6 +54,10 @@ const primaryWorkspaces: WorkspaceTab[] = [
   }
 ]
 
+const visibleWorkspaces = computed<WorkspaceTab[]>(() =>
+  primaryWorkspaces.filter((tab) => tab.key !== 'research' || store.researchEnabled)
+)
+
 const isWorkerRoute = computed<boolean>(
   () => route.path === '/worker' || route.path === '/worker.html'
 )
@@ -78,25 +79,6 @@ function isActiveWorkspace(item: WorkspaceTab): boolean {
 function go(path: string): void {
   if (route.path !== path) {
     void router.push(path)
-  }
-}
-
-async function handleUnlock(): Promise<void> {
-  if (!passcodeInput.value.trim()) {
-    passcodeError.value = '请输入外场访问口令'
-    return
-  }
-  unlocking.value = true
-  passcodeError.value = ''
-  try {
-    const ok = await store.unlockWithPasscode(passcodeInput.value.trim())
-    if (!ok) {
-      passcodeError.value = '口令验证未通过，请核对后重试'
-    } else {
-      passcodeInput.value = ''
-    }
-  } finally {
-    unlocking.value = false
   }
 }
 
@@ -181,7 +163,7 @@ onBeforeUnmount(() => {
               </NTooltip>
             </div>
             <p class="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 m-0">
-              西北工业大学 · 群智感知实景采集与科研平台
+              开源物理世界众包采集与核查平台 · NWPU CrowdOS
             </p>
           </div>
         </div>
@@ -191,7 +173,7 @@ onBeforeUnmount(() => {
           <!-- Distinct Segmented Switcher for First-Class Workspaces -->
           <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
             <NButton
-              v-for="item in primaryWorkspaces"
+              v-for="item in visibleWorkspaces"
               :key="item.key"
               size="small"
               :type="isActiveWorkspace(item) ? 'primary' : 'default'"
@@ -263,16 +245,43 @@ onBeforeUnmount(() => {
             </div>
           </NTooltip>
 
+          <NButton
+            v-if="store.currentUserRole === 'ADMIN' && store.authStatus.enabled"
+            size="small"
+            quaternary
+            @click="userMgmtOpen = true"
+          >
+            👥 账号
+          </NButton>
+
           <NTag
-            v-if="store.authStatus.enabled"
+            v-if="store.currentUser"
             size="small"
             round
-            :type="store.authStatus.authenticated ? 'success' : 'warning'"
+            type="success"
             class="cursor-pointer"
             @click="store.authModalVisible = true"
           >
-            {{ store.authStatus.authenticated ? '🔓 已解锁' : '🔐 口令' }}
+            👤 {{ store.currentUser.displayName }} ({{ store.currentUser.role }})
           </NTag>
+          <NButton
+            v-else-if="store.authStatus.enabled"
+            size="small"
+            type="warning"
+            secondary
+            @click="store.authModalVisible = true"
+          >
+            🔐 登录
+          </NButton>
+
+          <NButton
+            v-if="store.authStatus.enabled && store.authStatus.authenticated"
+            size="small"
+            quaternary
+            @click="store.logoutAccount()"
+          >
+            退出
+          </NButton>
 
           <NButton
             size="small"
@@ -296,41 +305,10 @@ onBeforeUnmount(() => {
     <!-- Offline QR Invite Modal -->
     <InviteWorkerModal v-model:show="inviteModalOpen" />
 
-    <!-- Optional Field Passcode Unlock Modal -->
-    <NModal
-      v-model:show="store.authModalVisible"
-      preset="card"
-      title="🔐 外场访问口令验证"
-      class="max-w-md w-[92vw]"
-      :mask-closable="store.authStatus.authenticated"
-    >
-      <p class="text-sm text-slate-600 dark:text-slate-300 mb-3">
-        当前服务端已启用外场实采访问保护，请输入管理员提供的口令解锁 <code>/api/v1/**</code> 接口。
-      </p>
-      <NAlert v-if="passcodeError" type="error" class="mb-3">
-        {{ passcodeError }}
-      </NAlert>
-      <NInput
-        v-model:value="passcodeInput"
-        type="password"
-        show-password-on="click"
-        placeholder="请输入访问口令"
-        @keyup.enter="handleUnlock"
-      />
-      <template #footer>
-        <NSpace justify="end">
-          <NButton
-            v-if="store.authStatus.authenticated"
-            size="small"
-            @click="store.authModalVisible = false"
-          >
-            取消
-          </NButton>
-          <NButton type="primary" size="small" :loading="unlocking" @click="handleUnlock">
-            🔓 验证并解锁
-          </NButton>
-        </NSpace>
-      </template>
-    </NModal>
+    <!-- v1.3.0 Unified 3-Role RBAC Auth / Bootstrap / Legacy Passcode Modal -->
+    <AuthModal v-model:show="store.authModalVisible" />
+
+    <!-- Admin User Management Modal -->
+    <UserManagementModal v-model:show="userMgmtOpen" />
   </NLayout>
 </template>

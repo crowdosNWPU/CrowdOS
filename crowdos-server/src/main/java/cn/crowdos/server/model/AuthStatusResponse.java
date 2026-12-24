@@ -27,6 +27,10 @@ public class AuthStatusResponse {
     private boolean authenticated;
     private String headerName = "X-CrowdOS-Passcode";
     private String queryParamName = "passcode";
+    private boolean needsBootstrap;
+    private String authMode = "DISABLED";
+    private boolean registrationOpen = true;
+    private UserAccountView user;
 
     public AuthStatusResponse() {
     }
@@ -72,5 +76,37 @@ public class AuthStatusResponse {
 
     public void setQueryParamName(String queryParamName) {
         this.queryParamName = queryParamName;
+    }
+
+    public boolean isNeedsBootstrap() {
+        return needsBootstrap;
+    }
+
+    public void setNeedsBootstrap(boolean needsBootstrap) {
+        this.needsBootstrap = needsBootstrap;
+    }
+
+    public String getAuthMode() {
+        return authMode;
+    }
+
+    public void setAuthMode(String authMode) {
+        this.authMode = authMode;
+    }
+
+    public boolean isRegistrationOpen() {
+        return registrationOpen;
+    }
+
+    public void setRegistrationOpen(boolean registrationOpen) {
+        this.registrationOpen = registrationOpen;
+    }
+
+    public UserAccountView getUser() {
+        return user;
+    }
+
+    public void setUser(UserAccountView user) {
+        this.user = user;
     }
 }

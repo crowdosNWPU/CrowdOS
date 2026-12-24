@@ -20,8 +20,15 @@ import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
 import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.service.DeliverableExportService;
 import cn.crowdos.server.service.LiveCrowdService;
 import cn.crowdos.server.service.LiveCrowdServiceImpl;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -43,9 +50,27 @@ import java.util.Objects;
 public class CampaignController {
 
     private final LiveCrowdService liveCrowdService;
+    private final DeliverableExportService exportService;
+
+    @Autowired
+    public CampaignController(
+            LiveCrowdService liveCrowdService,
+            ObjectProvider<DeliverableExportService> exportServiceProvider) {
+        this(
+                liveCrowdService,
+                exportServiceProvider == null ? null : exportServiceProvider.getIfAvailable()
+        );
+    }
 
     public CampaignController(LiveCrowdService liveCrowdService) {
+        this(liveCrowdService, (DeliverableExportService) null);
+    }
+
+    public CampaignController(LiveCrowdService liveCrowdService, DeliverableExportService exportService) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
+        this.exportService = exportService != null
+                ? exportService
+                : new DeliverableExportService(this.liveCrowdService, null);
     }
 
     /**
@@ -128,5 +153,49 @@ public class CampaignController {
             }
         }
         return filtered;
+    }
+
+    /**
+     * Exports a standard physical-world dataset ZIP archive ({@code README.txt}, original media
+     * files under {@code media/}, {@code manifest.jsonl}, UTF-8 BOM {@code submissions.csv}, and
+     * WGS84 {@code points.geojson}) for the active ({@code current}) or archived campaign.
+     *
+     * @param campaignId   campaign identifier or {@code current}
+     * @param onlyApproved if {@code true} (default), include only APPROVED / AUTO_ACCEPTED submissions
+     * @return ZIP archive response
+     */
+    @GetMapping(value = "/campaigns/{campaignId}/export/dataset.zip", produces = "application/zip")
+    public ResponseEntity<byte[]> exportDatasetZip(
+            @PathVariable("campaignId") String campaignId,
+            @RequestParam(value = "onlyApproved", required = false, defaultValue = "true") boolean onlyApproved) {
+        byte[] zipBytes = exportService.exportDatasetZip(campaignId, onlyApproved);
+        String safeName = (campaignId == null ? "current" : campaignId.replaceAll("[^a-zA-Z0-9_\\-]", "_"));
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("application/zip"));
+        headers.setContentLength(zipBytes.length);
+        headers.set(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"crowdos-dataset-" + safeName + ".zip\"");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(zipBytes, headers, HttpStatus.OK);
+    }
+
+    /**
+     * Exports a UTF-8 BOM worker payout and workload CSV sheet for the active ({@code current})
+     * or archived campaign.
+     *
+     * @param campaignId campaign identifier or {@code current}
+     * @return CSV download response
+     */
+    @GetMapping(value = "/campaigns/{campaignId}/export/payout.csv", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<byte[]> exportPayoutCsv(@PathVariable("campaignId") String campaignId) {
+        byte[] csvBytes = exportService.exportPayoutCsv(campaignId);
+        String safeName = (campaignId == null ? "current" : campaignId.replaceAll("[^a-zA-Z0-9_\\-]", "_"));
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
+        headers.setContentLength(csvBytes.length);
+        headers.set(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"crowdos-payout-" + safeName + ".csv\"");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(csvBytes, headers, HttpStatus.OK);
     }
 }

@@ -54,6 +54,10 @@ public class LiveParticipant extends AbstractParticipant {
     private double totalRewards;
     private final List<String> assignedTaskIds = new ArrayList<>();
     private long lastActiveAt;
+    private volatile Double latitude;
+    private volatile Double longitude;
+    private volatile Double locationAccuracyMeters;
+    private volatile String userId;
 
     @ability
     private volatile Coordinate location;
@@ -210,7 +214,7 @@ public class LiveParticipant extends AbstractParticipant {
                 nodeType, battery, maxRange, speed, sensing, epd, payload
         );
 
-        return new LiveParticipant(
+        LiveParticipant lp = new LiveParticipant(
                 view.getId(),
                 view.getName(),
                 view.getX(),
@@ -228,6 +232,11 @@ public class LiveParticipant extends AbstractParticipant {
                 view.getLastActiveAt(),
                 capability
         );
+        lp.setLatitude(view.getLatitude());
+        lp.setLongitude(view.getLongitude());
+        lp.setLocationAccuracyMeters(view.getLocationAccuracyMeters());
+        lp.setUserId(view.getUserId());
+        return lp;
     }
 
     public LiveParticipantView toView() {
@@ -255,6 +264,10 @@ public class LiveParticipant extends AbstractParticipant {
         view.setSensingRadius(LiveCrowdServiceImpl.round4(cap.getSensingRadius()));
         view.setEnergyPerDistance(LiveCrowdServiceImpl.round4(cap.getEnergyPerDistance()));
         view.setPayloadCapacity(LiveCrowdServiceImpl.round4(cap.getPayloadCapacity()));
+        view.setLatitude(latitude);
+        view.setLongitude(longitude);
+        view.setLocationAccuracyMeters(locationAccuracyMeters);
+        view.setUserId(userId);
         return view;
     }
 
@@ -504,6 +517,38 @@ public class LiveParticipant extends AbstractParticipant {
 
     public void setLastActiveAt(long lastActiveAt) {
         this.lastActiveAt = lastActiveAt;
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+        this.latitude = latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+        this.longitude = longitude;
+    }
+
+    public Double getLocationAccuracyMeters() {
+        return locationAccuracyMeters;
+    }
+
+    public void setLocationAccuracyMeters(Double locationAccuracyMeters) {
+        this.locationAccuracyMeters = locationAccuracyMeters;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = (userId == null || userId.trim().isEmpty()) ? null : userId.trim();
     }
 
     public static ParticipantStatus parseStatus(String rawStatus) {

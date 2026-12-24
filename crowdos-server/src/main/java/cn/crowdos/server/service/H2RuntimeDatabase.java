@@ -17,9 +17,12 @@ package cn.crowdos.server.service;
 import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
 import cn.crowdos.server.model.ExperimentRunRecord;
+import cn.crowdos.server.model.FormFieldSpec;
+import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.WorkerProfileResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,7 +68,7 @@ public class H2RuntimeDatabase {
     public static final String DATABASE_BASE_NAME = "crowdos-h2";
     public static final String SNAPSHOT_KEY_CURRENT = "CURRENT";
     public static final String MEDIA_DIR_NAME = "media";
-    public static final int CURRENT_SCHEMA_VERSION = 3;
+    public static final int CURRENT_SCHEMA_VERSION = 4;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(H2RuntimeDatabase.class);
     private static final String H2_DRIVER_CLASS = "org.h2.Driver";
@@ -110,6 +113,64 @@ public class H2RuntimeDatabase {
     private static final String DDL_MEDIA_INDEX =
             "CREATE INDEX IF NOT EXISTS idx_media_campaign_task "
                     + "ON crowdos_media (campaign_id, task_id, created_at)";
+
+    private static final String DDL_MEDIA_MIGRATE_SHA256 =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS sha256 VARCHAR(64)";
+
+    private static final String DDL_MEDIA_MIGRATE_EXIF_TAKEN =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS exif_taken_at BIGINT";
+
+    private static final String DDL_MEDIA_MIGRATE_EXIF_LAT =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS exif_lat DOUBLE PRECISION";
+
+    private static final String DDL_MEDIA_MIGRATE_EXIF_LNG =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS exif_lng DOUBLE PRECISION";
+
+    private static final String DDL_MEDIA_MIGRATE_EXIF_DEVICE =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS exif_device VARCHAR(128)";
+
+    private static final String DDL_MEDIA_MIGRATE_EXIF_SOURCE =
+            "ALTER TABLE crowdos_media ADD COLUMN IF NOT EXISTS exif_source VARCHAR(32)";
+
+    private static final String DDL_MEDIA_SHA256_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_media_sha256 ON crowdos_media (sha256)";
+
+    private static final String DDL_REVIEWS_MIGRATE_AI_STATUS =
+            "ALTER TABLE crowdos_submission_reviews ADD COLUMN IF NOT EXISTS ai_review_status VARCHAR(32)";
+
+    private static final String DDL_REVIEWS_MIGRATE_AI_SCORE =
+            "ALTER TABLE crowdos_submission_reviews ADD COLUMN IF NOT EXISTS ai_review_score DOUBLE PRECISION";
+
+    private static final String DDL_REVIEWS_MIGRATE_AI_SUMMARY =
+            "ALTER TABLE crowdos_submission_reviews ADD COLUMN IF NOT EXISTS ai_review_summary VARCHAR(1024)";
+
+    private static final String DDL_FORM_TEMPLATES =
+            "CREATE TABLE IF NOT EXISTS crowdos_form_templates ("
+                    + "template_id VARCHAR(64) PRIMARY KEY, "
+                    + "name VARCHAR(255) NOT NULL, "
+                    + "category VARCHAR(64) NOT NULL, "
+                    + "description VARCHAR(1024), "
+                    + "builtin BOOLEAN NOT NULL, "
+                    + "default_geofence_meters DOUBLE PRECISION NOT NULL, "
+                    + "default_verification_mode VARCHAR(32) NOT NULL, "
+                    + "fields_json CLOB NOT NULL, "
+                    + "created_at BIGINT NOT NULL, "
+                    + "updated_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_USERS =
+            "CREATE TABLE IF NOT EXISTS crowdos_users ("
+                    + "user_id VARCHAR(64) PRIMARY KEY, "
+                    + "username VARCHAR(128) NOT NULL UNIQUE, "
+                    + "display_name VARCHAR(255) NOT NULL, "
+                    + "role VARCHAR(32) NOT NULL, "
+                    + "password_hash VARCHAR(256) NOT NULL, "
+                    + "password_salt VARCHAR(128) NOT NULL, "
+                    + "bound_participant_id VARCHAR(64), "
+                    + "enabled BOOLEAN NOT NULL, "
+                    + "created_at BIGINT NOT NULL, "
+                    + "last_login_at BIGINT"
+                    + ")";
 
     private static final String DDL_TRAJECTORIES =
             "CREATE TABLE IF NOT EXISTS crowdos_trajectories ("
@@ -314,6 +375,9 @@ public class H2RuntimeDatabase {
         }
         String caption = trimToMax(meta.getCaption(), 512);
         long createdAt = meta.getCreatedAt() > 0L ? meta.getCreatedAt() : System.currentTimeMillis();
+        String sha256 = trimToMax(meta.getSha256(), 64);
+        String exifDevice = trimToMax(meta.getExifDevice(), 128);
+        String exifSource = trimToMax(meta.getExifSource(), 32);
 
         String relativeFilePath = writeMediaBytesToDisk(mediaId, contentType, bytes);
 
@@ -323,7 +387,9 @@ public class H2RuntimeDatabase {
                     "UPDATE crowdos_media "
                             + "SET campaign_id = ?, task_id = ?, participant_id = ?, file_name = ?, "
                             + "content_type = ?, size_bytes = ?, img_width = ?, img_height = ?, "
-                            + "caption = ?, created_at = ?, file_path = ?, payload_bytes = NULL "
+                            + "caption = ?, created_at = ?, file_path = ?, payload_bytes = NULL, "
+                            + "sha256 = ?, exif_taken_at = ?, exif_lat = ?, exif_lng = ?, "
+                            + "exif_device = ?, exif_source = ? "
                             + "WHERE media_id = ?")) {
                 setNullableString(updatePs, 1, campaignId);
                 setNullableString(updatePs, 2, taskId);
@@ -336,15 +402,22 @@ public class H2RuntimeDatabase {
                 setNullableString(updatePs, 9, caption);
                 updatePs.setLong(10, createdAt);
                 updatePs.setString(11, relativeFilePath);
-                updatePs.setString(12, mediaId);
+                setNullableString(updatePs, 12, sha256);
+                setNullableLong(updatePs, 13, meta.getExifTakenAt());
+                setNullableDouble(updatePs, 14, meta.getExifLat());
+                setNullableDouble(updatePs, 15, meta.getExifLng());
+                setNullableString(updatePs, 16, exifDevice);
+                setNullableString(updatePs, 17, exifSource);
+                updatePs.setString(18, mediaId);
                 updated = updatePs.executeUpdate();
             }
             if (updated == 0) {
                 try (PreparedStatement insertPs = conn.prepareStatement(
                         "INSERT INTO crowdos_media "
                                 + "(media_id, campaign_id, task_id, participant_id, file_name, content_type, "
-                                + "size_bytes, img_width, img_height, caption, created_at, file_path, payload_bytes) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)")) {
+                                + "size_bytes, img_width, img_height, caption, created_at, file_path, payload_bytes, "
+                                + "sha256, exif_taken_at, exif_lat, exif_lng, exif_device, exif_source) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)")) {
                     insertPs.setString(1, mediaId);
                     setNullableString(insertPs, 2, campaignId);
                     setNullableString(insertPs, 3, taskId);
@@ -357,6 +430,12 @@ public class H2RuntimeDatabase {
                     setNullableString(insertPs, 10, caption);
                     insertPs.setLong(11, createdAt);
                     insertPs.setString(12, relativeFilePath);
+                    setNullableString(insertPs, 13, sha256);
+                    setNullableLong(insertPs, 14, meta.getExifTakenAt());
+                    setNullableDouble(insertPs, 15, meta.getExifLat());
+                    setNullableDouble(insertPs, 16, meta.getExifLng());
+                    setNullableString(insertPs, 17, exifDevice);
+                    setNullableString(insertPs, 18, exifSource);
                     insertPs.executeUpdate();
                 }
             }
@@ -424,7 +503,8 @@ public class H2RuntimeDatabase {
         try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT media_id, campaign_id, task_id, participant_id, file_name, content_type, "
-                             + "size_bytes, img_width, img_height, caption, created_at, file_path, payload_bytes "
+                             + "size_bytes, img_width, img_height, caption, created_at, file_path, payload_bytes, "
+                             + "sha256, exif_taken_at, exif_lat, exif_lng, exif_device, exif_source "
                              + "FROM crowdos_media WHERE media_id = ?")) {
             ps.setString(1, mediaId.trim());
             try (ResultSet rs = ps.executeQuery()) {
@@ -459,12 +539,44 @@ public class H2RuntimeDatabase {
         return listMediaMetadata(campaignId, taskId, false);
     }
 
+    public synchronized Optional<MediaItemView> findFirstMediaBySha256(String sha256, String excludeMediaId) {
+        String cleanHash = trimToMax(sha256, 64);
+        if (cleanHash == null) {
+            return Optional.empty();
+        }
+        String cleanExclude = trimToMax(excludeMediaId, 64);
+        String sql = cleanExclude == null
+                ? "SELECT media_id, campaign_id, task_id, participant_id, file_name, content_type, size_bytes, "
+                        + "img_width, img_height, caption, created_at, sha256, exif_taken_at, exif_lat, exif_lng, "
+                        + "exif_device, exif_source FROM crowdos_media WHERE sha256 = ? ORDER BY created_at ASC, media_id ASC"
+                : "SELECT media_id, campaign_id, task_id, participant_id, file_name, content_type, size_bytes, "
+                        + "img_width, img_height, caption, created_at, sha256, exif_taken_at, exif_lat, exif_lng, "
+                        + "exif_device, exif_source FROM crowdos_media WHERE sha256 = ? AND media_id <> ? ORDER BY created_at ASC, media_id ASC";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, cleanHash);
+            if (cleanExclude != null) {
+                ps.setString(2, cleanExclude);
+            }
+            ps.setMaxRows(1);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapMediaMetadata(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to query duplicate media by sha256 in H2: " + ex.getMessage(), ex);
+        }
+    }
+
     private List<MediaItemView> listMediaMetadata(String campaignId, String taskId, boolean activeOnly) {
         String cleanCampaign = trimToMax(campaignId, 64);
         String cleanTask = trimToMax(taskId, 64);
         StringBuilder sql = new StringBuilder(
                 "SELECT media_id, campaign_id, task_id, participant_id, file_name, content_type, size_bytes, "
-                        + "img_width, img_height, caption, created_at FROM crowdos_media WHERE 1=1"
+                        + "img_width, img_height, caption, created_at, sha256, exif_taken_at, exif_lat, exif_lng, "
+                        + "exif_device, exif_source FROM crowdos_media WHERE 1=1"
         );
         List<String> params = new ArrayList<>();
         if (activeOnly) {
@@ -837,6 +949,8 @@ public class H2RuntimeDatabase {
         String reason = trimToMax(record.getReason(), 1024);
         String reviewer = trimToMax(record.getReviewer(), 128);
         long reviewedAt = record.getReviewedAt() > 0L ? record.getReviewedAt() : System.currentTimeMillis();
+        String aiStatus = trimToMax(record.getAiReviewStatus(), 32);
+        String aiSummary = trimToMax(record.getAiReviewSummary(), 1024);
 
         try (Connection conn = openConnection()) {
             int updated;
@@ -844,7 +958,8 @@ public class H2RuntimeDatabase {
                     "UPDATE crowdos_submission_reviews "
                             + "SET campaign_id = ?, task_id = ?, submission_id = ?, participant_id = ?, "
                             + "decision = ?, reason = ?, credibility_delta = ?, distance_to_task = ?, "
-                            + "distance_warning = ?, reviewer = ?, reviewed_at = ? "
+                            + "distance_warning = ?, reviewer = ?, reviewed_at = ?, "
+                            + "ai_review_status = ?, ai_review_score = ?, ai_review_summary = ? "
                             + "WHERE review_id = ?")) {
                 setNullableString(ps, 1, campaignId);
                 ps.setString(2, taskId);
@@ -857,15 +972,19 @@ public class H2RuntimeDatabase {
                 ps.setBoolean(9, record.isDistanceWarning());
                 setNullableString(ps, 10, reviewer);
                 ps.setLong(11, reviewedAt);
-                ps.setString(12, reviewId);
+                setNullableString(ps, 12, aiStatus);
+                setNullableDouble(ps, 13, record.getAiReviewScore());
+                setNullableString(ps, 14, aiSummary);
+                ps.setString(15, reviewId);
                 updated = ps.executeUpdate();
             }
             if (updated == 0) {
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO crowdos_submission_reviews "
                                 + "(review_id, campaign_id, task_id, submission_id, participant_id, decision, "
-                                + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                                + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at, "
+                                + "ai_review_status, ai_review_score, ai_review_summary) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, reviewId);
                     setNullableString(ps, 2, campaignId);
                     ps.setString(3, taskId);
@@ -878,6 +997,9 @@ public class H2RuntimeDatabase {
                     ps.setBoolean(10, record.isDistanceWarning());
                     setNullableString(ps, 11, reviewer);
                     ps.setLong(12, reviewedAt);
+                    setNullableString(ps, 13, aiStatus);
+                    setNullableDouble(ps, 14, record.getAiReviewScore());
+                    setNullableString(ps, 15, aiSummary);
                     ps.executeUpdate();
                 }
             }
@@ -893,7 +1015,8 @@ public class H2RuntimeDatabase {
         try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT review_id, campaign_id, task_id, submission_id, participant_id, decision, "
-                             + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at "
+                             + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at, "
+                             + "ai_review_status, ai_review_score, ai_review_summary "
                              + "FROM crowdos_submission_reviews WHERE review_id = ?")) {
             ps.setString(1, reviewId.trim());
             try (ResultSet rs = ps.executeQuery()) {
@@ -912,7 +1035,8 @@ public class H2RuntimeDatabase {
         String cleanTask = trimToMax(taskId, 64);
         StringBuilder sql = new StringBuilder(
                 "SELECT review_id, campaign_id, task_id, submission_id, participant_id, decision, "
-                        + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at "
+                        + "reason, credibility_delta, distance_to_task, distance_warning, reviewer, reviewed_at, "
+                        + "ai_review_status, ai_review_score, ai_review_summary "
                         + "FROM crowdos_submission_reviews WHERE 1=1"
         );
         List<String> params = new ArrayList<>();
@@ -1090,6 +1214,257 @@ public class H2RuntimeDatabase {
     }
 
     // -------------------------------------------------------------------------
+    // Schema v4 Tables: crowdos_form_templates & crowdos_users
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveFormTemplate(FormTemplate tpl) {
+        if (tpl == null || tpl.getId() == null || tpl.getId().trim().isEmpty()) {
+            throw new IllegalArgumentException("FormTemplate with non-blank id is required");
+        }
+        String id = trimToMax(tpl.getId(), 64);
+        String name = trimToMax(tpl.getName(), 255);
+        if (name == null) {
+            name = id;
+        }
+        String category = trimToMax(tpl.getCategory(), 64);
+        if (category == null) {
+            category = "CUSTOM";
+        }
+        String description = trimToMax(tpl.getDescription(), 1024);
+        String defaultVerMode = trimToMax(tpl.getDefaultVerificationMode(), 32);
+        if (defaultVerMode == null) {
+            defaultVerMode = "MANUAL_REVIEW";
+        }
+        String fieldsJson = serializeObject(tpl.getFields() == null ? Collections.emptyList() : tpl.getFields());
+        long now = System.currentTimeMillis();
+        long createdAt = tpl.getCreatedAt() > 0L ? tpl.getCreatedAt() : now;
+        long updatedAt = tpl.getUpdatedAt() > 0L ? tpl.getUpdatedAt() : now;
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_form_templates SET name = ?, category = ?, description = ?, builtin = ?, "
+                            + "default_geofence_meters = ?, default_verification_mode = ?, fields_json = ?, updated_at = ? "
+                            + "WHERE template_id = ?")) {
+                ps.setString(1, name);
+                ps.setString(2, category);
+                setNullableString(ps, 3, description);
+                ps.setBoolean(4, tpl.isBuiltin());
+                ps.setDouble(5, safeFinite(tpl.getDefaultGeofenceMeters(), GeoUtils.DEFAULT_GEOFENCE_METERS));
+                ps.setString(6, defaultVerMode);
+                ps.setString(7, fieldsJson == null ? "[]" : fieldsJson);
+                ps.setLong(8, updatedAt);
+                ps.setString(9, id);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_form_templates "
+                                + "(template_id, name, category, description, builtin, default_geofence_meters, "
+                                + "default_verification_mode, fields_json, created_at, updated_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, id);
+                    ps.setString(2, name);
+                    ps.setString(3, category);
+                    setNullableString(ps, 4, description);
+                    ps.setBoolean(5, tpl.isBuiltin());
+                    ps.setDouble(6, safeFinite(tpl.getDefaultGeofenceMeters(), GeoUtils.DEFAULT_GEOFENCE_METERS));
+                    ps.setString(7, defaultVerMode);
+                    ps.setString(8, fieldsJson == null ? "[]" : fieldsJson);
+                    ps.setLong(9, createdAt);
+                    ps.setLong(10, updatedAt);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save form template " + id + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<FormTemplate> findFormTemplate(String templateId) {
+        if (templateId == null || templateId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT template_id, name, category, description, builtin, default_geofence_meters, "
+                             + "default_verification_mode, fields_json, created_at, updated_at "
+                             + "FROM crowdos_form_templates WHERE template_id = ?")) {
+            ps.setString(1, templateId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapFormTemplate(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find form template in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<FormTemplate> listFormTemplates() {
+        List<FormTemplate> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT template_id, name, category, description, builtin, default_geofence_meters, "
+                             + "default_verification_mode, fields_json, created_at, updated_at "
+                             + "FROM crowdos_form_templates ORDER BY builtin DESC, created_at ASC, template_id ASC");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapFormTemplate(rs));
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list form templates from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized boolean deleteFormTemplate(String templateId) {
+        if (templateId == null || templateId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM crowdos_form_templates WHERE template_id = ?")) {
+            ps.setString(1, templateId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete form template from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized void saveUserAccount(UserAccountRecord user) {
+        if (user == null || user.getUserId() == null || user.getUserId().trim().isEmpty()
+                || user.getUsername() == null || user.getUsername().trim().isEmpty()) {
+            throw new IllegalArgumentException("UserAccountRecord with non-blank userId and username is required");
+        }
+        String userId = trimToMax(user.getUserId(), 64);
+        String username = trimToMax(user.getUsername(), 128);
+        String displayName = trimToMax(user.getDisplayName(), 255);
+        if (displayName == null) {
+            displayName = username;
+        }
+        String role = trimToMax(user.getRole(), 32);
+        if (role == null) {
+            role = "WORKER";
+        }
+        String boundPid = trimToMax(user.getBoundParticipantId(), 64);
+        long createdAt = user.getCreatedAt() > 0L ? user.getCreatedAt() : System.currentTimeMillis();
+
+        try (Connection conn = openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_users SET username = ?, display_name = ?, role = ?, password_hash = ?, "
+                            + "password_salt = ?, bound_participant_id = ?, enabled = ?, last_login_at = ? "
+                            + "WHERE user_id = ?")) {
+                ps.setString(1, username);
+                ps.setString(2, displayName);
+                ps.setString(3, role);
+                ps.setString(4, user.getPasswordHash());
+                ps.setString(5, user.getPasswordSalt());
+                setNullableString(ps, 6, boundPid);
+                ps.setBoolean(7, user.isEnabled());
+                setNullableLong(ps, 8, user.getLastLoginAt());
+                ps.setString(9, userId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_users "
+                                + "(user_id, username, display_name, role, password_hash, password_salt, "
+                                + "bound_participant_id, enabled, created_at, last_login_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, userId);
+                    ps.setString(2, username);
+                    ps.setString(3, displayName);
+                    ps.setString(4, role);
+                    ps.setString(5, user.getPasswordHash());
+                    ps.setString(6, user.getPasswordSalt());
+                    setNullableString(ps, 7, boundPid);
+                    ps.setBoolean(8, user.isEnabled());
+                    ps.setLong(9, createdAt);
+                    setNullableLong(ps, 10, user.getLastLoginAt());
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save user account " + username + " in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<UserAccountRecord> findUserByUsername(String username) {
+        if (username == null || username.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT user_id, username, display_name, role, password_hash, password_salt, "
+                             + "bound_participant_id, enabled, created_at, last_login_at "
+                             + "FROM crowdos_users WHERE LOWER(username) = LOWER(?)")) {
+            ps.setString(1, username.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapUserAccount(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find user by username in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized Optional<UserAccountRecord> findUserById(String userId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT user_id, username, display_name, role, password_hash, password_salt, "
+                             + "bound_participant_id, enabled, created_at, last_login_at "
+                             + "FROM crowdos_users WHERE user_id = ?")) {
+            ps.setString(1, userId.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapUserAccount(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find user by id in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized List<UserAccountRecord> listUserAccounts() {
+        List<UserAccountRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT user_id, username, display_name, role, password_hash, password_salt, "
+                             + "bound_participant_id, enabled, created_at, last_login_at "
+                             + "FROM crowdos_users ORDER BY created_at ASC, user_id ASC");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapUserAccount(rs));
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list user accounts from H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    public synchronized int countUserAccounts() {
+        try (Connection conn = openConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM crowdos_users")) {
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+            return 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to count user accounts in H2: " + ex.getMessage(), ex);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Reset / Cleanup (Preserves Permanent Campaign Archives)
     // -------------------------------------------------------------------------
 
@@ -1155,16 +1530,28 @@ public class H2RuntimeDatabase {
             st.execute(DDL_MEDIA_MIGRATE_CAMPAIGN_ID);
             st.execute(DDL_MEDIA_MIGRATE_FILE_PATH);
             st.execute(DDL_MEDIA_MIGRATE_BLOB_NULLABLE);
+            st.execute(DDL_MEDIA_MIGRATE_SHA256);
+            st.execute(DDL_MEDIA_MIGRATE_EXIF_TAKEN);
+            st.execute(DDL_MEDIA_MIGRATE_EXIF_LAT);
+            st.execute(DDL_MEDIA_MIGRATE_EXIF_LNG);
+            st.execute(DDL_MEDIA_MIGRATE_EXIF_DEVICE);
+            st.execute(DDL_MEDIA_MIGRATE_EXIF_SOURCE);
             st.execute(DDL_MEDIA_INDEX);
+            st.execute(DDL_MEDIA_SHA256_INDEX);
             st.execute(DDL_TRAJECTORIES);
             st.execute(DDL_TRAJECTORY_INDEX);
             st.execute(DDL_CAMPAIGNS);
             st.execute(DDL_WORKER_PROFILES);
             st.execute(DDL_SUBMISSION_REVIEWS);
+            st.execute(DDL_REVIEWS_MIGRATE_AI_STATUS);
+            st.execute(DDL_REVIEWS_MIGRATE_AI_SCORE);
+            st.execute(DDL_REVIEWS_MIGRATE_AI_SUMMARY);
             st.execute(DDL_SUBMISSION_REVIEWS_TASK_IDX);
             st.execute(DDL_SUBMISSION_REVIEWS_CAMPAIGN_IDX);
             st.execute(DDL_EXPERIMENT_RUNS);
             st.execute(DDL_EXPERIMENT_RUNS_IDX);
+            st.execute(DDL_FORM_TEMPLATES);
+            st.execute(DDL_USERS);
         } catch (SQLException ex) {
             throw new IllegalStateException(
                     "Failed to initialize H2 runtime database schema at " + jdbcUrl + ": " + ex.getMessage(), ex
@@ -1292,6 +1679,12 @@ public class H2RuntimeDatabase {
         view.setCaption(rs.getString("caption"));
         view.setCreatedAt(rs.getLong("created_at"));
         view.setUrl("/api/v1/media/" + id);
+        view.setSha256(rs.getString("sha256"));
+        view.setExifTakenAt(readNullableLong(rs, "exif_taken_at"));
+        view.setExifLat(readNullableDouble(rs, "exif_lat"));
+        view.setExifLng(readNullableDouble(rs, "exif_lng"));
+        view.setExifDevice(rs.getString("exif_device"));
+        view.setExifSource(rs.getString("exif_source"));
         return view;
     }
 
@@ -1341,7 +1734,53 @@ public class H2RuntimeDatabase {
         r.setDistanceWarning(rs.getBoolean("distance_warning"));
         r.setReviewer(rs.getString("reviewer"));
         r.setReviewedAt(rs.getLong("reviewed_at"));
+        r.setAiReviewStatus(rs.getString("ai_review_status"));
+        r.setAiReviewScore(readNullableDouble(rs, "ai_review_score"));
+        r.setAiReviewSummary(rs.getString("ai_review_summary"));
         return r;
+    }
+
+    private static FormTemplate mapFormTemplate(ResultSet rs) throws SQLException {
+        FormTemplate t = new FormTemplate();
+        t.setId(rs.getString("template_id"));
+        t.setName(rs.getString("name"));
+        t.setCategory(rs.getString("category"));
+        t.setDescription(rs.getString("description"));
+        t.setBuiltin(rs.getBoolean("builtin"));
+        t.setDefaultGeofenceMeters(rs.getDouble("default_geofence_meters"));
+        t.setDefaultVerificationMode(rs.getString("default_verification_mode"));
+        t.setFields(deserializeFormFields(rs.getString("fields_json")));
+        t.setCreatedAt(rs.getLong("created_at"));
+        t.setUpdatedAt(rs.getLong("updated_at"));
+        return t;
+    }
+
+    private static List<FormFieldSpec> deserializeFormFields(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            List<FormFieldSpec> parsed = JSON_MAPPER.readValue(json, new TypeReference<List<FormFieldSpec>>() {
+            });
+            return parsed == null ? new ArrayList<>() : new ArrayList<>(parsed);
+        } catch (IOException ex) {
+            return new ArrayList<>();
+        }
+    }
+
+    private static UserAccountRecord mapUserAccount(ResultSet rs) throws SQLException {
+        UserAccountRecord u = new UserAccountRecord();
+        u.setUserId(rs.getString("user_id"));
+        u.setUsername(rs.getString("username"));
+        u.setDisplayName(rs.getString("display_name"));
+        u.setRole(rs.getString("role"));
+        u.setPasswordHash(rs.getString("password_hash"));
+        u.setPasswordSalt(rs.getString("password_salt"));
+        u.setBoundParticipantId(rs.getString("bound_participant_id"));
+        u.setEnabled(rs.getBoolean("enabled"));
+        u.setCreatedAt(rs.getLong("created_at"));
+        u.setLastLoginAt(readNullableLong(rs, "last_login_at"));
+        return u;
     }
 
     private static ExperimentRunRecord mapExperimentRun(ResultSet rs) throws SQLException {

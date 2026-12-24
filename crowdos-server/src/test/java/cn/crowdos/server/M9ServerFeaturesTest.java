@@ -903,7 +903,7 @@ class M9ServerFeaturesTest {
         HttpResult openApiResp = request(server.port, "GET", "/api/v1/openapi.json", null);
         assertEquals(200, openApiResp.status);
         JsonNode root = objectMapper.readTree(openApiResp.bodyAsString());
-        assertEquals("2.1.0", root.path("info").path("version").asText());
+        assertEquals("1.3.0", root.path("info").path("version").asText());
 
         JsonNode paths = root.path("paths");
         for (String path : Arrays.asList(

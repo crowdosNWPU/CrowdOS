@@ -117,9 +117,31 @@ onMounted(() => {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <NButton size="small" type="primary" @click="openArchiveModal">
-          📦 归档当前场次，开启新场次
-        </NButton>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <NButton size="small" type="primary" @click="openArchiveModal">
+            📦 归档当前场次，开启新场次
+          </NButton>
+          <NButton
+            size="small"
+            type="info"
+            secondary
+            tag="a"
+            :href="crowdosApi.getDatasetZipUrl('current', true)"
+            download
+          >
+            ⬇ 当前数据集 ZIP
+          </NButton>
+          <NButton
+            size="small"
+            type="success"
+            secondary
+            tag="a"
+            :href="crowdosApi.getPayoutCsvUrl('current')"
+            download
+          >
+            💰 劳务 CSV
+          </NButton>
+        </div>
         <NButton size="tiny" quaternary @click="store.refreshCampaigns()">↻ 刷新归档列表</NButton>
       </div>
     </div>
@@ -155,9 +177,27 @@ onMounted(() => {
               <div v-if="camp.description" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {{ camp.description }}
               </div>
-              <div class="text-[11px] text-slate-400 crowdos-mono mt-1">
-                创建 {{ formatShortTime(camp.createdAt) }}
-                <span v-if="camp.archivedAt"> · 归档 {{ formatShortTime(camp.archivedAt) }}</span>
+              <div class="text-[11px] text-slate-400 crowdos-mono mt-1 flex flex-wrap items-center gap-2">
+                <span>
+                  创建 {{ formatShortTime(camp.createdAt) }}
+                  <span v-if="camp.archivedAt"> · 归档 {{ formatShortTime(camp.archivedAt) }}</span>
+                </span>
+                <a
+                  :href="crowdosApi.getDatasetZipUrl(camp.campaignId, true)"
+                  download
+                  class="text-sky-500 hover:underline"
+                  @click.stop
+                >
+                  ⬇ dataset.zip
+                </a>
+                <a
+                  :href="crowdosApi.getPayoutCsvUrl(camp.campaignId)"
+                  download
+                  class="text-emerald-500 hover:underline"
+                  @click.stop
+                >
+                  💰 payout.csv
+                </a>
               </div>
             </div>
 

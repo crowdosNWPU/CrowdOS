@@ -14,40 +14,56 @@
  */
 package cn.crowdos.server.config;
 
+import cn.crowdos.server.model.UserAccountView;
+import cn.crowdos.server.model.UserRole;
+import cn.crowdos.server.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.web.filter.OncePerRequestFilter;
-
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.filter.OncePerRequestFilter;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Optional HTTP servlet filter enforcing campus field-deployment passcode authentication
- * across {@code /api/v1/**} routes when {@code crowdos.auth.enabled=true}.
- *
- * <p>Always permits {@code OPTIONS} CORS preflight requests, static UI paths outside
- * {@code /api/v1/}, {@code GET /api/v1/system/health}, and {@code GET /api/v1/auth/status}.
- * Accepts credentials from the configured header ({@code X-CrowdOS-Passcode}) or query
- * parameter ({@code passcode}) so browser {@code fetch()}, SSE {@code EventSource}, and
- * {@code <img>} media tags authenticate seamlessly.</p>
+ * Optional HTTP servlet filter enforcing both 3-role RBAC JWT authentication
+ * ({@code ADMIN} / {@code REVIEWER} / {@code WORKER}) and backwards-compatible field passcode
+ * authentication across {@code /api/v1/**} routes when {@code crowdos.auth.enabled=true}.
  */
 public class FieldPasscodeFilter extends OncePerRequestFilter {
 
+    public static final String ATTR_AUTH_USER = "crowdos.auth.user";
+
     private static final String API_PREFIX = "/api/v1/";
     private static final String HEALTH_PATH = "/api/v1/system/health";
+    private static final String QR_PATH = "/api/v1/system/qr.svg";
+    private static final String NETWORK_INFO_PATH = "/api/v1/system/network-info";
     private static final String AUTH_STATUS_PATH = "/api/v1/auth/status";
+    private static final String AUTH_BOOTSTRAP_PATH = "/api/v1/auth/bootstrap";
+    private static final String AUTH_LOGIN_PATH = "/api/v1/auth/login";
+    private static final String AUTH_REGISTER_WORKER_PATH = "/api/v1/auth/register-worker";
 
     private final CrowdOSAuthProperties authProperties;
     private final ObjectMapper objectMapper;
+    private final AuthService authService;
 
     public FieldPasscodeFilter(CrowdOSAuthProperties authProperties, ObjectMapper objectMapper) {
+        this(authProperties, objectMapper, null);
+    }
+
+    public FieldPasscodeFilter(
+            CrowdOSAuthProperties authProperties,
+            ObjectMapper objectMapper,
+            AuthService authService) {
         this.authProperties = authProperties != null ? authProperties : new CrowdOSAuthProperties();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.authService = authService;
     }
 
     @Override
@@ -55,13 +71,24 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
+        // Always attach verified JWT user if present (even when auth.enabled=false) so UI/audit knows caller
+        String bearer = extractBearerToken(request);
+        UserAccountView verifiedUser = null;
+        if (authService != null && bearer != null && !bearer.isEmpty()) {
+            Optional<UserAccountView> userOpt = authService.verifyToken(bearer);
+            if (userOpt.isPresent()) {
+                verifiedUser = userOpt.get();
+                request.setAttribute(ATTR_AUTH_USER, verifiedUser);
+            }
+        }
+
         if (!authProperties.isEnabled()) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String method = request.getMethod();
-        if ("OPTIONS".equalsIgnoreCase(method)) {
+        String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(Locale.ROOT);
+        if ("OPTIONS".equals(method)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -72,18 +99,111 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return;
         }
 
-        if ("GET".equalsIgnoreCase(method) && (HEALTH_PATH.equals(path) || AUTH_STATUS_PATH.equals(path))) {
+        if (isPublicApiRoute(method, path)) {
             filterChain.doFilter(request, response);
             return;
         }
 
+        // 1. Check JWT RBAC user
+        if (verifiedUser != null) {
+            UserRole role = UserRole.fromString(verifiedUser.getRole(), UserRole.WORKER);
+            if (isRoleAuthorized(role, method, path)) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            writeErrorResponse(
+                    response,
+                    HttpServletResponse.SC_FORBIDDEN,
+                    "Forbidden",
+                    "Role '" + role.name() + "' is not permitted to access " + method + " " + path
+            );
+            return;
+        }
+
+        // 2. Fallback to legacy field passcode (grants ADMIN access when configured & matching)
         String candidate = extractCandidatePasscode(request, authProperties);
-        if (authProperties.matches(candidate)) {
+        if (candidate != null && !candidate.isEmpty() && authProperties.matches(candidate)) {
+            request.setAttribute(ATTR_AUTH_USER, AuthService.syntheticPasscodeAdmin());
             filterChain.doFilter(request, response);
             return;
         }
 
-        writeUnauthorizedResponse(response);
+        writeErrorResponse(
+                response,
+                HttpServletResponse.SC_UNAUTHORIZED,
+                "Unauthorized",
+                "Authentication required (provide Bearer JWT token or valid field passcode)"
+        );
+    }
+
+    private static boolean isPublicApiRoute(String method, String path) {
+        if ("GET".equals(method)) {
+            if (HEALTH_PATH.equals(path)
+                    || AUTH_STATUS_PATH.equals(path)
+                    || QR_PATH.equals(path)
+                    || NETWORK_INFO_PATH.equals(path)) {
+                return true;
+            }
+        }
+        if ("POST".equals(method)) {
+            return AUTH_BOOTSTRAP_PATH.equals(path)
+                    || AUTH_LOGIN_PATH.equals(path)
+                    || AUTH_REGISTER_WORKER_PATH.equals(path);
+        }
+        return false;
+    }
+
+    private static boolean isRoleAuthorized(UserRole role, String method, String path) {
+        if (role == UserRole.ADMIN) {
+            return true;
+        }
+        if ("GET".equals(method) && "/api/v1/auth/me".equals(path)) {
+            return true;
+        }
+        if (path.startsWith("/api/v1/auth/users")) {
+            return false; // Admin-only user management
+        }
+
+        if (role == UserRole.REVIEWER) {
+            if ("GET".equals(method)) {
+                // Reviewers can view all tasks/media/campaigns/snapshots/profiles/datasets, except payout sheets
+                return !path.endsWith("/export/payout.csv");
+            }
+            if ("POST".equals(method)) {
+                return (path.startsWith("/api/v1/tasks/") && path.endsWith("/review"))
+                        || path.equals("/api/v1/agent/chat")
+                        || path.equals("/api/v1/agent/reset");
+            }
+            return false;
+        }
+
+        // WORKER role: read open/assigned tasks, templates, own media; claim/respond/submit/upload/trajectory
+        if ("GET".equals(method)) {
+            return path.equals("/api/v1/tasks")
+                    || path.equals("/api/v1/tasks/open")
+                    || (path.startsWith("/api/v1/tasks/") && !path.contains("/export"))
+                    || path.startsWith("/api/v1/form-templates")
+                    || path.startsWith("/api/v1/participants")
+                    || path.startsWith("/api/v1/media")
+                    || path.equals("/api/v1/events/stream")
+                    || path.equals("/api/v1/system/snapshot")
+                    || path.equals("/api/v1/agent/status");
+        }
+        if ("POST".equals(method)) {
+            return (path.startsWith("/api/v1/tasks/")
+                    && (path.endsWith("/claim")
+                    || path.endsWith("/respond")
+                    || path.endsWith("/submissions")))
+                    || path.equals("/api/v1/participants")
+                    || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
+                    || path.equals("/api/v1/media/upload")
+                    || path.equals("/api/v1/agent/chat")
+                    || path.equals("/api/v1/agent/reset");
+        }
+        if ("PUT".equals(method)) {
+            return path.startsWith("/api/v1/participants/");
+        }
+        return false;
     }
 
     public static String extractCandidatePasscode(HttpServletRequest request, CrowdOSAuthProperties properties) {
@@ -95,6 +215,24 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             candidate = request.getParameter(properties.getQueryParamName());
         }
         return candidate == null ? null : candidate.trim();
+    }
+
+    public static String extractBearerToken(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            String trimmed = authHeader.substring(7).trim();
+            if (!trimmed.isEmpty()) {
+                return trimmed;
+            }
+        }
+        String queryToken = request.getParameter("token");
+        if (queryToken != null && !queryToken.trim().isEmpty()) {
+            return queryToken.trim();
+        }
+        return null;
     }
 
     private static String resolveNormalizedPath(HttpServletRequest request) {
@@ -109,17 +247,18 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
         return uri;
     }
 
-    private void writeUnauthorizedResponse(HttpServletResponse response) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+    private void writeErrorResponse(
+            HttpServletResponse response, int status, String error, String message) throws IOException {
+        response.setStatus(status);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json;charset=UTF-8");
         response.setHeader("Access-Control-Allow-Origin", "*");
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", Long.valueOf(System.currentTimeMillis()));
-        body.put("status", Integer.valueOf(HttpServletResponse.SC_UNAUTHORIZED));
-        body.put("error", "Unauthorized");
-        body.put("message", "Field passcode required or invalid");
+        body.put("status", Integer.valueOf(status));
+        body.put("error", error);
+        body.put("message", message);
 
         byte[] payload = objectMapper.writeValueAsBytes(body);
         response.setContentLength(payload.length);

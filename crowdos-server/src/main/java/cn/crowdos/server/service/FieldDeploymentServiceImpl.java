@@ -246,6 +246,36 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
         Integer height = normalizePositiveDimension(request.getHeight());
         long now = System.currentTimeMillis();
 
+        ImageAntiCheatAnalyzer.ImageForensics forensics = ImageAntiCheatAnalyzer.analyze(decoded);
+        Long effectiveTakenAt = forensics.getExifTakenAt();
+        Double effectiveExifLat = forensics.getExifLat();
+        Double effectiveExifLng = forensics.getExifLng();
+        String effectiveDevice = forensics.getExifDevice();
+        String effectiveSource = forensics.getExifSource();
+
+        if (effectiveTakenAt == null && request.getClientTakenAt() != null
+                && request.getClientTakenAt().longValue() > 0L) {
+            effectiveTakenAt = request.getClientTakenAt();
+            if (ImageAntiCheatAnalyzer.EXIF_SOURCE_NONE.equals(effectiveSource)) {
+                effectiveSource = (request.getClientExifSource() != null && !request.getClientExifSource().trim().isEmpty())
+                        ? request.getClientExifSource().trim()
+                        : ImageAntiCheatAnalyzer.EXIF_SOURCE_CLIENT_META;
+            }
+        }
+        if ((effectiveExifLat == null || effectiveExifLng == null)
+                && GeoUtils.isValidLatLng(request.getClientGpsLat(), request.getClientGpsLng())) {
+            effectiveExifLat = Double.valueOf(GeoUtils.round6(request.getClientGpsLat().doubleValue()));
+            effectiveExifLng = Double.valueOf(GeoUtils.round6(request.getClientGpsLng().doubleValue()));
+            if (ImageAntiCheatAnalyzer.EXIF_SOURCE_NONE.equals(effectiveSource)) {
+                effectiveSource = ImageAntiCheatAnalyzer.EXIF_SOURCE_BROWSER_GPS_ONLY;
+            }
+        }
+        if (effectiveDevice == null && request.getClientDevice() != null && !request.getClientDevice().trim().isEmpty()) {
+            effectiveDevice = request.getClientDevice().trim();
+        }
+
+        Optional<MediaItemView> duplicateMatch = stateStore.findFirstMediaBySha256(forensics.getSha256(), mediaId);
+
         MediaItemView item = new MediaItemView();
         item.setId(mediaId);
         item.setTaskId(taskId);
@@ -258,6 +288,16 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
         item.setCaption(caption);
         item.setCreatedAt(now);
         item.setUrl("/api/v1/media/" + mediaId);
+        item.setSha256(forensics.getSha256());
+        item.setExifTakenAt(effectiveTakenAt);
+        item.setExifLat(effectiveExifLat);
+        item.setExifLng(effectiveExifLng);
+        item.setExifDevice(effectiveDevice);
+        item.setExifSource(effectiveSource);
+        if (duplicateMatch.isPresent()) {
+            item.setDuplicateOfMediaId(duplicateMatch.get().getId());
+            item.setDuplicateOfTaskId(duplicateMatch.get().getTaskId());
+        }
 
         stateStore.saveMediaBytes(item, decoded);
 
@@ -489,6 +529,11 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
             UpdateParticipantRequest upd = new UpdateParticipantRequest();
             upd.setX(Double.valueOf(point.getX()));
             upd.setY(Double.valueOf(point.getY()));
+            if (GeoUtils.isValidLatLng(point.getLat(), point.getLng())) {
+                upd.setLatitude(point.getLat());
+                upd.setLongitude(point.getLng());
+                upd.setLocationAccuracyMeters(point.getAccuracy());
+            }
             participant = liveService.updateParticipant(participant.getId(), upd);
         } else {
             persistLiveStateIfPresent();

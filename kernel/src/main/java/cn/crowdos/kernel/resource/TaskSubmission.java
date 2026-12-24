@@ -14,6 +14,10 @@
  */
 package cn.crowdos.kernel.resource;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -43,6 +47,17 @@ public class TaskSubmission {
     private Double submittedY;
     private Double submittedLat;
     private Double submittedLng;
+    private Double distanceMeters;
+    private Double gpsAccuracyMeters;
+    private Map<String, Object> formAnswers;
+    private List<String> mediaIds;
+    private List<String> antiCheatFlags;
+    private String duplicateMediaId;
+    private String duplicateTaskId;
+    private Boolean stalePhotoWarning;
+    private String exifSource;
+    private String exifDevice;
+    private Long exifTakenAt;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -232,6 +247,94 @@ public class TaskSubmission {
 
     public void setSubmittedLng(Double submittedLng) {
         this.submittedLng = submittedLng;
+    }
+
+    public Double getDistanceMeters() {
+        return distanceMeters;
+    }
+
+    public void setDistanceMeters(Double distanceMeters) {
+        this.distanceMeters = distanceMeters;
+    }
+
+    public Double getGpsAccuracyMeters() {
+        return gpsAccuracyMeters;
+    }
+
+    public void setGpsAccuracyMeters(Double gpsAccuracyMeters) {
+        this.gpsAccuracyMeters = gpsAccuracyMeters;
+    }
+
+    public Map<String, Object> getFormAnswers() {
+        return formAnswers;
+    }
+
+    public void setFormAnswers(Map<String, Object> formAnswers) {
+        this.formAnswers = formAnswers == null ? null : new LinkedHashMap<>(formAnswers);
+    }
+
+    public List<String> getMediaIds() {
+        return mediaIds;
+    }
+
+    public void setMediaIds(List<String> mediaIds) {
+        this.mediaIds = mediaIds == null ? null : new ArrayList<>(mediaIds);
+    }
+
+    public List<String> getAntiCheatFlags() {
+        return antiCheatFlags;
+    }
+
+    public void setAntiCheatFlags(List<String> antiCheatFlags) {
+        this.antiCheatFlags = antiCheatFlags == null ? null : new ArrayList<>(antiCheatFlags);
+    }
+
+    public String getDuplicateMediaId() {
+        return duplicateMediaId;
+    }
+
+    public void setDuplicateMediaId(String duplicateMediaId) {
+        this.duplicateMediaId = duplicateMediaId;
+    }
+
+    public String getDuplicateTaskId() {
+        return duplicateTaskId;
+    }
+
+    public void setDuplicateTaskId(String duplicateTaskId) {
+        this.duplicateTaskId = duplicateTaskId;
+    }
+
+    public Boolean getStalePhotoWarning() {
+        return stalePhotoWarning;
+    }
+
+    public void setStalePhotoWarning(Boolean stalePhotoWarning) {
+        this.stalePhotoWarning = stalePhotoWarning;
+    }
+
+    public String getExifSource() {
+        return exifSource;
+    }
+
+    public void setExifSource(String exifSource) {
+        this.exifSource = exifSource;
+    }
+
+    public String getExifDevice() {
+        return exifDevice;
+    }
+
+    public void setExifDevice(String exifDevice) {
+        this.exifDevice = exifDevice;
+    }
+
+    public Long getExifTakenAt() {
+        return exifTakenAt;
+    }
+
+    public void setExifTakenAt(Long exifTakenAt) {
+        this.exifTakenAt = exifTakenAt;
     }
 
     public boolean hasNumericValue() {

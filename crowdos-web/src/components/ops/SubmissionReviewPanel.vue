@@ -445,24 +445,66 @@ async function handleConfirmClose(): Promise<void> {
                 </span>
               </div>
 
-              <!-- Vivid Red Distance Warning Banner OR Safe Distance Badge -->
-              <div
-                v-if="sub.distanceWarning"
-                class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-              >
-                <span>⚠️</span>
-                <span>
-                  异地上报风险：距任务点
-                  {{ sub.distanceToTask != null ? sub.distanceToTask.toFixed(1) : '?' }} m，超出范围
-                  {{ task.radius }} m
-                </span>
-              </div>
-              <div
-                v-else-if="sub.distanceToTask != null"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium"
-              >
-                <span>📍</span>
-                <span>距任务点 {{ sub.distanceToTask.toFixed(1) }} m（在允许范围内）</span>
+              <!-- Vivid Anti-Cheat Forensics Banners (Distance, Duplicate SHA-256, Stale EXIF, Device) -->
+              <div class="flex flex-wrap gap-1.5 items-center">
+                <div
+                  v-if="sub.distanceWarning"
+                  class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                >
+                  <span>⚠️</span>
+                  <span>
+                    异地风险：距任务点
+                    {{
+                      sub.distanceMeters != null
+                        ? `${Math.round(sub.distanceMeters)} m`
+                        : sub.distanceToTask != null
+                          ? `${sub.distanceToTask.toFixed(1)} m`
+                          : '?'
+                    }}，超出围栏 {{ task.geofenceMeters ? `${Math.round(task.geofenceMeters)} m` : `${task.radius} m` }}
+                  </span>
+                </div>
+                <div
+                  v-else-if="sub.distanceMeters != null || sub.distanceToTask != null"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium"
+                >
+                  <span>📍</span>
+                  <span>
+                    距任务点
+                    {{
+                      sub.distanceMeters != null
+                        ? `${Math.round(sub.distanceMeters)} m`
+                        : `${sub.distanceToTask!.toFixed(1)} m`
+                    }}（围栏内）
+                  </span>
+                </div>
+
+                <NTag
+                  v-if="sub.duplicateMediaId || sub.antiCheatFlags?.includes('DUPLICATE_IMAGE')"
+                  size="small"
+                  type="error"
+                  round
+                >
+                  🔁 重复图片告警{{ sub.duplicateTaskId ? `（曾提交于 ${sub.duplicateTaskId}）` : '' }}
+                </NTag>
+
+                <NTag
+                  v-if="sub.stalePhotoWarning || sub.antiCheatFlags?.includes('STALE_PHOTO')"
+                  size="small"
+                  type="warning"
+                  round
+                >
+                  🕒 疑似历史旧图
+                </NTag>
+
+                <NTag
+                  v-if="sub.exifSource === 'EXIF_VERIFIED'"
+                  size="small"
+                  type="success"
+                  round
+                  :bordered="false"
+                >
+                  📷 EXIF 已核验{{ sub.exifDevice ? ` · ${sub.exifDevice}` : '' }}
+                </NTag>
               </div>
 
               <!-- Photo Preview + Payload Grid -->
@@ -497,6 +539,33 @@ async function handleConfirmClose(): Promise<void> {
                   </div>
                   <div v-if="sub.payload" class="text-slate-700 dark:text-slate-200 break-words">
                     <span class="text-slate-400">现场说明：</span>{{ sub.payload }}
+                  </div>
+                  <div
+                    v-if="sub.formAnswers && Object.keys(sub.formAnswers).length > 0"
+                    class="flex flex-wrap gap-1 pt-0.5"
+                  >
+                    <NTag
+                      v-for="(ansVal, ansKey) in sub.formAnswers"
+                      :key="String(ansKey)"
+                      size="tiny"
+                      type="info"
+                      :bordered="false"
+                    >
+                      {{ ansKey }}: {{ Array.isArray(ansVal) ? ansVal.join(' / ') : String(ansVal) }}
+                    </NTag>
+                  </div>
+                  <div
+                    v-if="sub.mediaIds && sub.mediaIds.length > 1"
+                    class="flex flex-wrap gap-1.5 pt-1"
+                  >
+                    <img
+                      v-for="extraMid in sub.mediaIds.slice(1)"
+                      :key="extraMid"
+                      :src="crowdosApi.getMediaUrl(extraMid)"
+                      alt="补充照片"
+                      class="w-12 h-12 rounded object-cover border border-slate-300 dark:border-slate-600 cursor-pointer"
+                      @click="openPhotoPreview(task, sub, crowdosApi.getMediaUrl(extraMid))"
+                    />
                   </div>
                   <div
                     v-if="

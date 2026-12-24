@@ -47,6 +47,7 @@ import cn.crowdos.kernel.system.SystemResourceHandler;
 import cn.crowdos.kernel.system.resource.AlgoContainer;
 import cn.crowdos.kernel.system.resource.ParticipantPool;
 import cn.crowdos.kernel.system.resource.TaskPool;
+import cn.crowdos.server.config.CrowdOSAuthProperties;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
@@ -66,6 +67,7 @@ import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.ExperimentRunRecord;
+import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.IncentiveEvaluateRequest;
 import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.IncentiveMechanismSummary;
@@ -132,6 +134,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -160,7 +163,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @Service
 public class LiveCrowdServiceImpl implements LiveCrowdService {
 
-    public static final String SERVER_VERSION = "2.1.0";
+    public static final String SERVER_VERSION = "1.3.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -205,6 +208,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private final RuntimeStateStore stateStore;
     private final CrowdOSProperties properties;
     private final FieldDeploymentService fieldDeploymentService;
+    private FormTemplateService formTemplateService;
+    private CrowdOSAuthProperties authProperties;
+    private Environment environment;
 
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long startedAtMillis = System.currentTimeMillis();
@@ -236,7 +242,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             SseEventHub sseEventHub,
             RuntimeStateStore stateStore,
             ObjectProvider<CrowdOSProperties> propertiesProvider,
-            ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider) {
+            ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider,
+            ObjectProvider<FormTemplateService> formTemplateServiceProvider,
+            ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
+            Environment environment) {
         this(
                 kernel,
                 algorithmCatalogProvider == null ? null : algorithmCatalogProvider.getIfAvailable(),
@@ -250,6 +259,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 propertiesProvider == null ? null : propertiesProvider.getIfAvailable(),
                 fieldDeploymentServiceProvider == null ? null : fieldDeploymentServiceProvider.getIfAvailable()
         );
+        this.formTemplateService = formTemplateServiceProvider == null
+                ? null : formTemplateServiceProvider.getIfAvailable();
+        this.authProperties = authPropertiesProvider == null
+                ? null : authPropertiesProvider.getIfAvailable();
+        this.environment = environment;
     }
 
     public LiveCrowdServiceImpl(
@@ -397,9 +411,48 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         lock.writeLock().lock();
         try {
             String taskId = nextUniqueTaskIdLocked();
-            double x = request.getX() != null ? request.getX().doubleValue() : 50.0;
-            double y = request.getY() != null ? request.getY().doubleValue() : 50.0;
-            double radius = request.getRadius() != null ? request.getRadius().doubleValue() : DEFAULT_TASK_RADIUS;
+            boolean hasGeo = GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude());
+            FormTemplate resolvedTemplate = request.getFormSchema();
+            String resolvedTemplateId = (request.getFormTemplateId() == null || request.getFormTemplateId().trim().isEmpty())
+                    ? (resolvedTemplate != null ? resolvedTemplate.getId() : null)
+                    : request.getFormTemplateId().trim();
+            if (resolvedTemplate == null && resolvedTemplateId != null && formTemplateService != null) {
+                resolvedTemplate = formTemplateService.findTemplate(resolvedTemplateId).orElse(null);
+            }
+
+            Double geofenceMeters = null;
+            if (hasGeo || request.getGeofenceMeters() != null) {
+                Double requestedFence = request.getGeofenceMeters();
+                if (requestedFence == null && resolvedTemplate != null) {
+                    requestedFence = Double.valueOf(resolvedTemplate.getDefaultGeofenceMeters());
+                }
+                geofenceMeters = Double.valueOf(GeoUtils.normalizeGeofenceMeters(requestedFence));
+            }
+
+            double x;
+            double y;
+            if (request.getX() != null && request.getY() != null) {
+                x = request.getX().doubleValue();
+                y = request.getY().doubleValue();
+            } else if (hasGeo) {
+                double[] anchor = resolveGeoAnchorLocked(request.getLatitude().doubleValue(), request.getLongitude().doubleValue());
+                double[] projected = GeoUtils.projectToLogicalGrid(
+                        request.getLatitude().doubleValue(),
+                        request.getLongitude().doubleValue(),
+                        anchor[0],
+                        anchor[1]
+                );
+                x = projected[0];
+                y = projected[1];
+            } else {
+                x = request.getX() != null ? request.getX().doubleValue() : 50.0;
+                y = request.getY() != null ? request.getY().doubleValue() : 50.0;
+            }
+            double radius = request.getRadius() != null
+                    ? request.getRadius().doubleValue()
+                    : (geofenceMeters != null
+                            ? GeoUtils.metersToLogicalRadius(geofenceMeters.doubleValue())
+                            : DEFAULT_TASK_RADIUS);
             double rewardPool = request.getRewardPool() != null
                     ? request.getRewardPool().doubleValue()
                     : DEFAULT_REWARD_POOL;
@@ -458,6 +511,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             task.setVerificationMode(verificationMode);
             task.setAutoSettleOnMinSubmissions(autoSettle);
             task.setOpenForClaim(openForClaim);
+            if (hasGeo) {
+                task.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                task.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                task.setGeofenceMeters(geofenceMeters);
+                task.setCoordinateMode("GEO");
+            } else if (request.getCoordinateMode() != null && !request.getCoordinateMode().trim().isEmpty()) {
+                task.setCoordinateMode(request.getCoordinateMode());
+                task.setGeofenceMeters(geofenceMeters);
+            }
+            task.setFormTemplateId(resolvedTemplateId);
+            task.setFormSchema(resolvedTemplate);
             ensureActiveCampaignInitializedLocked();
             task.setCampaignId(activeCampaign.getCampaignId());
 
@@ -1226,8 +1290,28 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 participantId = nextUniqueParticipantIdLocked();
             }
 
-            double x = request.getX() != null ? request.getX().doubleValue() : 50.0;
-            double y = request.getY() != null ? request.getY().doubleValue() : 50.0;
+            boolean hasPartGeo = GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude());
+            double x;
+            double y;
+            if (request.getX() != null && request.getY() != null) {
+                x = request.getX().doubleValue();
+                y = request.getY().doubleValue();
+            } else if (hasPartGeo) {
+                double[] anchor = resolveGeoAnchorLocked(
+                        request.getLatitude().doubleValue(), request.getLongitude().doubleValue()
+                );
+                double[] projected = GeoUtils.projectToLogicalGrid(
+                        request.getLatitude().doubleValue(),
+                        request.getLongitude().doubleValue(),
+                        anchor[0],
+                        anchor[1]
+                );
+                x = projected[0];
+                y = projected[1];
+            } else {
+                x = request.getX() != null ? request.getX().doubleValue() : 50.0;
+                y = request.getY() != null ? request.getY().doubleValue() : 50.0;
+            }
             double reliability = request.getReliability() != null ? request.getReliability().doubleValue() : 0.90;
             double bidCost = request.getBidCost() != null ? request.getBidCost().doubleValue() : 10.0;
             boolean malicious = Boolean.TRUE.equals(request.getMalicious());
@@ -1281,6 +1365,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     System.currentTimeMillis(),
                     capability
             );
+            if (hasPartGeo) {
+                participant.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                participant.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                participant.setLocationAccuracyMeters(request.getLocationAccuracyMeters());
+            }
+            participant.setUserId(request.getUserId());
 
             participantsById.put(participantId, participant);
             completedSubmissionsByParticipant.put(participantId, Integer.valueOf(0));
@@ -1331,6 +1421,23 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 double nextX = request.getX() != null ? request.getX().doubleValue() : participant.getX();
                 double nextY = request.getY() != null ? request.getY().doubleValue() : participant.getY();
                 participant.updateLocation(nextX, nextY);
+            }
+            if (GeoUtils.isValidLatLng(request.getLatitude(), request.getLongitude())) {
+                participant.setLatitude(Double.valueOf(GeoUtils.round6(request.getLatitude().doubleValue())));
+                participant.setLongitude(Double.valueOf(GeoUtils.round6(request.getLongitude().doubleValue())));
+                participant.setLocationAccuracyMeters(request.getLocationAccuracyMeters());
+                if (request.getX() == null && request.getY() == null) {
+                    double[] anchor = resolveGeoAnchorLocked(
+                            request.getLatitude().doubleValue(), request.getLongitude().doubleValue()
+                    );
+                    double[] projected = GeoUtils.projectToLogicalGrid(
+                            request.getLatitude().doubleValue(),
+                            request.getLongitude().doubleValue(),
+                            anchor[0],
+                            anchor[1]
+                    );
+                    participant.updateLocation(projected[0], projected[1]);
+                }
             }
             if (request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
                 participant.setStatus(LiveParticipant.parseStatus(request.getStatus()));
@@ -1447,13 +1554,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         if (request.getParticipantId() == null || request.getParticipantId().trim().isEmpty()) {
             throw new IllegalArgumentException("participantId must not be null or blank");
         }
-        boolean hasMedia = request.getMediaId() != null && !request.getMediaId().trim().isEmpty();
+        boolean hasMedia = (request.getMediaId() != null && !request.getMediaId().trim().isEmpty())
+                || (request.getMediaIds() != null && !request.getMediaIds().isEmpty());
+        boolean hasFormAnswers = request.getFormAnswers() != null && !request.getFormAnswers().isEmpty();
         if (request.getNumericValue() == null
                 && (request.getCategoryValue() == null || request.getCategoryValue().trim().isEmpty())
                 && (request.getPayload() == null || request.getPayload().trim().isEmpty())
-                && !hasMedia) {
+                && !hasMedia
+                && !hasFormAnswers) {
             throw new IllegalArgumentException(
-                    "Submission must provide numericValue, categoryValue, payload, or mediaId"
+                    "Submission must provide numericValue, categoryValue, payload, mediaId(s), or formAnswers"
             );
         }
 
@@ -1515,44 +1625,176 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         double distanceToTask = round4(new Coordinate(submittedX, submittedY).distanceTo(task.getLocation()));
         boolean distanceWarning = distanceToTask > task.getRadius();
 
-        MediaItemView attachedMedia = null;
+        List<String> allRequestedMediaIds = new ArrayList<>();
         if (request.getMediaId() != null && !request.getMediaId().trim().isEmpty()) {
+            allRequestedMediaIds.add(request.getMediaId().trim());
+        }
+        if (request.getMediaIds() != null) {
+            for (String mid : request.getMediaIds()) {
+                if (mid != null && !mid.trim().isEmpty() && !allRequestedMediaIds.contains(mid.trim())) {
+                    allRequestedMediaIds.add(mid.trim());
+                }
+            }
+        }
+
+        List<MediaItemView> attachedMediaList = new ArrayList<>();
+        if (!allRequestedMediaIds.isEmpty()) {
             if (fieldDeploymentService == null) {
                 throw new IllegalStateException("FieldDeploymentService is not available for media attachments");
             }
-            attachedMedia = fieldDeploymentService.attachMediaToTask(
-                    request.getMediaId().trim(),
-                    task.getId(),
-                    participant.getId()
-            );
+            for (String mid : allRequestedMediaIds) {
+                attachedMediaList.add(fieldDeploymentService.attachMediaToTask(
+                        mid,
+                        task.getId(),
+                        participant.getId()
+                ));
+            }
+        }
+        MediaItemView attachedMedia = attachedMediaList.isEmpty() ? null : attachedMediaList.get(0);
+
+        Double effectiveLat = submittedLat;
+        Double effectiveLng = submittedLng;
+        if (!GeoUtils.isValidLatLng(effectiveLat, effectiveLng) && attachedMedia != null
+                && GeoUtils.isValidLatLng(attachedMedia.getExifLat(), attachedMedia.getExifLng())) {
+            effectiveLat = attachedMedia.getExifLat();
+            effectiveLng = attachedMedia.getExifLng();
+        }
+        if (!GeoUtils.isValidLatLng(effectiveLat, effectiveLng)
+                && GeoUtils.isValidLatLng(participant.getLatitude(), participant.getLongitude())) {
+            effectiveLat = participant.getLatitude();
+            effectiveLng = participant.getLongitude();
         }
 
+        List<String> antiCheatFlags = new ArrayList<>();
+        Double distanceMeters = null;
+        if (GeoUtils.isValidLatLng(task.getLatitude(), task.getLongitude())
+                && GeoUtils.isValidLatLng(effectiveLat, effectiveLng)) {
+            double meters = GeoUtils.round2(GeoUtils.haversineMeters(
+                    task.getLatitude().doubleValue(),
+                    task.getLongitude().doubleValue(),
+                    effectiveLat.doubleValue(),
+                    effectiveLng.doubleValue()
+            ));
+            distanceMeters = Double.valueOf(meters);
+            double fence = GeoUtils.normalizeGeofenceMeters(task.getGeofenceMeters());
+            distanceWarning = meters > fence;
+            if (distanceWarning) {
+                antiCheatFlags.add("OUT_OF_GEOFENCE");
+            }
+            distanceToTask = meters;
+        } else if (distanceWarning) {
+            antiCheatFlags.add("OUT_OF_GEOFENCE");
+        }
+
+        String duplicateMediaId = null;
+        String duplicateTaskId = null;
+        Long exifTakenAt = request.getClientTakenAt();
+        String exifDevice = null;
+        String exifSource = GeoUtils.isValidLatLng(effectiveLat, effectiveLng)
+                ? ImageAntiCheatAnalyzer.EXIF_SOURCE_BROWSER_GPS_ONLY
+                : ImageAntiCheatAnalyzer.EXIF_SOURCE_NONE;
+
+        for (MediaItemView m : attachedMediaList) {
+            if (m.getDuplicateOfMediaId() != null && duplicateMediaId == null) {
+                duplicateMediaId = m.getDuplicateOfMediaId();
+                duplicateTaskId = m.getDuplicateOfTaskId();
+            } else if (duplicateMediaId == null && m.getSha256() != null && !m.getSha256().isEmpty()) {
+                Optional<MediaItemView> dup = stateStore.findFirstMediaBySha256(m.getSha256(), m.getId());
+                if (dup.isPresent()) {
+                    duplicateMediaId = dup.get().getId();
+                    duplicateTaskId = dup.get().getTaskId();
+                }
+            }
+            if (m.getExifTakenAt() != null && exifTakenAt == null) {
+                exifTakenAt = m.getExifTakenAt();
+            }
+            if (m.getExifDevice() != null && exifDevice == null) {
+                exifDevice = m.getExifDevice();
+            }
+            if (m.getExifSource() != null && !ImageAntiCheatAnalyzer.EXIF_SOURCE_NONE.equals(m.getExifSource())) {
+                exifSource = m.getExifSource();
+            }
+        }
+        if (duplicateMediaId != null) {
+            antiCheatFlags.add("DUPLICATE_IMAGE");
+        }
+
+        long now = System.currentTimeMillis();
+        boolean stalePhotoWarning = false;
+        if (exifTakenAt != null && exifTakenAt.longValue() > 0L) {
+            long taken = exifTakenAt.longValue();
+            boolean predatesTask = task.getCreatedAt() > 0L && taken < (task.getCreatedAt() - 3_600_000L);
+            boolean olderThanDay = (now - taken) > 86_400_000L;
+            if (predatesTask || olderThanDay) {
+                stalePhotoWarning = true;
+                antiCheatFlags.add("STALE_PHOTO");
+            }
+        }
+
+        String effectiveCategory = request.getCategoryValue();
+        Double effectiveNumeric = request.getNumericValue();
         String effectivePayload = request.getPayload();
+        if (request.getFormAnswers() != null && !request.getFormAnswers().isEmpty()) {
+            for (Map.Entry<String, Object> entry : request.getFormAnswers().entrySet()) {
+                Object val = entry.getValue();
+                if (val == null) {
+                    continue;
+                }
+                if (effectiveNumeric == null && val instanceof Number) {
+                    double nv = ((Number) val).doubleValue();
+                    if (Double.isFinite(nv)) {
+                        effectiveNumeric = Double.valueOf(nv);
+                    }
+                } else if ((effectiveCategory == null || effectiveCategory.trim().isEmpty())
+                        && val instanceof String && !((String) val).trim().isEmpty()) {
+                    effectiveCategory = ((String) val).trim();
+                }
+            }
+            if (effectivePayload == null || effectivePayload.trim().isEmpty()) {
+                effectivePayload = "form:" + request.getFormAnswers().size() + " fields";
+            }
+        }
         if ((effectivePayload == null || effectivePayload.trim().isEmpty())
-                && request.getNumericValue() == null
-                && (request.getCategoryValue() == null || request.getCategoryValue().trim().isEmpty())
+                && effectiveNumeric == null
+                && (effectiveCategory == null || effectiveCategory.trim().isEmpty())
                 && attachedMedia != null) {
             effectivePayload = "media:" + attachedMedia.getId();
         }
 
-        long now = System.currentTimeMillis();
         String submissionId = "SUB-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
         TaskSubmission submission = new TaskSubmission(
                 task.getId(),
                 participant.getId(),
-                request.getNumericValue(),
-                request.getCategoryValue(),
+                effectiveNumeric,
+                effectiveCategory,
                 effectivePayload,
                 now
         );
         submission.setSubmissionId(submissionId);
         submission.setMediaId(attachedMedia != null ? attachedMedia.getId() : null);
+        if (!allRequestedMediaIds.isEmpty()) {
+            submission.setMediaIds(allRequestedMediaIds);
+        }
+        if (request.getFormAnswers() != null && !request.getFormAnswers().isEmpty()) {
+            submission.setFormAnswers(request.getFormAnswers());
+        }
         submission.setSubmittedX(Double.valueOf(round4(submittedX)));
         submission.setSubmittedY(Double.valueOf(round4(submittedY)));
-        submission.setSubmittedLat(submittedLat);
-        submission.setSubmittedLng(submittedLng);
+        submission.setSubmittedLat(effectiveLat);
+        submission.setSubmittedLng(effectiveLng);
+        submission.setGpsAccuracyMeters(request.getGpsAccuracyMeters());
         submission.setDistanceToTask(Double.valueOf(distanceToTask));
+        submission.setDistanceMeters(distanceMeters);
         submission.setDistanceWarning(Boolean.valueOf(distanceWarning));
+        if (!antiCheatFlags.isEmpty()) {
+            submission.setAntiCheatFlags(antiCheatFlags);
+        }
+        submission.setDuplicateMediaId(duplicateMediaId);
+        submission.setDuplicateTaskId(duplicateTaskId);
+        submission.setStalePhotoWarning(Boolean.valueOf(stalePhotoWarning));
+        submission.setExifSource(exifSource);
+        submission.setExifDevice(exifDevice);
+        submission.setExifTakenAt(exifTakenAt);
 
         VerificationMode mode = task.getVerificationMode() != null
                 ? task.getVerificationMode()
@@ -3107,6 +3349,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     lt.setLastTruthPreview(tView.getLastTruthPreview());
                     lt.setAssignmentResponsesFromStrings(tView.getAssignmentResponses());
                     lt.setCampaignId(tView.getCampaignId());
+                    lt.setLatitude(tView.getLatitude());
+                    lt.setLongitude(tView.getLongitude());
+                    lt.setGeofenceMeters(tView.getGeofenceMeters());
+                    lt.setCoordinateMode(tView.getCoordinateMode());
+                    lt.setFormTemplateId(tView.getFormTemplateId());
+                    lt.setFormSchema(tView.getFormSchema());
 
                     tasksById.put(lt.getId(), lt);
                     submissionsByTask.put(lt.getId(), new ArrayList<TaskSubmission>());
@@ -3357,7 +3605,20 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 : (properties != null ? properties.getStorageDir() : ""));
         health.setSseSubscribers(sseEventHub.getSubscriberCount());
         health.setUptimeMillis(Math.max(0L, System.currentTimeMillis() - startedAtMillis));
+        boolean researchEnabled = environment == null
+                || !"false".equalsIgnoreCase(environment.getProperty("crowdos.ui.research-enabled", "true"));
+        health.setResearchEnabled(researchEnabled);
+        health.setAuthEnabled(authProperties != null && authProperties.isEnabled());
         return health;
+    }
+
+    private double[] resolveGeoAnchorLocked(double fallbackLat, double fallbackLng) {
+        for (LiveTask t : tasksById.values()) {
+            if (GeoUtils.isValidLatLng(t.getLatitude(), t.getLongitude())) {
+                return new double[]{t.getLatitude().doubleValue(), t.getLongitude().doubleValue()};
+            }
+        }
+        return new double[]{fallbackLat, fallbackLng};
     }
 
     private SystemSnapshotResponse buildSnapshotLocked() {
@@ -3791,6 +4052,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         copy.setSubmittedY(sub.getSubmittedY());
         copy.setSubmittedLat(sub.getSubmittedLat());
         copy.setSubmittedLng(sub.getSubmittedLng());
+        copy.setDistanceMeters(sub.getDistanceMeters());
+        copy.setGpsAccuracyMeters(sub.getGpsAccuracyMeters());
+        copy.setFormAnswers(sub.getFormAnswers());
+        copy.setMediaIds(sub.getMediaIds());
+        copy.setAntiCheatFlags(sub.getAntiCheatFlags());
+        copy.setDuplicateMediaId(sub.getDuplicateMediaId());
+        copy.setDuplicateTaskId(sub.getDuplicateTaskId());
+        copy.setStalePhotoWarning(sub.getStalePhotoWarning());
+        copy.setExifSource(sub.getExifSource());
+        copy.setExifDevice(sub.getExifDevice());
+        copy.setExifTakenAt(sub.getExifTakenAt());
         return copy;
     }
 

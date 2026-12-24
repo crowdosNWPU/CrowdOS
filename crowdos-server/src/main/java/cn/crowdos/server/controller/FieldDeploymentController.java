@@ -24,6 +24,7 @@ import cn.crowdos.server.model.NetworkInfoResponse;
 import cn.crowdos.server.model.ParticipantTrajectoryResponse;
 import cn.crowdos.server.model.TrajectoryPointRequest;
 import cn.crowdos.server.model.TrajectoryReportResponse;
+import cn.crowdos.server.service.AuthService;
 import cn.crowdos.server.service.FieldDeploymentService;
 import cn.crowdos.server.service.StoredMediaPayload;
 import org.springframework.beans.factory.ObjectProvider;
@@ -55,24 +56,35 @@ public class FieldDeploymentController {
 
     private final FieldDeploymentService fieldDeploymentService;
     private final CrowdOSAuthProperties authProperties;
+    private final AuthService authService;
 
     @Autowired
     public FieldDeploymentController(
             FieldDeploymentService fieldDeploymentService,
-            ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider) {
+            ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
+            ObjectProvider<AuthService> authServiceProvider) {
         this(
                 fieldDeploymentService,
-                authPropertiesProvider == null ? null : authPropertiesProvider.getIfAvailable()
+                authPropertiesProvider == null ? null : authPropertiesProvider.getIfAvailable(),
+                authServiceProvider == null ? null : authServiceProvider.getIfAvailable()
         );
     }
 
     public FieldDeploymentController(
             FieldDeploymentService fieldDeploymentService,
             CrowdOSAuthProperties authProperties) {
+        this(fieldDeploymentService, authProperties, null);
+    }
+
+    public FieldDeploymentController(
+            FieldDeploymentService fieldDeploymentService,
+            CrowdOSAuthProperties authProperties,
+            AuthService authService) {
         this.fieldDeploymentService = Objects.requireNonNull(
                 fieldDeploymentService, "fieldDeploymentService must not be null"
         );
         this.authProperties = authProperties != null ? authProperties : new CrowdOSAuthProperties();
+        this.authService = authService;
     }
 
     /**
@@ -100,6 +112,10 @@ public class FieldDeploymentController {
     @GetMapping("/auth/status")
     public AuthStatusResponse getAuthStatus(HttpServletRequest request) {
         String candidate = FieldPasscodeFilter.extractCandidatePasscode(request, authProperties);
+        if (authService != null) {
+            String bearer = FieldPasscodeFilter.extractBearerToken(request);
+            return authService.buildStatus(bearer, candidate);
+        }
         return fieldDeploymentService.getAuthStatus(candidate);
     }
 

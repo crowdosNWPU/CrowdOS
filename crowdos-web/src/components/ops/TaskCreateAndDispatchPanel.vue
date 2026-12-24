@@ -35,15 +35,18 @@ type CollectionKind = 'PHOTO' | 'NUMERIC' | 'CATEGORICAL'
 type TaskFilterKey = 'ALL' | 'PENDING' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'DONE'
 
 const props = defineProps<{
-  selectedMapPoint: { x: number; y: number } | null
+  selectedMapPoint: { x: number; y: number; lat?: number; lng?: number } | null
   selectedTaskId?: string | null
   createExpandedTrigger?: number
+  selectedFormTemplateId?: string | null
 }>()
 
 const emit = defineEmits<{
   (e: 'open-manual-assign', task: LiveTaskView): void
   (e: 'open-review', taskId: string): void
   (e: 'open-invite'): void
+  (e: 'open-bulk-import'): void
+  (e: 'open-form-templates'): void
   (e: 'select-task', taskId: string): void
   (e: 'task-created', task: LiveTaskView): void
 }>()
@@ -65,13 +68,25 @@ const form = reactive({
   x: 50,
   y: 52,
   radius: 25,
+  latitude: 34.032,
+  longitude: 108.765,
+  geofenceMeters: 150,
+  formTemplateId: 'tpl_ai_dataset',
   collectionKind: 'PHOTO' as CollectionKind,
   verificationMode: 'MANUAL_REVIEW' as VerificationMode,
-  rewardPool: 80,
+  rewardPool: 30,
   minSubmissions: 1,
   skills: ['photo'] as string[],
   openForClaim: true
 })
+
+const formTemplateOptions = computed<SelectOption[]>(() => [
+  { label: '不绑定表单（自由采集）', value: '' },
+  ...store.formTemplates.map((t) => ({
+    label: `${t.name}${t.builtin ? ' [内置]' : ''}`,
+    value: t.id
+  }))
+])
 
 const collectionKindOptions: Array<{ value: CollectionKind; label: string; hint: string }> = [
   { value: 'PHOTO', label: '📷 拍照取证', hint: '现场拍图 + 文字说明' },
@@ -133,6 +148,23 @@ watch(
     if (pt) {
       form.x = pt.x
       form.y = pt.y
+      if (typeof pt.lat === 'number' && typeof pt.lng === 'number') {
+        form.latitude = Number(pt.lat.toFixed(6))
+        form.longitude = Number(pt.lng.toFixed(6))
+      }
+    }
+  }
+)
+
+watch(
+  () => props.selectedFormTemplateId,
+  (tplId) => {
+    if (tplId) {
+      form.formTemplateId = tplId
+      const matched = store.formTemplates.find((t) => t.id === tplId)
+      if (matched) {
+        form.geofenceMeters = matched.defaultGeofenceMeters || 150
+      }
     }
   }
 )
@@ -301,10 +333,12 @@ async function handleCreateTask(): Promise<void> {
       description:
         form.description.trim() ||
         (form.collectionKind === 'PHOTO' ? '请到指定位置拍摄现场实景照片并提交' : undefined),
-      x: form.x,
-      y: form.y,
-      radius: form.radius,
-      taskType,
+      latitude: form.latitude,
+      longitude: form.longitude,
+      geofenceMeters: form.geofenceMeters,
+      coordinateMode: 'GEO',
+      formTemplateId: form.formTemplateId || null,
+      taskType: form.collectionKind === 'PHOTO' ? 'PHOTO' : taskType,
       requiredSkills: [...form.skills],
       rewardPool: form.rewardPool,
       minSubmissions: form.minSubmissions,
@@ -561,17 +595,33 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </button>
           </div>
 
-          <!-- Coordinates & Radius -->
+          <!-- WGS84 Coordinates & Real Meter Geofence -->
           <div class="grid grid-cols-3 gap-2">
-            <NInputNumber v-model:value="form.x" size="small" :min="0" :max="100" :step="0.5">
-              <template #prefix><span class="text-[11px] text-slate-400">X</span></template>
+            <NInputNumber v-model:value="form.latitude" size="small" :min="-90" :max="90" :step="0.0005" :precision="6">
+              <template #prefix><span class="text-[10px] text-slate-400">纬度</span></template>
             </NInputNumber>
-            <NInputNumber v-model:value="form.y" size="small" :min="0" :max="100" :step="0.5">
-              <template #prefix><span class="text-[11px] text-slate-400">Y</span></template>
+            <NInputNumber v-model:value="form.longitude" size="small" :min="-180" :max="180" :step="0.0005" :precision="6">
+              <template #prefix><span class="text-[10px] text-slate-400">经度</span></template>
             </NInputNumber>
-            <NInputNumber v-model:value="form.radius" size="small" :min="5" :max="100">
-              <template #prefix><span class="text-[11px] text-slate-400">半径</span></template>
+            <NInputNumber v-model:value="form.geofenceMeters" size="small" :min="10" :max="50000" :step="10">
+              <template #prefix><span class="text-[10px] text-slate-400">围栏m</span></template>
             </NInputNumber>
+          </div>
+
+          <!-- Form Template Selector -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+              <span>采集表单模板（决定手机端填写项）</span>
+              <span class="space-x-2">
+                <a class="text-sky-500 cursor-pointer" @click="emit('open-form-templates')">管理/自定义</a>
+                <a class="text-emerald-500 cursor-pointer" @click="emit('open-bulk-import')">📥 批量导点</a>
+              </span>
+            </div>
+            <NSelect
+              v-model:value="form.formTemplateId"
+              :options="formTemplateOptions"
+              size="small"
+            />
           </div>
 
           <!-- Verification Mode & Reward/MinSubmissions -->

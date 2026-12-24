@@ -47,6 +47,12 @@ public class CreateTaskRequest {
     private String verificationMode;
     private Boolean autoSettleOnMinSubmissions;
     private Boolean openForClaim;
+    private Double latitude;
+    private Double longitude;
+    private Double geofenceMeters;
+    private String coordinateMode;
+    private String formTemplateId;
+    private FormTemplate formSchema;
 
     public CreateTaskRequest() {
     }
@@ -231,5 +237,53 @@ public class CreateTaskRequest {
 
     public void setOpenForClaim(Boolean openForClaim) {
         this.openForClaim = openForClaim;
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+        this.latitude = latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+        this.longitude = longitude;
+    }
+
+    public Double getGeofenceMeters() {
+        return geofenceMeters;
+    }
+
+    public void setGeofenceMeters(Double geofenceMeters) {
+        this.geofenceMeters = geofenceMeters;
+    }
+
+    public String getCoordinateMode() {
+        return coordinateMode;
+    }
+
+    public void setCoordinateMode(String coordinateMode) {
+        this.coordinateMode = coordinateMode;
+    }
+
+    public String getFormTemplateId() {
+        return formTemplateId;
+    }
+
+    public void setFormTemplateId(String formTemplateId) {
+        this.formTemplateId = formTemplateId;
+    }
+
+    public FormTemplate getFormSchema() {
+        return formSchema;
+    }
+
+    public void setFormSchema(FormTemplate formSchema) {
+        this.formSchema = formSchema;
     }
 }

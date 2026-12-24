@@ -41,6 +41,10 @@ public class RegisterParticipantRequest {
     private Double sensingRadius;
     private Double energyPerDistance;
     private Double payloadCapacity;
+    private Double latitude;
+    private Double longitude;
+    private Double locationAccuracyMeters;
+    private String userId;
 
     public RegisterParticipantRequest() {
     }
@@ -173,5 +177,37 @@ public class RegisterParticipantRequest {
 
     public void setPayloadCapacity(Double payloadCapacity) {
         this.payloadCapacity = payloadCapacity;
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(Double latitude) {
+        this.latitude = latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(Double longitude) {
+        this.longitude = longitude;
+    }
+
+    public Double getLocationAccuracyMeters() {
+        return locationAccuracyMeters;
+    }
+
+    public void setLocationAccuracyMeters(Double locationAccuracyMeters) {
+        this.locationAccuracyMeters = locationAccuracyMeters;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = userId;
     }
 }

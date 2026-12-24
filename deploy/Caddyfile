@@ -1,0 +1,26 @@
+# CrowdOS Automatic HTTPS Reverse Proxy (Caddy 2)
+#
+# Modes:
+#   1. LAN / IP quick HTTPS (default):
+#        CROWDOS_DOMAIN=:443
+#        CROWDOS_TLS_DIRECTIVE=tls internal
+#   2. Public domain with automatic Let's Encrypt HTTPS:
+#        CROWDOS_DOMAIN=collect.example.org
+#        CROWDOS_TLS_DIRECTIVE=tls you@example.org
+
+{$CROWDOS_DOMAIN::443} {
+    {$CROWDOS_TLS_DIRECTIVE:tls internal}
+
+    encode zstd gzip
+
+    # Disable buffering for real-time Server-Sent Events (/api/v1/events/stream)
+    @sse path /api/v1/events/stream
+    reverse_proxy @sse crowdos-server:8080 {
+        flush_interval -1
+    }
+
+    reverse_proxy crowdos-server:8080 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Real-IP {remote_host}
+    }
+}
