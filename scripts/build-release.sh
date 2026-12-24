@@ -319,9 +319,10 @@ chmod +x "${RESOLVED_OUT}/bin/start-server.sh" \
          "${RESOLVED_OUT}/bin/start-server-https.sh" \
          "${RESOLVED_OUT}/bin/crowdos"
 
-copy_required "${REPO_ROOT}/docs/DATASETS_GUIDE.md"     "${RESOLVED_OUT}/docs/DATASETS_GUIDE.md"
-copy_required "${REPO_ROOT}/docs/FIELD_DEPLOY_GUIDE.md" "${RESOLVED_OUT}/docs/FIELD_DEPLOY_GUIDE.md"
-copy_required "${REPO_ROOT}/docs/PLUGIN_GUIDE.md"       "${RESOLVED_OUT}/docs/PLUGIN_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/DATASETS_GUIDE.md"          "${RESOLVED_OUT}/docs/DATASETS_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/FIELD_DEPLOY_GUIDE.md"      "${RESOLVED_OUT}/docs/FIELD_DEPLOY_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/PLUGIN_GUIDE.md"            "${RESOLVED_OUT}/docs/PLUGIN_GUIDE.md"
+copy_required "${REPO_ROOT}/docs/PRODUCTION_DEPLOY_GUIDE.md" "${RESOLVED_OUT}/docs/PRODUCTION_DEPLOY_GUIDE.md"
 
 copy_required "${REPO_ROOT}/README.md"    "${RESOLVED_OUT}/README.md"
 copy_required "${REPO_ROOT}/README_zh.md" "${RESOLVED_OUT}/README_zh.md"
@@ -351,14 +352,22 @@ Bundle Contents
 - ${CLI_JAR_NAME}         : Executable CLI, interactive agent, and 11-tool Stdio MCP server (JDK 17+)
 - ${PLUGIN_ZIP_NAME}      : Antigravity / Claude Code / Cursor MCP plugin bundle
 - bin/                : Cross-platform HTTP, local HTTPS (keytool), and CLI scripts
-- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
+- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.7.0 Highlights (Architecture Hardening, Production Ops & CI/CD)
+CrowdOS 1.7.0 Highlights (Modular Architecture, Production Ops & Full CI)
 ------------------------------------------------------------------------
-- Production Ops & Observability (v1.7.0): Spring Boot Actuator health/info/
-  metrics/Prometheus endpoints, configurable rate limiting & security headers
-  (crowdos.ops.*), PostgreSQL HikariCP connection pooling, and CI/CD gates.
+- Backend Architecture Slimming (v1.7.0): LiveCrowdServiceImpl decomposed
+  from 7,232 to 718 lines across 10 domain delegates (service.domain.*), and
+  H2RuntimeDatabase decomposed from 3,416 to 530 lines across 7 JDBC
+  repositories (persistence.*) with zero API breakage.
+- Production Ops, Observability & Security (v1.7.0): Spring Boot Actuator +
+  Micrometer Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard
+  (--profile monitoring), HikariCP PostgreSQL pooling & DDL-only H2
+  WRITE_DELAY=0, token-bucket API rate limiting & HTTP security headers
+  (crowdos.ops.*), cross-platform backup/restore scripts (backup-crowdos.* /
+  restore-crowdos.*), 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md),
+  plus Python/TS SDK CI tests, live Fat JAR smoke check, CodeQL & Dependabot.
 - Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation
   (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,
   SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,

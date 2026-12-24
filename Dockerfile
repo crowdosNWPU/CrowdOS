@@ -55,7 +55,6 @@ ENV SERVER_PORT=8080 \
     CROWDOS_STORAGE_TYPE=H2 \
     CROWDOS_STORAGE_DIR=/app/data \
     CROWDOS_SERVER_MEMO_FILE=/app/data/agent-memo.json \
-    CROWDOS_AUTH_ENABLED=false \
     CROWDOS_RESEARCH_ENABLED=true \
     JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 

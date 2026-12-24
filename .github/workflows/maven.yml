@@ -1,5 +1,6 @@
-# This workflow builds the Vue 3 / TypeScript SPA (crowdos-web) and the
-# 8-module JDK 17 + Spring Boot 3.3 Maven reactor on Ubuntu CI.
+# This workflow builds the Vue 3 / TypeScript SPA (crowdos-web), verifies the
+# official Python & TypeScript SDKs, builds/tests the 8-module JDK 17 + Spring Boot 3.3
+# Maven reactor, and runs a live Fat JAR health/Actuator/Prometheus smoke check on Ubuntu CI.
 
 name: Java CI with Maven
 
@@ -16,23 +17,108 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+
     - name: Set up Node.js 20
       uses: actions/setup-node@v4
       with:
         node-version: '20'
         cache: 'npm'
         cache-dependency-path: crowdos-web/package-lock.json
+
     - name: Build crowdos-web (Vue 3 + TypeScript)
       working-directory: crowdos-web
       run: npm ci && npx vue-tsc --noEmit && npm run build
+
+    - name: Verify Official Python SDK
+      run: python3 -m unittest discover -s sdk/python/tests -v
+
+    - name: Verify Official TypeScript SDK
+      run: ./crowdos-web/node_modules/.bin/tsc --noEmit -p sdk/typescript/tsconfig.json && node sdk/typescript/test/smoke.mjs
+
     - name: Set up JDK 17
       uses: actions/setup-java@v4
       with:
         java-version: '17'
         distribution: 'temurin'
         cache: maven
+
     - name: Build and test with Maven
       run: mvn -B package --file pom.xml
+
+    - name: Live Fat JAR Smoke Check
+      shell: bash
+      run: |
+        set -euo pipefail
+        JAR_PATH="$(ls -1 crowdos-server/target/crowdos-server-*.jar | grep -vE '(original|sources|javadoc)\.jar$' | head -n 1)"
+        if [[ -z "${JAR_PATH}" || ! -f "${JAR_PATH}" ]]; then
+          echo "[ERROR] Could not locate built crowdos-server Fat JAR" >&2
+          exit 1
+        fi
+
+        TMP_DATA_DIR="$(mktemp -d)"
+        SERVER_LOG="${TMP_DATA_DIR}/crowdos-server.log"
+        SERVER_PID=""
+        cleanup() {
+          if [[ -n "${SERVER_PID}" ]] && kill -0 "${SERVER_PID}" 2>/dev/null; then
+            kill "${SERVER_PID}" 2>/dev/null || true
+            for _ in $(seq 1 20); do
+              if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+                break
+              fi
+              sleep 0.5
+            done
+            if kill -0 "${SERVER_PID}" 2>/dev/null; then
+              kill -9 "${SERVER_PID}" 2>/dev/null || true
+            fi
+            wait "${SERVER_PID}" 2>/dev/null || true
+          fi
+          rm -rf "${TMP_DATA_DIR}"
+        }
+        trap cleanup EXIT
+
+        echo "[SMOKE] Launching ${JAR_PATH} on port 18088 (storage: ${TMP_DATA_DIR})"
+        java -jar "${JAR_PATH}" \
+          --server.port=18088 \
+          --crowdos.storage-type=H2 \
+          --crowdos.storage-dir="${TMP_DATA_DIR}" \
+          --crowdos.server.memo-file="${TMP_DATA_DIR}/agent-memo.json" \
+          >"${SERVER_LOG}" 2>&1 &
+        SERVER_PID=$!
+
+        READY=0
+        for _ in $(seq 1 45); do
+          if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+            echo "[ERROR] crowdos-server exited prematurely during startup:" >&2
+            cat "${SERVER_LOG}" >&2
+            exit 1
+          fi
+          if curl -fsS "http://127.0.0.1:18088/api/v1/system/health" >/dev/null 2>&1; then
+            READY=1
+            break
+          fi
+          sleep 1
+        done
+
+        if [[ "${READY}" -ne 1 ]]; then
+          echo "[ERROR] crowdos-server did not become healthy within 45s:" >&2
+          cat "${SERVER_LOG}" >&2
+          exit 1
+        fi
+
+        echo "[SMOKE] Verifying /api/v1/system/health"
+        SYS_HEALTH="$(curl -fsS http://127.0.0.1:18088/api/v1/system/health)"
+        echo "${SYS_HEALTH}"
+        echo "${SYS_HEALTH}" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
+
+        echo "[SMOKE] Verifying /actuator/health"
+        ACT_HEALTH="$(curl -fsS http://127.0.0.1:18088/actuator/health)"
+        echo "${ACT_HEALTH}"
+        echo "${ACT_HEALTH}" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
+
+        echo "[SMOKE] Verifying /actuator/prometheus exposes crowdos_tasks_total"
+        PROM_BODY="$(curl -fsS http://127.0.0.1:18088/actuator/prometheus)"
+        echo "${PROM_BODY}" | grep -q 'crowdos_tasks_total'
+        echo "[SMOKE] PASS: Live Fat JAR health, Actuator, and Prometheus metrics verified."
 
     # Optional: Uploads the full dependency graph to GitHub to improve the quality of Dependabot alerts this repository can receive
     - name: Update dependency graph
