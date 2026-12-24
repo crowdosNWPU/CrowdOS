@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 1.6.1 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.7.0 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.6.1
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.7.0
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,10 +13,10 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.6.1".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.7.0".
 
 .PARAMETER OutputDir
-    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.6".
+    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.7".
 
 .PARAMETER SkipTests
     Pass -DskipTests to Maven during packaging.
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.6.1.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.7.0.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,12 +37,12 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.6.1 -OutputDir dist/crowdos-1.6 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.7.0 -OutputDir dist/crowdos-1.7 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.6.1",
-    [string]$OutputDir = "dist/crowdos-1.6",
+    [string]$Version = "1.7.0",
+    [string]$OutputDir = "dist/crowdos-1.7",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
     [switch]$NoCleanCli,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.6.1.jar'
-$CliJarName = 'crowdos-cli-1.6.1.jar'
+$ServerJarName = 'crowdos-server-1.7.0.jar'
+$CliJarName = 'crowdos-cli-1.7.0.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -408,7 +408,7 @@ New-Item -ItemType Directory -Path $DocsOutDir -Force | Out-Null
 Copy-Item -LiteralPath $ServerJarSrc -Destination (Join-Path $ResolvedOutputDir $ServerJarName) -Force
 Copy-Item -LiteralPath $CliJarSrc -Destination (Join-Path $ResolvedOutputDir $CliJarName) -Force
 
-# 5. Create cross-platform forward-slash crowdos-plugin-1.6.zip
+# 5. Create cross-platform forward-slash crowdos-plugin-1.7.zip
 $PluginZipPath = Join-Path $ResolvedOutputDir $PluginZipName
 Write-Host "[STAGE] Creating cross-platform plugin archive: $PluginZipName" -ForegroundColor Cyan
 New-CrossPlatformPluginZip -SourceDir $PluginSrcDir -ZipPath $PluginZipPath -RootPrefix 'crowdos-plugin'
@@ -433,7 +433,8 @@ foreach ($bf in $BinFiles) {
 $DocFiles = @(
     'DATASETS_GUIDE.md',
     'FIELD_DEPLOY_GUIDE.md',
-    'PLUGIN_GUIDE.md'
+    'PLUGIN_GUIDE.md',
+    'PRODUCTION_DEPLOY_GUIDE.md'
 )
 foreach ($docName in $DocFiles) {
     $srcDoc = Join-Path (Join-Path $RepoRoot 'docs') $docName
@@ -475,15 +476,22 @@ $ReleaseNotesLines = @(
     "- $CliJarName         : Executable CLI, interactive agent, and 11-tool Stdio MCP server (JDK 17+)",
     "- $PluginZipName      : Antigravity / Claude Code / Cursor MCP plugin bundle",
     "- bin/                : Cross-platform HTTP, local HTTPS (keytool), and CLI scripts",
-    "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md",
+    "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 1.6.1 Highlights (Open Multi-Tenant OS Ecosystem + Reliability Patch)",
+    "CrowdOS 1.7.0 Highlights (Modular Architecture, Production Ops & Full CI)",
     "------------------------------------------------------------------------",
-    "- v1.6.1 Reliability Fixes: Enforce H2 WRITE_DELAY=0 synchronous durable",
-    "  flushes so multi-version upgrades from legacy Schema v2-v4 H2 databases",
-    "  to Schema v7 never drop metadata chunks on close; synchronize SPA browser",
-    "  tab document titles to CrowdOS v1.6.1.",
+    "- Backend Architecture Slimming (v1.7.0): LiveCrowdServiceImpl decomposed",
+    "  from 7,232 to 718 lines across 10 domain delegates (service.domain.*), and",
+    "  H2RuntimeDatabase decomposed from 3,416 to 530 lines across 7 JDBC",
+    "  repositories (persistence.*) with zero API breakage.",
+    "- Production Ops, Observability & Security (v1.7.0): Spring Boot Actuator +",
+    "  Micrometer Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard",
+    "  (--profile monitoring), HikariCP PostgreSQL pooling & DDL-only H2",
+    "  WRITE_DELAY=0, token-bucket API rate limiting & HTTP security headers",
+    "  (crowdos.ops.*), cross-platform backup/restore scripts (backup-crowdos.* /",
+    "  restore-crowdos.*), 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md),",
+    "  plus Python/TS SDK CI tests, live Fat JAR smoke check, CodeQL & Dependabot.",
     "- Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation",
     "  (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,",
     "  SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,",

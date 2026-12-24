@@ -16,6 +16,7 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.server.config.CrowdOSDatabaseProperties;
+import cn.crowdos.server.config.CrowdOSOpsProperties;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.CampaignDetail;
 import cn.crowdos.server.model.CampaignSummary;
@@ -39,6 +40,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -64,7 +66,7 @@ import java.util.stream.Stream;
  * ({@code ${crowdos.storage-dir}/crowdos-h2.mv.db}) backends.
  */
 @Component
-public class RuntimeStateStore {
+public class RuntimeStateStore implements AutoCloseable {
 
     public static final String STATE_FILE_NAME = "server-state.json";
     public static final String MEDIA_DIR_NAME = "media";
@@ -102,21 +104,37 @@ public class RuntimeStateStore {
     public RuntimeStateStore(
             CrowdOSProperties properties,
             ObjectProvider<CrowdOSDatabaseProperties> databasePropertiesProvider,
-            ObjectProvider<MediaStorageProvider> mediaStorageProviderProvider) {
+            ObjectProvider<MediaStorageProvider> mediaStorageProviderProvider,
+            ObjectProvider<CrowdOSOpsProperties> opsPropertiesProvider) {
         this(
                 properties,
-                databasePropertiesProvider == null ? null : databasePropertiesProvider.getIfAvailable()
+                databasePropertiesProvider == null ? null : databasePropertiesProvider.getIfAvailable(),
+                opsPropertiesProvider == null ? null : opsPropertiesProvider.getIfAvailable()
         );
         this.mediaStorageProvider = mediaStorageProviderProvider == null
                 ? null
                 : mediaStorageProviderProvider.getIfAvailable();
     }
 
+    public RuntimeStateStore(
+            CrowdOSProperties properties,
+            ObjectProvider<CrowdOSDatabaseProperties> databasePropertiesProvider,
+            ObjectProvider<MediaStorageProvider> mediaStorageProviderProvider) {
+        this(properties, databasePropertiesProvider, mediaStorageProviderProvider, null);
+    }
+
     public RuntimeStateStore(CrowdOSProperties properties) {
-        this(properties, (CrowdOSDatabaseProperties) null);
+        this(properties, (CrowdOSDatabaseProperties) null, (CrowdOSOpsProperties) null);
     }
 
     public RuntimeStateStore(CrowdOSProperties properties, CrowdOSDatabaseProperties dbProperties) {
+        this(properties, dbProperties, null);
+    }
+
+    public RuntimeStateStore(
+            CrowdOSProperties properties,
+            CrowdOSDatabaseProperties dbProperties,
+            CrowdOSOpsProperties opsProperties) {
         this.objectMapper = createObjectMapper();
         if (properties == null) {
             this.storageType = CrowdOSProperties.StorageType.JSON;
@@ -138,7 +156,8 @@ public class RuntimeStateStore {
                     this.storageDir,
                     dbProperties.getUrl(),
                     dbProperties.getUsername(),
-                    dbProperties.getPassword()
+                    dbProperties.getPassword(),
+                    opsProperties
             );
             this.stateFile = this.h2Database.getDatabaseFile();
             this.mediaDir = this.h2Database.getMediaDir();
@@ -256,6 +275,14 @@ public class RuntimeStateStore {
 
     public H2RuntimeDatabase getH2Database() {
         return h2Database;
+    }
+
+    @PreDestroy
+    @Override
+    public synchronized void close() {
+        if (h2Database != null) {
+            h2Database.close();
+        }
     }
 
     public String getStorageDirString() {

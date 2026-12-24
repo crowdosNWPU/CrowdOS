@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Official zero-dependency Python SDK for CrowdOS v1.6.1."""
+"""Official zero-dependency Python SDK for CrowdOS v1.7.0."""
 
 from .client import CrowdOSClient, CrowdOSConfig, CrowdOSError, GeoPoint
 
@@ -23,4 +23,4 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "1.6.1"
+__version__ = "1.7.0"

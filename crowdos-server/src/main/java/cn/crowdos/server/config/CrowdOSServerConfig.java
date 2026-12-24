@@ -17,6 +17,9 @@ package cn.crowdos.server.config;
 import cn.crowdos.dataservice.quality.QualityEvaluatorRegistry;
 import cn.crowdos.dataservice.quality.QualityReport;
 import cn.crowdos.kernel.resource.TaskSubmission;
+import cn.crowdos.server.ops.ApiRateLimitFilter;
+import cn.crowdos.server.ops.CrowdOSMetricsBinder;
+import cn.crowdos.server.ops.SecurityHeadersFilter;
 import cn.crowdos.server.service.AuthService;
 import cn.crowdos.server.service.LocalDiskMediaStorageProvider;
 import cn.crowdos.server.service.MediaStorageProvider;
@@ -59,7 +62,8 @@ import java.util.List;
         CrowdOSAuthProperties.class,
         CrowdOSDatabaseProperties.class,
         CrowdOSVlmProperties.class,
-        CrowdOSMediaProperties.class
+        CrowdOSMediaProperties.class,
+        CrowdOSOpsProperties.class
 })
 public class CrowdOSServerConfig implements WebMvcConfigurer {
 
@@ -203,5 +207,59 @@ public class CrowdOSServerConfig implements WebMvcConfigurer {
                 ? null
                 : workspaceApiKeyProvider.getIfAvailable();
         return new FieldPasscodeFilter(effectiveAuth, mapper, authService, workspaceAndApiKeyService);
+    }
+
+    /**
+     * Wires {@link SecurityHeadersFilter} to apply baseline HTTP hardening headers
+     * ({@code X-Content-Type-Options}, {@code X-Frame-Options}, {@code Referrer-Policy},
+     * {@code Permissions-Policy}) when {@code crowdos.ops.security-headers-enabled=true}.
+     *
+     * @param opsPropertiesProvider optional bound {@code crowdos.ops.*} properties provider
+     * @return configured {@link SecurityHeadersFilter}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SecurityHeadersFilter securityHeadersFilter(
+            ObjectProvider<CrowdOSOpsProperties> opsPropertiesProvider) {
+        CrowdOSOpsProperties effectiveOps = opsPropertiesProvider == null
+                ? new CrowdOSOpsProperties()
+                : opsPropertiesProvider.getIfAvailable(CrowdOSOpsProperties::new);
+        return new SecurityHeadersFilter(effectiveOps);
+    }
+
+    /**
+     * Wires {@link ApiRateLimitFilter} enforcing per-client-IP token-bucket rate limits across
+     * {@code AUTH}, {@code UPLOAD}, and {@code API} buckets while bypassing health, SSE,
+     * Actuator, and SPA static routes.
+     *
+     * @param opsPropertiesProvider optional bound {@code crowdos.ops.*} properties provider
+     * @param metricsBinderProvider optional {@link CrowdOSMetricsBinder} provider for 429 counters
+     * @param objectMapperProvider  optional Jackson {@link ObjectMapper} provider
+     * @return configured {@link ApiRateLimitFilter}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ApiRateLimitFilter apiRateLimitFilter(
+            ObjectProvider<CrowdOSOpsProperties> opsPropertiesProvider,
+            ObjectProvider<CrowdOSMetricsBinder> metricsBinderProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        CrowdOSOpsProperties effectiveOps = opsPropertiesProvider == null
+                ? new CrowdOSOpsProperties()
+                : opsPropertiesProvider.getIfAvailable(CrowdOSOpsProperties::new);
+        CrowdOSMetricsBinder metricsBinder = metricsBinderProvider == null
+                ? null
+                : metricsBinderProvider.getIfAvailable();
+        ObjectMapper mapper = objectMapperProvider == null
+                ? null
+                : objectMapperProvider.getIfAvailable();
+        if (effectiveOps.isRateLimitEnabled()) {
+            LOGGER.info(
+                    "CrowdOS API rate limiting ENABLED (api={} rpm, auth={} rpm, upload={} rpm)",
+                    effectiveOps.getApiRequestsPerMinute(),
+                    effectiveOps.getAuthRequestsPerMinute(),
+                    effectiveOps.getUploadRequestsPerMinute()
+            );
+        }
+        return new ApiRateLimitFilter(effectiveOps, metricsBinder, mapper);
     }
 }

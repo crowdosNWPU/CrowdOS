@@ -75,7 +75,6 @@ public class FormTemplateService {
 
     public List<FormTemplate> listTemplates() {
         synchronized (lock) {
-            ensureBuiltInTemplates();
             return stateStore.listFormTemplates();
         }
     }
@@ -85,7 +84,6 @@ public class FormTemplateService {
             return Optional.empty();
         }
         synchronized (lock) {
-            ensureBuiltInTemplates();
             return stateStore.findFormTemplate(templateId.trim());
         }
     }
