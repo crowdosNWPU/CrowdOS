@@ -75,7 +75,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Self-contained Java 8 {@link AgentChatService} implementation combining:
+ * Self-contained JDK 17 {@link AgentChatService} implementation combining:
  * <ul>
  *   <li>Persistent MeCo-style {@link ServerTaskMemoStore} similarity recall;</li>
  *   <li>11-tool OpenAI-compatible multi-step function-calling loop (with per-request or env

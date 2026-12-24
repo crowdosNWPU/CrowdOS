@@ -14,14 +14,23 @@
  */
 package cn.crowdos.starter;
 
+import cn.crowdos.kernel.CrowdKernel;
+import cn.crowdos.kernel.Kernel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.boot.context.annotation.ImportCandidates;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
 
 import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -138,15 +147,47 @@ class CrowdOSPropertiesTest {
     }
 
     @Test
-    void springFactoriesRegistersCrowdOSAutoConfiguration() {
-        List<String> autoConfigs = SpringFactoriesLoader.loadFactoryNames(
-                EnableAutoConfiguration.class,
-                CrowdOSAutoConfiguration.class.getClassLoader()
+    void autoConfigurationImportsRegistersCrowdOSAutoConfiguration() throws Exception {
+        ClassLoader cl = CrowdOSAutoConfiguration.class.getClassLoader();
+        assertTrue(
+                CrowdOSAutoConfiguration.class.isAnnotationPresent(AutoConfiguration.class),
+                "CrowdOSAutoConfiguration must be annotated with @AutoConfiguration"
         );
+
+        ImportCandidates candidates = ImportCandidates.load(AutoConfiguration.class, cl);
+        List<String> autoConfigs = new ArrayList<>();
+        candidates.forEach(autoConfigs::add);
         assertTrue(
                 autoConfigs.contains(CrowdOSAutoConfiguration.class.getName()),
-                "META-INF/spring.factories must register CrowdOSAutoConfiguration"
+                "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports "
+                        + "must register CrowdOSAutoConfiguration"
         );
+
+        Enumeration<URL> legacyFactories = cl.getResources("META-INF/spring.factories");
+        while (legacyFactories.hasMoreElements()) {
+            URL url = legacyFactories.nextElement();
+            try (InputStream is = url.openStream()) {
+                String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                assertFalse(
+                        content.contains(CrowdOSAutoConfiguration.class.getName()),
+                        "Obsolete META-INF/spring.factories entry must be removed: " + url
+                );
+            }
+        }
+
+        Kernel.shutdown();
+        try (AnnotationConfigApplicationContext ctx =
+                     new AnnotationConfigApplicationContext(EnableAutoConfigProbe.class)) {
+            assertNotNull(ctx.getBean(CrowdOSAutoConfiguration.class));
+            assertTrue(ctx.getBean(CrowdKernel.class).isInitialed());
+        } finally {
+            Kernel.shutdown();
+        }
+    }
+
+    @Configuration
+    @EnableAutoConfiguration
+    static class EnableAutoConfigProbe {
     }
 
     @Test

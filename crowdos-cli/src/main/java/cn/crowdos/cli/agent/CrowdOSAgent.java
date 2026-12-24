@@ -726,7 +726,7 @@ public class CrowdOSAgent {
             }
             return summary;
         }
-        String guide = "To generate a standalone Java 8 SPI algorithm plugin:\n"
+        String guide = "To generate a standalone Java 17 SPI algorithm plugin:\n"
                 + "  crowdos plugin scaffold --name " + name + " --package " + pkg + " --out ./my-crowdos-plugin";
         if (shouldRecord) {
             memoStore.record(

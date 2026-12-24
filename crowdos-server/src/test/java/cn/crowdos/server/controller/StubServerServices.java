@@ -162,7 +162,7 @@ final class StubServerServices {
     static SystemHealthResponse sampleHealth() {
         SystemHealthResponse health = new SystemHealthResponse();
         health.setStatus("UP");
-        health.setVersion("1.0.4");
+        health.setVersion("2.1.0");
         health.setActiveAlgorithm("STCorrelatedMTA");
         health.setRegisteredAlgorithmCount(11);
         health.setTotalTasks(4);

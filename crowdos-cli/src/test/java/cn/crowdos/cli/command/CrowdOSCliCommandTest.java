@@ -270,6 +270,11 @@ class CrowdOSCliCommandTest {
         assertTrue(Files.exists(spiFile));
         assertTrue(Files.exists(testFile));
 
+        String pomContent = new String(Files.readAllBytes(pom), StandardCharsets.UTF_8);
+        assertTrue(pomContent.contains("<maven.compiler.release>17</maven.compiler.release>"));
+        assertTrue(pomContent.contains("<version>2.1.0</version>"));
+        assertFalse(pomContent.contains("<version>1.0.4</version>"));
+
         String factorySource = new String(Files.readAllBytes(factory), StandardCharsets.UTF_8);
         assertTrue(factorySource.contains("@PaperReference"));
         assertTrue(factorySource.contains("class SmartRouteAlgoFactory"));

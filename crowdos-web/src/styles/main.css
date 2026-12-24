@@ -1,0 +1,76 @@
+@import 'leaflet/dist/leaflet.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --crowdos-bg: #f1f5f9;
+  --crowdos-surface: #ffffff;
+  --crowdos-surface-muted: #f8fafc;
+  --crowdos-border: rgba(15, 23, 42, 0.1);
+  --crowdos-text: #0f172a;
+  --crowdos-text-muted: #475569;
+  --crowdos-accent: #0284c7;
+}
+
+html.dark {
+  --crowdos-bg: #0b1120;
+  --crowdos-surface: #111a2e;
+  --crowdos-surface-muted: #16213a;
+  --crowdos-border: rgba(148, 163, 184, 0.18);
+  --crowdos-text: #f1f5f9;
+  --crowdos-text-muted: #94a3b8;
+  --crowdos-accent: #38bdf8;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: var(--crowdos-bg);
+  color: var(--crowdos-text);
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+.crowdos-mono {
+  font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet map polish */
+.leaflet-container {
+  font-family: inherit;
+  background: #0f172a;
+  z-index: 1;
+}
+
+html:not(.dark) .leaflet-container {
+  background: #e2e8f0;
+}
+
+.crowdos-svg-stage svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+}
+
+/* Subtle pulse indicator for SSE live badge */
+@keyframes crowdosPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+}
+
+.sse-pulse {
+  animation: crowdosPulse 2s ease-in-out infinite;
+}

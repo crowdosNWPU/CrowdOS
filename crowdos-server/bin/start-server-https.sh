@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_DIR="$(cd "${SERVER_DIR}/.." && pwd)"
 
-JAR_NAME="crowdos-server-1.0.4.jar"
+JAR_NAME="crowdos-server-2.1.0.jar"
 JAR_PATH=""
 
 if [[ -f "${SERVER_DIR}/target/${JAR_NAME}" ]]; then
@@ -259,15 +259,15 @@ fi
 
 if [[ -z "${JAVA_BIN}" ]]; then
     echo "[ERROR] 未检测到 Java 运行环境 / Java runtime not found in JAVA_HOME or PATH." >&2
-    echo "        请安装 JDK 8+ 并确保 java 命令可用。" >&2
-    echo "        Please install JDK 8+ (Eclipse Temurin / OpenJDK) and configure JAVA_HOME / PATH." >&2
+    echo "        请安装 JDK 17+ 并确保 java 命令可用。" >&2
+    echo "        Please install JDK 17+ (Eclipse Temurin / OpenJDK) and configure JAVA_HOME / PATH." >&2
     exit 1
 fi
 
 if [[ -z "${KEYTOOL_BIN}" ]]; then
     echo "[ERROR] 未检测到 keytool / JDK keytool not found in JAVA_HOME/bin or PATH." >&2
-    echo "        生成本地 HTTPS 自签名证书需要完整 JDK 8+ (纯 JRE 可能不含 keytool)。" >&2
-    echo "        Please install a full JDK 8+ and configure JAVA_HOME so keytool is available." >&2
+    echo "        生成本地 HTTPS 自签名证书需要完整 JDK 17+ (纯 JRE 可能不含 keytool)。" >&2
+    echo "        Please install a full JDK 17+ and configure JAVA_HOME so keytool is available." >&2
     exit 1
 fi
 
@@ -347,7 +347,7 @@ else
 fi
 
 echo "========================================================================"
-echo "  CrowdOS 2.0 Field Live Server (HTTPS / TLS Enabled)"
+echo "  CrowdOS 2.1 Field Live Server (HTTPS / TLS Enabled)"
 echo "  JAR:      ${JAR_PATH}"
 echo "  Storage:  ${STORAGE}"
 echo "  Auth:     ${AUTH_STATUS}"

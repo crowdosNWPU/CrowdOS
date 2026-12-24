@@ -1,15 +1,16 @@
 ---
 name: crowdos
 description: >-
-  Run NWPU CrowdOS 2.0 crowdsourcing and Mobile Crowd Sensing (MCS) workflows:
-  inspect and recommend among 13 registered algorithms (5 built-in, 6 verified
-  IEEE TMC / ACM UbiComp @PaperReference papers, and 2 M5 HMT/Stackelberg SPI
-  extensions), generate deterministic seeded scenarios (6 presets incl.
-  HETERO_COLLAB), import real-world GeoLife/Foursquare/Taxi datasets, execute
-  single- and multi-seed benchmarks, 7-dimension parameter sweeps (incl.
-  PRIVACY_EPSILON), LaTeX/BibTeX/SVG exports, TRO truth discovery, Java 8 SPI
-  plugin scaffolding, live crowdos-server control, and grounded AI experiment
-  conclusion analysis via crowdos-mcp (11 tools) or crowdos CLI.
+  Run NWPU CrowdOS v2.1.0 (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3/TypeScript)
+  crowdsourcing and Mobile Crowd Sensing (MCS) workflows: inspect and recommend
+  among 13 registered algorithms (5 built-in, 6 verified IEEE TMC / ACM UbiComp
+  @PaperReference papers, and 2 M5 HMT/Stackelberg SPI extensions), generate
+  deterministic seeded scenarios (6 presets incl. HETERO_COLLAB), import
+  real-world GeoLife/Foursquare/Taxi datasets, execute single- and multi-seed
+  benchmarks, 7-dimension parameter sweeps (incl. PRIVACY_EPSILON),
+  LaTeX/BibTeX/SVG exports, TRO truth discovery, Java 17 SPI plugin scaffolding,
+  live crowdos-server control, and grounded AI experiment conclusion analysis
+  via crowdos-mcp (11 tools) or crowdos CLI.
 ---
 
 # CrowdOS Operational Skill
@@ -20,8 +21,8 @@ benchmark MCS simulation scenarios (single-seed or multi-seed with Mean ± Std),
 run parameter sensitivity sweeps (including Geo-DP `PRIVACY_EPSILON`), export
 paper-ready LaTeX/BibTeX/SVG artifacts, evaluate Task Result Quality Optimization
 (TRO) submissions, control a live running `crowdos-server` instance, draft
-grounded paper experiment conclusions, or author a new Java 8 SPI algorithm
-plugin for **CrowdOS 2.0**.
+grounded paper experiment conclusions, or author a new Java 17 SPI algorithm
+plugin for **CrowdOS v2.1.0** (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript).
 
 ---
 
@@ -84,10 +85,10 @@ never fabricate journal citations (e.g., never attribute `IEEE TMC` to them):
 
 Prefer calling `crowdos-mcp` tools directly when the MCP server is active. If
 MCP tools are unavailable, run the identical command via the executable Fat JAR
-(built with `mvn -B package -pl crowdos-cli -am` or bundled in `dist/crowdos-2.0/`):
+(built with `mvn -B package -pl crowdos-cli -am` or bundled in `dist/crowdos-2.1/`):
 
 ```text
-java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar <subcommand> ...
+java -jar crowdos-cli/target/crowdos-cli-2.1.0.jar <subcommand> ...
 ```
 
 ### Tool-to-CLI Reference (11 MCP Tools)
@@ -197,6 +198,6 @@ normalized, reproducible `ScenarioSpec` JSON scenarios:
 
 - **TRO Evaluators (`crowdos_evaluate_quality` / `crowdos data quality`)**:
   - `truth-discovery` (iterative weighted CRH truth discovery), `majority` (categorical voting), `outlier-mean` (MAD/IQR filtered mean).
-- **Java 8 SPI Plugin Scaffolding (`crowdos_scaffold_plugin` / `crowdos plugin scaffold`)**:
-  - Generates a standalone Java 8 Maven SPI project (`AlgoFactoryProvider` + `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` + JUnit 5 tests).
-  - Follow strict Java 8 syntax, Apache-2.0 headers, zero `System.out/err.print*` in library code, and verified-only `@PaperReference` metadata.
+- **Java 17 SPI Plugin Scaffolding (`crowdos_scaffold_plugin` / `crowdos plugin scaffold`)**:
+  - Generates a standalone Java 17 Maven SPI project (`<maven.compiler.release>17</maven.compiler.release>`, CrowdOS `2.1.0`, `AlgoFactoryProvider` + `META-INF/services/cn.crowdos.kernel.algorithms.AlgoFactoryProvider` + JUnit 5 tests).
+  - Follow JDK 17 LTS compatibility, Apache-2.0 headers, zero `System.out/err.print*` in library code, and verified-only `@PaperReference` metadata.

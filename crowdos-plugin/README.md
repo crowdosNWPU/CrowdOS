@@ -1,6 +1,6 @@
 # CrowdOS AI Agent / MCP 插件包（`crowdos-plugin`）
 
-`crowdos-plugin` 是面向 **Antigravity、Claude Code、Cursor 及任意标准 MCP 客户端** 的 **CrowdOS 2.0** 官方插件包（v2.1.0）。它将西北工业大学 CrowdOS 团队的 **13 项内置、顶刊论文与异构/博弈 SPI 算法**、**真实数据集与 7 维参数敏感性扫描引擎**、**LaTeX/BibTeX/SVG 出版级导出**、**TRO 真值发现质量评估**、**Java 8 SPI 插件脚手架**，以及 **实时 `crowdos-server` MCP 联动与 AI 实验结论解读** 封装为即装即用的 **11 工具 AI Agent 能力套件**。
+`crowdos-plugin` 是面向 **Antigravity、Claude Code、Cursor 及任意标准 MCP 客户端** 的 **CrowdOS v2.1.0**（JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript）官方插件包。它将西北工业大学 CrowdOS 团队的 **13 项内置、顶刊论文与异构/博弈 SPI 算法**、**真实数据集与 7 维参数敏感性扫描引擎**、**LaTeX/BibTeX/SVG 出版级导出**、**TRO 真值发现质量评估**、**Java 17 SPI 插件脚手架**，以及 **实时 `crowdos-server` MCP 联动与 AI 实验结论解读** 封装为即装即用的 **11 工具 AI Agent 能力套件**。
 
 ---
 
@@ -18,7 +18,7 @@ crowdos-plugin/
 ├── agents/
 │   └── crowdos-researcher.md       # CrowdOS 群智计算实验、实景联动与评测专职子 Agent
 ├── rules/
-│   └── AGENTS.md                   # 常驻工程与学术规范（Java 8、@PaperReference、零虚构引用、Apache-2.0）
+│   └── AGENTS.md                   # 常驻工程与学术规范（JDK 17、Spring Boot 3.3.6、Vue 3/TS、@PaperReference、零虚构引用、Apache-2.0）
 ├── scripts/
 │   ├── install-local.ps1           # Windows 一键安装脚本（自动替换为本机绝对 JAR 路径）
 │   └── install-local.sh            # macOS / Linux 一键安装脚本
@@ -29,30 +29,30 @@ crowdos-plugin/
 
 ## 2. 前置条件与构建 Fat JAR
 
-安装或挂载 `crowdos-mcp` 前，请先确认本机已安装 **JDK 8+** 与 **Maven 3.9+**，并在 CrowdOS 仓库根目录构建可执行 Fat JAR：
+安装或挂载 `crowdos-mcp` 前，请先确认本机已安装 **JDK 17+** 与 **Maven 3.9+**，并在 CrowdOS 仓库根目录构建可执行 Fat JAR：
 
 ```bash
-# 在 CrowdOS 仓库根目录执行（注意：若本机 MCP 已占用 crowdos-cli-1.0.4.jar，可先暂停客户端或仅使用 package）
+# 在 CrowdOS 仓库根目录执行（注意：切勿对 crowdos-cli 执行 mvn clean，仅使用 package 避免 Windows JAR 锁冲突）
 mvn -B package -pl crowdos-cli -am
 ```
 
 构建完成后，将生成可执行 Fat JAR：
 
 ```text
-crowdos-cli/target/crowdos-cli-1.0.4.jar
+crowdos-cli/target/crowdos-cli-2.1.0.jar
 ```
 
 可先用以下命令快速自检 CLI 与算法发现：
 
 ```bash
-java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar algo list --papers --format md
+java -jar crowdos-cli/target/crowdos-cli-2.1.0.jar algo list --papers --format md
 ```
 
 ---
 
 ## 3. 一键安装到 Antigravity
 
-安装脚本会完成三件事：① 校验 `crowdos-cli/target/crowdos-cli-1.0.4.jar` 是否已构建；② 将插件包复制到本机 Antigravity 全局插件目录；③ 自动把安装副本中的 `${CROWDOS_CLI_JAR}` 替换为本机 Fat JAR 的精确绝对路径并校验 JSON 合法性。
+安装脚本会完成三件事：① 校验 `crowdos-cli/target/crowdos-cli-2.1.0.jar` 是否已构建；② 将插件包复制到本机 Antigravity 全局插件目录；③ 自动把安装副本中的 `${CROWDOS_CLI_JAR}` 替换为本机 Fat JAR 的精确绝对路径并校验 JSON 合法性。
 
 ### Windows (PowerShell)
 
@@ -79,7 +79,7 @@ chmod +x ./crowdos-plugin/scripts/install-local.sh
 
 ## 4. 在 Claude Code / Cursor / 通用 MCP 客户端中配置 `crowdos-mcp`
 
-如果你使用 **Claude Code**、**Cursor** 或其他支持 **Model Context Protocol (Stdio JSON-RPC 2.0)** 的客户端，只需将下方配置中的 `<ABS_PATH_TO_CROWDOS_CLI_JAR>` 替换为本机 `crowdos-cli-1.0.4.jar` 的绝对路径即可直接接入 **11 大工具**（可通过可选 `env` 配置实景服务端地址与外场口令）。
+如果你使用 **Claude Code**、**Cursor** 或其他支持 **Model Context Protocol (Stdio JSON-RPC 2.0)** 的客户端，只需将下方配置中的 `<ABS_PATH_TO_CROWDOS_CLI_JAR>` 替换为本机 `crowdos-cli-2.1.0.jar` 的绝对路径即可直接接入 **11 大工具**（可通过可选 `env` 配置实景服务端地址与外场口令）。
 
 ### 通用 `mcpServers` 配置片段
 
@@ -106,7 +106,7 @@ chmod +x ./crowdos-plugin/scripts/install-local.sh
   - `CROWDOS_SERVER_URL`：运行中的 `crowdos-server` 地址（默认 `http://127.0.0.1:8080`）。
   - `CROWDOS_SERVER_PASSCODE`：当服务端开启外场口令保护时自动附加 `X-CrowdOS-Passcode` 请求头；留空则不发送。
 - **Windows 路径示例**（JSON 中反斜杠需双写 `\\` 或直接使用正斜杠 `/`）：
-  `"D:/CrowdOS_Code/CrowdOS/crowdos-cli/target/crowdos-cli-1.0.4.jar"`
+  `"D:/CrowdOS_Code/CrowdOS/crowdos-cli/target/crowdos-cli-2.1.0.jar"`
 - **Claude Code**：写入 `~/.claude.json`（用户级）或项目根目录 `.mcp.json`（项目级），并可将 `crowdos-plugin/skills/crowdos/SKILL.md` 与 `crowdos-plugin/agents/crowdos-researcher.md` 按需复制到 `.claude/`。
 - **Cursor**：写入 `~/.cursor/mcp.json` 或工作区 `.cursor/mcp.json`。
 
@@ -114,7 +114,7 @@ chmod +x ./crowdos-plugin/scripts/install-local.sh
 
 ## 5. 暴露的 11 大 MCP 工具与 CLI 对应命令
 
-| MCP 工具名（`crowdos-mcp`） | 主要参数 | 等价 CLI 命令（`java -jar crowdos-cli-1.0.4.jar ...`） |
+| MCP 工具名（`crowdos-mcp`） | 主要参数 | 等价 CLI 命令（`java -jar crowdos-cli-2.1.0.jar ...`） |
 |---|---|---|
 | `crowdos_list_algorithms` | `papersOnly` | `crowdos algo list [--papers] [--format table\|md\|json]` |
 | `crowdos_generate_scenario` | `preset`（含 `HETERO_COLLAB`）, `seed`, `tasks`, `participants`, `outputPath` | `crowdos sim generate --preset <PRESET> [--seed 42] [--tasks N] [--participants N] [--out file.json]` |
@@ -144,7 +144,7 @@ crowdos live action --action step --params '{"steps":2}'
 ```
 
 > 另附 CLI 独立交互式智能体入口（内置借鉴 *MeCo, AAMAS 2026* 的相似任务记忆复用）：
-> `java -jar crowdos-cli/target/crowdos-cli-1.0.4.jar agent --prompt "对比 RobustTA 与 T_Most 在高爽约场景下的表现" --memo-file .crowdos/memo.json`
+> `java -jar crowdos-cli/target/crowdos-cli-2.1.0.jar agent --prompt "对比 RobustTA 与 T_Most 在高爽约场景下的表现" --memo-file .crowdos/memo.json`
 
 ---
 
@@ -177,5 +177,5 @@ crowdos live action --action step --params '{"steps":2}'
    > “使用 `seed=42, seeds=3` 在 `ROBUST_STRESS` 场景（开启 `enableReliability`）下对比 `T_Most`、`STCorrelatedMTA`、`RobustTA` 和 `TaskMe`，随后调用 `crowdos_analyze_experiment` 输出可直接粘贴进论文的中文 LaTeX Discussion 段落与核验引用。”
 3. **实时联动运行中的 `crowdos-server`**：
    > “连接本机 `crowdos-server`，查看当前实景快照，加载 `HETERO_COLLAB` 预设、切换 `HeteroCollab` 算法、开启 Geo-DP（`epsilon=0.5`）并执行派单与激励审计，汇总运行结果。”
-4. **Java 8 SPI 算法插件生成**：
-   > “帮我生成一个名为 `GeoClusterAssign`、包名为 `cn.example.crowdos` 的 Java 8 SPI 算法插件脚手架，并说明如何补充 `@PaperReference` 和 JUnit 5 验证测试。”
+4. **Java 17 SPI 算法插件生成**：
+   > “帮我生成一个名为 `GeoClusterAssign`、包名为 `cn.example.crowdos` 的 Java 17 SPI 算法插件脚手架，并说明如何补充 `@PaperReference` 和 JUnit 5 验证测试。”

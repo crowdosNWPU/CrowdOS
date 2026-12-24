@@ -41,6 +41,7 @@ import cn.crowdos.kernel.system.SystemResourceHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -52,11 +53,11 @@ import org.springframework.context.annotation.Configuration;
 import java.nio.file.Path;
 
 /**
- * Spring Boot 2.3 auto-configuration for CrowdOS core kernel, optional AaaS algorithm catalog
+ * Spring Boot 3.3 auto-configuration for CrowdOS core kernel, optional AaaS algorithm catalog
  * and REST controller ({@code crowdos-aaas}), and optional TRO data service stack
  * ({@code crowdos-dataservice}).
  */
-@Configuration(proxyBeanMethods = false)
+@AutoConfiguration
 @ConditionalOnClass(CrowdKernel.class)
 @EnableConfigurationProperties(CrowdOSProperties.class)
 public class CrowdOSAutoConfiguration {

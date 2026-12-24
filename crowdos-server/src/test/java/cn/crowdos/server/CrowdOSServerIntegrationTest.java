@@ -120,12 +120,21 @@ class CrowdOSServerIntegrationTest {
         assertTrue(indexResp.contentType.toLowerCase().contains("text/html"));
         assertTrue(indexResp.body.contains("CrowdOS"));
 
-        // GET /worker -> 200 HTML forwarded to worker.html
+        // GET /worker -> 200 HTML forwarded to SPA index.html
         HttpResult workerResp = request(server.port, "GET", "/worker", null, "text/html");
         assertEquals(200, workerResp.status);
         assertNotNull(workerResp.contentType);
         assertTrue(workerResp.contentType.toLowerCase().contains("text/html"));
         assertTrue(workerResp.body.contains("worker.js") || workerResp.body.contains("CrowdOS"));
+
+        // Spring MVC 6 explicit SPA routes (including trailing slashes and legacy /worker.html)
+        for (String spaRoute : new String[]{"/ops", "/ops/", "/research", "/research/", "/worker/", "/worker.html"}) {
+            HttpResult spaResp = request(server.port, "GET", spaRoute, null, "text/html");
+            assertEquals(200, spaResp.status, "Expected 200 for SPA route " + spaRoute);
+            assertNotNull(spaResp.contentType);
+            assertTrue(spaResp.contentType.toLowerCase().contains("text/html"));
+            assertTrue(spaResp.body.contains("CrowdOS"));
+        }
 
         // GET /api/v1/openapi.json -> 200 OpenAPI 3.0.3
         HttpResult openApiResp = request(server.port, "GET", "/api/v1/openapi.json", null, null);

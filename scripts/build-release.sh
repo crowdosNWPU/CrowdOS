@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 2.0 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 2.1.0 on Linux / macOS.
+# Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
 set -euo pipefail
@@ -7,30 +8,32 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="2.0.0"
-OUTPUT_DIR="dist/crowdos-2.0"
+VERSION="2.1.0"
+OUTPUT_DIR="dist/crowdos-2.1"
 SKIP_TESTS=0
+SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.0.4.jar"
-CLI_JAR_NAME="crowdos-cli-1.0.4.jar"
+SERVER_JAR_NAME="crowdos-server-2.1.0.jar"
+CLI_JAR_NAME="crowdos-cli-2.1.0.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 2.0.0)
-  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-2.0)
+  --version <ver>    Release version label (default: 2.1.0)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-2.1)
   --skip-tests       Pass -DskipTests to Maven
+  --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
   --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
-  --offline          Pass -o (offline mode) to Maven
+  --offline          Pass -o (offline mode) to Maven (and skip npm ci when node_modules exists)
   -h, --help         Show this help message
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 2.0.0 --output dist/crowdos-2.0 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 2.1.0 --output dist/crowdos-2.1 --no-clean-cli --offline
 EOF
 }
 
@@ -74,6 +77,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-tests)
             SKIP_TESTS=1
+            shift
+            ;;
+        --skip-frontend)
+            SKIP_FRONTEND=1
             shift
             ;;
         --no-clean-cli)
@@ -121,11 +128,18 @@ PLUGIN_ZIP_NAME="crowdos-plugin-${SHORT_VERSION}.zip"
 SERVER_JAR_SRC="${REPO_ROOT}/crowdos-server/target/${SERVER_JAR_NAME}"
 CLI_JAR_SRC="${REPO_ROOT}/crowdos-cli/target/${CLI_JAR_NAME}"
 PLUGIN_SRC_DIR="${REPO_ROOT}/crowdos-plugin"
+WEB_SRC_DIR="${REPO_ROOT}/crowdos-web"
+STATIC_INDEX_FILE="${REPO_ROOT}/crowdos-server/src/main/resources/static/index.html"
 
 if ! command -v mvn >/dev/null 2>&1; then
-    echo "[ERROR] Maven ('mvn') not found in PATH. Please install Maven 3.6+ and retry." >&2
+    echo "[ERROR] Maven ('mvn') not found in PATH. Please install Maven 3.9+ (JDK 17+) and retry." >&2
     exit 1
 fi
+
+run_npm() {
+    echo "[WEB] Running: npm $*"
+    (cd "${WEB_SRC_DIR}" && npm "$@")
+}
 
 run_mvn() {
     echo "[BUILD] Running: mvn $*"
@@ -205,11 +219,40 @@ PY
 }
 
 echo "========================================================================"
-echo "  CrowdOS ${VERSION} Local Release Builder (POSIX Bash)"
+echo "  CrowdOS ${VERSION} Local Release Builder (POSIX Bash, JDK 17+)"
 echo "  Repo Root : ${REPO_ROOT}"
 echo "  Output Dir: ${RESOLVED_OUT}"
-echo "  Flags     : skip_tests=${SKIP_TESTS}, no_clean_cli=${NO_CLEAN_CLI}, offline=${OFFLINE}"
+echo "  Flags     : skip_tests=${SKIP_TESTS}, skip_frontend=${SKIP_FRONTEND}, no_clean_cli=${NO_CLEAN_CLI}, offline=${OFFLINE}"
 echo "========================================================================"
+
+if [[ "${SKIP_FRONTEND}" -eq 1 ]]; then
+    echo "[WEB] --skip-frontend set: reusing existing crowdos-server static assets."
+elif [[ -f "${WEB_SRC_DIR}/package.json" ]]; then
+    if ! command -v npm >/dev/null 2>&1; then
+        echo "[ERROR] npm not found in PATH. Please install Node.js 20 LTS and retry." >&2
+        exit 1
+    fi
+    if [[ "${OFFLINE}" -eq 1 && -d "${WEB_SRC_DIR}/node_modules" ]]; then
+        echo "[WEB] --offline set and crowdos-web/node_modules exists: skipping npm ci."
+    elif [[ -f "${WEB_SRC_DIR}/package-lock.json" ]]; then
+        if [[ "${OFFLINE}" -eq 1 ]]; then
+            run_npm ci --offline
+        else
+            run_npm ci
+        fi
+    else
+        run_npm install
+    fi
+    run_npm run build
+else
+    echo "[ERROR] Missing crowdos-web/package.json at ${WEB_SRC_DIR}" >&2
+    exit 1
+fi
+
+if [[ ! -f "${STATIC_INDEX_FILE}" ]]; then
+    echo "[ERROR] Missing built Vue 3 static entry point: ${STATIC_INDEX_FILE}" >&2
+    exit 1
+fi
 
 COMMON_ARGS=(-B)
 if [[ "${OFFLINE}" -eq 1 ]]; then
@@ -304,15 +347,18 @@ Git Commit   : ${GIT_COMMIT}
 
 Bundle Contents
 ------------------------------------------------------------------------
-- ${SERVER_JAR_NAME}      : All-in-one executable Spring Boot live server (JDK 8+)
-- ${CLI_JAR_NAME}         : Executable CLI, interactive agent, and 11-tool Stdio MCP server
+- ${SERVER_JAR_NAME}      : All-in-one executable Spring Boot 3.3.6 live server + Vue 3 UI (JDK 17+)
+- ${CLI_JAR_NAME}         : Executable CLI, interactive agent, and 11-tool Stdio MCP server (JDK 17+)
 - ${PLUGIN_ZIP_NAME}      : Antigravity / Claude Code / Cursor MCP plugin bundle
 - bin/                : Cross-platform HTTP, local HTTPS (keytool), and CLI scripts
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 2.0 Highlights (Milestones 1-7)
+CrowdOS 2.1.0 Highlights (Modern Stack + Milestones 1-7)
 ------------------------------------------------------------------------
+- Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,
+  embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
+  + Leaflet frontend compiled into a single zero-Node Fat JAR.
 - 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU
   @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),
   and 2 SPI extensions (HeteroCollab, StackelbergIncentive).

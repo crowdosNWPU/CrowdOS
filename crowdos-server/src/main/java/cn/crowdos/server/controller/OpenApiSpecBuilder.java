@@ -29,8 +29,8 @@ import java.util.Map;
 final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
-    private static final String API_TITLE = "CrowdOS 2.0 Live Server API";
-    private static final String API_VERSION = "1.0.4";
+    private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
+    private static final String API_VERSION = "2.1.0";
 
     private OpenApiSpecBuilder() {
     }

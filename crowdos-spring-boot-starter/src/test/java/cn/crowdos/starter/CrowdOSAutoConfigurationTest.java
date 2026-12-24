@@ -311,7 +311,7 @@ class CrowdOSAutoConfigurationTest {
             assertNotNull(controller);
 
             ResponseEntity<AlgorithmListResponse> response = controller.listAlgorithms(true);
-            assertEquals(200, response.getStatusCodeValue());
+            assertEquals(200, response.getStatusCode().value());
             assertNotNull(response.getBody());
             assertTrue(response.getBody().getPaperAlgorithmCount() >= 6);
         } finally {

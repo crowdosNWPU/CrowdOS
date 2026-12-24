@@ -6,7 +6,7 @@ set "SCRIPT_DIR=%~dp0"
 for %%I in ("%SCRIPT_DIR%..") do set "SERVER_DIR=%%~fI"
 for %%I in ("%SERVER_DIR%\..") do set "REPO_DIR=%%~fI"
 
-set "JAR_NAME=crowdos-server-1.0.4.jar"
+set "JAR_NAME=crowdos-server-2.1.0.jar"
 set "JAR_PATH="
 
 if exist "%SERVER_DIR%\target\%JAR_NAME%" (
@@ -261,7 +261,7 @@ set "AUTH_STATUS=DISABLED (如需外场口令保护请加 --passcode <secret>)"
 if defined PASSCODE set "AUTH_STATUS=ENABLED (X-CrowdOS-Passcode / ?passcode=...)"
 
 echo ========================================================================
-echo   CrowdOS 2.0 Field Live Server (HTTPS / TLS Enabled)
+echo   CrowdOS 2.1 Field Live Server (HTTPS / TLS Enabled)
 echo   JAR:      %JAR_PATH%
 echo   Storage:  %STORAGE%
 echo   Auth:     %AUTH_STATUS%
@@ -347,14 +347,14 @@ exit /b 1
 
 :no_java
 echo [ERROR] 未检测到 Java 运行环境 / Java runtime not found in JAVA_HOME or PATH.
-echo         请安装 JDK 8+ 并配置 JAVA_HOME 与 PATH。
-echo         Please install JDK 8+ ^(Eclipse Temurin / OpenJDK^) and configure JAVA_HOME / PATH.
+echo         请安装 JDK 17+ 并配置 JAVA_HOME 与 PATH。
+echo         Please install JDK 17+ ^(Eclipse Temurin / OpenJDK^) and configure JAVA_HOME / PATH.
 exit /b 1
 
 :no_keytool
 echo [ERROR] 未检测到 keytool.exe / JDK keytool not found in JAVA_HOME\bin or PATH.
-echo         生成本地 HTTPS 自签名证书需要完整 JDK 8+ ^(纯 JRE 可能不含 keytool^)。
-echo         Please install a full JDK 8+ and set JAVA_HOME so keytool is available.
+echo         生成本地 HTTPS 自签名证书需要完整 JDK 17+ ^(纯 JRE 可能不含 keytool^)。
+echo         Please install a full JDK 17+ and set JAVA_HOME so keytool is available.
 exit /b 1
 
 :no_jar

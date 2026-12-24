@@ -123,8 +123,6 @@ public class McpStdioServer {
             root = compactMapper.readTree(rawJson);
         } catch (JsonProcessingException e) {
             return buildErrorResponse(null, ERROR_PARSE, "Parse error: " + e.getOriginalMessage());
-        } catch (IOException e) {
-            return buildErrorResponse(null, ERROR_PARSE, "Parse error: " + e.getMessage());
         }
 
         if (root == null || !root.isObject()) {

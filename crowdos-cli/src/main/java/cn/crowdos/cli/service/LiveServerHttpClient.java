@@ -34,7 +34,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pure Java 8 {@link HttpURLConnection} JSON client for communicating with a running
+ * Zero-dependency JDK 17 {@link HttpURLConnection} JSON client for communicating with a running
  * {@code crowdos-server} instance over its {@code /api/v1/*} REST API.
  *
  * <p>Resolves connection settings in strict precedence order:

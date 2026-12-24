@@ -26,3 +26,7 @@ crowdos-slm/.cache/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+### CrowdOS Vue 3 Frontend ###
+crowdos-web/node_modules/
+crowdos-web/.vite/
