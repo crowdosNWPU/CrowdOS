@@ -101,6 +101,17 @@ public class LiveTask extends SimpleTask {
     private String referenceMediaId;
     private String referenceImageUrl;
     private boolean requireWatermark;
+    private String parentTaskId;
+    private String groupId;
+    private String groupType = "SINGLE";
+    private String bundleId;
+    private Integer slaMinutes;
+    private Long expiresAt;
+    private Integer maxReassignCount;
+    private int reassignCount;
+    private Long interruptedAt;
+    private String interruptReason;
+    private String reusedFromSubmissionId;
 
     public LiveTask(
             String id,
@@ -379,6 +390,17 @@ public class LiveTask extends SimpleTask {
         view.setReferenceMediaId(referenceMediaId);
         view.setReferenceImageUrl(referenceImageUrl);
         view.setRequireWatermark(requireWatermark);
+        view.setParentTaskId(parentTaskId);
+        view.setGroupId(groupId);
+        view.setGroupType(groupType);
+        view.setBundleId(bundleId);
+        view.setSlaMinutes(slaMinutes);
+        view.setExpiresAt(expiresAt);
+        view.setMaxReassignCount(maxReassignCount);
+        view.setReassignCount(reassignCount);
+        view.setInterruptedAt(interruptedAt);
+        view.setInterruptReason(interruptReason);
+        view.setReusedFromSubmissionId(reusedFromSubmissionId);
         return view;
     }
 
@@ -702,6 +724,106 @@ public class LiveTask extends SimpleTask {
 
     public void setRequireWatermark(boolean requireWatermark) {
         this.requireWatermark = requireWatermark;
+    }
+
+    public String getParentTaskId() {
+        return parentTaskId;
+    }
+
+    public void setParentTaskId(String parentTaskId) {
+        this.parentTaskId = (parentTaskId == null || parentTaskId.trim().isEmpty())
+                ? null
+                : parentTaskId.trim();
+    }
+
+    public String getGroupId() {
+        return groupId;
+    }
+
+    public void setGroupId(String groupId) {
+        this.groupId = (groupId == null || groupId.trim().isEmpty())
+                ? null
+                : groupId.trim();
+    }
+
+    public String getGroupType() {
+        return groupType;
+    }
+
+    public void setGroupType(String groupType) {
+        this.groupType = (groupType == null || groupType.trim().isEmpty())
+                ? "SINGLE"
+                : groupType.trim().toUpperCase(Locale.ROOT);
+    }
+
+    public String getBundleId() {
+        return bundleId;
+    }
+
+    public void setBundleId(String bundleId) {
+        this.bundleId = (bundleId == null || bundleId.trim().isEmpty())
+                ? null
+                : bundleId.trim();
+    }
+
+    public Integer getSlaMinutes() {
+        return slaMinutes;
+    }
+
+    public void setSlaMinutes(Integer slaMinutes) {
+        this.slaMinutes = slaMinutes;
+    }
+
+    public Long getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Long expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Integer getMaxReassignCount() {
+        return maxReassignCount;
+    }
+
+    public void setMaxReassignCount(Integer maxReassignCount) {
+        this.maxReassignCount = maxReassignCount;
+    }
+
+    public int getReassignCount() {
+        return reassignCount;
+    }
+
+    public void setReassignCount(int reassignCount) {
+        this.reassignCount = Math.max(0, reassignCount);
+    }
+
+    public Long getInterruptedAt() {
+        return interruptedAt;
+    }
+
+    public void setInterruptedAt(Long interruptedAt) {
+        this.interruptedAt = interruptedAt;
+    }
+
+    public String getInterruptReason() {
+        return interruptReason;
+    }
+
+    public void setInterruptReason(String interruptReason) {
+        this.interruptReason = (interruptReason == null || interruptReason.trim().isEmpty())
+                ? null
+                : interruptReason.trim();
+    }
+
+    public String getReusedFromSubmissionId() {
+        return reusedFromSubmissionId;
+    }
+
+    public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
+        this.reusedFromSubmissionId = (reusedFromSubmissionId == null || reusedFromSubmissionId.trim().isEmpty())
+                ? null
+                : reusedFromSubmissionId.trim();
     }
 
     private static String normalizeTaskType(String raw) {

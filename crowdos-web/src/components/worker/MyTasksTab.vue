@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -15,19 +15,23 @@ import {
 import { crowdosApi } from '@/api/client'
 import { buildExternalNavLinks, formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
 import type {
+  BundleStopView,
   CampusKey,
   LiveParticipantView,
   LiveTaskView,
+  TaskBundleRecord,
   TaskSubmission
 } from '@/types/crowdos'
 import {
   campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
+  formatSlaCountdown,
   formatTimeShort,
   getMyAssignmentResponse,
   getMyLatestSubmissionForTask,
   getSkillShortDisplay,
+  getTaskGroupTypeBadge,
   getVerificationModeBadge,
   getWorkerTaskStatusBadge,
   safeMediaUrl,
@@ -37,6 +41,7 @@ import {
 const props = defineProps<{
   worker: LiveParticipantView | null
   tasks: LiveTaskView[]
+  bundles?: TaskBundleRecord[]
   recentSubmissions: TaskSubmission[]
   campus: CampusKey
   currentLatLng?: { lat: number; lng: number } | null
@@ -59,6 +64,21 @@ const respondingTaskId = ref<string | null>(null)
 const declineModalVisible = ref(false)
 const declineTargetTask = ref<LiveTaskView | null>(null)
 const declineReason = ref('')
+const nowMs = ref(Date.now())
+let slaTimer: number | null = null
+
+onMounted(() => {
+  slaTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 15000)
+})
+
+onBeforeUnmount(() => {
+  if (slaTimer !== null) {
+    window.clearInterval(slaTimer)
+    slaTimer = null
+  }
+})
 
 const DECLINE_QUICK_REASONS = ['距离太远', '当前不便前往', '缺少现场采集条件', '时间冲突']
 
@@ -68,6 +88,9 @@ interface EnrichedTaskRow {
   assignmentResp: string
   statusBadge: ReturnType<typeof getWorkerTaskStatusBadge>
   verificationBadge: ReturnType<typeof getVerificationModeBadge>
+  groupBadge: ReturnType<typeof getTaskGroupTypeBadge>
+  slaBadge: ReturnType<typeof formatSlaCountdown>
+  reusedFromId: string | null
   distanceUnits: number | null
   distanceMeters: number | null
   outOfRadius: boolean
@@ -136,6 +159,9 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       assignmentResp,
       statusBadge: getWorkerTaskStatusBadge(task, workerId, latestSub),
       verificationBadge: getVerificationModeBadge(task.verificationMode),
+      groupBadge: getTaskGroupTypeBadge(task.groupType),
+      slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value, isFinished),
+      reusedFromId: task.reusedFromSubmissionId || latestSub?.reusedFromSubmissionId || null,
       distanceUnits,
       distanceMeters,
       outOfRadius,
@@ -162,6 +188,131 @@ const filteredTasks = computed(() => {
 
 const activeCount = computed(() => enrichedTasks.value.filter((r) => !r.isFinished).length)
 const doneCount = computed(() => enrichedTasks.value.filter((r) => r.isFinished).length)
+
+interface ClaimedBundleStopModel {
+  order: number
+  taskId: string
+  title: string
+  rewardPool: number
+  distanceFromPrevMeters: number
+  done: boolean
+  rejected: boolean
+  statusLabel: string
+  taskRow: EnrichedTaskRow | null
+  navOptions: DropdownOption[]
+}
+
+interface ClaimedBundleRouteModel {
+  bundle: TaskBundleRecord
+  stops: ClaimedBundleStopModel[]
+  doneCount: number
+  nextStop: ClaimedBundleStopModel | null
+}
+
+const myClaimedBundleRoutes = computed<ClaimedBundleRouteModel[]>(() => {
+  if (!props.worker) return []
+  const wid = props.worker.id
+  const rowMap = new Map<string, EnrichedTaskRow>()
+  for (const row of enrichedTasks.value) {
+    rowMap.set(row.task.id, row)
+  }
+
+  return (props.bundles ?? [])
+    .filter((bundle) => {
+      if (bundle.claimedByParticipantId === wid) return true
+      const st = String(bundle.status || '').toUpperCase()
+      return (st === 'CLAIMED' || st === 'COMPLETED') && (bundle.taskIds ?? []).some((id) => rowMap.has(id))
+    })
+    .map((bundle) => {
+      const rawStops: BundleStopView[] =
+        bundle.orderedStops && bundle.orderedStops.length > 0
+          ? [...bundle.orderedStops].sort((a, b) => a.order - b.order)
+          : (bundle.taskIds ?? []).map((tid, idx) => {
+              const r = rowMap.get(tid)
+              return {
+                order: idx + 1,
+                taskId: tid,
+                title: r?.task.title ?? tid,
+                latitude: r?.task.latitude ?? null,
+                longitude: r?.task.longitude ?? null,
+                rewardPool: r?.task.rewardPool ?? 0,
+                distanceFromPrevMeters: 0,
+                status: r?.task.status ?? 'IN_PROGRESS'
+              }
+            })
+
+      const stops: ClaimedBundleStopModel[] = rawStops.map((stop, idx) => {
+        const taskRow = rowMap.get(stop.taskId) ?? null
+        const stopStatus = String(stop.status || '').toUpperCase()
+        const done = taskRow
+          ? taskRow.isFinished || taskRow.isApproved || taskRow.isPendingReview
+          : stopStatus === 'COMPLETED' || stopStatus === 'CLOSED'
+        const rejected = Boolean(taskRow?.isRejected)
+        let statusLabel = '待采集'
+        if (taskRow?.isFinished || stopStatus === 'COMPLETED' || stopStatus === 'CLOSED') {
+          statusLabel = '已完成'
+        } else if (taskRow?.isApproved) {
+          statusLabel = '已通过'
+        } else if (taskRow?.isPendingReview) {
+          statusLabel = '待审核'
+        } else if (rejected) {
+          statusLabel = '待重拍'
+        } else if (taskRow?.isPendingConfirm) {
+          statusLabel = '待确认'
+        }
+
+        let navOptions: DropdownOption[] = []
+        if (taskRow) {
+          navOptions = taskRow.navOptions
+        } else if (isValidLatLng(stop.latitude, stop.longitude)) {
+          const nav = buildExternalNavLinks(stop.latitude as number, stop.longitude as number, stop.title)
+          navOptions = [
+            { label: '🗺️ 高德地图步行导航', key: nav.amap },
+            { label: '📍 百度地图导航', key: nav.baidu },
+            { label: '🍎 Apple 地图导航', key: nav.apple },
+            { label: '🌐 Google Maps 导航', key: nav.google }
+          ]
+        }
+
+        return {
+          order: stop.order || idx + 1,
+          taskId: stop.taskId,
+          title: taskRow?.task.title || stop.title || stop.taskId,
+          rewardPool: taskRow?.task.rewardPool ?? stop.rewardPool ?? 0,
+          distanceFromPrevMeters: stop.distanceFromPrevMeters ?? 0,
+          done,
+          rejected,
+          statusLabel,
+          taskRow,
+          navOptions
+        }
+      })
+
+      const completedStops = stops.filter((s) => s.done).length
+      const nextStop = stops.find((s) => !s.done) ?? null
+      return { bundle, stops, doneCount: completedStops, nextStop }
+    })
+    .filter((r) => r.stops.length > 0)
+})
+
+function handleJumpToBundleStopSubmit(stop: ClaimedBundleStopModel): void {
+  if (stop.taskRow) {
+    emit('open-submit', {
+      task: stop.taskRow.task,
+      rejectedReason: stop.taskRow.isRejected
+        ? stop.taskRow.latestSub?.reviewReason || '上次提交未通过审核'
+        : null
+    })
+    return
+  }
+  const foundTask = props.tasks.find((t) => t.id === stop.taskId)
+  if (foundTask) {
+    emit('open-submit', { task: foundTask, rejectedReason: null })
+    return
+  }
+  message.info('正在同步顺路站点任务数据，请稍候...')
+  emit('refresh')
+}
 
 async function handleAccept(task: LiveTaskView): Promise<void> {
   if (!props.worker) return
@@ -243,6 +394,129 @@ async function confirmDecline(): Promise<void> {
       </NButton>
     </div>
 
+    <!-- Claimed Spatial Route Bundle Progress Stepper Card (v1.5.0) -->
+    <div v-if="worker && myClaimedBundleRoutes.length > 0" class="space-y-2.5">
+      <div
+        v-for="route in myClaimedBundleRoutes"
+        :key="route.bundle.bundleId"
+        class="rounded-2xl p-3 border-2 border-sky-400/60 bg-gradient-to-br from-sky-500/10 via-indigo-500/5 to-emerald-500/10 space-y-2.5 shadow-sm"
+      >
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-sm font-bold text-slate-900 dark:text-slate-100">
+                🧭 我的顺路任务路线
+              </span>
+              <NTag
+                size="tiny"
+                round
+                :type="route.doneCount >= route.stops.length ? 'success' : 'info'"
+              >
+                {{ route.doneCount }}/{{ route.stops.length }} 站
+              </NTag>
+              <NTag size="tiny" round type="warning" :bordered="false">
+                ¥{{ Number(route.bundle.totalReward || 0).toFixed(0) }}
+              </NTag>
+            </div>
+            <div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+              {{ route.bundle.name }} · 预计路线 {{ formatMeters(route.bundle.estimatedRouteMeters) }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Stop 1 -> Stop 2 -> Stop N Stepper -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <template v-for="(stop, idx) in route.stops" :key="`${route.bundle.bundleId}-${stop.taskId}`">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-left border transition-all"
+              :class="
+                stop.done
+                  ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-800 dark:text-emerald-200'
+                  : stop.rejected
+                    ? 'bg-rose-500/15 border-rose-400/70 text-rose-800 dark:text-rose-200'
+                    : route.nextStop?.taskId === stop.taskId
+                      ? 'bg-sky-500/15 border-sky-500 text-sky-900 dark:text-sky-100 ring-1 ring-sky-400/60'
+                      : 'bg-white/80 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              "
+              @click="!stop.done && handleJumpToBundleStopSubmit(stop)"
+            >
+              <span
+                class="w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0"
+                :class="
+                  stop.done
+                    ? 'bg-emerald-500 text-white'
+                    : stop.rejected
+                      ? 'bg-rose-500 text-white'
+                      : route.nextStop?.taskId === stop.taskId
+                        ? 'bg-sky-500 text-white'
+                        : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                "
+              >
+                {{ stop.done ? '✓' : stop.rejected ? '!' : stop.order }}
+              </span>
+              <div class="min-w-0">
+                <div class="text-[11px] font-semibold max-w-[115px] truncate">
+                  {{ stop.title }}
+                </div>
+                <div class="text-[10px] opacity-80 leading-tight">
+                  {{ stop.statusLabel }}
+                </div>
+              </div>
+            </button>
+            <span
+              v-if="idx < route.stops.length - 1"
+              class="text-xs text-slate-400 font-bold"
+            >
+              →
+            </span>
+          </template>
+        </div>
+
+        <!-- 1-Tap Navigation & Submit Action Bar for Next Unfinished Stop -->
+        <div
+          v-if="route.nextStop"
+          class="rounded-xl p-2 bg-white/90 dark:bg-slate-900/85 border border-sky-300/60 dark:border-sky-700/60 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+              下一站 · 第 {{ route.nextStop.order }} 站：{{ route.nextStop.title }}
+            </div>
+            <div class="text-[10px] text-slate-500 dark:text-slate-400 crowdos-mono">
+              {{ route.nextStop.taskId }}
+              <span v-if="route.nextStop.distanceFromPrevMeters > 0">
+                · 距上一站 {{ formatMeters(route.nextStop.distanceFromPrevMeters) }}
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <NDropdown
+              v-if="route.nextStop.navOptions.length > 0"
+              trigger="click"
+              :options="route.nextStop.navOptions"
+              @select="handleNavSelect"
+            >
+              <NButton size="tiny" secondary type="info">🧭 导航去本站</NButton>
+            </NDropdown>
+            <NButton
+              size="tiny"
+              type="primary"
+              @click="handleJumpToBundleStopSubmit(route.nextStop)"
+            >
+              📸 去提交本站
+            </NButton>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="rounded-xl px-2.5 py-1.5 bg-emerald-500/15 border border-emerald-400/50 text-xs font-medium text-emerald-800 dark:text-emerald-200"
+        >
+          🎉 本顺路任务包全部 {{ route.stops.length }} 站已完成采集！
+        </div>
+      </div>
+    </div>
+
     <!-- Not Logged In State -->
     <NCard v-if="!worker" size="small" class="rounded-2xl">
       <NEmpty description="请先在上方填写昵称并点击「🚀 确认上线」，上线后即可接收派单与抢单" class="py-6" />
@@ -304,6 +578,63 @@ async function confirmDecline(): Promise<void> {
                 {{ row.verificationBadge.label }}
               </NTag>
             </div>
+          </div>
+
+          <!-- v1.5.0 SLA Countdown, Group Type, Bundle & Data Reuse Chips -->
+          <div
+            v-if="
+              row.slaBadge ||
+              row.groupBadge ||
+              row.reusedFromId ||
+              row.task.bundleId ||
+              (row.task.reassignCount && row.task.reassignCount > 0)
+            "
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            <NTag
+              v-if="row.slaBadge"
+              size="tiny"
+              round
+              :type="row.slaBadge.type"
+            >
+              {{ row.slaBadge.label }}
+            </NTag>
+            <NTag
+              v-if="row.groupBadge"
+              size="tiny"
+              round
+              :type="row.groupBadge.type"
+              :bordered="false"
+            >
+              {{ row.groupBadge.label }}
+            </NTag>
+            <NTag
+              v-if="row.reusedFromId"
+              size="tiny"
+              round
+              type="success"
+              :bordered="false"
+            >
+              ♻️ 复用数据 {{ row.reusedFromId.slice(0, 12) }}
+            </NTag>
+            <NTag
+              v-if="row.task.bundleId"
+              size="tiny"
+              round
+              type="warning"
+              :bordered="false"
+            >
+              📦 顺路包
+            </NTag>
+            <NTag
+              v-if="row.task.reassignCount && row.task.reassignCount > 0"
+              size="tiny"
+              round
+              type="default"
+              :bordered="false"
+            >
+              🔄 重派 ×{{ row.task.reassignCount }}
+            </NTag>
           </div>
 
           <!-- Meta Info Chips + External Navigation + Reference Sample -->

@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: CrowdOS Version & Runtime
-      placeholder: "e.g., v1.4.0, Docker / JDK 17 on Windows/Linux, Chrome Mobile"
+      placeholder: "e.g., v1.5.0, Docker / JDK 17 on Windows/Linux, Chrome Mobile"
     validations:
       required: true
   - type: textarea

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   NButton,
   NCollapse,
@@ -22,7 +22,9 @@ import { compressImageFile } from '@/components/worker/workerUtils'
 import type { LiveTaskView, TaskType, UnassignedDiagnostic, VerificationMode } from '@/types/crowdos'
 import {
   countTaskPendingReviews,
+  formatSlaBadge,
   getAssignmentResponseMeta,
+  getTaskGroupTypeMeta,
   getTaskStatusMeta,
   getVerificationModeMeta,
   isClosedOrCompletedStatus,
@@ -48,6 +50,7 @@ const emit = defineEmits<{
   (e: 'open-invite'): void
   (e: 'open-bulk-import'): void
   (e: 'open-form-templates'): void
+  (e: 'open-data-reuse', taskId: string): void
   (e: 'select-task', taskId: string): void
   (e: 'task-created', task: LiveTaskView): void
 }>()
@@ -58,8 +61,24 @@ const message = useMessage()
 const taskFilter = ref<TaskFilterKey>('ALL')
 const expandedCreateNames = ref<string[]>(['create'])
 const busyAction = ref<string | null>(null)
+const interruptingTaskId = ref<string | null>(null)
 const customSkillInput = ref('')
 const showDiagnostics = ref(true)
+const nowMs = ref<number>(Date.now())
+let slaTickTimer: number | null = null
+
+onMounted(() => {
+  slaTickTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 30000)
+})
+
+onBeforeUnmount(() => {
+  if (slaTickTimer !== null) {
+    window.clearInterval(slaTickTimer)
+    slaTickTimer = null
+  }
+})
 
 const PRESET_SKILLS = ['photo', 'noise', 'air', 'traffic', 'temperature', 'gps', 'camera', 'wifi']
 
@@ -77,6 +96,7 @@ const form = reactive({
   verificationMode: 'MANUAL_REVIEW' as VerificationMode,
   rewardPool: 30,
   minSubmissions: 1,
+  slaMinutes: null as number | null,
   skills: ['photo'] as string[],
   openForClaim: true,
   requireWatermark: false,
@@ -380,6 +400,7 @@ async function handleCreateTask(): Promise<void> {
       requiredSkills: [...form.skills],
       rewardPool: form.rewardPool,
       minSubmissions: form.minSubmissions,
+      slaMinutes: form.slaMinutes ?? null,
       verificationMode: form.verificationMode,
       autoSettleOnMinSubmissions: autoSettle,
       openForClaim: form.openForClaim,
@@ -455,6 +476,31 @@ function handleManualAssignFromDiagnostic(diag: UnassignedDiagnostic): void {
     return
   }
   emit('open-manual-assign', found)
+}
+
+async function handleInterruptTask(task: LiveTaskView): Promise<void> {
+  interruptingTaskId.value = task.id
+  try {
+    const res = await crowdosApi.interruptTask(task.id, {
+      reason: '管理员手动中断重派',
+      requeue: true,
+      autoRedispatch: true
+    })
+    await store.refreshSnapshot()
+    if (res.redispatched && res.newAssignees.length > 0) {
+      message.success(
+        `任务「${task.title}」已中断并重派给 ${res.newAssignees.length} 位采集员（累计重派 ${res.reassignCount} 次）`
+      )
+    } else if (res.requeued) {
+      message.warning(`任务「${task.title}」已中断并重新放回待派队列（当前暂无其他可立即指派的空闲工人）`)
+    } else {
+      message.info(`任务「${task.title}」已执行中断处理`)
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '中断重派失败')
+  } finally {
+    interruptingTaskId.value = null
+  }
 }
 
 async function handleCloseTask(task: LiveTaskView): Promise<void> {
@@ -678,13 +724,27 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <NInputNumber v-model:value="form.rewardPool" size="small" :min="0" :step="10">
-              <template #prefix><span class="text-[11px] text-slate-400">奖励池 ¥</span></template>
-            </NInputNumber>
-            <NInputNumber v-model:value="form.minSubmissions" size="small" :min="1" :max="30">
-              <template #prefix><span class="text-[11px] text-slate-400">期望份数</span></template>
-            </NInputNumber>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">奖励池 (¥)</div>
+              <NInputNumber v-model:value="form.rewardPool" size="small" :min="0" :step="10" class="w-full" />
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">期望份数</div>
+              <NInputNumber v-model:value="form.minSubmissions" size="small" :min="1" :max="30" class="w-full" />
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">SLA 超时分钟</div>
+              <NInputNumber
+                v-model:value="form.slaMinutes"
+                size="small"
+                :min="1"
+                :max="10080"
+                clearable
+                placeholder="不限时"
+                class="w-full"
+              />
+            </div>
           </div>
 
           <!-- Skill chips -->
@@ -873,6 +933,51 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 <NTag v-if="task.settled" size="tiny" type="success" :bordered="false">
                   💰 已结单发奖
                 </NTag>
+                <NTag
+                  v-if="getTaskGroupTypeMeta(task.groupType)"
+                  size="tiny"
+                  :type="getTaskGroupTypeMeta(task.groupType)!.type"
+                  :bordered="false"
+                  round
+                >
+                  {{ getTaskGroupTypeMeta(task.groupType)!.icon }} {{ getTaskGroupTypeMeta(task.groupType)!.label }}
+                </NTag>
+                <NTag
+                  v-if="task.bundleId"
+                  size="tiny"
+                  type="info"
+                  :bordered="false"
+                  round
+                >
+                  📦 任务包 {{ task.bundleId.slice(-6) }}
+                </NTag>
+                <NTag
+                  v-if="formatSlaBadge(task, nowMs)"
+                  size="tiny"
+                  :type="formatSlaBadge(task, nowMs)!.type"
+                  :bordered="formatSlaBadge(task, nowMs)!.expired"
+                  round
+                >
+                  {{ formatSlaBadge(task, nowMs)!.label }}
+                </NTag>
+                <NTag
+                  v-if="(task.reassignCount ?? 0) > 0"
+                  size="tiny"
+                  type="warning"
+                  :bordered="false"
+                  round
+                >
+                  🔄 重派 {{ task.reassignCount }}次
+                </NTag>
+                <NTag
+                  v-if="task.reusedFromSubmissionId"
+                  size="tiny"
+                  type="success"
+                  :bordered="false"
+                  round
+                >
+                  ♻️ 已复用结果
+                </NTag>
               </div>
 
               <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
@@ -929,6 +1034,25 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 @click.stop="emit('open-manual-assign', task)"
               >
                 👤 手动指派
+              </NButton>
+              <NButton
+                v-if="!isClosedOrCompletedStatus(task.status)"
+                size="tiny"
+                type="warning"
+                secondary
+                :loading="interruptingTaskId === task.id"
+                @click.stop="handleInterruptTask(task)"
+              >
+                ⚡ 中断重派
+              </NButton>
+              <NButton
+                v-if="!isClosedOrCompletedStatus(task.status)"
+                size="tiny"
+                type="success"
+                secondary
+                @click.stop="emit('open-data-reuse', task.id)"
+              >
+                ♻️ 查复用
               </NButton>
               <NButton
                 v-if="task.submissionCount > 0 || (task.submissions && task.submissions.length > 0)"

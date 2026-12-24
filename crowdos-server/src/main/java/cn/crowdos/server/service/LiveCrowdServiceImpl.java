@@ -30,6 +30,7 @@ import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorPipelineService;
 import cn.crowdos.dataservice.sensor.SensorSummary;
 import cn.crowdos.kernel.CrowdKernel;
+import cn.crowdos.kernel.InterruptManager;
 import cn.crowdos.kernel.Incentive.CredibilityBasedIncentive;
 import cn.crowdos.kernel.Incentive.CredibilityBasedIncentiveImpl;
 import cn.crowdos.kernel.algorithms.AlgoFactory;
@@ -99,6 +100,7 @@ import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
@@ -165,7 +167,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @Service
 public class LiveCrowdServiceImpl implements LiveCrowdService {
 
-    public static final String SERVER_VERSION = "1.4.0";
+    public static final String SERVER_VERSION = "1.5.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -550,6 +552,24 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             if (Boolean.TRUE.equals(request.getRequireWatermark())) {
                 task.setRequireWatermark(true);
             }
+            task.setParentTaskId(request.getParentTaskId());
+            task.setGroupId(request.getGroupId());
+            if (request.getGroupType() != null && !request.getGroupType().trim().isEmpty()) {
+                task.setGroupType(request.getGroupType());
+            }
+            task.setBundleId(request.getBundleId());
+            if (request.getSlaMinutes() != null && request.getSlaMinutes().intValue() > 0) {
+                task.setSlaMinutes(request.getSlaMinutes());
+            }
+            if (request.getExpiresAt() != null && request.getExpiresAt().longValue() > 0L) {
+                task.setExpiresAt(request.getExpiresAt());
+            } else if (task.getSlaMinutes() != null && task.getSlaMinutes().intValue() > 0) {
+                task.setExpiresAt(Long.valueOf(task.getCreatedAt() + task.getSlaMinutes().longValue() * 60_000L));
+            }
+            int maxReassign = (request.getMaxReassignCount() != null && request.getMaxReassignCount().intValue() >= 0)
+                    ? request.getMaxReassignCount().intValue()
+                    : 3;
+            task.setMaxReassignCount(Integer.valueOf(maxReassign));
             ensureActiveCampaignInitializedLocked();
             task.setCampaignId(activeCampaign.getCampaignId());
 
@@ -1585,13 +1605,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         boolean hasMedia = (request.getMediaId() != null && !request.getMediaId().trim().isEmpty())
                 || (request.getMediaIds() != null && !request.getMediaIds().isEmpty());
         boolean hasFormAnswers = request.getFormAnswers() != null && !request.getFormAnswers().isEmpty();
+        boolean hasSensorReadings = request.getSensorReadings() != null && !request.getSensorReadings().isEmpty();
         if (request.getNumericValue() == null
                 && (request.getCategoryValue() == null || request.getCategoryValue().trim().isEmpty())
                 && (request.getPayload() == null || request.getPayload().trim().isEmpty())
                 && !hasMedia
-                && !hasFormAnswers) {
+                && !hasFormAnswers
+                && !hasSensorReadings) {
             throw new IllegalArgumentException(
-                    "Submission must provide numericValue, categoryValue, payload, mediaId(s), or formAnswers"
+                    "Submission must provide numericValue, categoryValue, payload, mediaId(s), formAnswers, or sensorReadings"
             );
         }
 
@@ -1806,6 +1828,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 && attachedMedia != null) {
             effectivePayload = "media:" + attachedMedia.getId();
         }
+        if ((effectivePayload == null || effectivePayload.trim().isEmpty())
+                && effectiveNumeric == null
+                && (effectiveCategory == null || effectiveCategory.trim().isEmpty())
+                && request.getSensorReadings() != null && !request.getSensorReadings().isEmpty()) {
+            effectivePayload = "sensors:" + request.getSensorReadings().size() + " readings";
+        }
 
         String submissionId = "SUB-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
         TaskSubmission submission = new TaskSubmission(
@@ -1823,6 +1851,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
         if (request.getFormAnswers() != null && !request.getFormAnswers().isEmpty()) {
             submission.setFormAnswers(request.getFormAnswers());
+        }
+        if (request.getSensorReadings() != null && !request.getSensorReadings().isEmpty()) {
+            submission.setSensorReadings(request.getSensorReadings());
+        }
+        if (request.getReusedFromSubmissionId() != null && !request.getReusedFromSubmissionId().trim().isEmpty()) {
+            String reusedId = request.getReusedFromSubmissionId().trim();
+            submission.setReusedFromSubmissionId(reusedId);
+            task.setReusedFromSubmissionId(reusedId);
         }
         submission.setSubmittedX(Double.valueOf(round4(submittedX)));
         submission.setSubmittedY(Double.valueOf(round4(submittedY)));
@@ -2746,7 +2782,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     // Package-private helpers for HybridCrowdServiceImpl & AgentChatServiceImpl
     // -------------------------------------------------------------------------
 
-    CrowdKernel getKernel() {
+    public CrowdKernel getKernel() {
         return kernel;
     }
 
@@ -3404,6 +3440,19 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     lt.setReferenceMediaId(tView.getReferenceMediaId());
                     lt.setReferenceImageUrl(tView.getReferenceImageUrl());
                     lt.setRequireWatermark(tView.isRequireWatermark());
+                    lt.setParentTaskId(tView.getParentTaskId());
+                    lt.setGroupId(tView.getGroupId());
+                    lt.setGroupType(tView.getGroupType());
+                    lt.setBundleId(tView.getBundleId());
+                    lt.setSlaMinutes(tView.getSlaMinutes());
+                    lt.setExpiresAt(tView.getExpiresAt());
+                    lt.setMaxReassignCount(tView.getMaxReassignCount() != null
+                            ? tView.getMaxReassignCount()
+                            : Integer.valueOf(3));
+                    lt.setReassignCount(tView.getReassignCount());
+                    lt.setInterruptedAt(tView.getInterruptedAt());
+                    lt.setInterruptReason(tView.getInterruptReason());
+                    lt.setReusedFromSubmissionId(tView.getReusedFromSubmissionId());
 
                     tasksById.put(lt.getId(), lt);
                     submissionsByTask.put(lt.getId(), new ArrayList<TaskSubmission>());
@@ -3968,6 +4017,10 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             Object decisionObj = event.getData() == null ? null : event.getData().get("decision");
             String dec = decisionObj == null ? "" : String.valueOf(decisionObj).toUpperCase(Locale.ROOT);
             webhookEvent = "REJECT".equals(dec) ? "REVIEW_REJECTED" : "REVIEW_APPROVED";
+        } else if ("TASK_INTERRUPTED".equals(type)) {
+            webhookEvent = "TASK_INTERRUPTED";
+        } else if ("TASK_REASSIGNED".equals(type)) {
+            webhookEvent = "TASK_REASSIGNED";
         }
         if (webhookEvent != null) {
             webhookService.dispatchEvent(webhookEvent, event.getSummary(), event.getData());
@@ -4139,6 +4192,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         copy.setAiReviewScore(sub.getAiReviewScore());
         copy.setAiReviewSummary(sub.getAiReviewSummary());
         copy.setAiReviewIssues(sub.getAiReviewIssues());
+        copy.setSensorReadings(sub.getSensorReadings());
+        copy.setReusedFromSubmissionId(sub.getReusedFromSubmissionId());
         return copy;
     }
 
@@ -5974,6 +6029,607 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         sb.append("</svg>\n");
         return sb.toString();
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.5.0 IEEE TMC Paper OS Coordination Helpers (zero circular dependencies)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Returns the identifier of the current active field campaign.
+     *
+     * @return active campaign identifier
+     */
+    public String getActiveCampaignId() {
+        lock.writeLock().lock();
+        try {
+            ensureActiveCampaignInitializedLocked();
+            return activeCampaign.getCampaignId();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Publishes a named server event to both SSE subscribers and configured webhooks.
+     *
+     * @param type    event type name
+     * @param summary human-readable summary
+     * @param data    structured payload
+     */
+    public void publishServerEvent(String type, String summary, Map<String, Object> data) {
+        if (type == null || type.trim().isEmpty()) {
+            return;
+        }
+        publishEvents(Collections.singletonList(buildEvent(type.trim(), summary, data)));
+    }
+
+    /**
+     * Returns a thread-safe deep copy of all submissions currently stored across live tasks.
+     *
+     * @return ordered list of copied task submissions
+     */
+    public List<TaskSubmission> listAllSubmissionsSnapshot() {
+        lock.readLock().lock();
+        try {
+            List<TaskSubmission> out = new ArrayList<>();
+            for (List<TaskSubmission> bucket : submissionsByTask.values()) {
+                if (bucket != null) {
+                    for (TaskSubmission sub : bucket) {
+                        if (sub != null) {
+                            out.add(copySubmission(sub));
+                        }
+                    }
+                }
+            }
+            return out;
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Returns a thread-safe deep copy of all submissions for a specific live task.
+     *
+     * @param taskId task identifier
+     * @return copied submissions for {@code taskId}
+     */
+    public List<TaskSubmission> listTaskSubmissions(String taskId) {
+        lock.readLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            List<TaskSubmission> bucket = submissionsByTask.get(task.getId());
+            if (bucket == null || bucket.isEmpty()) {
+                return new ArrayList<>();
+            }
+            List<TaskSubmission> out = new ArrayList<>(bucket.size());
+            for (TaskSubmission sub : bucket) {
+                if (sub != null) {
+                    out.add(copySubmission(sub));
+                }
+            }
+            return out;
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Stamps a spatial bundle identifier onto a collection of tasks atomically and persists state.
+     *
+     * @param taskIds  child task IDs belonging to the bundle
+     * @param bundleId bundle identifier
+     */
+    public void assignBundleIdToTasks(List<String> taskIds, String bundleId) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return;
+        }
+        lock.writeLock().lock();
+        try {
+            boolean modified = false;
+            for (String rawId : taskIds) {
+                if (rawId == null || rawId.trim().isEmpty()) {
+                    continue;
+                }
+                LiveTask task = tasksById.get(rawId.trim());
+                if (task != null) {
+                    task.setBundleId(bundleId);
+                    modified = true;
+                }
+            }
+            if (modified) {
+                persistLocked();
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Clears {@code bundleId} from all tasks previously linked to the deleted bundle.
+     *
+     * @param bundleId bundle identifier being deleted
+     */
+    public void clearBundleIdFromTasks(String bundleId) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            return;
+        }
+        String target = bundleId.trim();
+        lock.writeLock().lock();
+        try {
+            boolean modified = false;
+            for (LiveTask task : tasksById.values()) {
+                if (target.equals(task.getBundleId())) {
+                    task.setBundleId(null);
+                    modified = true;
+                }
+            }
+            if (modified) {
+                persistLocked();
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Atomically claims all open child tasks in a spatial task bundle for {@code participantId}.
+     *
+     * @param taskIds       ordered task IDs in the bundle
+     * @param participantId worker participant ID
+     * @return updated task views for all claimed tasks
+     */
+    public List<LiveTaskView> claimBundleTasksAtomically(List<String> taskIds, String participantId) {
+        if (participantId == null || participantId.trim().isEmpty()) {
+            throw new IllegalArgumentException("participantId must not be null or blank");
+        }
+        if (taskIds == null || taskIds.isEmpty()) {
+            throw new IllegalStateException("Bundle has no tasks to claim");
+        }
+        List<LiveTaskView> claimedViews = new ArrayList<>();
+        lock.writeLock().lock();
+        try {
+            LiveParticipant worker = requireParticipantLocked(participantId);
+            List<LiveTask> claimable = new ArrayList<>();
+            for (String rawId : taskIds) {
+                if (rawId == null || rawId.trim().isEmpty()) {
+                    continue;
+                }
+                LiveTask task = tasksById.get(rawId.trim());
+                if (task == null) {
+                    continue;
+                }
+                if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                    continue;
+                }
+                if (!task.isOpenForClaim()) {
+                    continue;
+                }
+                claimable.add(task);
+            }
+            if (claimable.isEmpty()) {
+                throw new IllegalStateException("No open claimable tasks remain in bundle");
+            }
+            for (LiveTask task : claimable) {
+                Set<String> merged = new LinkedHashSet<>(task.getAssignedParticipantIds());
+                merged.add(worker.getId());
+                task.setAssignedParticipantIds(new ArrayList<>(merged));
+                task.setAssignmentResponse(worker.getId(), AssignmentResponseStatus.ACCEPTED);
+                if ("READY".equals(task.getLiveStatus())) {
+                    task.setLiveStatus("IN_PROGRESS");
+                }
+                worker.addAssignedTaskId(task.getId());
+                upsertAssignmentEdgeLocked(task, worker, null);
+                claimedViews.add(toTaskViewLocked(task));
+            }
+            worker.touchActive();
+            persistLocked();
+        } finally {
+            lock.writeLock().unlock();
+        }
+        return claimedViews;
+    }
+
+    /**
+     * Copies a verified submission from {@code sourceTaskId}/{@code sourceSubmissionId} onto
+     * {@code targetTaskId} as an {@code AUTO_ACCEPTED} reused submission, emitting {@code DATA_REUSED}.
+     *
+     * @param targetTaskId       destination task ID
+     * @param sourceTaskId       origin task ID
+     * @param sourceSubmissionId origin verified submission ID
+     * @param note               optional reuse rationale
+     * @return submission acknowledgement for the newly created reused submission
+     */
+    public SubmissionAckResponse applyReusedSubmission(
+            String targetTaskId,
+            String sourceTaskId,
+            String sourceSubmissionId,
+            String note) {
+        if (sourceTaskId == null || sourceTaskId.trim().isEmpty()) {
+            throw new IllegalArgumentException("sourceTaskId must not be null or blank");
+        }
+        if (sourceSubmissionId == null || sourceSubmissionId.trim().isEmpty()) {
+            throw new IllegalArgumentException("sourceSubmissionId must not be null or blank");
+        }
+        SubmissionAckResponse ack;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask targetTask = requireTaskLocked(targetTaskId);
+            if ("COMPLETED".equals(targetTask.getLiveStatus()) || "CLOSED".equals(targetTask.getLiveStatus())) {
+                throw new IllegalStateException("Cannot reuse data into completed or closed task: " + targetTask.getId());
+            }
+            LiveTask sourceTask = requireTaskLocked(sourceTaskId);
+            if (sourceTask.getId().equals(targetTask.getId())) {
+                throw new IllegalArgumentException("Cannot reuse a submission from the same task: " + targetTask.getId());
+            }
+
+            List<TaskSubmission> sourceBucket = submissionsByTask.get(sourceTask.getId());
+            TaskSubmission sourceSub = null;
+            String wantedSubId = sourceSubmissionId.trim();
+            if (sourceBucket != null) {
+                for (TaskSubmission candidate : sourceBucket) {
+                    if (candidate != null && wantedSubId.equals(candidate.getSubmissionId())) {
+                        sourceSub = candidate;
+                        break;
+                    }
+                }
+            }
+            if (sourceSub == null) {
+                throw new NoSuchElementException(
+                        "Source submission not found: " + wantedSubId + " on task " + sourceTask.getId()
+                );
+            }
+
+            String srcStatus = sourceSub.getReviewStatus();
+            if (!SubmissionReviewStatus.APPROVED.name().equalsIgnoreCase(srcStatus)
+                    && !SubmissionReviewStatus.AUTO_ACCEPTED.name().equalsIgnoreCase(srcStatus)) {
+                throw new IllegalStateException(
+                        "Source submission " + wantedSubId + " is not verified (status=" + srcStatus + ")"
+                );
+            }
+            if (sourceSub.getAntiCheatFlags() != null && sourceSub.getAntiCheatFlags().contains("DUPLICATE_IMAGE")) {
+                throw new IllegalStateException(
+                        "Source submission " + wantedSubId + " is flagged as DUPLICATE_IMAGE and cannot be reused"
+                );
+            }
+
+            long now = System.currentTimeMillis();
+            String newSubId = "SUB-REUSE-"
+                    + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT);
+            String cleanNote = (note == null || note.trim().isEmpty()) ? null : note.trim();
+            String payload = sourceSub.getPayload();
+            if (payload == null || payload.trim().isEmpty()) {
+                payload = cleanNote != null
+                        ? ("reused:" + wantedSubId + " (" + cleanNote + ")")
+                        : ("reused:" + wantedSubId);
+            }
+
+            TaskSubmission reused = new TaskSubmission(
+                    targetTask.getId(),
+                    sourceSub.getParticipantId(),
+                    sourceSub.getNumericValue(),
+                    sourceSub.getCategoryValue(),
+                    payload,
+                    now
+            );
+            reused.setSubmissionId(newSubId);
+            reused.setMediaId(sourceSub.getMediaId());
+            reused.setMediaIds(sourceSub.getMediaIds());
+            reused.setFormAnswers(sourceSub.getFormAnswers());
+            reused.setSensorReadings(sourceSub.getSensorReadings());
+            reused.setSubmittedX(sourceSub.getSubmittedX());
+            reused.setSubmittedY(sourceSub.getSubmittedY());
+            reused.setSubmittedLat(sourceSub.getSubmittedLat());
+            reused.setSubmittedLng(sourceSub.getSubmittedLng());
+            reused.setGpsAccuracyMeters(sourceSub.getGpsAccuracyMeters());
+            reused.setExifSource(sourceSub.getExifSource());
+            reused.setExifDevice(sourceSub.getExifDevice());
+            reused.setExifTakenAt(sourceSub.getExifTakenAt());
+            reused.setAiReviewStatus(sourceSub.getAiReviewStatus());
+            reused.setAiReviewScore(sourceSub.getAiReviewScore());
+            reused.setAiReviewSummary(sourceSub.getAiReviewSummary());
+            reused.setAiReviewIssues(sourceSub.getAiReviewIssues());
+            reused.setReviewStatus(SubmissionReviewStatus.AUTO_ACCEPTED.name());
+            reused.setReviewedAt(Long.valueOf(now));
+            reused.setReviewedBy("IRM_DATA_REUSE");
+            reused.setReviewReason(cleanNote != null
+                    ? ("Reused from " + sourceTask.getId() + "/" + wantedSubId + ": " + cleanNote)
+                    : ("Reused verified submission " + wantedSubId + " from task " + sourceTask.getId()));
+            reused.setReusedFromSubmissionId(wantedSubId);
+
+            Double srcLat = GeoUtils.isValidLatLng(sourceSub.getSubmittedLat(), sourceSub.getSubmittedLng())
+                    ? sourceSub.getSubmittedLat() : sourceTask.getLatitude();
+            Double srcLng = GeoUtils.isValidLatLng(sourceSub.getSubmittedLat(), sourceSub.getSubmittedLng())
+                    ? sourceSub.getSubmittedLng() : sourceTask.getLongitude();
+            if (GeoUtils.isValidLatLng(targetTask.getLatitude(), targetTask.getLongitude())
+                    && GeoUtils.isValidLatLng(srcLat, srcLng)) {
+                double meters = GeoUtils.round2(GeoUtils.haversineMeters(
+                        targetTask.getLatitude().doubleValue(),
+                        targetTask.getLongitude().doubleValue(),
+                        srcLat.doubleValue(),
+                        srcLng.doubleValue()
+                ));
+                reused.setDistanceMeters(Double.valueOf(meters));
+                reused.setDistanceToTask(Double.valueOf(meters));
+            } else {
+                double sx = sourceSub.getSubmittedX() != null ? sourceSub.getSubmittedX().doubleValue() : sourceTask.getX();
+                double sy = sourceSub.getSubmittedY() != null ? sourceSub.getSubmittedY().doubleValue() : sourceTask.getY();
+                reused.setDistanceToTask(Double.valueOf(round4(new Coordinate(sx, sy).distanceTo(targetTask.getLocation()))));
+            }
+            reused.setDistanceWarning(Boolean.FALSE);
+
+            List<TaskSubmission> targetBucket = submissionsByTask.get(targetTask.getId());
+            if (targetBucket == null) {
+                targetBucket = new ArrayList<>();
+                submissionsByTask.put(targetTask.getId(), targetBucket);
+            }
+            targetBucket.add(reused);
+            targetTask.setSubmissionCount(targetBucket.size());
+            targetTask.setReusedFromSubmissionId(wantedSubId);
+
+            if (targetBucket.size() >= targetTask.getMinSubmissions()) {
+                targetTask.setLiveStatus("COMPLETED");
+            }
+
+            SubmissionRepository repo = getSubmissionRepository();
+            if (repo != null) {
+                repo.save(reused);
+            }
+            persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", targetTask.getId());
+            data.put("sourceTaskId", sourceTask.getId());
+            data.put("sourceSubmissionId", wantedSubId);
+            data.put("submissionId", newSubId);
+            data.put("participantId", reused.getParticipantId());
+            data.put("taskStatus", targetTask.getLiveStatus());
+            events.add(buildEvent(
+                    "DATA_REUSED",
+                    "Reused verified submission " + wantedSubId + " from " + sourceTask.getId()
+                            + " onto task " + targetTask.getId(),
+                    data
+            ));
+
+            ack = new SubmissionAckResponse();
+            ack.setSubmission(copySubmission(reused));
+            ack.setTaskSubmissionCount(targetBucket.size());
+            ack.setAutoEvaluated(false);
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return ack;
+    }
+
+    /**
+     * Interrupts an active task via {@link InterruptManager}, releases previous assignees,
+     * optionally requeues the task to {@code READY} and auto-redispatches excluding released/excluded
+     * workers, clears the kernel interrupt flag, and emits {@code TASK_INTERRUPTED} / {@code TASK_REASSIGNED}.
+     *
+     * @param taskId  task identifier
+     * @param request optional interrupt parameters
+     * @return interrupt and reassignment summary
+     */
+    public V15Models.InterruptTaskResponse interruptAndReassignTask(
+            String taskId,
+            V15Models.InterruptTaskRequest request) {
+        V15Models.InterruptTaskResponse response = new V15Models.InterruptTaskResponse();
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                throw new IllegalStateException("Cannot interrupt completed or closed task: " + task.getId());
+            }
+
+            InterruptManager interruptManager = kernel.getInterruptManager();
+            interruptManager.requestInterrupt(task.getId());
+            boolean flagged = interruptManager.isInterrupted(task.getId());
+            try {
+                long now = System.currentTimeMillis();
+                String reason = (request != null && request.getReason() != null && !request.getReason().trim().isEmpty())
+                        ? request.getReason().trim()
+                        : "MANUAL_INTERRUPT";
+                boolean requeue = request == null || request.getRequeue() == null || request.getRequeue().booleanValue();
+                boolean autoRedispatch = request == null
+                        || request.getAutoRedispatch() == null
+                        || request.getAutoRedispatch().booleanValue();
+
+                List<String> previousAssignees = new ArrayList<>(task.getAssignedParticipantIds());
+                Set<String> excludedIds = new LinkedHashSet<>(previousAssignees);
+                if (request != null && request.getExcludeParticipantId() != null
+                        && !request.getExcludeParticipantId().trim().isEmpty()) {
+                    excludedIds.add(request.getExcludeParticipantId().trim());
+                }
+
+                task.setInterruptedAt(Long.valueOf(now));
+                task.setInterruptReason(reason);
+                int nextReassignCount = task.getReassignCount() + 1;
+                task.setReassignCount(nextReassignCount);
+                int maxReassign = (task.getMaxReassignCount() != null && task.getMaxReassignCount().intValue() >= 0)
+                        ? task.getMaxReassignCount().intValue()
+                        : 3;
+
+                // Release all previous assignees cleanly
+                for (String pid : previousAssignees) {
+                    LiveParticipant prev = participantsById.get(pid);
+                    if (prev != null) {
+                        prev.removeAssignedTaskId(task.getId());
+                    }
+                    removeAssignmentEdgeLocked(task.getId(), pid);
+                    task.setAssignmentResponse(pid, null);
+                }
+                task.setAssignedParticipantIds(Collections.<String>emptyList());
+
+                if (requeue) {
+                    task.setLiveStatus("READY");
+                    if (task.getSlaMinutes() != null && task.getSlaMinutes().intValue() > 0) {
+                        task.setExpiresAt(Long.valueOf(now + task.getSlaMinutes().longValue() * 60_000L));
+                    } else if (task.getExpiresAt() != null && task.getExpiresAt().longValue() <= now) {
+                        task.setExpiresAt(Long.valueOf(now + 30L * 60_000L));
+                    }
+                }
+
+                Map<String, Object> interruptData = new LinkedHashMap<>();
+                interruptData.put("taskId", task.getId());
+                interruptData.put("reason", reason);
+                interruptData.put("previousAssignees", previousAssignees);
+                interruptData.put("reassignCount", Integer.valueOf(nextReassignCount));
+                interruptData.put("requeued", Boolean.valueOf(requeue));
+                events.add(buildEvent(
+                        "TASK_INTERRUPTED",
+                        "Interrupted task " + task.getId() + " (" + reason + "), released " + previousAssignees,
+                        interruptData
+                ));
+
+                boolean redispatched = false;
+                List<String> newAssignees = new ArrayList<>();
+                if (requeue && autoRedispatch && nextReassignCount <= maxReassign) {
+                    Map<String, Participant.ParticipantStatus> savedStatuses = new LinkedHashMap<>();
+                    for (LiveParticipant candidate : participantsById.values()) {
+                        boolean shouldExclude = excludedIds.contains(candidate.getId())
+                                || candidate.getBatteryLevel() <= 5.0;
+                        if (shouldExclude && candidate.getStatus() != Participant.ParticipantStatus.DISABLED) {
+                            savedStatuses.put(candidate.getId(), candidate.getStatus());
+                            candidate.setStatus(Participant.ParticipantStatus.DISABLED);
+                        }
+                    }
+                    try {
+                        DispatchRequest redispatchReq = new DispatchRequest();
+                        redispatchReq.setTaskIds(Collections.singletonList(task.getId()));
+                        dispatchLocked(redispatchReq, events);
+                        newAssignees = new ArrayList<>(task.getAssignedParticipantIds());
+                        if (!newAssignees.isEmpty()) {
+                            redispatched = true;
+                            Map<String, Object> reassignData = new LinkedHashMap<>();
+                            reassignData.put("taskId", task.getId());
+                            reassignData.put("reason", reason);
+                            reassignData.put("previousAssignees", previousAssignees);
+                            reassignData.put("newAssignees", newAssignees);
+                            reassignData.put("reassignCount", Integer.valueOf(nextReassignCount));
+                            events.add(buildEvent(
+                                    "TASK_REASSIGNED",
+                                    "Reassigned interrupted task " + task.getId() + " to " + newAssignees,
+                                    reassignData
+                            ));
+                        }
+                    } finally {
+                        for (Map.Entry<String, Participant.ParticipantStatus> entry : savedStatuses.entrySet()) {
+                            LiveParticipant p = participantsById.get(entry.getKey());
+                            if (p != null) {
+                                p.setStatus(entry.getValue());
+                            }
+                        }
+                    }
+                }
+
+                persistLocked();
+
+                response.setTaskId(task.getId());
+                response.setInterrupted(flagged);
+                response.setRequeued(requeue);
+                response.setRedispatched(redispatched);
+                response.setReassignCount(task.getReassignCount());
+                response.setPreviousAssignees(previousAssignees);
+                response.setNewAssignees(newAssignees);
+                response.setReason(reason);
+            } finally {
+                interruptManager.clearInterrupt(task.getId());
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return response;
+    }
+
+    /**
+     * Scans all {@code IN_PROGRESS} tasks for SLA expiry, offline assignees, or critically low
+     * battery ({@code <= 5%}), interrupting and auto-redispatching eligible tasks while honoring
+     * {@code maxReassignCount}.
+     *
+     * @return SLA sweep summary and per-task interrupt responses
+     */
+    public V15Models.SlaSweepResponse sweepSlaViolations() {
+        long now = System.currentTimeMillis();
+        int checkedTasks = 0;
+        List<String[]> violations = new ArrayList<>();
+
+        lock.readLock().lock();
+        try {
+            for (LiveTask task : tasksById.values()) {
+                if (!"IN_PROGRESS".equals(task.getLiveStatus())) {
+                    continue;
+                }
+                checkedTasks++;
+                int maxReassign = (task.getMaxReassignCount() != null && task.getMaxReassignCount().intValue() >= 0)
+                        ? task.getMaxReassignCount().intValue()
+                        : 3;
+                if (task.getReassignCount() >= maxReassign) {
+                    continue;
+                }
+
+                String reason = null;
+                String offendingParticipantId = null;
+                if (task.getExpiresAt() != null && task.getExpiresAt().longValue() <= now) {
+                    reason = "SLA_TIMEOUT";
+                } else {
+                    for (String pid : task.getAssignedParticipantIds()) {
+                        LiveParticipant assignee = participantsById.get(pid);
+                        if (assignee == null || assignee.getStatus() == Participant.ParticipantStatus.DISABLED) {
+                            reason = "ASSIGNEE_OFFLINE";
+                            offendingParticipantId = pid;
+                            break;
+                        }
+                        if (assignee.getBatteryLevel() <= 5.0) {
+                            reason = "ASSIGNEE_LOW_BATTERY";
+                            offendingParticipantId = pid;
+                            break;
+                        }
+                    }
+                }
+                if (reason != null) {
+                    violations.add(new String[]{task.getId(), reason, offendingParticipantId});
+                }
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+
+        V15Models.SlaSweepResponse sweep = new V15Models.SlaSweepResponse();
+        sweep.setCheckedTasks(checkedTasks);
+        List<V15Models.InterruptTaskResponse> interruptEvents = new ArrayList<>();
+        int interruptedCount = 0;
+        int redispatchedCount = 0;
+        for (String[] violation : violations) {
+            V15Models.InterruptTaskRequest req = new V15Models.InterruptTaskRequest();
+            req.setReason(violation[1]);
+            req.setRequeue(Boolean.TRUE);
+            req.setAutoRedispatch(Boolean.TRUE);
+            req.setExcludeParticipantId(violation[2]);
+            try {
+                V15Models.InterruptTaskResponse res = interruptAndReassignTask(violation[0], req);
+                interruptEvents.add(res);
+                if (res.isInterrupted()) {
+                    interruptedCount++;
+                }
+                if (res.isRedispatched()) {
+                    redispatchedCount++;
+                }
+            } catch (IllegalStateException | NoSuchElementException ex) {
+                LOGGER.debug("Skipping SLA interrupt for task {}: {}", violation[0], ex.getMessage());
+            }
+        }
+        sweep.setInterruptedCount(interruptedCount);
+        sweep.setRedispatchedCount(redispatchedCount);
+        sweep.setEvents(interruptEvents);
+        return sweep;
     }
 
     private static String escapeXml(String text) {

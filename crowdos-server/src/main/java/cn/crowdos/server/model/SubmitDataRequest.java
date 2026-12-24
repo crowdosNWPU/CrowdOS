@@ -42,6 +42,8 @@ public class SubmitDataRequest {
     private Long clientTakenAt;
     private Map<String, Object> formAnswers;
     private List<String> mediaIds;
+    private Map<String, Object> sensorReadings;
+    private String reusedFromSubmissionId;
 
     public SubmitDataRequest() {
     }
@@ -164,5 +166,21 @@ public class SubmitDataRequest {
 
     public void setMediaIds(List<String> mediaIds) {
         this.mediaIds = mediaIds == null ? null : new ArrayList<>(mediaIds);
+    }
+
+    public Map<String, Object> getSensorReadings() {
+        return sensorReadings;
+    }
+
+    public void setSensorReadings(Map<String, Object> sensorReadings) {
+        this.sensorReadings = sensorReadings == null ? null : new LinkedHashMap<>(sensorReadings);
+    }
+
+    public String getReusedFromSubmissionId() {
+        return reusedFromSubmissionId;
+    }
+
+    public void setReusedFromSubmissionId(String reusedFromSubmissionId) {
+        this.reusedFromSubmissionId = reusedFromSubmissionId;
     }
 }

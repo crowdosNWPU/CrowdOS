@@ -6,9 +6,12 @@ import {
   NODE_TYPE_LABELS,
   NWPU_CAMPUSES,
   type AssignmentEdge,
+  type GeoPointDto,
   type LiveParticipantView,
   type LiveTaskView,
-  type ParticipantTrajectoryResponse
+  type ParticipantTrajectoryResponse,
+  type SpatialHeatmapResponse,
+  type TaskBundleRecord
 } from '@/types/crowdos'
 import {
   BASE_MAP_PRESETS,
@@ -19,6 +22,8 @@ import {
   wgs84ToDisplay,
   type BaseMapId
 } from '@/utils/geo'
+
+export type MapDrawMode = 'none' | 'polygon' | 'polyline'
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +39,11 @@ const props = withDefaults(
     showTrajectories?: boolean
     interactivePick?: boolean
     compact?: boolean
+    drawMode?: MapDrawMode
+    drawVertices?: GeoPointDto[]
+    heatmap?: SpatialHeatmapResponse | null
+    showHeatmap?: boolean
+    bundles?: TaskBundleRecord[]
   }>(),
   {
     assignments: () => [],
@@ -44,7 +54,12 @@ const props = withDefaults(
     showEdges: true,
     showTrajectories: true,
     interactivePick: true,
-    compact: false
+    compact: false,
+    drawMode: 'none',
+    drawVertices: undefined,
+    heatmap: null,
+    showHeatmap: false,
+    bundles: () => []
   }
 )
 
@@ -53,6 +68,10 @@ const emit = defineEmits<{
   (e: 'pick', payload: { lat: number; lng: number; x: number; y: number }): void
   (e: 'select-task', taskId: string): void
   (e: 'select-participant', participantId: string): void
+  (e: 'update:drawMode', value: MapDrawMode): void
+  (e: 'update:drawVertices', value: GeoPointDto[]): void
+  (e: 'draw-complete', payload: { mode: 'polygon' | 'polyline'; vertices: GeoPointDto[] }): void
+  (e: 'draw-cancel'): void
 }>()
 
 const message = useMessage()
@@ -60,13 +79,27 @@ const mapContainerRef = ref<HTMLDivElement | null>(null)
 const jumpInput = ref('')
 const locating = ref(false)
 const tilesAvailable = ref(true)
+const localDrawVertices = ref<GeoPointDto[]>(
+  props.drawVertices ? props.drawVertices.map((v) => ({ lat: v.lat, lng: v.lng })) : []
+)
 
 let mapInstance: L.Map | null = null
 let activeTileLayer: L.TileLayer | null = null
+let heatmapLayerGroup: L.LayerGroup | null = null
 let overlayLayerGroup: L.LayerGroup | null = null
+let drawLayerGroup: L.LayerGroup | null = null
 let pickMarker: L.CircleMarker | null = null
 
 const TRAJECTORY_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#22d3ee']
+const BUNDLE_COLORS = ['#a855f7', '#ec4899', '#14b8a6', '#f97316', '#6366f1']
+
+const HEATMAP_STOPS: Array<[number, number, number]> = [
+  [59, 130, 246], // blue-500
+  [6, 182, 212], // cyan-500
+  [16, 185, 129], // emerald-500
+  [245, 158, 11], // amber-500
+  [244, 63, 94] // rose-500
+]
 
 const currentPreset = computed(
   () => BASE_MAP_PRESETS.find((b) => b.id === props.baseMap) ?? BASE_MAP_PRESETS[0]
@@ -76,6 +109,30 @@ const baseMapOptions: SelectOption[] = BASE_MAP_PRESETS.map((p) => ({
   label: p.shortLabel,
   value: p.id
 }))
+
+const isDrawing = computed(() => props.drawMode === 'polygon' || props.drawMode === 'polyline')
+const minRequiredVertices = computed(() => (props.drawMode === 'polygon' ? 3 : 2))
+const canCompleteDraw = computed(
+  () => isDrawing.value && localDrawVertices.value.length >= minRequiredVertices.value
+)
+
+const hasVisibleHeatmap = computed(
+  () => Boolean(props.showHeatmap && props.heatmap && props.heatmap.cells && props.heatmap.cells.length > 0)
+)
+
+function interpolateHeatmapColor(value: number, minVal: number, maxVal: number): string {
+  const span = maxVal - minVal
+  const t = span > 1e-9 ? Math.max(0, Math.min(1, (value - minVal) / span)) : 0.5
+  const scaled = t * (HEATMAP_STOPS.length - 1)
+  const idx = Math.min(HEATMAP_STOPS.length - 2, Math.floor(scaled))
+  const localT = scaled - idx
+  const c0 = HEATMAP_STOPS[idx]
+  const c1 = HEATMAP_STOPS[idx + 1]
+  const r = Math.round(c0[0] + (c1[0] - c0[0]) * localT)
+  const g = Math.round(c0[1] + (c1[1] - c0[1]) * localT)
+  const b = Math.round(c0[2] + (c1[2] - c0[2]) * localT)
+  return `rgb(${r}, ${g}, ${b})`
+}
 
 function fallbackGridToWgs84(x: number, y: number): [number, number] {
   const cfg = NWPU_CAMPUSES.changan
@@ -145,6 +202,89 @@ function mountTileLayer(): void {
   activeTileLayer = layer
 }
 
+function renderHeatmap(): void {
+  if (!heatmapLayerGroup) return
+  heatmapLayerGroup.clearLayers()
+  if (!props.showHeatmap || !props.heatmap || !props.heatmap.cells || props.heatmap.cells.length === 0) {
+    return
+  }
+  const hm = props.heatmap
+  const gridSize = Math.max(1, hm.gridSize || Math.round(Math.sqrt(hm.cells.length)) || 1)
+  const rawLatSpan = hm.maxLat - hm.minLat
+  const rawLngSpan = hm.maxLng - hm.minLng
+  const latStep = rawLatSpan > 1e-6 ? rawLatSpan / gridSize : 0.0006
+  const lngStep = rawLngSpan > 1e-6 ? rawLngSpan / gridSize : 0.0006
+  const halfLat = latStep / 2
+  const halfLng = lngStep / 2
+
+  for (const cell of hm.cells) {
+    if (!isValidLatLng(cell.lat, cell.lng) || !Number.isFinite(cell.value)) continue
+    const fill = interpolateHeatmapColor(cell.value, hm.minValue, hm.maxValue)
+    const sw = toDisplay(cell.lat - halfLat, cell.lng - halfLng)
+    const ne = toDisplay(cell.lat + halfLat, cell.lng + halfLng)
+    L.rectangle([sw, ne], {
+      color: fill,
+      weight: 0.4,
+      opacity: 0.35,
+      fillColor: fill,
+      fillOpacity: 0.46
+    })
+      .bindTooltip(
+        `<div style="font-size:11px;line-height:1.45;">
+          <strong>🌡️ ${escapeHtml(hm.metric || 'IDW 插值')}</strong><br/>
+          估值: <b>${cell.value.toFixed(2)}</b> · 邻近样本: ${cell.sampleCount}<br/>
+          <span style="opacity:0.75;">WGS84: ${cell.lat.toFixed(5)}, ${cell.lng.toFixed(5)}</span>
+        </div>`,
+        { sticky: true, direction: 'top' }
+      )
+      .addTo(heatmapLayerGroup)
+  }
+}
+
+function renderDrawLayer(): void {
+  if (!drawLayerGroup) return
+  drawLayerGroup.clearLayers()
+  const verts = localDrawVertices.value
+  if (verts.length === 0) return
+
+  const isPolygon = props.drawMode === 'polygon'
+  const strokeColor = isPolygon ? '#6366f1' : '#0ea5e9'
+  const dispCoords = verts.map((v) => toDisplay(v.lat, v.lng))
+
+  if (isPolygon && dispCoords.length >= 3) {
+    L.polygon(dispCoords, {
+      color: strokeColor,
+      weight: 2.5,
+      opacity: 0.92,
+      dashArray: '6 5',
+      fillColor: strokeColor,
+      fillOpacity: 0.16,
+      interactive: false
+    }).addTo(drawLayerGroup)
+  } else if (dispCoords.length >= 2) {
+    L.polyline(dispCoords, {
+      color: strokeColor,
+      weight: 3,
+      opacity: 0.92,
+      dashArray: '8 5',
+      interactive: false
+    }).addTo(drawLayerGroup)
+  }
+
+  verts.forEach((v, idx) => {
+    const disp = dispCoords[idx]
+    const icon = L.divIcon({
+      className: 'crowdos-draw-vertex',
+      html: `<div style="width:22px;height:22px;border-radius:9999px;background:${strokeColor};color:#ffffff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(15,23,42,0.45);">${idx + 1}</div>`,
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    })
+    L.marker(disp, { icon })
+      .bindTooltip(`#${idx + 1} (${v.lat.toFixed(5)}, ${v.lng.toFixed(5)})`, { direction: 'top' })
+      .addTo(drawLayerGroup!)
+  })
+}
+
 function renderOverlays(): void {
   if (!overlayLayerGroup) return
   overlayLayerGroup.clearLayers()
@@ -173,7 +313,42 @@ function renderOverlays(): void {
     })
   }
 
-  // 2. Dispatch edges
+  // 2. Task Bundle Route Polylines (v1.5.0 IRM Task Bundling)
+  if (props.bundles && props.bundles.length > 0) {
+    props.bundles.forEach((bundle, idx) => {
+      const sortedStops = [...(bundle.orderedStops ?? [])].sort((a, b) => a.order - b.order)
+      const coords: [number, number][] = []
+      for (const stop of sortedStops) {
+        if (isValidLatLng(stop.latitude, stop.longitude)) {
+          coords.push(toDisplay(stop.latitude as number, stop.longitude as number))
+        } else {
+          const matchedTask = taskMap.get(stop.taskId)
+          if (matchedTask) {
+            const [tLat, tLng] = resolveTaskWgs84(matchedTask)
+            coords.push(toDisplay(tLat, tLng))
+          }
+        }
+      }
+      if (coords.length < 2) return
+      const color = BUNDLE_COLORS[idx % BUNDLE_COLORS.length]
+      L.polyline(coords, {
+        color,
+        weight: 3,
+        opacity: 0.72,
+        dashArray: '7 6'
+      })
+        .bindTooltip(
+          `<div style="font-size:11px;line-height:1.45;">
+            <strong>📦 ${escapeHtml(bundle.name)}</strong><br/>
+            ${sortedStops.length} 站 · ${escapeHtml(formatMeters(bundle.estimatedRouteMeters))} · ¥${bundle.totalReward.toFixed(1)}
+          </div>`,
+          { sticky: true, direction: 'top' }
+        )
+        .addTo(overlayLayerGroup!)
+    })
+  }
+
+  // 3. Dispatch edges
   if (props.showEdges && props.assignments.length > 0) {
     for (const edge of props.assignments) {
       const task = taskMap.get(edge.taskId)
@@ -190,7 +365,7 @@ function renderOverlays(): void {
     }
   }
 
-  // 3. Tasks with true-meter geofence rings
+  // 4. Tasks with true-meter geofence rings
   for (const task of props.tasks) {
     const [wgsLat, wgsLng] = resolveTaskWgs84(task)
     const pos = toDisplay(wgsLat, wgsLng)
@@ -232,7 +407,7 @@ function renderOverlays(): void {
     marker.addTo(overlayLayerGroup)
   }
 
-  // 4. Bulk import preview points
+  // 5. Bulk import preview points
   for (const pt of props.previewPoints) {
     if (!isValidLatLng(pt.lat, pt.lng)) continue
     const pos = toDisplay(pt.lat, pt.lng)
@@ -247,7 +422,7 @@ function renderOverlays(): void {
       .addTo(overlayLayerGroup)
   }
 
-  // 5. Participants
+  // 6. Participants
   for (const worker of props.participants) {
     const [wLat, wLng] = resolveWorkerWgs84(worker)
     const pos = toDisplay(wLat, wLng)
@@ -300,6 +475,43 @@ function renderPickMarker(): void {
     .addTo(mapInstance)
 }
 
+function undoDrawVertex(): void {
+  if (localDrawVertices.value.length === 0) return
+  localDrawVertices.value = localDrawVertices.value.slice(0, -1)
+  emit('update:drawVertices', [...localDrawVertices.value])
+  renderDrawLayer()
+}
+
+function clearDrawVertices(): void {
+  localDrawVertices.value = []
+  emit('update:drawVertices', [])
+  renderDrawLayer()
+}
+
+function completeDraw(): void {
+  if (!isDrawing.value) return
+  if (localDrawVertices.value.length < minRequiredVertices.value) {
+    message.warning(
+      props.drawMode === 'polygon' ? '多边形至少需要 3 个顶点' : '巡检路线至少需要 2 个路径点'
+    )
+    return
+  }
+  const snapshot = localDrawVertices.value.map((v) => ({ lat: v.lat, lng: v.lng }))
+  emit('update:drawVertices', snapshot)
+  emit('draw-complete', {
+    mode: props.drawMode as 'polygon' | 'polyline',
+    vertices: snapshot
+  })
+}
+
+function cancelDraw(): void {
+  localDrawVertices.value = []
+  emit('update:drawVertices', [])
+  emit('update:drawMode', 'none')
+  emit('draw-cancel')
+  renderDrawLayer()
+}
+
 function fitAllPoints(): void {
   if (!mapInstance) return
   const coords: [number, number][] = []
@@ -315,6 +527,11 @@ function fitAllPoints(): void {
   for (const pt of props.previewPoints) {
     if (isValidLatLng(pt.lat, pt.lng)) {
       coords.push(toDisplay(pt.lat, pt.lng))
+    }
+  }
+  for (const v of localDrawVertices.value) {
+    if (isValidLatLng(v.lat, v.lng)) {
+      coords.push(toDisplay(v.lat, v.lng))
     }
   }
   if (coords.length === 0) {
@@ -376,20 +593,31 @@ onMounted(() => {
     zoomControl: true,
     attributionControl: true
   })
+  heatmapLayerGroup = L.layerGroup().addTo(mapInstance)
   overlayLayerGroup = L.layerGroup().addTo(mapInstance)
+  drawLayerGroup = L.layerGroup().addTo(mapInstance)
   mountTileLayer()
+  renderHeatmap()
   renderOverlays()
+  renderDrawLayer()
   if (props.tasks.length > 0 || props.previewPoints.length > 0) {
     fitAllPoints()
   }
 
   mapInstance.on('click', (evt: L.LeafletMouseEvent) => {
-    if (!props.interactivePick) return
     const [wgsLat, wgsLng] = displayToWgs84(
       evt.latlng.lat,
       evt.latlng.lng,
       currentPreset.value.usesGcj02
     )
+    if (isDrawing.value) {
+      const next = [...localDrawVertices.value, { lat: wgsLat, lng: wgsLng }]
+      localDrawVertices.value = next
+      emit('update:drawVertices', next)
+      renderDrawLayer()
+      return
+    }
+    if (!props.interactivePick) return
     const grid = wgs84ToFallbackGrid(wgsLat, wgsLng)
     emit('pick', { lat: wgsLat, lng: wgsLng, x: grid.x, y: grid.y })
   })
@@ -401,7 +629,9 @@ onBeforeUnmount(() => {
     mapInstance = null
   }
   activeTileLayer = null
+  heatmapLayerGroup = null
   overlayLayerGroup = null
+  drawLayerGroup = null
   pickMarker = null
 })
 
@@ -409,7 +639,9 @@ watch(
   () => props.baseMap,
   () => {
     mountTileLayer()
+    renderHeatmap()
     renderOverlays()
+    renderDrawLayer()
   }
 )
 
@@ -421,12 +653,42 @@ watch(
     props.trajectories,
     props.previewPoints,
     props.showEdges,
-    props.showTrajectories
+    props.showTrajectories,
+    props.bundles
   ],
   () => {
     renderOverlays()
   },
   { deep: true }
+)
+
+watch(
+  () => [props.heatmap, props.showHeatmap],
+  () => {
+    renderHeatmap()
+  },
+  { deep: true }
+)
+
+watch(
+  () => props.drawVertices,
+  (next) => {
+    if (next !== undefined) {
+      localDrawVertices.value = next.map((v) => ({ lat: v.lat, lng: v.lng }))
+      renderDrawLayer()
+    }
+  },
+  { deep: true }
+)
+
+watch(
+  () => props.drawMode,
+  (nextMode) => {
+    if (nextMode === 'none' && props.drawVertices === undefined) {
+      localDrawVertices.value = []
+    }
+    renderDrawLayer()
+  }
 )
 
 watch(
@@ -443,7 +705,7 @@ watch(
   { deep: true }
 )
 
-defineExpose({ fitAllPoints })
+defineExpose({ fitAllPoints, clearDrawVertices })
 </script>
 
 <template>
@@ -482,11 +744,77 @@ defineExpose({ fitAllPoints })
       </div>
     </div>
 
-    <div
-      ref="mapContainerRef"
-      class="w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700/80 z-0"
-      :style="{ height }"
-    />
+    <div class="relative">
+      <div
+        ref="mapContainerRef"
+        class="w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700/80 z-0"
+        :class="isDrawing ? 'cursor-crosshair ring-2 ring-indigo-500/70' : ''"
+        :style="{ height }"
+      />
+
+      <!-- Floating Interactive Drawing Mini Control Pill -->
+      <div
+        v-if="isDrawing"
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[1050] pointer-events-auto max-w-[94%] px-3 py-1.5 rounded-full shadow-lg border border-indigo-400/70 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex flex-wrap items-center justify-center gap-2 text-xs"
+      >
+        <span class="font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap">
+          {{ drawMode === 'polygon' ? '📐 多边形选区' : '🛣️ 巡检路线' }}
+        </span>
+        <span class="text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          已选 <strong class="crowdos-mono text-indigo-600 dark:text-indigo-300">{{ localDrawVertices.length }}</strong> 个顶点
+        </span>
+        <span class="text-slate-300 dark:text-slate-600">·</span>
+        <NButton
+          size="tiny"
+          quaternary
+          :disabled="localDrawVertices.length === 0"
+          @click="undoDrawVertex"
+        >
+          撤销
+        </NButton>
+        <NButton
+          size="tiny"
+          quaternary
+          :disabled="localDrawVertices.length === 0"
+          @click="clearDrawVertices"
+        >
+          清空
+        </NButton>
+        <NButton
+          size="tiny"
+          type="primary"
+          :disabled="!canCompleteDraw"
+          @click="completeDraw"
+        >
+          完成拆单
+        </NButton>
+        <NButton size="tiny" quaternary type="error" @click="cancelDraw">
+          退出
+        </NButton>
+      </div>
+
+      <!-- Crisp Bottom-Left Spatial IDW Heatmap Legend Bar -->
+      <div
+        v-if="hasVisibleHeatmap && heatmap"
+        class="absolute bottom-3 left-3 z-[1050] pointer-events-none px-3 py-2 rounded-xl shadow-md border border-slate-200/90 dark:border-slate-700/80 bg-white/92 dark:bg-slate-900/90 backdrop-blur-md min-w-[205px]"
+      >
+        <div class="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
+          <span>🌡️ IDW 空间热力 · {{ heatmap.metric || 'numeric' }}</span>
+          <span class="crowdos-mono text-[10px] text-slate-500 dark:text-slate-400">
+            n={{ heatmap.sampleCount }}
+          </span>
+        </div>
+        <div
+          class="h-2.5 w-full rounded-full border border-black/10"
+          style="background: linear-gradient(to right, #3b82f6 0%, #06b6d4 25%, #10b981 50%, #f59e0b 75%, #f43f5e 100%);"
+        />
+        <div class="flex items-center justify-between text-[10px] crowdos-mono text-slate-600 dark:text-slate-300 mt-1">
+          <span>{{ heatmap.minValue.toFixed(1) }}</span>
+          <span class="text-slate-400">均值 {{ heatmap.meanValue.toFixed(1) }}</span>
+          <span>{{ heatmap.maxValue.toFixed(1) }}</span>
+        </div>
+      </div>
+    </div>
 
     <div v-if="!compact" class="flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5 gap-2">
       <div class="flex items-center gap-3 flex-wrap">
@@ -494,13 +822,18 @@ defineExpose({ fitAllPoints })
         <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 mr-1" />采集中</span>
         <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1" />已完成</span>
         <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-teal-400 border border-slate-800 mr-1" />在线真人</span>
+        <span v-if="bundles && bundles.length > 0">
+          <span class="inline-block w-3 h-0.5 border-t-2 border-dashed border-purple-500 align-middle mr-1" />顺路任务包
+        </span>
         <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 mr-1" />点击地图选点</span>
       </div>
       <span class="crowdos-mono">
         {{
-          selectedGeoPoint
-            ? `已选 WGS84: ${selectedGeoPoint.lat.toFixed(6)}, ${selectedGeoPoint.lng.toFixed(6)}`
-            : '点击全球任意位置即可自动填入任务经纬度'
+          isDrawing
+            ? `绘图中：点击地图依次添加${drawMode === 'polygon' ? '多边形顶点（至少3个）' : '路线路径点（至少2个）'}`
+            : selectedGeoPoint
+              ? `已选 WGS84: ${selectedGeoPoint.lat.toFixed(6)}, ${selectedGeoPoint.lng.toFixed(6)}`
+              : '点击全球任意位置即可自动填入任务经纬度'
         }}
       </span>
     </div>
