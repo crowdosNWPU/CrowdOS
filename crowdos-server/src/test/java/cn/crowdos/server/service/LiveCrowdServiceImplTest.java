@@ -332,7 +332,7 @@ class LiveCrowdServiceImplTest {
         LiveCrowdServiceImpl service = createService(tempDir);
         SystemHealthResponse health = service.getHealth();
         assertEquals("UP", health.getStatus());
-        assertEquals(13, health.getRegisteredAlgorithmCount());
+        assertEquals(15, health.getRegisteredAlgorithmCount());
 
         // Validation checks
         assertThrows(IllegalArgumentException.class, () -> service.setActiveAlgorithm("NoSuchAlgorithm"));

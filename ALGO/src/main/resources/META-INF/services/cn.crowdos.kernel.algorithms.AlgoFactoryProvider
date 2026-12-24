@@ -6,3 +6,5 @@ cn.crowdos.aaas.algorithms.TaskMeProvider
 cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider
 cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider
 cn.crowdos.aaas.algorithms.HeteroCollabProvider
+cn.crowdos.aaas.algorithms.CCS_TAProvider
+cn.crowdos.aaas.algorithms.ICrowdProvider

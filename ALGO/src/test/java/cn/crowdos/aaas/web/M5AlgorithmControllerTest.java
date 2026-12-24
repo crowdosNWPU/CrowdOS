@@ -14,7 +14,9 @@
  */
 package cn.crowdos.aaas.web;
 
+import cn.crowdos.aaas.algorithms.CCS_TAProvider;
 import cn.crowdos.aaas.algorithms.HeteroCollabProvider;
+import cn.crowdos.aaas.algorithms.ICrowdProvider;
 import cn.crowdos.aaas.algorithms.StackelbergIncentiveProvider;
 import cn.crowdos.aaas.registry.AlgorithmCatalog;
 import cn.crowdos.kernel.Kernel;
@@ -49,7 +51,7 @@ class M5AlgorithmControllerTest {
     }
 
     @Test
-    void testStackelbergRouteDeclaredAndCatalogCountPreservesExactSixPaperAlgorithms() throws Exception {
+    void testStackelbergRouteDeclaredAndCatalogCountPreservesExactEightPaperAlgorithms() throws Exception {
         Method stackelbergMethod = AlgorithmController.class.getMethod(
                 "settleStackelberg", StackelbergSettleRequest.class);
         PostMapping mapping = stackelbergMethod.getAnnotation(PostMapping.class);
@@ -60,25 +62,39 @@ class M5AlgorithmControllerTest {
         assertEquals(HttpStatus.OK, allResp.getStatusCode());
         AlgorithmListResponse body = allResp.getBody();
         assertNotNull(body);
-        assertEquals(13, body.getTotalCount(), "Expected 5 built-in + 8 SPI algorithms");
-        assertEquals(6, body.getPaperAlgorithmCount(), "Must preserve exact 6 NWPU paper algorithms");
+        assertEquals(15, body.getTotalCount(), "Expected 5 built-in + 10 SPI algorithms");
+        assertEquals(8, body.getPaperAlgorithmCount(), "Must preserve exact 8 verified paper algorithms");
 
         ResponseEntity<AlgorithmListResponse> papersOnlyResp = controller.listAlgorithms(true);
         assertEquals(HttpStatus.OK, papersOnlyResp.getStatusCode());
         assertNotNull(papersOnlyResp.getBody());
-        assertEquals(6, papersOnlyResp.getBody().getAlgorithms().size());
+        assertEquals(8, papersOnlyResp.getBody().getAlgorithms().size());
 
         AlgorithmCatalog catalog = AlgorithmCatalog.fromKernel(Kernel.getKernel());
         AlgorithmCatalog.AlgorithmEntry stackelbergEntry = catalog.get(StackelbergIncentiveProvider.ALGO_NAME);
         AlgorithmCatalog.AlgorithmEntry heteroEntry = catalog.get(HeteroCollabProvider.ALGO_NAME);
+        AlgorithmCatalog.AlgorithmEntry ccsTaEntry = catalog.get(CCS_TAProvider.ALGO_NAME);
+        AlgorithmCatalog.AlgorithmEntry iCrowdEntry = catalog.get(ICrowdProvider.ALGO_NAME);
         assertNotNull(stackelbergEntry);
         assertNotNull(heteroEntry);
+        assertNotNull(ccsTaEntry);
+        assertNotNull(iCrowdEntry);
         assertFalse(stackelbergEntry.isBuiltIn());
         assertFalse(heteroEntry.isBuiltIn());
+        assertFalse(ccsTaEntry.isBuiltIn());
+        assertFalse(iCrowdEntry.isBuiltIn());
         assertFalse(stackelbergEntry.hasPaperReference());
         assertFalse(heteroEntry.hasPaperReference());
+        assertTrue(ccsTaEntry.hasPaperReference());
+        assertTrue(iCrowdEntry.hasPaperReference());
+        assertEquals("ACM UbiComp", ccsTaEntry.getVenue());
+        assertEquals(2015, ccsTaEntry.getYear());
+        assertEquals("IEEE TMC", iCrowdEntry.getVenue());
+        assertEquals(2016, iCrowdEntry.getYear());
         assertTrue(heteroEntry.getSupportedConstraints().contains("HeterogeneousNodeConstraint"));
         assertTrue(stackelbergEntry.getSupportedConstraints().contains("BudgetConstraint"));
+        assertTrue(ccsTaEntry.getSupportedConstraints().contains("POIConstraint"));
+        assertTrue(iCrowdEntry.getSupportedConstraints().contains("BudgetConstraint"));
     }
 
     @Test

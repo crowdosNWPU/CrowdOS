@@ -14,8 +14,10 @@
  */
 package cn.crowdos.aaas.registry;
 
+import cn.crowdos.aaas.algorithms.CCS_TAProvider;
 import cn.crowdos.aaas.algorithms.CompactDAGProvider;
 import cn.crowdos.aaas.algorithms.HeteroCollabProvider;
+import cn.crowdos.aaas.algorithms.ICrowdProvider;
 import cn.crowdos.aaas.algorithms.OnlineMultiSkillProvider;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider;
 import cn.crowdos.aaas.algorithms.RobustTAProvider;
@@ -79,6 +81,12 @@ public class AlgorithmCatalog {
         ));
         map.put(HeteroCollabProvider.ALGO_NAME, Collections.unmodifiableList(
                 Arrays.asList("HeterogeneousNodeConstraint", "POIConstraint", "SkillSetConstraint", "ReliabilityThresholdConstraint", "BudgetConstraint")
+        ));
+        map.put(CCS_TAProvider.ALGO_NAME, Collections.unmodifiableList(
+                Arrays.asList("POIConstraint", "BudgetConstraint", "SkillSetConstraint", "ReliabilityThresholdConstraint")
+        ));
+        map.put(ICrowdProvider.ALGO_NAME, Collections.unmodifiableList(
+                Arrays.asList("POIConstraint", "BudgetConstraint", "SkillSetConstraint", "ReliabilityThresholdConstraint")
         ));
         KNOWN_SUPPORTED_CONSTRAINTS = Collections.unmodifiableMap(map);
     }

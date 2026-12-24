@@ -240,7 +240,7 @@ class McpStdioServerTest {
         JsonNode algoResp = responses.get(3);
         assertFalse(algoResp.at("/result/isError").asBoolean());
         JsonNode algoPayload = MAPPER.readTree(algoResp.at("/result/content/0/text").asText());
-        assertEquals(6, algoPayload.size());
+        assertEquals(8, algoPayload.size());
 
         // 5. crowdos_generate_scenario
         JsonNode genResp = responses.get(4);

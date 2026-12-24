@@ -105,7 +105,7 @@ class CrowdOSCliCommandTest {
         assertEquals(0, papersJson.exitCode);
         JsonNode arr = MAPPER.readTree(papersJson.stdout);
         assertTrue(arr.isArray());
-        assertEquals(6, arr.size());
+        assertEquals(8, arr.size());
     }
 
     @Test

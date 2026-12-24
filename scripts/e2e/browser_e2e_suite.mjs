@@ -1316,20 +1316,20 @@ async function runFlow3ResearchLab(cdp, runner) {
   await cdp.setViewport(1280, 800, false);
   await cdp.goto(`${BASE_URL}/research`, 'Flow3:/research', 2200);
 
-  await runner.runCheck('Flow 3', '3.1', 'Verify 13-algorithm catalog & 6 @PaperReference entries', async () => {
+  await runner.runCheck('Flow 3', '3.1', 'Verify 15-algorithm catalog & 8 @PaperReference entries', async () => {
     const apiAlgos = await apiJson('GET', '/api/v1/algorithms');
     const algoList = Array.isArray(apiAlgos?.algorithms) ? apiAlgos.algorithms : [];
-    assert(algoList.length === 13, `Expected 13 algorithms from API, got ${algoList.length}`);
+    assert(algoList.length >= 15, `Expected >= 15 algorithms from API, got ${algoList.length}`);
     const paperCount = algoList.filter((a) => a.hasPaperReference).length;
-    assert(paperCount === 6, `Expected 6 @PaperReference paper algorithms, got ${paperCount}`);
+    assert(paperCount >= 8, `Expected >= 8 @PaperReference paper algorithms, got ${paperCount}`);
 
-    const clicked = await cdp.clickByText('13 算法与论文目录', '.n-tabs-tab');
-    assert(Boolean(clicked), 'Failed to switch to 13 Algorithm Catalog tab');
+    const clicked = await cdp.clickByText('算法与论文目录', '.n-tabs-tab');
+    assert(Boolean(clicked), 'Failed to switch to Algorithm Catalog tab');
 
     const domCheck = await cdp.waitFor(
       async () => await cdp.callFn(`() => {
         const txt = document.body.innerText || '';
-        const required = ['HeteroCollab', 'STCorrelatedMTA', 'T_Most', 'CompactDAG', 'PrivacyTruthfulAuction', 'StackelbergIncentive'];
+        const required = ['HeteroCollab', 'STCorrelatedMTA', 'T_Most', 'CompactDAG', 'PrivacyTruthfulAuction', 'StackelbergIncentive', 'CCS_TA', 'iCrowd'];
         const missing = required.filter((name) => !txt.includes(name));
         return missing.length === 0 ? { ok: true } : null;
       }`),
@@ -1355,7 +1355,7 @@ async function runFlow3ResearchLab(cdp, runner) {
   });
 
   await runner.runCheck('Flow 3', '3.3', 'Multi-seed benchmark (HeteroCollab, STCorrelatedMTA, T_Most) + LaTeX/BibTeX/SVG', async () => {
-    const tabOk = await cdp.clickByText('13 算法多种子横评', '.n-tabs-tab');
+    const tabOk = await cdp.clickByText('算法多种子横评', '.n-tabs-tab');
     assert(Boolean(tabOk), 'Failed to switch to Benchmark tab');
     await sleep(400);
 

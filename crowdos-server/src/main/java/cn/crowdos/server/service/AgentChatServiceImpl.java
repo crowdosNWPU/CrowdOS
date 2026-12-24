@@ -438,9 +438,9 @@ public class AgentChatServiceImpl implements AgentChatService {
             sb.append("当前 CrowdBot 处于**离线内置模式**（尚未连接视觉模型端点），我先按你当前所在的页面为你梳理核心区域功能：\n\n");
             if ("RESEARCH".equals(workspaceMode) || "/research".equalsIgnoreCase(activeRoute)) {
                 sb.append("### 🔬 科研实验平台（`/research`）界面导览\n")
-                        .append("1. **顶部仿真工具栏**：选择预设场景（如 `HETERO_COLLAB`）或导入 GeoLife/Foursquare/Taxi 真实轨迹、固定随机种子 `Seed`、注入虚拟异构节点、切换 13 种调度算法、一键派单/推演仿真与试算 TRO 真值。\n")
+                        .append("1. **顶部仿真工具栏**：选择预设场景（如 `HETERO_COLLAB`）或导入 GeoLife/Foursquare/Taxi 真实轨迹、固定随机种子 `Seed`、注入虚拟异构节点、切换 15 种调度算法、一键派单/推演仿真与试算 TRO 真值。\n")
                         .append("2. **中部异构与 Geo-DP 隐私地图**：查看行人/无人机/车载节点电量与派单连线，开启 Geo-DP 并拖动 `ε` 滑块实时对比真实位置与加噪位置。\n")
-                        .append("3. **下方 5 大科研标签页**：`13 算法多种子横评`（导出 LaTeX/BibTeX/SVG）、`多维参数扫描`、`异构协同与激励审计`（IR/IC）、`实验历史留档`、`13 算法与论文目录`。\n\n");
+                        .append("3. **下方 5 大科研标签页**：`15 算法多种子横评`（导出 LaTeX/BibTeX/SVG）、`多维参数扫描`、`异构协同与激励审计`（IR/IC）、`实验历史留档`、`15 算法与论文目录`。\n\n");
             } else if ("WORKER".equals(workspaceMode) || "/worker".equalsIgnoreCase(activeRoute)) {
                 sb.append("### 📱 手机工人采集端（`/worker`）界面导览\n")
                         .append("1. **身份与 GPS 顶栏**：显示昵称、累计信誉分、收益、真实 GPS / 连续定位 / 校园漫步开关。\n")
@@ -721,8 +721,8 @@ public class AgentChatServiceImpl implements AgentChatService {
                 .append(" (human=").append(h.getHumanParticipants())
                 .append(", virtual=").append(h.getVirtualParticipants())
                 .append(", nodeTypes=").append(h.getNodeTypeCounts()).append(").\n")
-                .append("Academic integrity guardrail: ONLY the 6 @PaperReference SPI algorithms ")
-                .append("(STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction) ")
+                .append("Academic integrity guardrail: ONLY the 8 @PaperReference SPI algorithms ")
+                .append("(STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction, CCS_TA, iCrowd) ")
                 .append("have peer-reviewed citations. HeteroCollab and StackelbergIncentive are CrowdOS SPI extensions ")
                 .append("WITHOUT @PaperReference — NEVER attribute 'IEEE TMC' or fabricate papers for them.\n")
                 .append("Respond clearly in ")
@@ -1066,6 +1066,8 @@ public class AgentChatServiceImpl implements AgentChatService {
                 "dag", "依赖", "工作流", "multi-skill", "multiskill", "多技能", "技能",
                 "robust", "鲁棒", "爽约", "可靠", "冗余", "auction", "拍卖", "隐私", "激励", "差分隐私",
                 "spatiotemporal", "时空", "预算", "热点", "trajectory", "轨迹", "顺路", "绕路", "taskme",
+                "compressive", "sparse", "压缩感知", "稀疏感知", "ccs-ta", "ccs_ta",
+                "piggyback", "k-depth", "便车", "icrowd",
                 "hetero", "uav", "drone", "vehicle", "battery", "energy", "异构", "无人机", "车载", "人机物", "电量", "能耗", "航程",
                 "stackelberg", "posted price", "posted-price", "博弈", "标价", "动态预算")) {
             return handleRecommendAlgorithm(prompt, recalled);
@@ -1681,6 +1683,14 @@ public class AgentChatServiceImpl implements AgentChatService {
             recommended = "StackelbergIncentive";
             preset = "CAMPUS_MCS";
             rationale = "CrowdOS SPI extension inspired by Stackelberg posted-price game-theoretic incentives, providing budget-feasible selection and critical posted pricing with verified IR and DSIC truthfulness.";
+        } else if (containsAny(lower, "compressive", "sparse", "压缩感知", "稀疏感知", "ccs-ta", "ccs_ta")) {
+            recommended = "CCS_TA";
+            preset = "CLUSTERED_HOTSPOTS";
+            rationale = "Compressive crowdsensing online task allocation (ACM UbiComp 2015) using radial spatial correlation and residual uncertainty to prioritize spatially informative sub-areas under budget constraints.";
+        } else if (containsAny(lower, "piggyback", "k-depth", "便车", "icrowd")) {
+            recommended = "iCrowd";
+            preset = "CAMPUS_MCS";
+            rationale = "Near-optimal piggyback crowdsensing task allocation (IEEE TMC 2016) maximizing submodular k-depth probabilistic coverage quality under budget and worker capacity limits.";
         } else if (containsAny(lower, "dag", "depend", "workflow", "依赖", "工作流", "任务图", "前置")) {
             recommended = "CompactDAG";
             preset = "DAG_WORKFLOW";
@@ -1826,7 +1836,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         tools.add(toolSchema("select_algorithm",
                 "Switch the active CrowdKernel scheduling algorithm.",
                 propsSchema(
-                        propDef("algorithm", "string", "Registered algorithm name (e.g., HeteroCollab, RobustTA, STCorrelatedMTA, PrivacyTruthfulAuction, StackelbergIncentive)")
+                        propDef("algorithm", "string", "Registered algorithm name (e.g., HeteroCollab, RobustTA, STCorrelatedMTA, CCS_TA, iCrowd, PrivacyTruthfulAuction, StackelbergIncentive)")
                 ), Collections.singletonList("algorithm")));
 
         tools.add(toolSchema("dispatch_tasks",
@@ -2334,7 +2344,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         if ("RESEARCH".equals(workspaceMode)) {
             return "🔬 欢迎来到【科研实验平台】！快速指引：\n"
                     + "1. 在左侧加载 6 种合成预设或导入 GeoLife/Foursquare/Taxi 真实数据集；\n"
-                    + "2. 运行 13 算法多种子横评与 6 维参数扫参，一键导出 IEEE LaTeX / BibTeX / SVG；\n"
+                    + "2. 运行 15 算法多种子横评与 6 维参数扫参，一键导出 IEEE LaTeX / BibTeX / SVG；\n"
                     + "3. 可体验 Geo-DP 位置隐私权衡与 Stackelberg IR/DSIC 博弈审计；\n"
                     + "4. 所有实验自动留档至「实验历史」并可随时让我生成论文中英文结论分析！";
         }
