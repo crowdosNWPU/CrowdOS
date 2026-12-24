@@ -1160,12 +1160,17 @@ final class OpenApiSpecBuilder {
         ));
         schemas.put("AgentChatRequest", objectWithProps(
                 prop("prompt", "string"),
+                propArray("images", "string"),
                 prop("resetMemo", "boolean"),
                 prop("baseUrl", "string"),
                 prop("apiKey", "string"),
                 prop("model", "string"),
                 prop("language", "string"),
-                prop("maxSteps", "integer")
+                prop("maxSteps", "integer"),
+                prop("workspaceMode", "string"),
+                prop("activeRoute", "string"),
+                prop("selectedTaskId", "string"),
+                prop("sessionId", "string")
         ));
         schemas.put("AgentToolStep", objectWithProps(
                 prop("stepIndex", "integer"),

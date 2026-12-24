@@ -1008,6 +1008,7 @@ export interface AgentChatRequest {
   activeRoute?: string
   selectedTaskId?: string | null
   sessionId?: string
+  images?: string[]
 }
 
 export interface AgentStatusResponse {
@@ -1018,6 +1019,7 @@ export interface AgentStatusResponse {
   defaultMode: string
   memoEntryCount: number
   totalTools: number
+  multimodalSupported?: boolean
 }
 
 export interface AgentChatResponse {

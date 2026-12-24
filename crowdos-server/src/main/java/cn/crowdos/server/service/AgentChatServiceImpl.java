@@ -107,7 +107,14 @@ public class AgentChatServiceImpl implements AgentChatService {
     private static final double MEMO_RECALL_THRESHOLD = 0.50;
     private static final int LLM_CONNECT_TIMEOUT_MS = 10_000;
     private static final int LLM_READ_TIMEOUT_MS = 30_000;
+    private static final int LLM_VISION_READ_TIMEOUT_MS = 90_000;
     private static final int MAX_TOOL_JSON_CHARS = 6000;
+    private static final int MAX_ATTACHED_IMAGES = 3;
+    private static final int MAX_IMAGE_DATA_URL_CHARS = 4_000_000;
+    private static final Pattern SAFE_IMAGE_DATA_URL_PATTERN = Pattern.compile(
+            "^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\s]+$",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final Set<String> MUTATING_TOOLS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "load_preset",
@@ -227,6 +234,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         status.setDefaultMode(configured ? "EXTERNAL_LLM" : "OFFLINE_BUILTIN");
         status.setMemoEntryCount(memoStore.size());
         status.setTotalTools(11);
+        status.setMultimodalSupported(true);
         return status;
     }
 
@@ -255,7 +263,11 @@ public class AgentChatServiceImpl implements AgentChatService {
         String activeRoute = request.getActiveRoute() == null ? "" : request.getActiveRoute().trim();
         String selectedTaskId = request.getSelectedTaskId() == null ? "" : request.getSelectedTaskId().trim();
 
+        List<String> attachedImages = sanitizeImageAttachments(request.getImages());
         String prompt = request.getPrompt() == null ? "" : request.getPrompt().trim();
+        if (prompt.isEmpty() && !attachedImages.isEmpty()) {
+            prompt = "请帮我看看这张 CrowdOS 网站截图，各个区域和按钮分别都是干嘛的？";
+        }
         if (prompt.isEmpty()) {
             AgentChatResponse help = new AgentChatResponse();
             help.setReply(buildWorkspaceWelcome(workspaceMode));
@@ -275,16 +287,21 @@ public class AgentChatServiceImpl implements AgentChatService {
         String effectiveModel = firstNonBlank(request.getModel(), llmModel);
         boolean requestCustomBaseUrl = request.getBaseUrl() != null && !request.getBaseUrl().trim().isEmpty();
 
-        // 1. OpenAI-compatible Multi-Step Tool-Calling Loop (supports server-default crowdos-slm RAG proxy)
+        // 1. OpenAI-compatible Multi-Step Tool-Calling / Multimodal Vision Loop
         if (!effectiveApiKey.isEmpty() || requestCustomBaseUrl || customBaseUrlConfigured) {
             AgentChatResponse llmResponse = tryRunLlmToolCallingLoop(
-                    prompt, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel,
+                    prompt, attachedImages, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel,
                     workspaceMode, activeRoute, selectedTaskId
             );
             if (llmResponse != null) {
                 return llmResponse;
             }
             // Round 0 unreachable/failed -> fall through cleanly to deterministic offline mode
+        }
+
+        // 1.2 Offline multimodal screenshot fallback when no VLM endpoint is connected/reachable
+        if (!attachedImages.isEmpty()) {
+            return buildOfflineScreenshotGuide(workspaceMode, activeRoute, language, attachedImages.size());
         }
 
         // 1.5 CrowdBot contextual dispatch diagnosis & onboarding guides (M9)
@@ -327,8 +344,71 @@ public class AgentChatServiceImpl implements AgentChatService {
     // OpenAI-Compatible Multi-Step Tool-Calling Loop
     // -------------------------------------------------------------------------
 
+    private List<String> sanitizeImageAttachments(List<String> rawImages) {
+        if (rawImages == null || rawImages.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (String item : rawImages) {
+            if (cleaned.size() >= MAX_ATTACHED_IMAGES) {
+                break;
+            }
+            if (item == null) {
+                continue;
+            }
+            String trimmed = item.trim();
+            if (trimmed.isEmpty() || trimmed.length() > MAX_IMAGE_DATA_URL_CHARS) {
+                continue;
+            }
+            if (SAFE_IMAGE_DATA_URL_PATTERN.matcher(trimmed).matches()) {
+                cleaned.add(trimmed);
+            }
+        }
+        return cleaned;
+    }
+
+    private AgentChatResponse buildOfflineScreenshotGuide(
+            String workspaceMode,
+            String activeRoute,
+            String language,
+            int imageCount) {
+        StringBuilder sb = new StringBuilder();
+        if ("zh".equals(language)) {
+            sb.append("已收到你附带的 **").append(imageCount).append(" 张界面截图**！");
+            sb.append("当前 CrowdBot 处于**离线内置模式**（尚未连接视觉模型端点），我先按你当前所在的页面为你梳理核心区域功能：\n\n");
+            if ("RESEARCH".equals(workspaceMode) || "/research".equalsIgnoreCase(activeRoute)) {
+                sb.append("### 🔬 科研实验平台（`/research`）界面导览\n")
+                        .append("1. **顶部仿真工具栏**：选择预设场景（如 `HETERO_COLLAB`）或导入 GeoLife/Foursquare/Taxi 真实轨迹、固定随机种子 `Seed`、注入虚拟异构节点、切换 13 种调度算法、一键派单/推演仿真与试算 TRO 真值。\n")
+                        .append("2. **中部异构与 Geo-DP 隐私地图**：查看行人/无人机/车载节点电量与派单连线，开启 Geo-DP 并拖动 `ε` 滑块实时对比真实位置与加噪位置。\n")
+                        .append("3. **下方 5 大科研标签页**：`13 算法多种子横评`（导出 LaTeX/BibTeX/SVG）、`多维参数扫描`、`异构协同与激励审计`（IR/IC）、`实验历史留档`、`13 算法与论文目录`。\n\n");
+            } else if ("WORKER".equals(workspaceMode) || "/worker".equalsIgnoreCase(activeRoute)) {
+                sb.append("### 📱 手机工人采集端（`/worker`）界面导览\n")
+                        .append("1. **身份与 GPS 顶栏**：显示昵称、累计信誉分、收益、真实 GPS / 连续定位 / 校园漫步开关。\n")
+                        .append("2. **底部三大标签**：`我的任务`（接单/婉拒/拍照填表提交）、`公开大厅`（自主抢单）、`审核消息`（实时查看通过或驳回原因）。\n\n");
+            } else {
+                sb.append("### 📍 实景采集工作台（`/`）界面导览\n")
+                        .append("1. **顶部 4 步闭环条**：`1 发布任务/扫码邀人` → `2 自动派单/手动指派` → `3 追踪真人采集` → `4 逐份审核/结单发奖`。\n")
+                        .append("2. **左侧全球实景地图（WGS84）**：单击选点发单；上方 5 个快捷按钮依次为 `批量导入点位`、`采集表单库`、`导出数据集/结算单`、`AI 视觉预审 (VLM)`、`Webhook 推送`。\n")
+                        .append("3. **右侧 4 大标签页**：`任务发布与派单`、`人工审核与结单`、`真人档案与榜单`、`场次历史归档`。\n\n");
+            }
+            sb.append("💡 **解锁像素级看图 & 红框圈选识别**：点击本抽屉右上角 `⚙️` 图标，将 Base URL 指向本地运行的 **`CrowdOS-VLM`** 代理（例如 `http://127.0.0.1:8000/v1`，模型填 `crowdos-vlm-qwen2-vl-7b`）或任意 OpenAI Vision 端点即可直接逐像素识别截图细节！");
+        } else {
+            sb.append("Received **").append(imageCount).append(" screenshot(s)**. CrowdBot is currently in **offline built-in mode** (no VLM endpoint connected). ")
+                    .append("Based on your active workspace (`").append(workspaceMode).append("`), connect CrowdBot `⚙️` to your local `CrowdOS-VLM` proxy (`http://127.0.0.1:8000/v1`) or an OpenAI Vision API for pixel-level screenshot and red-box region analysis.");
+        }
+        AgentChatResponse resp = new AgentChatResponse();
+        resp.setReply(sb.toString());
+        resp.setToolUsed("ui_screenshot_guide_offline");
+        resp.setMode(MODE_OFFLINE_SINGLE);
+        resp.setUsedLlm(false);
+        resp.setStateChanged(false);
+        resp.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+        return resp;
+    }
+
     private AgentChatResponse tryRunLlmToolCallingLoop(
             String prompt,
+            List<String> attachedImages,
             String language,
             int maxSteps,
             String apiKey,
@@ -337,18 +417,37 @@ public class AgentChatServiceImpl implements AgentChatService {
             String workspaceMode,
             String activeRoute,
             String selectedTaskId) {
+        boolean hasImages = attachedImages != null && !attachedImages.isEmpty();
         ArrayNode messages = objectMapper.createArrayNode();
         ObjectNode sysMsg = objectMapper.createObjectNode();
         sysMsg.put("role", "system");
-        sysMsg.put("content", buildLlmSystemPrompt(language, workspaceMode, activeRoute, selectedTaskId));
+        sysMsg.put("content", buildLlmSystemPrompt(language, workspaceMode, activeRoute, selectedTaskId, hasImages));
         messages.add(sysMsg);
 
         ObjectNode userMsg = objectMapper.createObjectNode();
         userMsg.put("role", "user");
-        userMsg.put("content", prompt);
+        if (hasImages) {
+            ArrayNode contentParts = objectMapper.createArrayNode();
+            ObjectNode textPart = objectMapper.createObjectNode();
+            textPart.put("type", "text");
+            textPart.put("text", prompt);
+            contentParts.add(textPart);
+            for (String imgUrl : attachedImages) {
+                ObjectNode imgPart = objectMapper.createObjectNode();
+                imgPart.put("type", "image_url");
+                ObjectNode urlObj = objectMapper.createObjectNode();
+                urlObj.put("url", imgUrl);
+                imgPart.set("image_url", urlObj);
+                contentParts.add(imgPart);
+            }
+            userMsg.set("content", contentParts);
+        } else {
+            userMsg.put("content", prompt);
+        }
         messages.add(userMsg);
 
-        ArrayNode tools = buildOpenAiToolSchemas();
+        boolean sendTools = !hasImages || !planOfflineWorkflow(prompt, language).isEmpty();
+        ArrayNode tools = sendTools ? buildOpenAiToolSchemas() : null;
         ToolExecutionContext ctx = new ToolExecutionContext(language);
         List<AgentToolStep> executedSteps = new ArrayList<>();
         boolean stateChanged = false;
@@ -360,11 +459,11 @@ public class AgentChatServiceImpl implements AgentChatService {
         int maxRounds = maxSteps + 2;
 
         for (int round = 0; round < maxRounds; round++) {
-            boolean allowTools = executedCount < maxSteps;
+            boolean allowTools = sendTools && executedCount < maxSteps;
             JsonNode assistantMsg;
             try {
                 assistantMsg = invokeChatCompletions(
-                        baseUrl, apiKey, model, messages, allowTools ? tools : null
+                        baseUrl, apiKey, model, messages, allowTools ? tools : null, hasImages
                 );
             } catch (IOException | RuntimeException ex) {
                 LOGGER.warn("LLM endpoint unavailable on round {} ({}); {}",
@@ -479,7 +578,8 @@ public class AgentChatServiceImpl implements AgentChatService {
             String apiKey,
             String model,
             ArrayNode messages,
-            ArrayNode tools) throws IOException {
+            ArrayNode tools,
+            boolean multimodal) throws IOException {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("model", model);
         payload.set("messages", messages);
@@ -492,7 +592,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(LLM_CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(LLM_READ_TIMEOUT_MS);
+        conn.setReadTimeout(multimodal ? LLM_VISION_READ_TIMEOUT_MS : LLM_READ_TIMEOUT_MS);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
         conn.setRequestProperty("Accept", "application/json");
@@ -527,7 +627,8 @@ public class AgentChatServiceImpl implements AgentChatService {
             String language,
             String workspaceMode,
             String activeRoute,
-            String selectedTaskId) {
+            String selectedTaskId,
+            boolean hasImages) {
         SystemHealthResponse h = liveCrowdService.getHealth();
         StringBuilder sb = new StringBuilder();
         sb.append("You are CrowdBot, the CrowdOS 2.1 Live Operations & Research AI Guide (Northwestern Polytechnical University).\n")
@@ -563,6 +664,11 @@ public class AgentChatServiceImpl implements AgentChatService {
                 .append("Respond clearly in ")
                 .append("zh".equals(language) ? "Chinese" : "English")
                 .append(" with grounded metrics from your tool executions.");
+        if (hasImages) {
+            sb.append("\nThe user has attached CrowdOS UI screenshot(s). Inspect the actual visible panels, ")
+                    .append("tabs, buttons, maps, badges, and any red-boxed highlights in the screenshot, and ")
+                    .append("explain each visible region clearly. Never fabricate buttons or features not present in the image.");
+        }
         return sb.toString();
     }
 

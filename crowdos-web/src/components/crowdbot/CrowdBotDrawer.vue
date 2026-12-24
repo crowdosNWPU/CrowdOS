@@ -20,6 +20,7 @@ interface ChatMessageItem {
   id: string
   role: 'user' | 'assistant'
   content: string
+  images?: string[]
   timestamp: number
   toolSteps?: AgentToolStep[]
   recommendedAlgorithm?: string | null
@@ -54,10 +55,16 @@ const sessionId = ref<string>(`crowdbot-${Date.now().toString(36)}`)
 const agentStatus = ref<AgentStatusResponse | null>(null)
 const messages = ref<ChatMessageItem[]>([])
 const draftText = ref('')
+const pendingImages = ref<string[]>([])
+const capturingScreen = ref(false)
+const fileInputRef = ref<HTMLInputElement | null>(null)
 const sending = ref(false)
 const resetting = ref(false)
 const settingsOpen = ref(false)
 const threadScrollRef = ref<HTMLDivElement | null>(null)
+
+const MAX_PENDING_IMAGES = 3
+const DEFAULT_SCREENSHOT_PROMPT = '请帮我看看这张 CrowdOS 网站截图，各个区域和按钮分别都是干嘛的？'
 
 const customLlm = reactive({
   baseUrl: '',
@@ -208,18 +215,159 @@ async function scrollToBottom(): Promise<void> {
   }
 }
 
+async function compressImageBlobToDataUrl(blob: Blob, maxSide = 1280, quality = 0.85): Promise<string> {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : ''
+      if (!src) {
+        reject(new Error('图片内容为空'))
+        return
+      }
+      const img = new Image()
+      img.onerror = () => reject(new Error('解析图片失败'))
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1))
+        const w = Math.max(1, Math.round(img.width * scale))
+        const h = Math.max(1, Math.round(img.height * scale))
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(src)
+          return
+        }
+        ctx.drawImage(img, 0, 0, w, h)
+        resolve(canvas.toDataURL('image/jpeg', quality))
+      }
+      img.src = src
+    }
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function attachImageBlobs(blobs: Blob[]): Promise<void> {
+  if (!blobs.length) return
+  for (const blob of blobs) {
+    if (pendingImages.value.length >= MAX_PENDING_IMAGES) {
+      message.warning(`单次最多附带 ${MAX_PENDING_IMAGES} 张截图`)
+      break
+    }
+    try {
+      const dataUrl = await compressImageBlobToDataUrl(blob)
+      pendingImages.value.push(dataUrl)
+    } catch {
+      message.error('图片读取或压缩失败，请重试')
+    }
+  }
+}
+
+function triggerFilePick(): void {
+  fileInputRef.value?.click()
+}
+
+async function handleFileSelected(evt: Event): Promise<void> {
+  const input = evt.target as HTMLInputElement | null
+  const files = input?.files ? Array.from(input.files) : []
+  if (input) input.value = ''
+  const imgs = files.filter((f) => /^image\/(png|jpeg|jpg|webp)$/i.test(f.type))
+  if (imgs.length === 0) {
+    if (files.length > 0) message.warning('请选择 PNG / JPG / WebP 格式的截图')
+    return
+  }
+  await attachImageBlobs(imgs)
+  message.success(`已添加 ${imgs.length} 张截图，可直接发送提问`)
+}
+
+async function handleComposerPaste(evt: ClipboardEvent): Promise<void> {
+  const items = evt.clipboardData?.items ? Array.from(evt.clipboardData.items) : []
+  const imgBlobs: Blob[] = []
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) imgBlobs.push(file)
+    }
+  }
+  if (imgBlobs.length > 0) {
+    evt.preventDefault()
+    await attachImageBlobs(imgBlobs)
+    message.success(`已从剪贴板粘贴 ${imgBlobs.length} 张截图`)
+  }
+}
+
+async function handleCaptureCurrentTab(): Promise<void> {
+  if (capturingScreen.value || sending.value) return
+  if (pendingImages.value.length >= MAX_PENDING_IMAGES) {
+    message.warning(`单次最多附带 ${MAX_PENDING_IMAGES} 张截图`)
+    return
+  }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+    message.info('当前浏览器不支持一键截屏，请按 Win+Shift+S（或 Mac Cmd+Shift+4）截图后直接在输入框 Ctrl+V 粘贴！')
+    return
+  }
+  capturingScreen.value = true
+  let stream: MediaStream | null = null
+  try {
+    const constraints: DisplayMediaStreamOptions & { preferCurrentTab?: boolean } = {
+      video: true,
+      audio: false,
+      preferCurrentTab: true
+    }
+    stream = await navigator.mediaDevices.getDisplayMedia(constraints)
+    const video = document.createElement('video')
+    video.srcObject = stream
+    video.muted = true
+    await video.play()
+    await new Promise((r) => setTimeout(r, 150))
+
+    const vw = video.videoWidth || 1280
+    const vh = video.videoHeight || 720
+    const scale = Math.min(1, 1280 / Math.max(vw, vh))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(vw * scale))
+    canvas.height = Math.max(1, Math.round(vh * scale))
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+      pendingImages.value.push(dataUrl)
+      if (!draftText.value.trim()) {
+        draftText.value = DEFAULT_SCREENSHOT_PROMPT
+      }
+      message.success('已截取当前画面，点击发送即可让 CrowdBot 逐区域讲解！')
+    }
+  } catch {
+    message.info('未获取截屏权限——也可直接按 Win+Shift+S（或 Cmd+Shift+4）截图后在输入框 Ctrl+V 粘贴！')
+  } finally {
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop()
+    }
+    capturingScreen.value = false
+  }
+}
+
+function removePendingImage(idx: number): void {
+  pendingImages.value.splice(idx, 1)
+}
+
 async function sendPrompt(rawPrompt?: string): Promise<void> {
-  const text = (rawPrompt ?? draftText.value).trim()
-  if (!text || sending.value) return
+  const imagesToSend = rawPrompt ? [] : [...pendingImages.value]
+  const rawText = (rawPrompt ?? draftText.value).trim()
+  const text = rawText || (imagesToSend.length > 0 ? DEFAULT_SCREENSHOT_PROMPT : '')
+  if ((!text && imagesToSend.length === 0) || sending.value) return
 
   if (!rawPrompt) {
     draftText.value = ''
+    pendingImages.value = []
   }
 
   messages.value.push({
     id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     role: 'user',
     content: text,
+    images: imagesToSend.length > 0 ? imagesToSend : undefined,
     timestamp: Date.now()
   })
   await scrollToBottom()
@@ -229,6 +377,7 @@ async function sendPrompt(rawPrompt?: string): Promise<void> {
     const res = await crowdosApi.agentChat({
       prompt: text,
       message: text,
+      images: imagesToSend.length > 0 ? imagesToSend : undefined,
       workspaceMode: props.workspaceMode,
       activeRoute: props.activeRoute,
       selectedTaskId: props.selectedTaskId ?? undefined,
@@ -548,9 +697,20 @@ onMounted(async () => {
                   : 'bg-white dark:bg-slate-800/85 border border-slate-200/80 dark:border-slate-700/75 text-slate-700 dark:text-slate-200 rounded-tl-sm'
               "
             >
-              <!-- User text -->
-              <div v-if="msg.role === 'user'" class="whitespace-pre-wrap leading-relaxed break-words">
-                {{ msg.content }}
+              <!-- User text + attached screenshots -->
+              <div v-if="msg.role === 'user'" class="space-y-2">
+                <div v-if="msg.images && msg.images.length > 0" class="flex flex-wrap gap-1.5">
+                  <img
+                    v-for="(imgSrc, imgIdx) in msg.images"
+                    :key="`${msg.id}-img-${imgIdx}`"
+                    :src="imgSrc"
+                    alt="已发送的界面截图"
+                    class="max-h-36 max-w-full rounded-xl border border-white/30 object-cover shadow-sm"
+                  />
+                </div>
+                <div class="whitespace-pre-wrap leading-relaxed break-words">
+                  {{ msg.content }}
+                </div>
               </div>
 
               <!-- Bot markdown-lite content + meta pills + collapsible tools -->
@@ -649,20 +809,88 @@ onMounted(async () => {
             </button>
           </div>
 
-          <!-- Input Composer Box -->
-          <div class="flex items-end gap-2 p-1.5 pl-3 rounded-2xl border border-slate-300/90 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/80 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/20 transition-all">
+          <!-- Pending Screenshot Preview Strip -->
+          <div v-if="pendingImages.length > 0" class="flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div
+              v-for="(imgSrc, idx) in pendingImages"
+              :key="`pending-img-${idx}`"
+              class="relative shrink-0 group"
+            >
+              <img
+                :src="imgSrc"
+                alt="待发送截图预览"
+                class="h-14 w-20 object-cover rounded-xl border border-sky-400/70 shadow-sm"
+              />
+              <button
+                type="button"
+                class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] leading-none flex items-center justify-center shadow"
+                aria-label="移除该截图"
+                @click="removePendingImage(idx)"
+              >
+                ×
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-400 shrink-0">
+              已附 {{ pendingImages.length }}/{{ MAX_PENDING_IMAGES }} 张截图
+            </span>
+          </div>
+
+          <!-- Hidden File Picker for Screenshots -->
+          <input
+            ref="fileInputRef"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            class="hidden"
+            @change="handleFileSelected"
+          />
+
+          <!-- Input Composer Box (Supports Ctrl+V Paste, Upload & Capture) -->
+          <div class="flex items-end gap-1.5 p-1.5 pl-2.5 rounded-2xl border border-slate-300/90 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/80 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/20 transition-all">
+            <div class="flex items-center gap-0.5 pb-1 shrink-0">
+              <NTooltip trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-sky-500 hover:bg-sky-500/10 transition-colors text-sm disabled:opacity-40"
+                    :disabled="sending || pendingImages.length >= MAX_PENDING_IMAGES"
+                    aria-label="上传界面截图"
+                    @click="triggerFilePick"
+                  >
+                    🖼️
+                  </button>
+                </template>
+                上传 CrowdOS 截图（也支持直接 Ctrl+V 粘贴）
+              </NTooltip>
+              <NTooltip trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-sky-500 hover:bg-sky-500/10 transition-colors text-sm disabled:opacity-40"
+                    :disabled="sending || capturingScreen || pendingImages.length >= MAX_PENDING_IMAGES"
+                    aria-label="一键截取当前界面提问"
+                    @click="handleCaptureCurrentTab"
+                  >
+                    📸
+                  </button>
+                </template>
+                一键截取当前页面并提问
+              </NTooltip>
+            </div>
+
             <textarea
               v-model="draftText"
               rows="2"
               class="flex-1 resize-none bg-transparent border-0 outline-none text-xs leading-5 py-1.5 max-h-28 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              placeholder="请问你有什么问题？（Enter 发送，Shift+Enter 换行）"
+              placeholder="输入问题，或直接 Ctrl+V 粘贴页面截图提问（Enter 发送）"
               :disabled="sending"
               @keydown="handleComposerKeydown"
+              @paste="handleComposerPaste"
             />
             <button
               type="button"
               class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-white bg-gradient-to-br from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed shadow-sm transition-all"
-              :disabled="sending || !draftText.trim()"
+              :disabled="sending || (!draftText.trim() && pendingImages.length === 0)"
               aria-label="发送消息给 CrowdBot"
               @click="sendPrompt()"
             >
