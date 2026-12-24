@@ -33,6 +33,7 @@ public class AgentChatRequest {
     private String activeRoute;
     private String selectedTaskId;
     private String sessionId;
+    private java.util.List<String> images;
 
     public AgentChatRequest() {
     }
@@ -140,10 +141,19 @@ public class AgentChatRequest {
         this.sessionId = sessionId;
     }
 
+    public java.util.List<String> getImages() {
+        return images;
+    }
+
+    public void setImages(java.util.List<String> images) {
+        this.images = images;
+    }
+
     @Override
     public String toString() {
         return "AgentChatRequest{"
                 + "promptLength=" + (prompt == null ? 0 : prompt.length())
+                + ", imageCount=" + (images == null ? 0 : images.size())
                 + ", resetMemo=" + resetMemo
                 + ", baseUrl='" + baseUrl + '\''
                 + ", apiKeyConfigured=" + (apiKey != null && !apiKey.trim().isEmpty())

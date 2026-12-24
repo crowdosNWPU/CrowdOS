@@ -26,8 +26,10 @@ and forwarding to an external OpenAI-compatible server such as vLLM
 """
 
 import argparse
+import base64
 from dataclasses import dataclass
 import inspect
+import io
 import json
 import logging
 import os
@@ -277,11 +279,14 @@ class LocalPeftGenerator:
             model_kwargs["device_map"] = resolved_device_map
 
             if self.load_in_4bit:
+                # CRITICAL: Keep Qwen2-VL visual encoder (ViT + merger) & lm_head in BF16;
+                # quantizing `visual` to 4-bit NF4 destroys spatial OCR features.
                 model_kwargs["quantization_config"] = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=compute_dtype,
+                    llm_int8_skip_modules=["visual", "lm_head"],
                 )
             else:
                 model_kwargs["torch_dtype"] = compute_dtype
@@ -409,6 +414,291 @@ class LocalPeftGenerator:
         generated_ids = outputs[0][prompt_tokens:]
         completion_tokens = int(generated_ids.shape[-1])
         decoded = tokenizer.decode(generated_ids, skip_special_tokens=True)
+        decoded = _apply_stop_sequences(decoded, stop).strip()
+
+        tool_calls: Optional[List[Dict[str, Any]]] = None
+        finish_reason = "stop"
+        if tools:
+            decoded, tool_calls = _extract_qwen_tool_calls(decoded)
+            if tool_calls:
+                finish_reason = "tool_calls"
+
+        return GenerationResult(
+            content=decoded,
+            tool_calls=tool_calls,
+            finish_reason=finish_reason,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+
+_DATA_URL_RE = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|webp|bmp|gif);base64,([A-Za-z0-9+/=\s]+)$",
+    re.IGNORECASE,
+)
+MAX_DECODED_IMAGE_BYTES = 12 * 1024 * 1024
+
+
+def decode_openai_image_url(url_or_obj: Any) -> Any:
+    """Decode an OpenAI ``image_url`` payload (data:image/...;base64,...) into a PIL RGB Image."""
+    from PIL import Image
+
+    if isinstance(url_or_obj, dict):
+        raw_url = str(url_or_obj.get("url") or "").strip()
+    else:
+        raw_url = str(url_or_obj or "").strip()
+
+    if not raw_url:
+        raise ValueError("Empty image_url payload")
+
+    match = _DATA_URL_RE.match(raw_url)
+    if match:
+        b64_data = re.sub(r"\s+", "", match.group(1))
+        raw_bytes = base64.b64decode(b64_data, validate=True)
+        if len(raw_bytes) > MAX_DECODED_IMAGE_BYTES:
+            raise ValueError(f"Decoded image exceeds {MAX_DECODED_IMAGE_BYTES} bytes limit")
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            return img.convert("RGB")
+
+    # Allow raw base64 without data: prefix as graceful fallback
+    if len(raw_url) > 64 and not raw_url.startswith(("http://", "https://", "/")):
+        try:
+            raw_bytes = base64.b64decode(re.sub(r"\s+", "", raw_url), validate=True)
+            if len(raw_bytes) <= MAX_DECODED_IMAGE_BYTES:
+                with Image.open(io.BytesIO(raw_bytes)) as img:
+                    return img.convert("RGB")
+        except Exception:
+            pass
+
+    raise ValueError("Only base64 data:image/*;base64,... URLs are accepted by local VLM proxy")
+
+
+def detect_is_qwen2_vl_model(model_path_or_id: str) -> bool:
+    """Detect whether a local model directory or HF identifier refers to a Qwen2-VL model."""
+    p = Path(model_path_or_id)
+    cfg_file = p / "config.json"
+    if cfg_file.is_file():
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            if str(cfg.get("model_type") or "").lower() == "qwen2_vl":
+                return True
+            archs = [str(a) for a in (cfg.get("architectures") or [])]
+            if any("Qwen2VL" in a for a in archs):
+                return True
+        except Exception:
+            pass
+    lowered = model_path_or_id.lower()
+    return "qwen2-vl" in lowered or "qwen2_vl" in lowered
+
+
+class LocalPeftVlmGenerator:
+    """Local HuggingFace Qwen2-VL + optional PEFT QLoRA backend supporting text & image inputs."""
+
+    supports_multimodal = True
+
+    def __init__(
+        self,
+        base_model: str,
+        adapter_dir: Optional[str] = None,
+        load_in_4bit: bool = True,
+        device_map: Union[str, Dict[str, Any]] = "auto",
+        max_input_tokens: int = 8192,
+        min_pixels: int = 200704,
+        max_pixels: int = 1003520,
+        lazy: bool = False,
+    ) -> None:
+        self.base_model = base_model
+        self.adapter_dir = adapter_dir
+        self.load_in_4bit = bool(load_in_4bit)
+        self.device_map = device_map
+        self.max_input_tokens = max(512, int(max_input_tokens))
+        self.min_pixels = int(min_pixels)
+        self.max_pixels = int(max_pixels)
+
+        self._lock = threading.Lock()
+        self._processor: Any = None
+        self._model: Any = None
+
+        if not lazy:
+            self.load()
+
+    def load(self) -> None:
+        if self._model is not None and self._processor is not None:
+            return
+
+        import torch
+        from transformers import AutoProcessor, BitsAndBytesConfig, Qwen2VLForConditionalGeneration
+
+        local_only = Path(self.base_model).exists()
+        cuda_available = torch.cuda.is_available()
+
+        logger.info(
+            "Loading LocalPeftVlmGenerator base_model=%s adapter=%s load_in_4bit=%s cuda=%s",
+            sanitize_model_identifier(self.base_model),
+            sanitize_model_identifier(self.adapter_dir) if self.adapter_dir else "none",
+            self.load_in_4bit,
+            cuda_available,
+        )
+
+        processor = AutoProcessor.from_pretrained(
+            self.base_model,
+            min_pixels=self.min_pixels,
+            max_pixels=self.max_pixels,
+            local_files_only=local_only,
+        )
+        if processor.tokenizer.pad_token is None and processor.tokenizer.eos_token is not None:
+            processor.tokenizer.pad_token = processor.tokenizer.eos_token
+
+        model_kwargs: Dict[str, Any] = {"local_files_only": local_only}
+        if cuda_available:
+            compute_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            if self.device_map == "auto" and torch.cuda.device_count() == 1:
+                resolved_device_map: Union[str, Dict[str, Any]] = {"": 0}
+            else:
+                resolved_device_map = self.device_map
+            model_kwargs["device_map"] = resolved_device_map
+            if self.load_in_4bit:
+                # CRITICAL: Keep Qwen2-VL visual encoder (ViT + merger) & lm_head in BF16;
+                # quantizing `visual` to 4-bit NF4 destroys spatial OCR features.
+                model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                    bnb_4bit_compute_dtype=compute_dtype,
+                    llm_int8_skip_modules=["visual", "lm_head"],
+                )
+            else:
+                model_kwargs["torch_dtype"] = compute_dtype
+        else:
+            model_kwargs["torch_dtype"] = torch.float32
+
+        model = Qwen2VLForConditionalGeneration.from_pretrained(self.base_model, **model_kwargs)
+        if self.adapter_dir:
+            from peft import PeftModel
+
+            adapter_kwargs: Dict[str, Any] = {"is_trainable": False}
+            if Path(self.adapter_dir).exists():
+                adapter_kwargs["local_files_only"] = True
+            model = PeftModel.from_pretrained(model, self.adapter_dir, **adapter_kwargs)
+
+        model.eval()
+        self._processor = processor
+        self._model = model
+
+    def _prepare_qwen2_vl_inputs(
+        self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]]
+    ) -> Tuple[List[Dict[str, Any]], List[Any]]:
+        from crowdos_slm.train.train_vlm_qlora import resize_image_for_vlm
+
+        qwen_messages: List[Dict[str, Any]] = []
+        pil_images: List[Any] = []
+
+        for msg in messages:
+            role = str(msg.get("role") or "user")
+            content = msg.get("content")
+            if isinstance(content, list):
+                parts: List[Dict[str, Any]] = []
+                for item in content:
+                    if isinstance(item, str):
+                        parts.append({"type": "text", "text": item})
+                    elif isinstance(item, dict):
+                        itype = item.get("type")
+                        if itype == "image_url" and item.get("image_url"):
+                            pil_img = decode_openai_image_url(item["image_url"])
+                            pil_images.append(
+                                resize_image_for_vlm(
+                                    pil_img,
+                                    max_pixels=self.max_pixels,
+                                    min_pixels=self.min_pixels,
+                                )
+                            )
+                            parts.append({"type": "image"})
+                        elif itype == "text" and isinstance(item.get("text"), str):
+                            parts.append({"type": "text", "text": item["text"]})
+                if not parts:
+                    parts.append({"type": "text", "text": ""})
+                qwen_messages.append({"role": role, "content": parts})
+            else:
+                qwen_messages.append({"role": role, "content": [{"type": "text", "text": str(content or "")}]})
+
+        if tools:
+            tool_note = (
+                "\n\nAvailable tools (JSON schema). Emit <tool_call>{\"name\":\"...\",\"arguments\":{...}}</tool_call> "
+                "only when an action tool is explicitly needed:\n"
+                + json.dumps(tools, ensure_ascii=False)
+            )
+            if qwen_messages and qwen_messages[0].get("role") == "system":
+                qwen_messages[0]["content"].append({"type": "text", "text": tool_note})
+            else:
+                qwen_messages.insert(0, {"role": "system", "content": [{"type": "text", "text": tool_note.strip()}]})
+
+        return qwen_messages, pil_images
+
+    def generate(
+        self,
+        messages: List[Dict[str, Any]],
+        temperature: float = 0.2,
+        max_tokens: int = 512,
+        top_p: float = 0.95,
+        tools: Optional[List[Dict[str, Any]]] = None,
+        tool_choice: Optional[Any] = None,
+        stop: Optional[Union[str, List[str]]] = None,
+    ) -> GenerationResult:
+        del tool_choice
+        if self._model is None or self._processor is None:
+            self.load()
+
+        import torch
+
+        processor = self._processor
+        model = self._model
+        qwen_msgs, pil_images = self._prepare_qwen2_vl_inputs(messages, tools=tools)
+
+        prompt_text = processor.apply_chat_template(
+            qwen_msgs,
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        if pil_images:
+            encoded = processor(
+                text=[prompt_text],
+                images=pil_images,
+                padding=True,
+                return_tensors="pt",
+            )
+        else:
+            encoded = processor.tokenizer(
+                [prompt_text],
+                padding=True,
+                truncation=True,
+                max_length=self.max_input_tokens,
+                return_tensors="pt",
+            )
+
+        target_device = LocalPeftGenerator._input_device(model)
+        encoded = {k: v.to(target_device) for k, v in encoded.items() if hasattr(v, "to")}
+        prompt_tokens = int(encoded["input_ids"].shape[-1])
+
+        gen_kwargs: Dict[str, Any] = {
+            "max_new_tokens": max(1, int(max_tokens)),
+            "pad_token_id": processor.tokenizer.pad_token_id,
+            "eos_token_id": processor.tokenizer.eos_token_id,
+        }
+        temp_val = float(temperature) if temperature is not None else 0.0
+        if temp_val > 0.0:
+            gen_kwargs["do_sample"] = True
+            gen_kwargs["temperature"] = temp_val
+            gen_kwargs["top_p"] = float(top_p) if top_p is not None else 0.95
+        else:
+            gen_kwargs["do_sample"] = False
+
+        with self._lock:
+            with torch.inference_mode():
+                outputs = model.generate(**encoded, **gen_kwargs)
+
+        generated_ids = outputs[0][prompt_tokens:]
+        completion_tokens = int(generated_ids.shape[-1])
+        decoded = processor.tokenizer.decode(generated_ids, skip_special_tokens=True)
         decoded = _apply_stop_sequences(decoded, stop).strip()
 
         tool_calls: Optional[List[Dict[str, Any]]] = None
@@ -584,6 +874,19 @@ def _invoke_generator(
     return _normalize_generator_output(raw)
 
 
+def _caller_requests_strict_json(request: "ChatCompletionRequest") -> bool:
+    """Skip RAG system-prompt override when a caller (e.g. VlmVisualReviewService) requires strict JSON output."""
+    raw_rf = getattr(request, "response_format", None)
+    if isinstance(raw_rf, dict) and str(raw_rf.get("type") or "").lower() in ("json_object", "json_schema"):
+        return True
+    for msg in request.messages:
+        if msg.get("role") == "system":
+            sys_txt = _stringify_content(msg.get("content")).lower()
+            if "respond only with valid json" in sys_txt or "return only valid json" in sys_txt:
+                return True
+    return False
+
+
 class RetrieveRequest(BaseModel):
     """Request schema for ``POST /v1/retrieve``."""
 
@@ -652,9 +955,12 @@ def create_app(
     @app.get("/health")
     def health() -> Dict[str, Any]:
         ret: Optional[HybridRetriever] = app.state.retriever
+        gen = app.state.generator
+        multimodal = bool(getattr(gen, "supports_multimodal", False))
         return {
             "status": "ok",
             "model": app.state.model_name,
+            "multimodal": multimodal,
             "rag_loaded": ret is not None,
             "doc_count": ret.doc_count if ret is not None else 0,
             "has_dense": ret.has_dense if ret is not None else False,
@@ -710,7 +1016,7 @@ def create_app(
         effective_top_k = request.top_k if request.top_k is not None else app.state.default_top_k
 
         hits: List[Dict[str, Any]] = []
-        if request.use_rag and ret is not None:
+        if request.use_rag and ret is not None and not _caller_requests_strict_json(request):
             augmented_messages, hits = ret.build_grounded_messages(
                 user_messages=request.messages,
                 top_k=effective_top_k,
@@ -887,6 +1193,24 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Skip verbose tool schemas on pure Q&A turns to accelerate local inference.",
     )
     parser.add_argument(
+        "--vision-mode",
+        choices=("auto", "qwen2_vl", "text"),
+        default="auto",
+        help="Backend mode: auto (detect Qwen2-VL from config), qwen2_vl, or text (default: auto).",
+    )
+    parser.add_argument(
+        "--min-pixels",
+        type=int,
+        default=200704,
+        help="Minimum vision pixel budget for Qwen2-VL (default: 200704 = 256*28*28).",
+    )
+    parser.add_argument(
+        "--max-pixels",
+        type=int,
+        default=1003520,
+        help="Maximum vision pixel budget for Qwen2-VL (default: 1003520 = 1280*28*28).",
+    )
+    parser.add_argument(
         "--host",
         default="127.0.0.1",
         help="Bind host address (default: 127.0.0.1).",
@@ -928,12 +1252,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             api_key=args.upstream_api_key,
         )
     elif args.base_model:
-        generator = LocalPeftGenerator(
-            base_model=args.base_model,
-            adapter_dir=args.adapter_dir,
-            load_in_4bit=args.load_in_4bit,
-            max_input_tokens=args.max_input_tokens,
+        use_vlm = args.vision_mode == "qwen2_vl" or (
+            args.vision_mode == "auto" and detect_is_qwen2_vl_model(args.base_model)
         )
+        if use_vlm:
+            generator = LocalPeftVlmGenerator(
+                base_model=args.base_model,
+                adapter_dir=args.adapter_dir,
+                load_in_4bit=args.load_in_4bit,
+                max_input_tokens=args.max_input_tokens,
+                min_pixels=args.min_pixels,
+                max_pixels=args.max_pixels,
+            )
+        else:
+            generator = LocalPeftGenerator(
+                base_model=args.base_model,
+                adapter_dir=args.adapter_dir,
+                load_in_4bit=args.load_in_4bit,
+                max_input_tokens=args.max_input_tokens,
+            )
     else:
         raise SystemExit(
             f"Either --base-model (${ENV_BASE_MODEL}) or --upstream-url (${ENV_UPSTREAM_URL}) "

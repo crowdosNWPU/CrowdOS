@@ -1,0 +1,23 @@
+{
+  "generated_at": "2026-12-24T14:01:09.284595+00:00",
+  "seed": 42,
+  "atlas_screenshots": 25,
+  "held_out_shots": 4,
+  "vlm_train_unique": 163,
+  "vlm_val_unique": 26,
+  "text_train_merged": 935,
+  "text_val_merged": 81,
+  "unified_train_total": 1261,
+  "unified_val_total": 107,
+  "vlm_bench_total": 22,
+  "vlm_bench_categories": {
+    "ui_anti_hallucination": 4,
+    "ui_crop_zoom": 3,
+    "ui_full_page": 4,
+    "ui_redbox_focus": 9,
+    "ui_workspace_distinction": 2
+  },
+  "bench_image_leaks": 0,
+  "ui_rag_docs_added": 26,
+  "unified_rag_docs_total": 286
+}

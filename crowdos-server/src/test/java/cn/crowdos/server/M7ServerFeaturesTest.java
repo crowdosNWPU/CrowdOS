@@ -310,18 +310,18 @@ class M7ServerFeaturesTest {
         assertTrue(chatResp.getReply().contains("HETERO_COLLAB"));
         assertEquals("HeteroCollab", chatResp.getRecommendedAlgorithm());
 
-        // Verify mock OpenAI received exactly 2 rounds with Bearer auth & all 11 tools
+        // Verify mock OpenAI received exactly 2 rounds with Bearer auth & all 12 tools
         assertEquals(2, roundCounter.get());
         assertEquals("Bearer " + secretApiKey, receivedAuthHeaders.get(0));
         JsonNode round1Body = receivedBodies.get(0);
         assertEquals("auto", round1Body.path("tool_choice").asText());
-        assertEquals(11, round1Body.path("tools").size());
+        assertEquals(12, round1Body.path("tools").size());
         Set<String> toolNames = new HashSet<>();
         for (JsonNode t : round1Body.path("tools")) {
             toolNames.add(t.path("function").path("name").asText());
         }
         assertEquals(new HashSet<>(Arrays.asList(
-                "get_live_snapshot", "load_preset", "create_task", "spawn_workers",
+                "get_live_snapshot", "load_preset", "create_task", "check_available_workers", "spawn_workers",
                 "select_algorithm", "dispatch_tasks", "hybrid_step", "configure_privacy",
                 "evaluate_incentives", "run_benchmark", "analyze_experiment"
         )), toolNames);

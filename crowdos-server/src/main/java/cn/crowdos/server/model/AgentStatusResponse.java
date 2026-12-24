@@ -29,7 +29,8 @@ public class AgentStatusResponse {
     private String configuredBaseUrl;
     private String defaultMode = "OFFLINE_WORKFLOW";
     private int memoEntryCount;
-    private int totalTools = 11;
+    private int totalTools = 12;
+    private boolean multimodalSupported = true;
 
     public AgentStatusResponse() {
     }
@@ -88,5 +89,13 @@ public class AgentStatusResponse {
 
     public void setTotalTools(int totalTools) {
         this.totalTools = totalTools;
+    }
+
+    public boolean isMultimodalSupported() {
+        return multimodalSupported;
+    }
+
+    public void setMultimodalSupported(boolean multimodalSupported) {
+        this.multimodalSupported = multimodalSupported;
     }
 }

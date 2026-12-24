@@ -67,6 +67,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -107,7 +108,14 @@ public class AgentChatServiceImpl implements AgentChatService {
     private static final double MEMO_RECALL_THRESHOLD = 0.50;
     private static final int LLM_CONNECT_TIMEOUT_MS = 10_000;
     private static final int LLM_READ_TIMEOUT_MS = 30_000;
+    private static final int LLM_VISION_READ_TIMEOUT_MS = 90_000;
     private static final int MAX_TOOL_JSON_CHARS = 6000;
+    private static final int MAX_ATTACHED_IMAGES = 3;
+    private static final int MAX_IMAGE_DATA_URL_CHARS = 4_000_000;
+    private static final Pattern SAFE_IMAGE_DATA_URL_PATTERN = Pattern.compile(
+            "^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\s]+$",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final Set<String> MUTATING_TOOLS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "load_preset",
@@ -129,6 +137,65 @@ public class AgentChatServiceImpl implements AgentChatService {
     private static final Pattern COORD_PAIR_PATTERN = Pattern.compile("\\(\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,，]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*\\)");
     private static final Pattern QUOTED_TITLE_PATTERN = Pattern.compile("[\"'「《]([^\"'」》]{2,60})[\"'」》]");
     private static final Pattern CN_TASK_TITLE_PATTERN = Pattern.compile("(?:创建|新建|发布|添加)(?:一个|一项)?([^，。,.;；\\s]{2,24}任务)");
+    private static final Pattern CN_PLAIN_TASK_TITLE_PATTERN = Pattern.compile(
+            "(?:下发|发|发布|布置|发起|安排|创建|新建)(?:一个|一项|个)?([^，。,.;；!?！？]{2,36})(?:的任务|任务)"
+    );
+    private static final Pattern LAT_LNG_LABELED_PATTERN = Pattern.compile(
+            "(?:lat|latitude)[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})[,\\s]{1,4}(?:lng|lon|longitude)[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern CN_LAT_LNG_PATTERN = Pattern.compile(
+            "纬度[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})[,，\\s]{0,4}经度[=:\\s：]{0,4}(-?[0-9]{1,3}\\.[0-9]{1,8})"
+    );
+    private static final Pattern REWARD_LABELED_PATTERN = Pattern.compile(
+            "(?:奖励|赏金|报酬|悬赏|补贴|reward|bounty|prize)[=:\\s：¥￥\\$]{0,4}([0-9]{1,7}(?:\\.[0-9]{1,2})?)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern REWARD_CNY_PATTERN = Pattern.compile(
+            "(?<![0-9.])([0-9]{1,7}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:元|块钱|块|rmb|cny)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern GEOFENCE_METERS_PATTERN = Pattern.compile(
+            "(?<![0-9.])([0-9]{1,5}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:米|meters?|m\\b)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern GEOFENCE_KM_PATTERN = Pattern.compile(
+            "(?<![0-9.])([0-9]{1,3}(?:\\.[0-9]{1,2})?)\\s{0,2}(?:公里|千米|km\\b)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern MIN_SUBMISSIONS_PATTERN = Pattern.compile(
+            "(?:需要|招|找|收集|至少|minSubmissions)[=:\\s：]{0,4}([0-9]{1,2})(?:人|位|名|份|张|个工人|workers?|submissions?)?",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final List<CampusLandmark> CAMPUS_LANDMARKS = Collections.unmodifiableList(Arrays.asList(
+            new CampusLandmark("西北工业大学长安校区图书馆", "NWPU Chang'an Campus Library", 34.0325, 108.7648,
+                    Arrays.asList("长安校区图书馆", "西工大图书馆", "图书馆", "library")),
+            new CampusLandmark("西工大启翔湖", "NWPU Qixiang Lake", 34.0338, 108.7662,
+                    Arrays.asList("启翔湖", "qixiang lake", "qixiang")),
+            new CampusLandmark("西工大星天苑", "NWPU Xingtianyuan", 34.0286, 108.7615,
+                    Arrays.asList("星天苑食堂", "星天苑", "xingtianyuan")),
+            new CampusLandmark("西工大云天苑", "NWPU Yuntianyuan", 34.0352, 108.7695,
+                    Arrays.asList("云天苑食堂", "云天苑", "yuntianyuan")),
+            new CampusLandmark("西工大海天苑", "NWPU Haitianyuan", 34.0298, 108.7705,
+                    Arrays.asList("海天苑", "haitianyuan")),
+            new CampusLandmark("西工大计算机学院", "NWPU School of Computer Science", 34.0315, 108.7685,
+                    Arrays.asList("计算机学院", "school of computer", "cs building")),
+            new CampusLandmark("长安校区教学东楼", "Chang'an East Teaching Building", 34.0322, 108.7672,
+                    Arrays.asList("教学东楼", "东教学楼", "教东")),
+            new CampusLandmark("长安校区教学西楼", "Chang'an West Teaching Building", 34.0318, 108.7625,
+                    Arrays.asList("教学西楼", "西教学楼", "教西")),
+            new CampusLandmark("翱翔体育馆", "AoXiang Gymnasium", 34.0345, 108.7612,
+                    Arrays.asList("翱翔体育馆", "体育馆", "gym")),
+            new CampusLandmark("长安校区东门", "Chang'an Campus East Gate", 34.0320, 108.7745,
+                    Arrays.asList("东门", "east gate")),
+            new CampusLandmark("长安校区南门", "Chang'an Campus South Gate", 34.0268, 108.7650,
+                    Arrays.asList("南门", "south gate")),
+            new CampusLandmark("西工大友谊校区", "NWPU Youyi Campus", 34.2435, 108.9125,
+                    Arrays.asList("友谊校区", "youyi campus", "youyi")),
+            new CampusLandmark("西工大长安校区", "NWPU Chang'an Campus", GeoUtils.DEFAULT_ANCHOR_LAT, GeoUtils.DEFAULT_ANCHOR_LNG,
+                    Arrays.asList("长安校区", "西工大长安", "nwpu changan", "nwpu"))
+    ));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentChatServiceImpl.class);
 
@@ -226,7 +293,8 @@ public class AgentChatServiceImpl implements AgentChatService {
         status.setConfiguredBaseUrl(configured ? llmBaseUrl : "");
         status.setDefaultMode(configured ? "EXTERNAL_LLM" : "OFFLINE_BUILTIN");
         status.setMemoEntryCount(memoStore.size());
-        status.setTotalTools(11);
+        status.setTotalTools(12);
+        status.setMultimodalSupported(true);
         return status;
     }
 
@@ -255,7 +323,11 @@ public class AgentChatServiceImpl implements AgentChatService {
         String activeRoute = request.getActiveRoute() == null ? "" : request.getActiveRoute().trim();
         String selectedTaskId = request.getSelectedTaskId() == null ? "" : request.getSelectedTaskId().trim();
 
+        List<String> attachedImages = sanitizeImageAttachments(request.getImages());
         String prompt = request.getPrompt() == null ? "" : request.getPrompt().trim();
+        if (prompt.isEmpty() && !attachedImages.isEmpty()) {
+            prompt = "请帮我看看这张 CrowdOS 网站截图，各个区域和按钮分别都是干嘛的？";
+        }
         if (prompt.isEmpty()) {
             AgentChatResponse help = new AgentChatResponse();
             help.setReply(buildWorkspaceWelcome(workspaceMode));
@@ -275,16 +347,21 @@ public class AgentChatServiceImpl implements AgentChatService {
         String effectiveModel = firstNonBlank(request.getModel(), llmModel);
         boolean requestCustomBaseUrl = request.getBaseUrl() != null && !request.getBaseUrl().trim().isEmpty();
 
-        // 1. OpenAI-compatible Multi-Step Tool-Calling Loop (supports server-default crowdos-slm RAG proxy)
+        // 1. OpenAI-compatible Multi-Step Tool-Calling / Multimodal Vision Loop
         if (!effectiveApiKey.isEmpty() || requestCustomBaseUrl || customBaseUrlConfigured) {
             AgentChatResponse llmResponse = tryRunLlmToolCallingLoop(
-                    prompt, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel,
+                    prompt, attachedImages, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel,
                     workspaceMode, activeRoute, selectedTaskId
             );
             if (llmResponse != null) {
                 return llmResponse;
             }
             // Round 0 unreachable/failed -> fall through cleanly to deterministic offline mode
+        }
+
+        // 1.2 Offline multimodal screenshot fallback when no VLM endpoint is connected/reachable
+        if (!attachedImages.isEmpty()) {
+            return buildOfflineScreenshotGuide(workspaceMode, activeRoute, language, attachedImages.size());
         }
 
         // 1.5 CrowdBot contextual dispatch diagnosis & onboarding guides (M9)
@@ -327,8 +404,71 @@ public class AgentChatServiceImpl implements AgentChatService {
     // OpenAI-Compatible Multi-Step Tool-Calling Loop
     // -------------------------------------------------------------------------
 
+    private List<String> sanitizeImageAttachments(List<String> rawImages) {
+        if (rawImages == null || rawImages.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (String item : rawImages) {
+            if (cleaned.size() >= MAX_ATTACHED_IMAGES) {
+                break;
+            }
+            if (item == null) {
+                continue;
+            }
+            String trimmed = item.trim();
+            if (trimmed.isEmpty() || trimmed.length() > MAX_IMAGE_DATA_URL_CHARS) {
+                continue;
+            }
+            if (SAFE_IMAGE_DATA_URL_PATTERN.matcher(trimmed).matches()) {
+                cleaned.add(trimmed);
+            }
+        }
+        return cleaned;
+    }
+
+    private AgentChatResponse buildOfflineScreenshotGuide(
+            String workspaceMode,
+            String activeRoute,
+            String language,
+            int imageCount) {
+        StringBuilder sb = new StringBuilder();
+        if ("zh".equals(language)) {
+            sb.append("已收到你附带的 **").append(imageCount).append(" 张界面截图**！");
+            sb.append("当前 CrowdBot 处于**离线内置模式**（尚未连接视觉模型端点），我先按你当前所在的页面为你梳理核心区域功能：\n\n");
+            if ("RESEARCH".equals(workspaceMode) || "/research".equalsIgnoreCase(activeRoute)) {
+                sb.append("### 🔬 科研实验平台（`/research`）界面导览\n")
+                        .append("1. **顶部仿真工具栏**：选择预设场景（如 `HETERO_COLLAB`）或导入 GeoLife/Foursquare/Taxi 真实轨迹、固定随机种子 `Seed`、注入虚拟异构节点、切换 13 种调度算法、一键派单/推演仿真与试算 TRO 真值。\n")
+                        .append("2. **中部异构与 Geo-DP 隐私地图**：查看行人/无人机/车载节点电量与派单连线，开启 Geo-DP 并拖动 `ε` 滑块实时对比真实位置与加噪位置。\n")
+                        .append("3. **下方 5 大科研标签页**：`13 算法多种子横评`（导出 LaTeX/BibTeX/SVG）、`多维参数扫描`、`异构协同与激励审计`（IR/IC）、`实验历史留档`、`13 算法与论文目录`。\n\n");
+            } else if ("WORKER".equals(workspaceMode) || "/worker".equalsIgnoreCase(activeRoute)) {
+                sb.append("### 📱 手机工人采集端（`/worker`）界面导览\n")
+                        .append("1. **身份与 GPS 顶栏**：显示昵称、累计信誉分、收益、真实 GPS / 连续定位 / 校园漫步开关。\n")
+                        .append("2. **底部三大标签**：`我的任务`（接单/婉拒/拍照填表提交）、`公开大厅`（自主抢单）、`审核消息`（实时查看通过或驳回原因）。\n\n");
+            } else {
+                sb.append("### 📍 实景采集工作台（`/`）界面导览\n")
+                        .append("1. **顶部 4 步闭环条**：`1 发布任务/扫码邀人` → `2 自动派单/手动指派` → `3 追踪真人采集` → `4 逐份审核/结单发奖`。\n")
+                        .append("2. **左侧全球实景地图（WGS84）**：单击选点发单；上方 5 个快捷按钮依次为 `批量导入点位`、`采集表单库`、`导出数据集/结算单`、`AI 视觉预审 (VLM)`、`Webhook 推送`。\n")
+                        .append("3. **右侧 4 大标签页**：`任务发布与派单`、`人工审核与结单`、`真人档案与榜单`、`场次历史归档`。\n\n");
+            }
+            sb.append("💡 **解锁像素级看图 & 红框圈选识别**：点击本抽屉右上角 `⚙️` 图标，将 Base URL 指向本地运行的 **`CrowdOS-VLM`** 代理（例如 `http://127.0.0.1:8000/v1`，模型填 `crowdos-vlm-qwen2-vl-7b`）或任意 OpenAI Vision 端点即可直接逐像素识别截图细节！");
+        } else {
+            sb.append("Received **").append(imageCount).append(" screenshot(s)**. CrowdBot is currently in **offline built-in mode** (no VLM endpoint connected). ")
+                    .append("Based on your active workspace (`").append(workspaceMode).append("`), connect CrowdBot `⚙️` to your local `CrowdOS-VLM` proxy (`http://127.0.0.1:8000/v1`) or an OpenAI Vision API for pixel-level screenshot and red-box region analysis.");
+        }
+        AgentChatResponse resp = new AgentChatResponse();
+        resp.setReply(sb.toString());
+        resp.setToolUsed("ui_screenshot_guide_offline");
+        resp.setMode(MODE_OFFLINE_SINGLE);
+        resp.setUsedLlm(false);
+        resp.setStateChanged(false);
+        resp.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+        return resp;
+    }
+
     private AgentChatResponse tryRunLlmToolCallingLoop(
             String prompt,
+            List<String> attachedImages,
             String language,
             int maxSteps,
             String apiKey,
@@ -337,18 +477,37 @@ public class AgentChatServiceImpl implements AgentChatService {
             String workspaceMode,
             String activeRoute,
             String selectedTaskId) {
+        boolean hasImages = attachedImages != null && !attachedImages.isEmpty();
         ArrayNode messages = objectMapper.createArrayNode();
         ObjectNode sysMsg = objectMapper.createObjectNode();
         sysMsg.put("role", "system");
-        sysMsg.put("content", buildLlmSystemPrompt(language, workspaceMode, activeRoute, selectedTaskId));
+        sysMsg.put("content", buildLlmSystemPrompt(language, workspaceMode, activeRoute, selectedTaskId, hasImages));
         messages.add(sysMsg);
 
         ObjectNode userMsg = objectMapper.createObjectNode();
         userMsg.put("role", "user");
-        userMsg.put("content", prompt);
+        if (hasImages) {
+            ArrayNode contentParts = objectMapper.createArrayNode();
+            ObjectNode textPart = objectMapper.createObjectNode();
+            textPart.put("type", "text");
+            textPart.put("text", prompt);
+            contentParts.add(textPart);
+            for (String imgUrl : attachedImages) {
+                ObjectNode imgPart = objectMapper.createObjectNode();
+                imgPart.put("type", "image_url");
+                ObjectNode urlObj = objectMapper.createObjectNode();
+                urlObj.put("url", imgUrl);
+                imgPart.set("image_url", urlObj);
+                contentParts.add(imgPart);
+            }
+            userMsg.set("content", contentParts);
+        } else {
+            userMsg.put("content", prompt);
+        }
         messages.add(userMsg);
 
-        ArrayNode tools = buildOpenAiToolSchemas();
+        boolean sendTools = !hasImages || !planOfflineWorkflow(prompt, language).isEmpty();
+        ArrayNode tools = sendTools ? buildOpenAiToolSchemas() : null;
         ToolExecutionContext ctx = new ToolExecutionContext(language);
         List<AgentToolStep> executedSteps = new ArrayList<>();
         boolean stateChanged = false;
@@ -360,11 +519,11 @@ public class AgentChatServiceImpl implements AgentChatService {
         int maxRounds = maxSteps + 2;
 
         for (int round = 0; round < maxRounds; round++) {
-            boolean allowTools = executedCount < maxSteps;
+            boolean allowTools = sendTools && executedCount < maxSteps;
             JsonNode assistantMsg;
             try {
                 assistantMsg = invokeChatCompletions(
-                        baseUrl, apiKey, model, messages, allowTools ? tools : null
+                        baseUrl, apiKey, model, messages, allowTools ? tools : null, hasImages
                 );
             } catch (IOException | RuntimeException ex) {
                 LOGGER.warn("LLM endpoint unavailable on round {} ({}); {}",
@@ -479,7 +638,8 @@ public class AgentChatServiceImpl implements AgentChatService {
             String apiKey,
             String model,
             ArrayNode messages,
-            ArrayNode tools) throws IOException {
+            ArrayNode tools,
+            boolean multimodal) throws IOException {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("model", model);
         payload.set("messages", messages);
@@ -492,7 +652,7 @@ public class AgentChatServiceImpl implements AgentChatService {
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(LLM_CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(LLM_READ_TIMEOUT_MS);
+        conn.setReadTimeout(multimodal ? LLM_VISION_READ_TIMEOUT_MS : LLM_READ_TIMEOUT_MS);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
         conn.setRequestProperty("Accept", "application/json");
@@ -527,11 +687,16 @@ public class AgentChatServiceImpl implements AgentChatService {
             String language,
             String workspaceMode,
             String activeRoute,
-            String selectedTaskId) {
+            String selectedTaskId,
+            boolean hasImages) {
         SystemHealthResponse h = liveCrowdService.getHealth();
         StringBuilder sb = new StringBuilder();
         sb.append("You are CrowdBot, the CrowdOS 2.1 Live Operations & Research AI Guide (Northwestern Polytechnical University).\n")
-                .append("You can directly control the live CrowdOS server using the 11 provided tools.\n")
+                .append("You can directly control the live CrowdOS server using the 12 provided tools.\n")
+                .append("When the user describes a real-world field task in plain language to issue/dispatch or asks how many workers are available, ")
+                .append("call create_task (filling description, landmark or latitude/longitude, geofenceMeters, rewardPool, verificationMode, requiredSkills, openForClaim, requireWatermark), ")
+                .append("call check_available_workers with the created taskId to verify online and eligible worker counts/names/reasons, ")
+                .append("and call dispatch_tasks if they asked to dispatch/issue it, reporting all numbers clearly.\n")
                 .append("Current workspace context: workspaceMode=").append(workspaceMode);
         if (activeRoute != null && !activeRoute.isEmpty()) {
             sb.append(", activeRoute=").append(activeRoute);
@@ -563,6 +728,11 @@ public class AgentChatServiceImpl implements AgentChatService {
                 .append("Respond clearly in ")
                 .append("zh".equals(language) ? "Chinese" : "English")
                 .append(" with grounded metrics from your tool executions.");
+        if (hasImages) {
+            sb.append("\nThe user has attached CrowdOS UI screenshot(s). Inspect the actual visible panels, ")
+                    .append("tabs, buttons, maps, badges, and any red-boxed highlights in the screenshot, and ")
+                    .append("explain each visible region clearly. Never fabricate buttons or features not present in the image.");
+        }
         return sb.toString();
     }
 
@@ -577,10 +747,13 @@ public class AgentChatServiceImpl implements AgentChatService {
         boolean wantsLoadPreset = matchesLoadPreset(lower);
         boolean wantsPrivacy = matchesConfigurePrivacy(lower);
         boolean wantsSpawn = matchesSpawnWorkers(lower);
-        boolean wantsCreateTask = matchesCreateTask(lower);
+        boolean plainIssueTask = matchesPlainLanguageIssueTask(lower);
+        boolean wantsCreateTask = matchesCreateTask(lower) || plainIssueTask;
+        boolean wantsCheckWorkers = matchesCheckAvailableWorkers(lower) || plainIssueTask;
         String mentionedAlgo = detectFirstMentionedAlgorithm(prompt);
         boolean wantsSelectAlgo = mentionedAlgo != null && matchesSelectAlgorithm(lower);
-        boolean wantsDispatch = matchesDispatch(lower);
+        boolean wantsDispatch = matchesDispatch(lower)
+                || (plainIssueTask && containsAny(lower, "下发", "派单", "派给", "自动派", "直接派", "派出去", "dispatch", "send to", "issue"));
         boolean wantsStep = matchesHybridStep(lower);
         boolean wantsIncentives = matchesEvaluateIncentives(lower);
         boolean wantsBenchmark = matchesBenchmark(lower);
@@ -627,6 +800,11 @@ public class AgentChatServiceImpl implements AgentChatService {
 
         if (wantsCreateTask) {
             actions.add(new PlannedAction("create_task", buildCreateTaskArgsFromPrompt(prompt, language)));
+        }
+
+        if (wantsCheckWorkers) {
+            actions.add(new PlannedAction("check_available_workers",
+                    wantsCreateTask ? new LinkedHashMap<String, Object>() : buildCheckWorkersArgsFromPrompt(prompt)));
         }
 
         if (wantsSelectAlgo) {
@@ -949,6 +1127,7 @@ public class AgentChatServiceImpl implements AgentChatService {
 
                 SystemSnapshotResponse snap = hybridCrowdService.loadPreset(req);
                 ctx.lastSnapshot = snap;
+                ctx.loadedPresetInWorkflow = true;
                 SystemHealthResponse h = snap.getHealth();
                 String rec = recommendForPreset(preset.toUpperCase(Locale.ROOT));
                 String summary = String.format(
@@ -961,13 +1140,56 @@ public class AgentChatServiceImpl implements AgentChatService {
 
             if ("create_task".equals(toolName)) {
                 CreateTaskRequest req = new CreateTaskRequest();
-                req.setTitle(stringArg(args, "title", "Agent Live Task"));
+                String title = stringArg(args, "title", "Agent Live Task");
+                req.setTitle(title);
+                String description = stringArg(args, "description", "");
+                if (!description.isEmpty()) {
+                    req.setDescription(description);
+                }
+
+                Double lat = doubleArgOrNull(args, "latitude");
+                Double lng = doubleArgOrNull(args, "longitude");
+                String landmarkText = stringArg(args, "landmark", stringArg(args, "location", ""));
+                CampusLandmark resolvedLandmark = null;
+                if (!GeoUtils.isValidLatLng(lat, lng)) {
+                    resolvedLandmark = resolveLandmark(!landmarkText.isEmpty() ? landmarkText : (title + " " + description));
+                    if (resolvedLandmark != null) {
+                        lat = Double.valueOf(resolvedLandmark.latitude);
+                        lng = Double.valueOf(resolvedLandmark.longitude);
+                    }
+                }
+
+                boolean hasGeo = GeoUtils.isValidLatLng(lat, lng);
                 Double x = doubleArgOrNull(args, "x");
                 Double y = doubleArgOrNull(args, "y");
                 Double radius = doubleArgOrNull(args, "radius");
-                req.setX(x != null ? x : Double.valueOf(50.0));
-                req.setY(y != null ? y : Double.valueOf(50.0));
-                req.setRadius(radius != null ? radius : Double.valueOf(30.0));
+                Double geofenceMeters = doubleArgOrNull(args, "geofenceMeters");
+
+                if (hasGeo) {
+                    req.setLatitude(lat);
+                    req.setLongitude(lng);
+                    req.setCoordinateMode(stringArg(args, "coordinateMode", "GEO"));
+                    req.setGeofenceMeters(geofenceMeters != null ? geofenceMeters : Double.valueOf(250.0));
+                    if (x != null && y != null) {
+                        req.setX(x);
+                        req.setY(y);
+                    }
+                    if (radius != null) {
+                        req.setRadius(radius);
+                    }
+                } else {
+                    req.setX(x != null ? x : Double.valueOf(50.0));
+                    req.setY(y != null ? y : Double.valueOf(50.0));
+                    req.setRadius(radius != null ? radius : Double.valueOf(30.0));
+                    String coordMode = stringArg(args, "coordinateMode", "");
+                    if (!coordMode.isEmpty()) {
+                        req.setCoordinateMode(coordMode);
+                    }
+                    if (geofenceMeters != null) {
+                        req.setGeofenceMeters(geofenceMeters);
+                    }
+                }
+
                 req.setTaskType(stringArg(args, "taskType", "NUMERIC"));
                 List<String> skills = stringListArg(args, "requiredSkills");
                 if (!skills.isEmpty()) req.setRequiredSkills(skills);
@@ -990,14 +1212,42 @@ public class AgentChatServiceImpl implements AgentChatService {
                 Double trueVal = doubleArgOrNull(args, "trueValue");
                 if (trueVal != null) req.setTrueValue(trueVal);
 
+                String verificationMode = stringArg(args, "verificationMode", "");
+                if (!verificationMode.isEmpty()) {
+                    req.setVerificationMode(verificationMode);
+                }
+                if (args.containsKey("openForClaim")) {
+                    req.setOpenForClaim(Boolean.valueOf(boolArg(args, "openForClaim", true)));
+                }
+                String formTemplateId = stringArg(args, "formTemplateId", "");
+                if (!formTemplateId.isEmpty()) {
+                    req.setFormTemplateId(formTemplateId);
+                }
+                if (args.containsKey("requireWatermark")) {
+                    req.setRequireWatermark(Boolean.valueOf(boolArg(args, "requireWatermark", false)));
+                }
+
                 LiveTaskView created = liveCrowdService.createTask(req);
+                ctx.lastCreatedTask = created;
+                String locText = GeoUtils.isValidLatLng(created.getLatitude(), created.getLongitude())
+                        ? String.format(Locale.US, "GEO(%.4f, %.4f, fence=%.0fm)",
+                        created.getLatitude().doubleValue(), created.getLongitude().doubleValue(),
+                        created.getGeofenceMeters() != null ? created.getGeofenceMeters().doubleValue() : GeoUtils.DEFAULT_GEOFENCE_METERS)
+                        : String.format(Locale.US, "(%.1f, %.1f)", created.getX(), created.getY());
                 String summary = String.format(
                         Locale.US,
-                        "Created task %s '%s' at (%.1f, %.1f), allowedNodes=%s",
-                        created.getId(), created.getTitle(), created.getX(), created.getY(),
+                        "Created task %s '%s' at %s, reward=%.1f, mode=%s, skills=%s, allowedNodes=%s",
+                        created.getId(), created.getTitle(), locText,
+                        created.getRewardPool(),
+                        created.getVerificationMode(),
+                        created.getRequiredSkills().isEmpty() ? "NONE" : created.getRequiredSkills(),
                         created.getAllowedNodeTypes().isEmpty() ? "ALL" : created.getAllowedNodeTypes()
                 );
                 return ok(stepIndex, toolName, args, startNs, summary, created, null);
+            }
+
+            if ("check_available_workers".equals(toolName)) {
+                return executeCheckAvailableWorkers(stepIndex, args, ctx, startNs);
             }
 
             if ("spawn_workers".equals(toolName)) {
@@ -1039,11 +1289,16 @@ public class AgentChatServiceImpl implements AgentChatService {
                 String algo = stringArg(args, "algorithm", "");
                 if (!algo.isEmpty()) req.setAlgorithm(algo);
                 List<String> taskIds = stringListArg(args, "taskIds");
-                if (!taskIds.isEmpty()) req.setTaskIds(taskIds);
+                if (!taskIds.isEmpty()) {
+                    req.setTaskIds(taskIds);
+                } else if (ctx.lastCreatedTask != null && !ctx.loadedPresetInWorkflow) {
+                    req.setTaskIds(Collections.singletonList(ctx.lastCreatedTask.getId()));
+                }
                 Double eps = doubleArgOrNull(args, "privacyEpsilon");
                 if (eps != null) req.setPrivacyEpsilon(eps);
 
                 DispatchResponse dispatch = liveCrowdService.dispatch(req);
+                ctx.lastDispatch = dispatch;
                 String summary = String.format(
                         Locale.US,
                         "Dispatched %d task(s) to %d worker(s) via %s (dist=%.2f, cost=%.2f, edges=%d)",
@@ -1515,24 +1770,47 @@ public class AgentChatServiceImpl implements AgentChatService {
                 ), Collections.<String>emptyList()));
 
         tools.add(toolSchema("create_task",
-                "Create a new live crowdsensing task on the map with optional heterogeneous node constraints.",
+                "Create a new live crowdsensing task (2D grid or real-world WGS84 GPS/campus landmark) with field-ops verification, geofence, form template, watermark, and heterogeneous node constraints.",
                 propsSchema(
                         propDef("title", "string", "Task title"),
-                        propDef("x", "number", "X coordinate (0..100)"),
-                        propDef("y", "number", "Y coordinate (0..100)"),
-                        propDef("radius", "number", "Sensing radius"),
+                        propDef("description", "string", "Detailed natural-language task description for workers"),
+                        propDef("landmark", "string", "Optional NWPU campus landmark name (e.g., 长安校区图书馆, 启翔湖, 星天苑, 计算机学院) automatically geocoded to WGS84"),
+                        propDef("latitude", "number", "WGS84 latitude in degrees [-90, 90]"),
+                        propDef("longitude", "number", "WGS84 longitude in degrees [-180, 180]"),
+                        propDef("coordinateMode", "string", "GEO or SIM_GRID"),
+                        propDef("geofenceMeters", "number", "Real-world geofence radius in meters (e.g., 250)"),
+                        propDef("x", "number", "Logical X coordinate (0..100) for SIM_GRID tasks"),
+                        propDef("y", "number", "Logical Y coordinate (0..100) for SIM_GRID tasks"),
+                        propDef("radius", "number", "Logical sensing radius for SIM_GRID tasks"),
                         propDef("taskType", "string", "NUMERIC or CATEGORICAL"),
-                        propArrayDef("requiredSkills", "string", "Required skills list"),
+                        propDef("verificationMode", "string", "MANUAL_REVIEW (default for photo/field tasks), TRO_CONSENSUS, or AUTO_RULE"),
+                        propDef("openForClaim", "boolean", "Whether workers can self-claim in the public task hall (default true)"),
+                        propDef("formTemplateId", "string", "Optional structured collection form template ID"),
+                        propDef("requireWatermark", "boolean", "Require GPS/timestamp watermark on submitted photos"),
+                        propArrayDef("requiredSkills", "string", "Required skills list (e.g., camera, gps, noise)"),
                         propArrayDef("allowedNodeTypes", "string", "Allowed node types: HUMAN, UAV, VEHICLE"),
                         propDef("minBatteryLevel", "number", "Minimum battery %"),
                         propDef("minSpeed", "number", "Minimum worker speed"),
                         propDef("requiredRange", "number", "Minimum remaining range"),
                         propDef("minReliability", "number", "Minimum reliability (0..1)"),
                         propDef("maxBudget", "number", "Maximum task budget"),
-                        propDef("rewardPool", "number", "Task reward pool"),
-                        propDef("minSubmissions", "integer", "Minimum submissions before TRO evaluation"),
+                        propDef("rewardPool", "number", "Task reward pool / bounty"),
+                        propDef("minSubmissions", "integer", "Minimum submissions required"),
                         propDef("trueValue", "number", "Optional ground truth value")
                 ), Collections.singletonList("title")));
+
+        tools.add(toolSchema("check_available_workers",
+                "Check live online workers (human vs virtual) and compute exact eligible worker count, names, distances, and ineligible reasons for a given taskId or ad-hoc skills/location filters.",
+                propsSchema(
+                        propDef("taskId", "string", "Optional task ID to evaluate exact worker eligibility against"),
+                        propArrayDef("requiredSkills", "string", "Optional ad-hoc required skills filter when taskId is omitted"),
+                        propArrayDef("allowedNodeTypes", "string", "Optional ad-hoc allowed node types (HUMAN, UAV, VEHICLE)"),
+                        propDef("landmark", "string", "Optional campus landmark for ad-hoc proximity check"),
+                        propDef("latitude", "number", "Optional WGS84 latitude for ad-hoc proximity check"),
+                        propDef("longitude", "number", "Optional WGS84 longitude for ad-hoc proximity check"),
+                        propDef("geofenceMeters", "number", "Optional geofence meters for ad-hoc proximity check"),
+                        propDef("includeVirtual", "boolean", "Whether to include virtual workers in eligible count (default true)")
+                ), Collections.<String>emptyList()));
 
         tools.add(toolSchema("spawn_workers",
                 "Spawn virtual crowd workers (HUMAN, UAV, VEHICLE, or MIXED) onto the live canvas.",
@@ -1756,6 +2034,9 @@ public class AgentChatServiceImpl implements AgentChatService {
                     .append(step.getSummary()).append('\n');
         }
 
+        if (ctx.lastWorkerAvailability != null) {
+            sb.append('\n').append(formatWorkerAvailabilityBlock(language, ctx));
+        }
         if (ctx.lastAnalysis != null) {
             sb.append('\n').append(formatAnalysisReply(ctx.lastAnalysis));
         } else if (ctx.lastIncentive != null && !ctx.lastIncentive.getMechanisms().isEmpty()) {
@@ -1844,6 +2125,32 @@ public class AgentChatServiceImpl implements AgentChatService {
             return true;
         }
         return containsAny(lower, "创建", "新建", "发布") && containsAny(lower, "任务", "task");
+    }
+
+    private static boolean matchesPlainLanguageIssueTask(String lower) {
+        if (matchesDiagnoseDispatch(lower) || isCrowdBotGuideQuestion(lower)) {
+            return false;
+        }
+        boolean hasIssueVerb = containsAny(lower,
+                "下发一个", "下发一项", "下发个", "发一个", "发一项", "发个", "发起一个", "布置一个", "安排一个",
+                "帮我发", "给我发", "我想发", "帮我下发", "给我下发", "自动下发",
+                "issue a task", "post a task", "send a task", "create and dispatch", "dispatch a task");
+        if (!hasIssueVerb) {
+            return false;
+        }
+        return containsAny(lower, "任务", "拍照", "照片", "采集", "巡检", "检测", "监测", "调查", "积水", "噪音",
+                "奖励", "赏金", "元", "图书馆", "启翔湖", "星天苑", "云天苑", "海天苑", "计算机学院", "教学", "东门", "南门", "长安校区",
+                "task", "photo", "collect", "inspect", "reward", "campus");
+    }
+
+    private static boolean matchesCheckAvailableWorkers(String lower) {
+        if (matchesDiagnoseDispatch(lower)) {
+            return false;
+        }
+        return containsAny(lower,
+                "可用工人", "可用人数", "工人数", "几个工人", "多少工人", "哪些工人", "有多少工人", "有几个工人",
+                "谁能接", "有人能接", "可接单工人", "在线工人", "查工人", "查询工人",
+                "check_available_workers", "available worker", "eligible worker", "how many worker", "who can take");
     }
 
     private static boolean matchesSelectAlgorithm(String lower) {
@@ -2059,7 +2366,8 @@ public class AgentChatServiceImpl implements AgentChatService {
         if (matchesDiagnoseDispatch(lower)) {
             return false;
         }
-        return containsAny(lower, "dispatch", "派单", "一键派单", "分配任务", "调度任务", "开始调度", "执行派单", "并派单", "再派单");
+        return containsAny(lower, "dispatch", "派单", "一键派单", "分配任务", "调度任务", "开始调度", "执行派单",
+                "并派单", "再派单", "直接下发", "自动下发", "并下发", "下发任务", "派出去");
     }
 
     private static boolean matchesHybridStep(String lower) {
@@ -2104,14 +2412,21 @@ public class AgentChatServiceImpl implements AgentChatService {
         String lower = prompt.toLowerCase(Locale.ROOT);
         Map<String, Object> args = new LinkedHashMap<>();
 
+        CampusLandmark landmark = resolveLandmark(prompt);
         String title = null;
         Matcher qm = QUOTED_TITLE_PATTERN.matcher(prompt);
         if (qm.find()) {
             title = qm.group(1).trim();
         } else {
-            Matcher cnm = CN_TASK_TITLE_PATTERN.matcher(prompt);
-            if (cnm.find()) {
-                title = cnm.group(1).trim();
+            Matcher plainM = CN_PLAIN_TASK_TITLE_PATTERN.matcher(prompt);
+            if (plainM.find()) {
+                title = cleanExtractedTitle(plainM.group(1));
+            }
+            if (title == null || title.isEmpty()) {
+                Matcher cnm = CN_TASK_TITLE_PATTERN.matcher(prompt);
+                if (cnm.find()) {
+                    title = cnm.group(1).trim();
+                }
             }
         }
         if (title == null || title.isEmpty()) {
@@ -2119,42 +2434,563 @@ public class AgentChatServiceImpl implements AgentChatService {
                 title = "zh".equals(language) ? "空中巡检任务" : "Aerial UAV Inspection Task";
             } else if (containsAny(lower, "车载", "车辆", "vehicle", "car")) {
                 title = "zh".equals(language) ? "车载道路巡检任务" : "Vehicular Road Sensing Task";
+            } else if (landmark != null) {
+                String actionLabel = containsAny(lower, "拍照", "照片", "实拍", "photo", "camera")
+                        ? ("zh".equals(language) ? "实景拍照采集任务" : "Field Photo Task")
+                        : ("zh".equals(language) ? "现场感知采集任务" : "Field Sensing Task");
+                title = ("zh".equals(language) ? landmark.cnName : landmark.enName) + " " + actionLabel;
             } else {
                 title = "zh".equals(language) ? "实时群智感知任务" : "Live Crowdsensing Task";
             }
         }
         args.put("title", title);
+        args.put("description", abbreviate(prompt, 240));
 
-        double x = 50.0;
-        double y = 50.0;
-        Matcher xy = COORD_XY_PATTERN.matcher(prompt);
-        if (xy.find()) {
-            x = parseDoubleSafe(xy.group(1), 50.0);
-            y = parseDoubleSafe(xy.group(2), 50.0);
+        // 1. Parse coordinates: explicit lat/lng > NWPU landmark > explicit (x, y) > default (50, 50)
+        double[] explicitLatLng = extractLatLng(prompt);
+        if (explicitLatLng != null) {
+            args.put("latitude", Double.valueOf(explicitLatLng[0]));
+            args.put("longitude", Double.valueOf(explicitLatLng[1]));
+            args.put("coordinateMode", "GEO");
+            Double fence = extractGeofenceMeters(prompt);
+            args.put("geofenceMeters", fence != null ? fence : Double.valueOf(250.0));
+        } else if (landmark != null) {
+            args.put("landmark", landmark.cnName);
+            args.put("latitude", Double.valueOf(landmark.latitude));
+            args.put("longitude", Double.valueOf(landmark.longitude));
+            args.put("coordinateMode", "GEO");
+            Double fence = extractGeofenceMeters(prompt);
+            args.put("geofenceMeters", fence != null ? fence : Double.valueOf(250.0));
         } else {
-            Matcher pair = COORD_PAIR_PATTERN.matcher(prompt);
-            if (pair.find()) {
-                x = parseDoubleSafe(pair.group(1), 50.0);
-                y = parseDoubleSafe(pair.group(2), 50.0);
+            double x = 50.0;
+            double y = 50.0;
+            Matcher xy = COORD_XY_PATTERN.matcher(prompt);
+            if (xy.find()) {
+                x = parseDoubleSafe(xy.group(1), 50.0);
+                y = parseDoubleSafe(xy.group(2), 50.0);
+            } else {
+                Matcher pair = COORD_PAIR_PATTERN.matcher(prompt);
+                if (pair.find()) {
+                    x = parseDoubleSafe(pair.group(1), 50.0);
+                    y = parseDoubleSafe(pair.group(2), 50.0);
+                }
             }
+            args.put("x", Double.valueOf(x));
+            args.put("y", Double.valueOf(y));
+            args.put("radius", Double.valueOf(30.0));
         }
-        args.put("x", Double.valueOf(x));
-        args.put("y", Double.valueOf(y));
-        args.put("radius", Double.valueOf(30.0));
-        args.put("rewardPool", Double.valueOf(80.0));
-        args.put("minSubmissions", Integer.valueOf(2));
-        args.put("trueValue", Double.valueOf(42.0));
+
+        // 2. Reward & submission count
+        Double parsedReward = extractReward(prompt);
+        args.put("rewardPool", parsedReward != null ? parsedReward : Double.valueOf(80.0));
+        Integer parsedMinSubs = extractMinSubmissions(prompt);
+
+        // 3. Skills, node types, task type, verification mode, watermark, openForClaim
+        Set<String> skills = new HashSet<>();
+        boolean isPhotoTask = containsAny(lower, "拍照", "照片", "图片", "实拍", "积水", "photo", "camera", "image", "picture");
+        boolean isNumericTask = containsAny(lower, "噪音", "分贝", "温度", "空气", "pm2.5", "亮度", "信号", "数值", "读数",
+                "noise", "temperature", "numeric", "decibel");
 
         if (containsAny(lower, "空中", "无人机", "uav", "drone", "aerial")) {
             args.put("allowedNodeTypes", Collections.singletonList("UAV"));
-            args.put("requiredSkills", Arrays.asList("camera", "gps"));
+            skills.add("camera");
+            skills.add("gps");
             args.put("minBatteryLevel", Double.valueOf(20.0));
         } else if (containsAny(lower, "车载", "车辆", "vehicle", "car")) {
             args.put("allowedNodeTypes", Collections.singletonList("VEHICLE"));
-            args.put("requiredSkills", Arrays.asList("lidar", "gps"));
+            skills.add("lidar");
+            skills.add("gps");
             args.put("minBatteryLevel", Double.valueOf(20.0));
+        } else if (isPhotoTask) {
+            skills.add("camera");
+        }
+        if (containsAny(lower, "gps", "定位", "轨迹")) {
+            skills.add("gps");
+        }
+        if (containsAny(lower, "噪音", "分贝", "noise")) {
+            skills.add("noise");
+        }
+        if (!skills.isEmpty()) {
+            args.put("requiredSkills", new ArrayList<>(skills));
+        }
+
+        if (containsAny(lower, "人工审核", "手动审核", "manual review")) {
+            args.put("verificationMode", "MANUAL_REVIEW");
+        } else if (containsAny(lower, "真值发现", "tro", "共识", "tro_consensus")) {
+            args.put("verificationMode", "TRO_CONSENSUS");
+        } else if (containsAny(lower, "自动通过", "自动审核", "auto_rule", "auto rule")) {
+            args.put("verificationMode", "AUTO_RULE");
+        } else if (isPhotoTask && !isNumericTask) {
+            args.put("verificationMode", "MANUAL_REVIEW");
+        }
+
+        if (isPhotoTask && !isNumericTask) {
+            args.put("taskType", "CATEGORICAL");
+            args.put("minSubmissions", parsedMinSubs != null ? parsedMinSubs : Integer.valueOf(1));
+        } else {
+            args.put("taskType", "NUMERIC");
+            args.put("minSubmissions", parsedMinSubs != null ? parsedMinSubs : Integer.valueOf(2));
+            args.put("trueValue", Double.valueOf(42.0));
+        }
+
+        if (containsAny(lower, "水印", "watermark")) {
+            args.put("requireWatermark", Boolean.TRUE);
+        }
+        if (containsAny(lower, "不开放抢单", "关闭大厅", "禁止抢单", "定向派单", "closed claim")) {
+            args.put("openForClaim", Boolean.FALSE);
+        } else {
+            args.put("openForClaim", Boolean.TRUE);
         }
         return args;
+    }
+
+    private Map<String, Object> buildCheckWorkersArgsFromPrompt(String prompt) {
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        Map<String, Object> args = new LinkedHashMap<>();
+        List<String> skills = new ArrayList<>();
+        if (containsAny(lower, "拍照", "照片", "photo", "camera")) {
+            skills.add("camera");
+        }
+        if (containsAny(lower, "gps", "定位")) {
+            skills.add("gps");
+        }
+        if (containsAny(lower, "噪音", "分贝", "noise")) {
+            skills.add("noise");
+        }
+        if (!skills.isEmpty()) {
+            args.put("requiredSkills", skills);
+        }
+        if (containsAny(lower, "无人机", "uav", "drone")) {
+            args.put("allowedNodeTypes", Collections.singletonList("UAV"));
+        } else if (containsAny(lower, "车载", "vehicle", "car")) {
+            args.put("allowedNodeTypes", Collections.singletonList("VEHICLE"));
+        } else if (containsAny(lower, "真人", "行人", "human")) {
+            args.put("allowedNodeTypes", Collections.singletonList("HUMAN"));
+        }
+        CampusLandmark lm = resolveLandmark(prompt);
+        if (lm != null) {
+            args.put("landmark", lm.cnName);
+            args.put("latitude", Double.valueOf(lm.latitude));
+            args.put("longitude", Double.valueOf(lm.longitude));
+            Double fence = extractGeofenceMeters(prompt);
+            args.put("geofenceMeters", fence != null ? fence : Double.valueOf(250.0));
+        }
+        return args;
+    }
+
+    private ToolRunOutcome executeCheckAvailableWorkers(
+            int stepIndex,
+            Map<String, Object> args,
+            ToolExecutionContext ctx,
+            long startNs) {
+        String taskId = stringArg(args, "taskId", ctx.lastCreatedTask != null ? ctx.lastCreatedTask.getId() : "");
+        boolean includeVirtual = boolArg(args, "includeVirtual", true);
+
+        List<LiveParticipantView> allWorkers = liveCrowdService.listParticipants();
+        Map<String, LiveParticipantView> workerById = new LinkedHashMap<>();
+        int onlineWorkers = 0;
+        int availableWorkers = 0;
+        int humanOnline = 0;
+        int virtualOnline = 0;
+        Map<String, Integer> nodeTypeCounts = new LinkedHashMap<>();
+        for (LiveParticipantView w : allWorkers) {
+            workerById.put(w.getId(), w);
+            boolean online = !"DISABLED".equalsIgnoreCase(w.getStatus());
+            if (online) {
+                onlineWorkers++;
+                if ("HUMAN".equalsIgnoreCase(w.getKind())) {
+                    humanOnline++;
+                } else {
+                    virtualOnline++;
+                }
+                if ("AVAILABLE".equalsIgnoreCase(w.getStatus()) && w.getBatteryLevel() > 1e-6) {
+                    availableWorkers++;
+                }
+            }
+            String nt = w.getNodeType() == null ? "HUMAN" : w.getNodeType();
+            Integer prev = nodeTypeCounts.get(nt);
+            nodeTypeCounts.put(nt, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
+        }
+
+        LiveTaskView targetTask = null;
+        if (!taskId.isEmpty()) {
+            try {
+                targetTask = liveCrowdService.getTask(taskId);
+            } catch (RuntimeException ignored) {
+                targetTask = ctx.lastCreatedTask;
+            }
+        }
+
+        List<Map<String, Object>> eligibleList = new ArrayList<>();
+        List<Map<String, Object>> ineligibleList = new ArrayList<>();
+        int eligibleHuman = 0;
+        int eligibleVirtual = 0;
+
+        if (targetTask != null && liveCrowdService instanceof LiveCrowdServiceImpl) {
+            List<UnassignedDiagnostic> diags = ((LiveCrowdServiceImpl) liveCrowdService).diagnoseUnassignedTasks(targetTask.getId());
+            List<CandidateCheckDetail> details = diags.isEmpty()
+                    ? Collections.<CandidateCheckDetail>emptyList()
+                    : diags.get(0).getCandidateDetails();
+            for (CandidateCheckDetail cd : details) {
+                LiveParticipantView w = workerById.get(cd.getParticipantId());
+                if (w == null) {
+                    continue;
+                }
+                if (!includeVirtual && !"HUMAN".equalsIgnoreCase(w.getKind())) {
+                    continue;
+                }
+                Map<String, Object> item = buildWorkerCheckEntry(w, targetTask.getLatitude(), targetTask.getLongitude(),
+                        targetTask.getX(), targetTask.getY(), cd.isEligible(), cd.getReasons());
+                if (cd.isEligible()) {
+                    eligibleList.add(item);
+                    if ("HUMAN".equalsIgnoreCase(w.getKind())) eligibleHuman++;
+                    else eligibleVirtual++;
+                } else {
+                    ineligibleList.add(item);
+                }
+            }
+        } else {
+            List<String> reqSkills = stringListArg(args, "requiredSkills");
+            List<String> allowedNodes = stringListArg(args, "allowedNodeTypes");
+            Double lat = doubleArgOrNull(args, "latitude");
+            Double lng = doubleArgOrNull(args, "longitude");
+            String lmText = stringArg(args, "landmark", "");
+            if (!GeoUtils.isValidLatLng(lat, lng) && !lmText.isEmpty()) {
+                CampusLandmark lm = resolveLandmark(lmText);
+                if (lm != null) {
+                    lat = Double.valueOf(lm.latitude);
+                    lng = Double.valueOf(lm.longitude);
+                }
+            }
+            Double fenceMeters = doubleArgOrNull(args, "geofenceMeters");
+            double effectiveFence = fenceMeters != null ? fenceMeters.doubleValue() : 250.0;
+
+            for (LiveParticipantView w : allWorkers) {
+                if (!includeVirtual && !"HUMAN".equalsIgnoreCase(w.getKind())) {
+                    continue;
+                }
+                List<String> reasons = new ArrayList<>();
+                if (!"AVAILABLE".equalsIgnoreCase(w.getStatus())) {
+                    reasons.add("WORKER_NOT_AVAILABLE: status=" + w.getStatus());
+                }
+                if (w.getBatteryLevel() <= 1e-6) {
+                    reasons.add("LOW_BATTERY: battery=0%");
+                }
+                if (!allowedNodes.isEmpty() && !allowedNodes.contains(w.getNodeType())) {
+                    reasons.add("NODE_TYPE_MISMATCH: requires " + allowedNodes);
+                }
+                if (!reqSkills.isEmpty()) {
+                    Set<String> ws = new HashSet<>(w.getSkills());
+                    List<String> missing = new ArrayList<>();
+                    for (String rs : reqSkills) {
+                        if (!ws.contains(rs)) missing.add(rs);
+                    }
+                    if (!missing.isEmpty()) {
+                        reasons.add("MISSING_SKILLS: " + missing);
+                    }
+                }
+                if (GeoUtils.isValidLatLng(lat, lng) && GeoUtils.isValidLatLng(w.getLatitude(), w.getLongitude())) {
+                    double distM = GeoUtils.haversineMeters(
+                            lat.doubleValue(), lng.doubleValue(),
+                            w.getLatitude().doubleValue(), w.getLongitude().doubleValue());
+                    if (distM > effectiveFence + 1e-6) {
+                        reasons.add(String.format(Locale.US, "OUT_OF_RANGE: %.0fm > %.0fm", distM, effectiveFence));
+                    }
+                }
+                boolean okFlag = reasons.isEmpty();
+                Map<String, Object> item = buildWorkerCheckEntry(w, lat, lng, 50.0, 50.0, okFlag, reasons);
+                if (okFlag) {
+                    eligibleList.add(item);
+                    if ("HUMAN".equalsIgnoreCase(w.getKind())) eligibleHuman++;
+                    else eligibleVirtual++;
+                } else {
+                    ineligibleList.add(item);
+                }
+            }
+        }
+
+        Collections.sort(eligibleList, new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                double da = a.get("distanceMeters") instanceof Number
+                        ? ((Number) a.get("distanceMeters")).doubleValue()
+                        : (a.get("distanceGrid") instanceof Number ? ((Number) a.get("distanceGrid")).doubleValue() : 0.0);
+                double db = b.get("distanceMeters") instanceof Number
+                        ? ((Number) b.get("distanceMeters")).doubleValue()
+                        : (b.get("distanceGrid") instanceof Number ? ((Number) b.get("distanceGrid")).doubleValue() : 0.0);
+                return Double.compare(da, db);
+            }
+        });
+
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("totalWorkers", Integer.valueOf(allWorkers.size()));
+        report.put("onlineWorkers", Integer.valueOf(onlineWorkers));
+        report.put("availableWorkers", Integer.valueOf(availableWorkers));
+        report.put("humanOnlineWorkers", Integer.valueOf(humanOnline));
+        report.put("virtualOnlineWorkers", Integer.valueOf(virtualOnline));
+        report.put("nodeTypeCounts", nodeTypeCounts);
+        if (targetTask != null) {
+            report.put("taskId", targetTask.getId());
+            report.put("taskTitle", targetTask.getTitle());
+        }
+        report.put("eligibleCount", Integer.valueOf(eligibleList.size()));
+        report.put("eligibleHumanCount", Integer.valueOf(eligibleHuman));
+        report.put("eligibleVirtualCount", Integer.valueOf(eligibleVirtual));
+        report.put("eligibleWorkers", eligibleList);
+        report.put("ineligibleCount", Integer.valueOf(ineligibleList.size()));
+        report.put("ineligibleWorkers", ineligibleList.size() > 10 ? ineligibleList.subList(0, 10) : ineligibleList);
+        ctx.lastWorkerAvailability = report;
+
+        boolean zh = "zh".equals(ctx.language);
+        StringBuilder summary = new StringBuilder();
+        if (zh) {
+            summary.append("可用工人预检");
+            if (targetTask != null) {
+                summary.append("（任务 ").append(targetTask.getId()).append("「").append(targetTask.getTitle()).append("」）");
+            }
+            summary.append("：总在线工人 ").append(onlineWorkers)
+                    .append(" 人（真人 ").append(humanOnline).append(" / 虚拟 ").append(virtualOnline)
+                    .append("），满足条件可用工人 ").append(eligibleList.size()).append(" 人");
+            if (!eligibleList.isEmpty()) {
+                summary.append("（");
+                int show = Math.min(5, eligibleList.size());
+                for (int i = 0; i < show; i++) {
+                    if (i > 0) summary.append("、");
+                    Map<String, Object> ew = eligibleList.get(i);
+                    summary.append(ew.get("name"));
+                    if (ew.get("distanceMeters") instanceof Number) {
+                        summary.append(String.format(Locale.US, " %.0fm", ((Number) ew.get("distanceMeters")).doubleValue()));
+                    }
+                }
+                if (eligibleList.size() > show) {
+                    summary.append(" 等");
+                }
+                summary.append("）");
+            } else if (!ineligibleList.isEmpty()) {
+                Map<String, Object> first = ineligibleList.get(0);
+                summary.append("；主要原因：").append(first.get("name")).append(" -> ").append(first.get("reasons"));
+            }
+        } else {
+            summary.append("Available worker check");
+            if (targetTask != null) {
+                summary.append(" for ").append(targetTask.getId()).append(" ('").append(targetTask.getTitle()).append("')");
+            }
+            summary.append(": ").append(onlineWorkers).append(" online (")
+                    .append(humanOnline).append(" human / ").append(virtualOnline)
+                    .append(" virtual), ").append(eligibleList.size()).append(" eligible");
+            if (!eligibleList.isEmpty()) {
+                summary.append(" (");
+                int show = Math.min(5, eligibleList.size());
+                for (int i = 0; i < show; i++) {
+                    if (i > 0) summary.append(", ");
+                    summary.append(eligibleList.get(i).get("name"));
+                }
+                summary.append(")");
+            }
+        }
+
+        return ok(stepIndex, "check_available_workers", args, startNs, summary.toString(), report, null);
+    }
+
+    private static Map<String, Object> buildWorkerCheckEntry(
+            LiveParticipantView w,
+            Double targetLat,
+            Double targetLng,
+            double targetX,
+            double targetY,
+            boolean eligible,
+            List<String> reasons) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("id", w.getId());
+        entry.put("name", w.getName());
+        entry.put("kind", w.getKind());
+        entry.put("nodeType", w.getNodeType());
+        entry.put("status", w.getStatus());
+        entry.put("skills", w.getSkills());
+        entry.put("batteryLevel", Double.valueOf(w.getBatteryLevel()));
+        entry.put("credibility", Integer.valueOf(w.getCredibility()));
+        entry.put("eligible", Boolean.valueOf(eligible));
+        if (GeoUtils.isValidLatLng(targetLat, targetLng) && GeoUtils.isValidLatLng(w.getLatitude(), w.getLongitude())) {
+            double distM = GeoUtils.haversineMeters(
+                    targetLat.doubleValue(), targetLng.doubleValue(),
+                    w.getLatitude().doubleValue(), w.getLongitude().doubleValue());
+            entry.put("distanceMeters", Double.valueOf(GeoUtils.round2(distM)));
+        }
+        double distGrid = Math.hypot(w.getX() - targetX, w.getY() - targetY);
+        entry.put("distanceGrid", Double.valueOf(GeoUtils.round2(distGrid)));
+        if (!eligible && reasons != null && !reasons.isEmpty()) {
+            entry.put("reasons", reasons);
+        }
+        return entry;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String formatWorkerAvailabilityBlock(String language, ToolExecutionContext ctx) {
+        Map<String, Object> avail = ctx.lastWorkerAvailability;
+        boolean zh = "zh".equals(language);
+        int online = ((Number) avail.get("onlineWorkers")).intValue();
+        int humanOnline = ((Number) avail.get("humanOnlineWorkers")).intValue();
+        int virtualOnline = ((Number) avail.get("virtualOnlineWorkers")).intValue();
+        int eligible = ((Number) avail.get("eligibleCount")).intValue();
+        int eligibleHuman = ((Number) avail.get("eligibleHumanCount")).intValue();
+        int eligibleVirtual = ((Number) avail.get("eligibleVirtualCount")).intValue();
+        List<Map<String, Object>> eligibleWorkers = (List<Map<String, Object>>) avail.get("eligibleWorkers");
+        List<Map<String, Object>> ineligibleWorkers = (List<Map<String, Object>>) avail.get("ineligibleWorkers");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(zh ? "【可用工人与任务下发回执】\n" : "[Worker Availability & Task Dispatch Receipt]\n");
+        if (ctx.lastCreatedTask != null) {
+            LiveTaskView t = ctx.lastCreatedTask;
+            sb.append(zh ? "- 新建任务：" : "- Created Task: ")
+                    .append(t.getId()).append("「").append(t.getTitle()).append("」");
+            if (GeoUtils.isValidLatLng(t.getLatitude(), t.getLongitude())) {
+                sb.append(String.format(Locale.US, " | GPS (%.4f, %.4f) 围栏 %.0fm",
+                        t.getLatitude().doubleValue(), t.getLongitude().doubleValue(),
+                        t.getGeofenceMeters() != null ? t.getGeofenceMeters().doubleValue() : GeoUtils.DEFAULT_GEOFENCE_METERS));
+            }
+            sb.append(String.format(Locale.US, " | 赏金 %.1f | 验收 %s\n",
+                    t.getRewardPool(), t.getVerificationMode()));
+        }
+        if (zh) {
+            sb.append("- 在线工人总数：").append(online).append(" 人（真人 ").append(humanOnline)
+                    .append(" / 虚拟 ").append(virtualOnline).append("）\n");
+            sb.append("- 满足本任务条件的可用工人数：").append(eligible).append(" 人（真人 ")
+                    .append(eligibleHuman).append(" / 虚拟 ").append(eligibleVirtual).append("）");
+        } else {
+            sb.append("- Total Online Workers: ").append(online).append(" (")
+                    .append(humanOnline).append(" human / ").append(virtualOnline).append(" virtual)\n");
+            sb.append("- Eligible Available Workers: ").append(eligible).append(" (")
+                    .append(eligibleHuman).append(" human / ").append(eligibleVirtual).append(" virtual)");
+        }
+        if (eligibleWorkers != null && !eligibleWorkers.isEmpty()) {
+            sb.append(zh ? "\n- 可用工人名单：" : "\n- Eligible Workers: ");
+            int limit = Math.min(8, eligibleWorkers.size());
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) sb.append(zh ? "、" : ", ");
+                Map<String, Object> ew = eligibleWorkers.get(i);
+                sb.append(ew.get("name")).append("[").append(ew.get("kind")).append("]");
+                if (ew.get("distanceMeters") instanceof Number) {
+                    sb.append(String.format(Locale.US, "(%.0fm)", ((Number) ew.get("distanceMeters")).doubleValue()));
+                }
+            }
+        }
+        if (eligible == 0 && ineligibleWorkers != null && !ineligibleWorkers.isEmpty()) {
+            sb.append(zh ? "\n- 未满足原因提示：" : "\n- Ineligible Reasons: ");
+            int limit = Math.min(3, ineligibleWorkers.size());
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) sb.append("；");
+                Map<String, Object> iw = ineligibleWorkers.get(i);
+                sb.append(iw.get("name")).append(": ").append(iw.get("reasons"));
+            }
+        }
+        if (ctx.lastDispatch != null) {
+            if (zh) {
+                sb.append("\n- 派单结果：已成功派发 ").append(ctx.lastDispatch.getDispatchedTaskCount())
+                        .append(" 项任务给 ").append(ctx.lastDispatch.getTotalAssignedWorkers())
+                        .append(" 位工人（算法：").append(ctx.lastDispatch.getAlgorithm()).append("）");
+                if (ctx.lastDispatch.getTotalAssignedWorkers() == 0 && ctx.lastCreatedTask != null && ctx.lastCreatedTask.isOpenForClaim()) {
+                    sb.append("；任务已同步挂入 /worker「公开任务大厅」，工人扫码上线后可直接抢单或由管理员手动指派。");
+                }
+            } else {
+                sb.append("\n- Dispatch Result: dispatched ").append(ctx.lastDispatch.getDispatchedTaskCount())
+                        .append(" task(s) to ").append(ctx.lastDispatch.getTotalAssignedWorkers())
+                        .append(" worker(s) via ").append(ctx.lastDispatch.getAlgorithm());
+            }
+        }
+        return sb.toString();
+    }
+
+    private static CampusLandmark resolveLandmark(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return null;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (CampusLandmark lm : CAMPUS_LANDMARKS) {
+            for (String alias : lm.aliases) {
+                if (lower.contains(alias.toLowerCase(Locale.ROOT))) {
+                    return lm;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static double[] extractLatLng(String prompt) {
+        if (prompt == null) return null;
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m1 = LAT_LNG_LABELED_PATTERN.matcher(bounded);
+        if (m1.find()) {
+            double lat = parseDoubleSafe(m1.group(1), Double.NaN);
+            double lng = parseDoubleSafe(m1.group(2), Double.NaN);
+            if (GeoUtils.isValidLatLng(Double.valueOf(lat), Double.valueOf(lng))) {
+                return new double[]{lat, lng};
+            }
+        }
+        Matcher m2 = CN_LAT_LNG_PATTERN.matcher(bounded);
+        if (m2.find()) {
+            double lat = parseDoubleSafe(m2.group(1), Double.NaN);
+            double lng = parseDoubleSafe(m2.group(2), Double.NaN);
+            if (GeoUtils.isValidLatLng(Double.valueOf(lat), Double.valueOf(lng))) {
+                return new double[]{lat, lng};
+            }
+        }
+        return null;
+    }
+
+    private static Double extractReward(String prompt) {
+        if (prompt == null) return null;
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m1 = REWARD_LABELED_PATTERN.matcher(bounded);
+        if (m1.find()) {
+            double v = parseDoubleSafe(m1.group(1), -1.0);
+            if (v >= 0.0 && v <= 1_000_000.0) return Double.valueOf(v);
+        }
+        Matcher m2 = REWARD_CNY_PATTERN.matcher(bounded);
+        if (m2.find()) {
+            double v = parseDoubleSafe(m2.group(1), -1.0);
+            if (v >= 0.0 && v <= 1_000_000.0) return Double.valueOf(v);
+        }
+        return null;
+    }
+
+    private static Double extractGeofenceMeters(String prompt) {
+        if (prompt == null) return null;
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher km = GEOFENCE_KM_PATTERN.matcher(bounded);
+        if (km.find()) {
+            double v = parseDoubleSafe(km.group(1), -1.0);
+            if (v > 0.0 && v <= 50.0) {
+                double clampedKm = Math.max(0.005, Math.min(50.0, v));
+                return Double.valueOf(clampedKm * 1000.0);
+            }
+        }
+        Matcher m = GEOFENCE_METERS_PATTERN.matcher(bounded);
+        if (m.find()) {
+            double v = parseDoubleSafe(m.group(1), -1.0);
+            if (v >= 5.0 && v <= 50_000.0) return Double.valueOf(v);
+        }
+        return null;
+    }
+
+    private static Integer extractMinSubmissions(String prompt) {
+        if (prompt == null) return null;
+        String bounded = prompt.length() > 512 ? prompt.substring(0, 512) : prompt;
+        Matcher m = MIN_SUBMISSIONS_PATTERN.matcher(bounded);
+        if (m.find()) {
+            int v = parseIntSafe(m.group(1), -1);
+            if (v >= 1 && v <= 50) return Integer.valueOf(v);
+        }
+        return null;
+    }
+
+    private static String cleanExtractedTitle(String raw) {
+        if (raw == null) return null;
+        String t = raw.trim();
+        t = t.replaceFirst("^[：:、\\s]+", "");
+        t = t.replaceFirst("^(?:去|到|在)", "");
+        t = t.trim();
+        if (t.length() < 2) return null;
+        return t.length() > 36 ? t.substring(0, 36) : t;
     }
 
     private List<String> detectAllMentionedAlgorithms(String prompt) {
@@ -2581,9 +3417,29 @@ public class AgentChatServiceImpl implements AgentChatService {
         IncentiveEvaluateResponse lastIncentive;
         SystemSnapshotResponse lastSnapshot;
         ExperimentAnalysisResponse lastAnalysis;
+        LiveTaskView lastCreatedTask;
+        Map<String, Object> lastWorkerAvailability;
+        DispatchResponse lastDispatch;
+        boolean loadedPresetInWorkflow;
 
         ToolExecutionContext(String language) {
             this.language = language;
+        }
+    }
+
+    private static final class CampusLandmark {
+        final String cnName;
+        final String enName;
+        final double latitude;
+        final double longitude;
+        final List<String> aliases;
+
+        CampusLandmark(String cnName, String enName, double latitude, double longitude, List<String> aliases) {
+            this.cnName = cnName;
+            this.enName = enName;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.aliases = aliases;
         }
     }
 

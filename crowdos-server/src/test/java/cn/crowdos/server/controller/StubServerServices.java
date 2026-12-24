@@ -1220,7 +1220,7 @@ final class StubServerServices {
             status.setRagProxyConfigured(false);
             status.setDefaultMode("OFFLINE_WORKFLOW");
             status.setMemoEntryCount(1);
-            status.setTotalTools(11);
+            status.setTotalTools(12);
             return status;
         }
 
