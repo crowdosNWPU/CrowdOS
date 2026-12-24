@@ -31,7 +31,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Pure Java 8 {@link HttpURLConnection} + Jackson client for OpenAI-compatible
+ * Zero-dependency JDK 17 {@link HttpURLConnection} + Jackson client for OpenAI-compatible
  * {@code /chat/completions} endpoints with function/tool calling support.
  *
  * <p>Reads configuration from {@code CROWDOS_LLM_BASE_URL}, {@code CROWDOS_LLM_API_KEY},

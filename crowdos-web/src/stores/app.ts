@@ -1,0 +1,415 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import {
+  CrowdOSSseClient,
+  capturePasscodeFromUrl,
+  configurePasscodeTransport,
+  crowdosApi,
+  getStoredPasscode,
+  setStoredPasscode,
+  setUnauthorizedListener
+} from '@/api/client'
+import {
+  NWPU_CAMPUSES,
+  type AlgorithmEntry,
+  type AssignmentEdge,
+  type AuthStatusResponse,
+  type CampusConfig,
+  type CampusKey,
+  type DispatchRequest,
+  type DispatchResponse,
+  type HybridPresetRequest,
+  type HybridStepRequest,
+  type HybridStepResponse,
+  type LeaderboardEntry,
+  type LiveParticipantView,
+  type LiveTaskView,
+  type NetworkInfoResponse,
+  type ParticipantTrajectoryResponse,
+  type PrivacyConfigResponse,
+  type ServerEventPayload,
+  type SseConnectionState,
+  type SystemHealthResponse,
+  type ThemeMode
+} from '@/types/crowdos'
+
+const THEME_STORAGE_KEY = 'crowdos_theme'
+
+export const useAppStore = defineStore('crowdos-app', () => {
+  const theme = ref<ThemeMode>(loadInitialTheme())
+  const campus = ref<CampusKey>('changan')
+
+  const sseState = ref<SseConnectionState>('connecting')
+  const loading = ref(false)
+  const initialized = ref(false)
+  const lastError = ref<string | null>(null)
+
+  const authStatus = ref<AuthStatusResponse>({
+    enabled: false,
+    authenticated: true,
+    headerName: 'X-CrowdOS-Passcode',
+    queryParamName: 'passcode'
+  })
+  const authModalVisible = ref(false)
+
+  const health = ref<SystemHealthResponse | null>(null)
+  const tasks = ref<LiveTaskView[]>([])
+  const participants = ref<LiveParticipantView[]>([])
+  const assignments = ref<AssignmentEdge[]>([])
+  const leaderboard = ref<LeaderboardEntry[]>([])
+  const recentEvents = ref<ServerEventPayload[]>([])
+  const algorithms = ref<AlgorithmEntry[]>([])
+  const activeAlgorithm = ref<string>('DefaultAlgo')
+  const privacyConfig = ref<PrivacyConfigResponse | null>(null)
+  const trajectories = ref<ParticipantTrajectoryResponse[]>([])
+  const networkInfo = ref<NetworkInfoResponse | null>(null)
+
+  let sseClient: CrowdOSSseClient | null = null
+  let refreshTimer: number | null = null
+
+  const campusConfig = computed<CampusConfig>(() => NWPU_CAMPUSES[campus.value])
+
+  const versionTag = computed<string>(() => {
+    const raw = health.value?.version?.trim()
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v2.1.0'
+  })
+
+  const activeTaskCount = computed<number>(
+    () => tasks.value.filter((t) => t.status !== 'COMPLETED').length
+  )
+
+  const humanWorkerCount = computed<number>(
+    () => participants.value.filter((p) => p.kind === 'HUMAN').length
+  )
+
+  const virtualWorkerCount = computed<number>(
+    () => participants.value.filter((p) => p.kind !== 'HUMAN').length
+  )
+
+  function loadInitialTheme(): ThemeMode {
+    if (typeof window === 'undefined') return 'dark'
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY)
+      if (saved === 'light' || saved === 'dark') {
+        return saved
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'dark'
+  }
+
+  function applyThemeDom(mode: ThemeMode): void {
+    if (typeof document === 'undefined') return
+    const root = document.documentElement
+    root.classList.toggle('dark', mode === 'dark')
+    root.setAttribute('data-theme', mode)
+  }
+
+  function setTheme(mode: ThemeMode): void {
+    theme.value = mode
+    applyThemeDom(mode)
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, mode)
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  function toggleTheme(): void {
+    setTheme(theme.value === 'dark' ? 'light' : 'dark')
+  }
+
+  function setCampus(next: CampusKey): void {
+    campus.value = next
+  }
+
+  function canvasToLatLng(x: number, y: number, targetCampus?: CampusKey): [number, number] {
+    const cfg = NWPU_CAMPUSES[targetCampus ?? campus.value]
+    const clampedX = Math.max(0, Math.min(100, x))
+    const clampedY = Math.max(0, Math.min(100, y))
+    const lat = cfg.latMin + (clampedY / 100) * (cfg.latMax - cfg.latMin)
+    const lng = cfg.lngMin + (clampedX / 100) * (cfg.lngMax - cfg.lngMin)
+    return [lat, lng]
+  }
+
+  function latLngToCanvas(lat: number, lng: number, targetCampus?: CampusKey): { x: number; y: number } {
+    const cfg = NWPU_CAMPUSES[targetCampus ?? campus.value]
+    const rawX = ((lng - cfg.lngMin) / (cfg.lngMax - cfg.lngMin)) * 100
+    const rawY = ((lat - cfg.latMin) / (cfg.latMax - cfg.latMin)) * 100
+    return {
+      x: Number(Math.max(0, Math.min(100, rawX)).toFixed(2)),
+      y: Number(Math.max(0, Math.min(100, rawY)).toFixed(2))
+    }
+  }
+
+  function applySnapshot(snap: {
+    health?: SystemHealthResponse | null
+    tasks?: LiveTaskView[]
+    participants?: LiveParticipantView[]
+    assignments?: AssignmentEdge[]
+    leaderboard?: LeaderboardEntry[]
+    recentEvents?: ServerEventPayload[]
+  }): void {
+    if (snap.health) {
+      health.value = snap.health
+      if (snap.health.activeAlgorithm) {
+        activeAlgorithm.value = snap.health.activeAlgorithm
+      }
+    }
+    if (Array.isArray(snap.tasks)) {
+      tasks.value = snap.tasks
+    }
+    if (Array.isArray(snap.participants)) {
+      participants.value = snap.participants
+    }
+    if (Array.isArray(snap.assignments)) {
+      assignments.value = snap.assignments
+    }
+    if (Array.isArray(snap.leaderboard)) {
+      leaderboard.value = snap.leaderboard
+    }
+    if (Array.isArray(snap.recentEvents)) {
+      recentEvents.value = snap.recentEvents.slice(0, 80)
+    }
+  }
+
+  async function checkAuth(): Promise<boolean> {
+    try {
+      const status = await crowdosApi.getAuthStatus()
+      authStatus.value = status
+      configurePasscodeTransport(status.headerName, status.queryParamName)
+      if (status.enabled && !status.authenticated) {
+        authModalVisible.value = true
+        return false
+      }
+      authModalVisible.value = false
+      return true
+    } catch {
+      return true
+    }
+  }
+
+  async function unlockWithPasscode(passcode: string): Promise<boolean> {
+    setStoredPasscode(passcode)
+    const ok = await checkAuth()
+    if (ok) {
+      await bootstrap(true)
+    }
+    return ok
+  }
+
+  async function refreshSnapshot(): Promise<void> {
+    try {
+      const snap = await crowdosApi.getSnapshot()
+      applySnapshot(snap)
+      lastError.value = null
+    } catch (err) {
+      lastError.value = err instanceof Error ? err.message : String(err)
+    }
+  }
+
+  async function refreshAlgorithms(): Promise<void> {
+    try {
+      const res = await crowdosApi.listAlgorithms()
+      algorithms.value = res.algorithms ?? []
+      if (res.activeAlgorithm) {
+        activeAlgorithm.value = res.activeAlgorithm
+      }
+    } catch {
+      // Non-fatal during startup or auth lock
+    }
+  }
+
+  async function refreshPrivacy(): Promise<void> {
+    try {
+      privacyConfig.value = await crowdosApi.getPrivacyConfig()
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshTrajectories(): Promise<void> {
+    try {
+      const res = await crowdosApi.getAllTrajectories(120)
+      trajectories.value = res.trajectories ?? []
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshNetworkInfo(): Promise<void> {
+    try {
+      networkInfo.value = await crowdosApi.getNetworkInfo()
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  function scheduleDebouncedRefresh(): void {
+    if (typeof window === 'undefined') return
+    if (refreshTimer !== null) {
+      window.clearTimeout(refreshTimer)
+    }
+    refreshTimer = window.setTimeout(() => {
+      refreshTimer = null
+      void refreshSnapshot()
+      void refreshTrajectories()
+    }, 280)
+  }
+
+  function connectSse(): void {
+    if (!sseClient) {
+      sseClient = new CrowdOSSseClient({
+        onStateChange: (nextState) => {
+          sseState.value = nextState
+        },
+        onEvent: (eventName, payload) => {
+          if (eventName !== 'connected' && payload && typeof payload === 'object') {
+            const p = payload as Partial<ServerEventPayload>
+            if (p.eventId || p.summary) {
+              const entry: ServerEventPayload = {
+                eventId: p.eventId ?? `evt-${Date.now()}`,
+                type: p.type ?? eventName,
+                timestamp: p.timestamp ?? Date.now(),
+                summary: p.summary ?? eventName,
+                data: (p.data as Record<string, unknown>) ?? {}
+              }
+              if (!recentEvents.value.some((e) => e.eventId === entry.eventId)) {
+                recentEvents.value = [entry, ...recentEvents.value].slice(0, 80)
+              }
+            }
+            scheduleDebouncedRefresh()
+          }
+        }
+      })
+    }
+    sseClient.connect()
+  }
+
+  function disconnectSse(): void {
+    if (refreshTimer !== null) {
+      window.clearTimeout(refreshTimer)
+      refreshTimer = null
+    }
+    sseClient?.disconnect()
+  }
+
+  async function bootstrap(force = false): Promise<void> {
+    if (initialized.value && !force) return
+    applyThemeDom(theme.value)
+    capturePasscodeFromUrl()
+
+    setUnauthorizedListener(() => {
+      authStatus.value = { ...authStatus.value, enabled: true, authenticated: false }
+      authModalVisible.value = true
+    })
+
+    loading.value = true
+    try {
+      const authed = await checkAuth()
+      if (!authed) {
+        return
+      }
+      await Promise.all([
+        refreshSnapshot(),
+        refreshAlgorithms(),
+        refreshPrivacy(),
+        refreshTrajectories(),
+        refreshNetworkInfo()
+      ])
+      initialized.value = true
+      connectSse()
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function selectAlgorithm(algorithm: string): Promise<void> {
+    const res = await crowdosApi.setActiveAlgorithm(algorithm)
+    activeAlgorithm.value = res.activeAlgorithm
+    algorithms.value = algorithms.value.map((entry) => ({
+      ...entry,
+      active: entry.name === res.activeAlgorithm
+    }))
+    await refreshSnapshot()
+  }
+
+  async function loadPreset(req: HybridPresetRequest): Promise<void> {
+    const snap = await crowdosApi.loadPreset(req)
+    applySnapshot(snap)
+    await Promise.all([refreshPrivacy(), refreshTrajectories()])
+  }
+
+  async function dispatchTasks(req: DispatchRequest = {}): Promise<DispatchResponse> {
+    const res = await crowdosApi.dispatchTasks(req)
+    await refreshSnapshot()
+    return res
+  }
+
+  async function hybridStep(req: HybridStepRequest = {}): Promise<HybridStepResponse> {
+    const res = await crowdosApi.hybridStep(req)
+    if (res.snapshot) {
+      applySnapshot(res.snapshot)
+    }
+    await refreshTrajectories()
+    return res
+  }
+
+  async function resetSystem(): Promise<void> {
+    const snap = await crowdosApi.resetSystem()
+    applySnapshot(snap)
+    trajectories.value = []
+    await refreshPrivacy()
+  }
+
+  // Ensure initial theme class is applied immediately
+  applyThemeDom(theme.value)
+
+  return {
+    theme,
+    campus,
+    campusConfig,
+    versionTag,
+    sseState,
+    loading,
+    initialized,
+    lastError,
+    authStatus,
+    authModalVisible,
+    hasStoredPasscode: computed(() => Boolean(getStoredPasscode())),
+    health,
+    tasks,
+    participants,
+    assignments,
+    leaderboard,
+    recentEvents,
+    algorithms,
+    activeAlgorithm,
+    privacyConfig,
+    trajectories,
+    networkInfo,
+    activeTaskCount,
+    humanWorkerCount,
+    virtualWorkerCount,
+    setTheme,
+    toggleTheme,
+    setCampus,
+    canvasToLatLng,
+    latLngToCanvas,
+    checkAuth,
+    unlockWithPasscode,
+    bootstrap,
+    connectSse,
+    disconnectSse,
+    refreshSnapshot,
+    refreshAlgorithms,
+    refreshPrivacy,
+    refreshTrajectories,
+    selectAlgorithm,
+    loadPreset,
+    dispatchTasks,
+    hybridStep,
+    resetSystem
+  }
+})

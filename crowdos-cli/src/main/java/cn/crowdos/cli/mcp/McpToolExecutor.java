@@ -179,7 +179,7 @@ public class McpToolExecutor {
         ));
         tools.add(buildToolDescriptor(
                 TOOL_SCAFFOLD_PLUGIN,
-                "Generate a standalone Java 8 Maven SPI algorithm plugin project with @PaperReference, SPI registration, and JUnit 5 tests.",
+                "Generate a standalone Java 17 Maven SPI algorithm plugin project with @PaperReference, SPI registration, and JUnit 5 tests.",
                 buildScaffoldPluginSchema()
         ));
         tools.add(buildToolDescriptor(

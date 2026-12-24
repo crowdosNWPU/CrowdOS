@@ -2,12 +2,14 @@
 
 Apply these rules whenever working with the CrowdOS repository, plugins, experiments, or `crowdos-mcp` tools.
 
-## 1. Java 8 Baseline & Build Standards
+## 1. JDK 17 LTS, Spring Boot 3.3.6 & Vue 3 Baseline (v2.1.0)
 
-- **Strict Java 8 compatibility**: Target JDK 1.8 syntax and standard library only. Never use Java 9+ features (`var`, `record`, `List.of`, `Map.of`, `Set.of`, text blocks `"""`, `switch` expressions, or `java.net.http.HttpClient`).
-- **Build & test stack**: Use Maven 3.9+ with Spring Boot `2.3.3.RELEASE` and **JUnit 5** (`org.junit.jupiter.api.*`). Never write fake `main()` tests without assertions.
+- **JDK 17 LTS baseline**: Target **JDK 17 LTS** (`<maven.compiler.release>17</maven.compiler.release>`) across all 8 Maven modules (`version: 2.1.0`). Do not introduce Java 21-only syntax or APIs.
+- **Backend stack**: Use Maven 3.9+, **Spring Boot `3.3.6`**, embedded **H2 `2.2.224`** (pure JDK JDBC + `AUTO_SERVER=FALSE` + `try-with-resources` with zero Windows file locks), and **JUnit 5** (`org.junit.jupiter.api.*`). Never write fake `main()` tests without assertions.
+- **Jakarta EE & Spring Boot 3 conventions**: Use `jakarta.servlet.*` and `jakarta.annotation.*` (never `javax.servlet.*` or `javax.annotation.*`). Register Spring Boot auto-configurations via `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` + `@AutoConfiguration` (never legacy `spring.factories`), and register explicit SPA view controllers for Spring MVC 6 trailing-slash strictness.
+- **Modern Web UI stack (`crowdos-web/`)**: Build the Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS + Vue Router 4 + Leaflet frontend with Node.js 20 LTS (`npm ci` + `npm run build`), outputting static assets into `crowdos-server/src/main/resources/static/` so the Fat JAR runs with zero Node.js dependency at runtime.
 - **Encoding & clean output**: Keep all source files, JSON scenarios, and documentation in UTF-8. Do not leave `System.out.print*` or `System.err.print*` debugging statements inside kernel, algorithm, data service, or simulation library classes.
-- **Verification gate**: Run `mvn -B test` during iteration and `mvn -B clean package` before concluding code changes to ensure all modules compile and pass tests.
+- **Verification gate**: Run `mvn -B test` during iteration and verify `crowdos-web` (`npx vue-tsc --noEmit` + `npm run build`) alongside Maven packaging before concluding changes. On Windows, never run `mvn clean` on `crowdos-cli` when `crowdos-mcp` may hold an active JAR lock (use `mvn -B package -pl crowdos-cli -am` or `mvn -B clean package -pl crowdos-server -am`).
 
 ## 2. Frozen Kernel & SPI Contracts
 

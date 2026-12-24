@@ -119,10 +119,12 @@ class CrowdOSServerConfigTest {
         SimpleUrlHandlerMapping mapping = (SimpleUrlHandlerMapping) buildMapping.invoke(viewRegistry);
         assertNotNull(mapping);
         Map<String, ?> urlMap = mapping.getUrlMap();
-        assertTrue(urlMap.containsKey("/worker"));
-        assertTrue(urlMap.containsKey("/worker/"));
-        assertEquals("forward:/worker.html", ((ParameterizableViewController) urlMap.get("/worker")).getViewName());
-        assertEquals("forward:/worker.html", ((ParameterizableViewController) urlMap.get("/worker/")).getViewName());
+        String[] spaRoutes = {"/", "/ops", "/ops/", "/research", "/research/", "/worker", "/worker/", "/worker.html"};
+        for (String route : spaRoutes) {
+            assertTrue(urlMap.containsKey(route), "Missing SPA view controller route: " + route);
+            assertEquals("forward:/index.html", ((ParameterizableViewController) urlMap.get(route)).getViewName(),
+                    "Expected SPA forward:/index.html for route: " + route);
+        }
         appCtx.close();
 
         BenchmarkRunner runner = config.benchmarkRunner(new ObjectProvider<QualityEvaluatorRegistry>() {

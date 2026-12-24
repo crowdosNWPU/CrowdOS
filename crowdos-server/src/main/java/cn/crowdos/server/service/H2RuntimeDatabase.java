@@ -36,7 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Lightweight embedded H2 2.x persistence backend using plain JDK 8 {@link DriverManager}.
+ * Lightweight embedded H2 2.x persistence backend using plain JDK JDBC {@link DriverManager}.
  *
  * <p>Stores CrowdOS runtime state snapshots ({@code crowdos_runtime_snapshot}), binary field
  * photo attachments ({@code crowdos_media}), and continuous GPS/simulated trajectory samples

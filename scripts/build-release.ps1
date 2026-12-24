@@ -1,42 +1,50 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 2.0 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 2.1.0 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 2.0.
-    Builds crowdos-server and crowdos-cli safely (avoiding Windows file-lock failures on
-    crowdos-cli-1.0.4.jar when crowdos-mcp is running), packages crowdos-plugin/ into a
-    cross-platform forward-slash ZIP archive, collects launch scripts and documentation,
-    generates RELEASE_NOTES.txt, and computes + verifies deterministic SHA256SUMS.txt.
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 2.1.0
+    (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
+    Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
+    crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
+    safely (avoiding Windows file-lock failures on crowdos-cli when crowdos-mcp is
+    running), packages crowdos-plugin/ into a cross-platform forward-slash ZIP archive,
+    collects launch scripts and documentation, generates RELEASE_NOTES.txt, and
+    computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "2.0.0".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "2.1.0".
 
 .PARAMETER OutputDir
-    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-2.0".
+    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-2.1".
 
 .PARAMETER SkipTests
     Pass -DskipTests to Maven during packaging.
 
+.PARAMETER SkipFrontend
+    Skip rebuilding crowdos-web (reuse existing crowdos-server/src/main/resources/static/).
+
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.0.4.jar (or package crowdos-cli without clean) to
-    avoid failing when an active crowdos-mcp process locks crowdos-cli-1.0.4.jar on Windows.
+    crowdos-cli/target/crowdos-cli-2.1.0.jar (or package crowdos-cli without clean) to
+    avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
-    Pass -o (offline mode) to Maven using the local ~/.m2/repository cache.
+    Pass -o (offline mode) to Maven using the local ~/.m2/repository cache (and skip npm ci
+    when crowdos-web/node_modules already exists).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 2.0.0 -OutputDir dist/crowdos-2.0 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 2.1.0 -OutputDir dist/crowdos-2.1 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.0.0",
-    [string]$OutputDir = "dist/crowdos-2.0",
+    [string]$Version = "2.1.0",
+    [string]$OutputDir = "dist/crowdos-2.1",
     [switch]$SkipTests,
+    [switch]$SkipFrontend,
     [switch]$NoCleanCli,
     [switch]$Offline
 )
@@ -44,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.0.4.jar'
-$CliJarName = 'crowdos-cli-1.0.4.jar'
+$ServerJarName = 'crowdos-server-2.1.0.jar'
+$CliJarName = 'crowdos-cli-2.1.0.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -84,6 +92,35 @@ function Test-FileLocked {
     }
 }
 
+function Resolve-NpmCommand {
+    foreach ($name in @('npm.cmd', 'npm')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($null -ne $cmd) {
+            return $cmd.Source
+        }
+    }
+    throw "npm ('npm.cmd' / 'npm') was not found on PATH. Please install Node.js 20 LTS and retry."
+}
+
+function Invoke-Npm {
+    param(
+        [Parameter(Mandatory = $true)][string]$NpmBin,
+        [Parameter(Mandatory = $true)][string]$WorkingDir,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+    Write-Host "[WEB] Running: $NpmBin $($Arguments -join ' ')" -ForegroundColor Cyan
+    Push-Location -LiteralPath $WorkingDir
+    try {
+        & $NpmBin @Arguments
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) {
+            throw "npm command failed with exit code $exitCode (command: npm $($Arguments -join ' '))."
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
 function Resolve-MavenCommand {
     $candidates = @('mvn.cmd', 'mvn')
     foreach ($name in $candidates) {
@@ -101,7 +138,7 @@ function Resolve-MavenCommand {
             }
         }
     }
-    throw "Maven ('mvn' / 'mvn.cmd') was not found on PATH or MAVEN_HOME. Please install Maven 3.6+ and retry."
+    throw "Maven ('mvn' / 'mvn.cmd') was not found on PATH or MAVEN_HOME. Please install Maven 3.9+ (JDK 17+) and retry."
 }
 
 function Invoke-Maven {
@@ -254,15 +291,44 @@ $PluginZipName = "crowdos-plugin-$ShortVersion.zip"
 $ServerJarSrc = Join-Path (Join-Path (Join-Path $RepoRoot 'crowdos-server') 'target') $ServerJarName
 $CliJarSrc = Join-Path (Join-Path (Join-Path $RepoRoot 'crowdos-cli') 'target') $CliJarName
 $PluginSrcDir = Join-Path $RepoRoot 'crowdos-plugin'
+$WebSrcDir = Join-Path $RepoRoot 'crowdos-web'
+$StaticIndexPath = Join-Path $RepoRoot 'crowdos-server\src\main\resources\static\index.html'
 
 Write-Host "========================================================================" -ForegroundColor Green
-Write-Host "  CrowdOS $Version Local Release Builder (Windows PowerShell)" -ForegroundColor Green
+Write-Host "  CrowdOS $Version Local Release Builder (Windows PowerShell, JDK 17+)" -ForegroundColor Green
 Write-Host "  Repo Root : $RepoRoot"
 Write-Host "  Output Dir: $ResolvedOutputDir"
-Write-Host "  Flags     : SkipTests=$($SkipTests.IsPresent), NoCleanCli=$($NoCleanCli.IsPresent), Offline=$($Offline.IsPresent)"
+Write-Host "  Flags     : SkipTests=$($SkipTests.IsPresent), SkipFrontend=$($SkipFrontend.IsPresent), NoCleanCli=$($NoCleanCli.IsPresent), Offline=$($Offline.IsPresent)"
 Write-Host "========================================================================" -ForegroundColor Green
 
-# 2. Build Maven artifacts safely
+# 1b. Build Vue 3 + TypeScript frontend (crowdos-web) into crowdos-server/src/main/resources/static/
+if ($SkipFrontend) {
+    Write-Host "[WEB] -SkipFrontend set: reusing existing crowdos-server static assets." -ForegroundColor Yellow
+} elseif (Test-Path -LiteralPath (Join-Path $WebSrcDir 'package.json') -PathType Leaf) {
+    $NpmBin = Resolve-NpmCommand
+    $NodeModulesDir = Join-Path $WebSrcDir 'node_modules'
+    $LockFile = Join-Path $WebSrcDir 'package-lock.json'
+    if ($Offline -and (Test-Path -LiteralPath $NodeModulesDir -PathType Container)) {
+        Write-Host "[WEB] -Offline set and crowdos-web/node_modules exists: skipping npm ci." -ForegroundColor Yellow
+    } elseif (Test-Path -LiteralPath $LockFile -PathType Leaf) {
+        if ($Offline) {
+            Invoke-Npm -NpmBin $NpmBin -WorkingDir $WebSrcDir -Arguments @('ci', '--offline')
+        } else {
+            Invoke-Npm -NpmBin $NpmBin -WorkingDir $WebSrcDir -Arguments @('ci')
+        }
+    } else {
+        Invoke-Npm -NpmBin $NpmBin -WorkingDir $WebSrcDir -Arguments @('install')
+    }
+    Invoke-Npm -NpmBin $NpmBin -WorkingDir $WebSrcDir -Arguments @('run', 'build')
+} else {
+    throw "Missing crowdos-web/package.json at $WebSrcDir (use -SkipFrontend only when static assets are pre-built)."
+}
+
+if (-not (Test-Path -LiteralPath $StaticIndexPath -PathType Leaf)) {
+    throw "Missing built Vue 3 static entry point: $StaticIndexPath"
+}
+
+# 2. Build Maven artifacts safely (JDK 17+)
 $MavenBin = Resolve-MavenCommand
 $CommonArgs = New-Object System.Collections.Generic.List[string]
 $CommonArgs.Add('-B')
@@ -405,15 +471,18 @@ $ReleaseNotesLines = @(
     "",
     "Bundle Contents",
     "------------------------------------------------------------------------",
-    "- $ServerJarName      : All-in-one executable Spring Boot live server (JDK 8+)",
-    "- $CliJarName         : Executable CLI, interactive agent, and 11-tool Stdio MCP server",
+    "- $ServerJarName      : All-in-one executable Spring Boot 3.3.6 live server + Vue 3 UI (JDK 17+)",
+    "- $CliJarName         : Executable CLI, interactive agent, and 11-tool Stdio MCP server (JDK 17+)",
     "- $PluginZipName      : Antigravity / Claude Code / Cursor MCP plugin bundle",
     "- bin/                : Cross-platform HTTP, local HTTPS (keytool), and CLI scripts",
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 2.0 Highlights (Milestones 1-7)",
+    "CrowdOS 2.1.0 Highlights (Modern Stack + Milestones 1-7)",
     "------------------------------------------------------------------------",
+    "- Modernized Stack (Stage 9A): Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,",
+    "  embedded H2 2.2.224, and Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS",
+    "  + Leaflet frontend compiled into a single zero-Node Fat JAR.",
     "- 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU",
     "  @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),",
     "  and 2 SPI extensions (HeteroCollab, StackelbergIncentive).",

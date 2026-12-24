@@ -35,12 +35,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import java.util.List;
 
 /**
- * Spring MVC and runtime bean configuration for the runnable CrowdOS 2.0 server.
+ * Spring MVC and runtime bean configuration for the runnable CrowdOS 2.1 server.
  *
- * <p>Maps {@code /worker} and {@code /worker/} to the embedded mobile/browser H5 worker console,
- * enables CORS across {@code /api/**}, wires optional field passcode authentication properties
- * and filter, and provides a {@link BenchmarkRunner} bean integrated with TRO
- * {@link QualityEvaluatorRegistry} without colliding with {@code CrowdOSAutoConfiguration}
+ * <p>Registers explicit SPA view controllers for {@code /}, {@code /ops}, {@code /ops/},
+ * {@code /research}, {@code /research/}, {@code /worker}, {@code /worker/}, and
+ * {@code /worker.html} forwarding to {@code forward:/index.html} (compliant with Spring MVC 6
+ * trailing-slash strictness), enables CORS across {@code /api/**}, wires optional field passcode
+ * authentication properties and filter, and provides a {@link BenchmarkRunner} bean integrated
+ * with TRO {@link QualityEvaluatorRegistry} without colliding with {@code CrowdOSAutoConfiguration}
  * or Spring Boot's default {@code ObjectMapper}.</p>
  */
 @Configuration
@@ -51,8 +53,14 @@ public class CrowdOSServerConfig implements WebMvcConfigurer {
 
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
-        registry.addViewController("/worker").setViewName("forward:/worker.html");
-        registry.addViewController("/worker/").setViewName("forward:/worker.html");
+        registry.addViewController("/").setViewName("forward:/index.html");
+        registry.addViewController("/ops").setViewName("forward:/index.html");
+        registry.addViewController("/ops/").setViewName("forward:/index.html");
+        registry.addViewController("/research").setViewName("forward:/index.html");
+        registry.addViewController("/research/").setViewName("forward:/index.html");
+        registry.addViewController("/worker").setViewName("forward:/index.html");
+        registry.addViewController("/worker/").setViewName("forward:/index.html");
+        registry.addViewController("/worker.html").setViewName("forward:/index.html");
     }
 
     @Override

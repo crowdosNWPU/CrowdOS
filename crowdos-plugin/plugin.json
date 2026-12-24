@@ -2,7 +2,7 @@
   "name": "crowdos",
   "displayName": "CrowdOS",
   "version": "2.1.0",
-  "description": "Crowdsourcing and Mobile Crowd Sensing toolkit for NWPU CrowdOS 2.0: 13 algorithms (6 verified top-venue papers + HMT/Stackelberg extensions), real-world dataset sweeps, LaTeX/BibTeX/SVG publication export, TRO truth discovery, live crowdos-server MCP bridge, grounded AI experiment analysis, and Java 8 SPI plugin scaffolding.",
+  "description": "Crowdsourcing and Mobile Crowd Sensing toolkit for NWPU CrowdOS v2.1.0 (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3/TypeScript): 13 algorithms (6 verified top-venue papers + HMT/Stackelberg extensions), real-world dataset sweeps, LaTeX/BibTeX/SVG publication export, TRO truth discovery, live crowdos-server MCP bridge, grounded AI experiment analysis, and Java 17 SPI plugin scaffolding.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "NWPU CrowdOS Group",
@@ -14,6 +14,6 @@
     "List all 13 CrowdOS algorithms (highlighting the 6 verified @PaperReference papers) and recommend the best choice for a heterogeneous Human-UAV-Vehicle or budget-constrained campus sensing scenario",
     "Run a reproducible multi-seed benchmark (seed=42, seeds=3) on ROBUST_STRESS or HETERO_COLLAB comparing RobustTA, STCorrelatedMTA, HeteroCollab, and T_Most, then draft a LaTeX discussion snippet via crowdos_analyze_experiment",
     "Inspect the live crowdos-server snapshot, load the HETERO_COLLAB preset, switch to HeteroCollab, enable Geo-DP (epsilon=0.5), dispatch tasks, and summarize the live system status",
-    "Scaffold a new Java 8 SPI CrowdOS algorithm plugin with @PaperReference and guide me through Maven verification"
+    "Scaffold a new Java 17 SPI CrowdOS algorithm plugin with @PaperReference and guide me through Maven verification"
   ]
 }

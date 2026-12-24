@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-JAR_NAME="crowdos-server-1.0.4.jar"
+JAR_NAME="crowdos-server-2.1.0.jar"
 JAR_PATH=""
 
 if [[ -f "${SERVER_DIR}/target/${JAR_NAME}" ]]; then
@@ -16,8 +16,8 @@ fi
 
 if ! command -v java >/dev/null 2>&1; then
     echo "[ERROR] 未检测到 Java 运行环境 / Java runtime not found in PATH." >&2
-    echo "        请安装 JDK/JRE 8+ 并确保 java 命令可用。" >&2
-    echo "        Please install Java 8+ (Eclipse Temurin / OpenJDK) and add it to PATH." >&2
+    echo "        请安装 JDK/JRE 17+ 并确保 java 命令可用。" >&2
+    echo "        Please install Java 17+ (Eclipse Temurin / OpenJDK) and add it to PATH." >&2
     exit 1
 fi
 
@@ -31,7 +31,7 @@ if [[ -z "${JAR_PATH}" ]]; then
 fi
 
 echo "========================================================================"
-echo "  CrowdOS 2.0 Live Server"
+echo "  CrowdOS 2.1 Live Server"
 echo "  JAR:     ${JAR_PATH}"
 echo "  Console: http://localhost:8080/"
 echo "  Worker:  http://localhost:8080/worker"
