@@ -78,7 +78,8 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Datasets & Experiments", "Real-world dataset samples/import and multi-seed parameter sensitivity sweeps"));
         tags.add(tag("Privacy & Incentives", "Geo-Indistinguishability location privacy controls, tradeoff curves, and IR/IC game-theoretic audits"));
         tags.add(tag("Field Deployment & Multimodal", "LAN network discovery, field passcode status, multimodal photo upload/retrieval, and GPS/simulated trajectories"));
-        tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded MeCo AI assistant"));
+        tags.add(tag("Campaigns & History", "Field collection campaign archiving, persistent cross-campaign human worker profiles, and experiment run history"));
+        tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
 
@@ -112,6 +113,19 @@ final class OpenApiSpecBuilder {
                 "get", operation("System", "getOpenApiSpec", "Get OpenAPI 3.0.3 specification for all /api/v1/* routes",
                         null, null,
                         responses("200", jsonResponse("OpenAPI 3.0.3 JSON document", objectSchema())))
+        ));
+        paths.put("/api/v1/system/qr.svg", pathItem(
+                "get", operation("System", "renderQrSvg",
+                        "Render an offline ISO/IEC 18004 QR code as image/svg+xml",
+                        Arrays.asList(
+                                queryParam("text", "Text or URL to encode as QR SVG", "string", true),
+                                queryParam("size", "Optional SVG pixel size (default 220)", "integer", false),
+                                queryParam("ecc", "Optional ECC level (L, M, Q, H; default M)", "string", false)
+                        ),
+                        null,
+                        responses(
+                                "200", binaryImageResponse("Standalone XML SVG QR code"),
+                                "400", errorResponse("Blank or oversized QR text")))
         ));
 
         // Field Deployment & Multimodal endpoints (Milestone 6)
@@ -244,6 +258,120 @@ final class OpenApiSpecBuilder {
                                 "201", jsonResponse("Submission recorded", schemaRef("SubmissionAckResponse")),
                                 "400", errorResponse("Invalid submission payload"),
                                 "404", errorResponse("Task or participant not found")))
+        ));
+
+        paths.put("/api/v1/tasks/open", pathItem(
+                "get", operation("Tasks", "listOpenTasks", "List active tasks open for worker self-claim",
+                        Collections.singletonList(
+                                queryParam("participantId", "Optional worker ID to exclude already assigned tasks", "string", false)),
+                        null,
+                        responses("200", jsonResponse("Open tasks list", arrayOfRef("LiveTaskView"))))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/assign-manual", pathItem(
+                "post", operation("Tasks", "manualAssignTask", "Manually assign one or more participants to a live task",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("ManualAssignRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated task view", schemaRef("LiveTaskView")),
+                                "400", errorResponse("Invalid manual assignment request"),
+                                "404", errorResponse("Task or participant not found"),
+                                "409", errorResponse("Task is already completed or closed")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/claim", pathItem(
+                "post", operation("Tasks", "claimTask", "Self-claim an open task from the public task hall",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("WorkerClaimRequest"), true),
+                        responses(
+                                "200", jsonResponse("Claimed task view", schemaRef("LiveTaskView")),
+                                "400", errorResponse("Invalid claim request"),
+                                "404", errorResponse("Task or participant not found"),
+                                "409", errorResponse("Task is closed or not open for claim")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/respond", pathItem(
+                "post", operation("Tasks", "respondToAssignment", "Accept or decline an assigned task as a worker",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("WorkerRespondRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated task view", schemaRef("LiveTaskView")),
+                                "400", errorResponse("Invalid worker response action"),
+                                "404", errorResponse("Task or participant not found"),
+                                "409", errorResponse("Assignment state conflict")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/submissions/{submissionId}/review", pathItem(
+                "post", operation("Tasks", "reviewSubmission", "Approve or reject an individual task submission",
+                        Arrays.asList(
+                                pathParam("taskId", "Task identifier"),
+                                pathParam("submissionId", "Submission identifier")
+                        ),
+                        jsonRequestBody(schemaRef("SubmissionReviewRequest"), true),
+                        responses(
+                                "200", jsonResponse("Persisted submission review audit record", schemaRef("SubmissionReviewRecord")),
+                                "400", errorResponse("Invalid review decision"),
+                                "404", errorResponse("Task or submission not found")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/settle", pathItem(
+                "post", operation("Tasks", "settleTask", "Explicitly settle a task and optionally distribute rewards",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("SettleTaskRequest"), false),
+                        responses(
+                                "200", jsonResponse("Settled task view", schemaRef("LiveTaskView")),
+                                "404", errorResponse("Task not found"),
+                                "409", errorResponse("Task is already settled or closed")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/close", pathItem(
+                "post", operation("Tasks", "closeTask", "Manually close a task without forcing reward payout",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")),
+                        jsonRequestBody(schemaRef("CloseTaskRequest"), false),
+                        responses(
+                                "200", jsonResponse("Closed task view", schemaRef("LiveTaskView")),
+                                "404", errorResponse("Task not found")))
+        ));
+
+        // Campaigns, Permanent Worker Profiles & Experiment History (Milestone 9)
+        paths.put("/api/v1/campaigns", pathItem(
+                "get", operation("Campaigns & History", "listCampaigns", "List all active and archived field collection campaigns",
+                        null, null,
+                        responses("200", jsonResponse("Ordered campaign summaries", arrayOfRef("CampaignSummary"))))
+        ));
+
+        paths.put("/api/v1/campaigns/{campaignId}", pathItem(
+                "get", operation("Campaigns & History", "getCampaign", "Retrieve full details and archived snapshot for a campaign",
+                        Collections.singletonList(pathParam("campaignId", "Campaign identifier")), null,
+                        responses(
+                                "200", jsonResponse("Campaign detail with snapshot, media, reviews, and experiments", schemaRef("CampaignDetail")),
+                                "404", errorResponse("Campaign not found")))
+        ));
+
+        paths.put("/api/v1/campaigns/archive-and-new", pathItem(
+                "post", operation("Campaigns & History", "archiveAndStartNewCampaign",
+                        "Archive current active campaign and open a fresh campaign while optionally keeping human workers",
+                        null, jsonRequestBody(schemaRef("ArchiveCampaignRequest"), false),
+                        responses("200", jsonResponse("Archived campaign, new active campaign, and fresh snapshot", schemaRef("ArchiveCampaignResponse"))))
+        ));
+
+        paths.put("/api/v1/worker-profiles", pathItem(
+                "get", operation("Campaigns & History", "listWorkerProfiles",
+                        "List persistent cross-campaign human worker profiles",
+                        null, null,
+                        responses("200", jsonResponse("Ordered worker profiles", arrayOfRef("WorkerProfileResponse"))))
+        ));
+
+        paths.put("/api/v1/experiments/history", pathItem(
+                "get", operation("Campaigns & History", "listExperimentRuns",
+                        "List permanent research experiment run records with optional filters",
+                        Arrays.asList(
+                                queryParam("campaignId", "Optional campaign identifier filter", "string", false),
+                                queryParam("kind", "Optional experiment kind filter", "string", false),
+                                queryParam("limit", "Maximum records to return (default 100)", "integer", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Ordered experiment run records", arrayOfRef("ExperimentRunRecord"))))
         ));
 
         // Participant & Sensor endpoints
@@ -474,6 +602,20 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Parameter sweep report and multi-format publication exports", schemaRef("ParameterSweepResponse")),
                                 "400", errorResponse("Invalid parameter sweep configuration")))
+        ));
+
+        paths.put("/api/v1/agent/status", pathItem(
+                "get", operation("Benchmark & Agent", "getAgentStatus",
+                        "Get non-secret CrowdBot / MeCo runtime configuration status",
+                        null, null,
+                        responses("200", jsonResponse("Agent status response", schemaRef("AgentStatusResponse"))))
+        ));
+
+        paths.put("/api/v1/agent/reset", pathItem(
+                "post", operation("Benchmark & Agent", "resetAgentSession",
+                        "Reset CrowdBot session and clear MeCo task memoization cache",
+                        null, jsonRequestBody(objectSchema(), false),
+                        responses("200", jsonResponse("Updated agent status after reset", schemaRef("AgentStatusResponse"))))
         ));
 
         paths.put("/api/v1/agent/chat", pathItem(
@@ -1063,6 +1205,129 @@ final class OpenApiSpecBuilder {
                 prop("totalParticipantsWithTrajectories", "integer"),
                 prop("totalPoints", "integer"),
                 propArrayRef("trajectories", "ParticipantTrajectoryResponse")
+        ));
+        schemas.put("CandidateCheckDetail", objectWithProps(
+                prop("participantId", "string"),
+                prop("participantName", "string"),
+                prop("eligible", "boolean"),
+                propArray("reasons", "string")
+        ));
+        schemas.put("UnassignedDiagnostic", objectWithProps(
+                prop("taskId", "string"),
+                prop("taskTitle", "string"),
+                prop("reasonCode", "string"),
+                prop("summary", "string"),
+                propArrayRef("candidateDetails", "CandidateCheckDetail")
+        ));
+        schemas.put("ManualAssignRequest", objectWithProps(
+                propArray("participantIds", "string"),
+                prop("force", "boolean"),
+                prop("note", "string")
+        ));
+        schemas.put("WorkerClaimRequest", objectWithProps(
+                prop("participantId", "string")
+        ));
+        schemas.put("WorkerRespondRequest", objectWithProps(
+                prop("participantId", "string"),
+                prop("action", "string"),
+                prop("reason", "string")
+        ));
+        schemas.put("SubmissionReviewRequest", objectWithProps(
+                prop("decision", "string"),
+                prop("reason", "string"),
+                prop("credibilityDelta", "number"),
+                prop("reviewer", "string")
+        ));
+        schemas.put("SubmissionReviewRecord", objectWithProps(
+                prop("reviewId", "string"),
+                prop("campaignId", "string"),
+                prop("taskId", "string"),
+                prop("submissionId", "string"),
+                prop("participantId", "string"),
+                prop("decision", "string"),
+                prop("reason", "string"),
+                prop("credibilityDelta", "number"),
+                prop("distanceToTask", "number"),
+                prop("distanceWarning", "boolean"),
+                prop("reviewer", "string"),
+                prop("reviewedAt", "integer")
+        ));
+        schemas.put("SettleTaskRequest", objectWithProps(
+                prop("distributeRewards", "boolean"),
+                prop("note", "string")
+        ));
+        schemas.put("CloseTaskRequest", objectWithProps(
+                prop("reason", "string")
+        ));
+        schemas.put("CampaignSummary", objectWithProps(
+                prop("campaignId", "string"),
+                prop("name", "string"),
+                prop("description", "string"),
+                prop("status", "string"),
+                prop("createdAt", "integer"),
+                prop("archivedAt", "integer"),
+                prop("taskCount", "integer"),
+                prop("completedTaskCount", "integer"),
+                prop("submissionCount", "integer"),
+                prop("totalRewardPaid", "number")
+        ));
+        schemas.put("CampaignDetail", objectWithProps(
+                prop("campaignId", "string"),
+                prop("name", "string"),
+                prop("description", "string"),
+                prop("status", "string"),
+                prop("createdAt", "integer"),
+                prop("archivedAt", "integer"),
+                prop("taskCount", "integer"),
+                prop("completedTaskCount", "integer"),
+                prop("submissionCount", "integer"),
+                prop("totalRewardPaid", "number"),
+                propRef("snapshot", "SystemSnapshotResponse"),
+                propArrayRef("mediaItems", "MediaItemView"),
+                propArrayRef("reviews", "SubmissionReviewRecord"),
+                propArrayRef("experimentRuns", "ExperimentRunRecord")
+        ));
+        schemas.put("ArchiveCampaignRequest", objectWithProps(
+                prop("name", "string"),
+                prop("description", "string"),
+                prop("keepHumanWorkers", "boolean")
+        ));
+        schemas.put("ArchiveCampaignResponse", objectWithProps(
+                propRef("archivedCampaign", "CampaignSummary"),
+                propRef("activeCampaign", "CampaignSummary"),
+                propRef("snapshot", "SystemSnapshotResponse")
+        ));
+        schemas.put("WorkerProfileResponse", objectWithProps(
+                prop("participantId", "string"),
+                prop("displayName", "string"),
+                prop("nodeType", "string"),
+                propArray("skills", "string"),
+                prop("cumulativeCredibility", "number"),
+                prop("cumulativeReliability", "number"),
+                prop("cumulativeReward", "number"),
+                prop("totalCompletedTasks", "integer"),
+                prop("totalApprovedSubmissions", "integer"),
+                prop("totalRejectedSubmissions", "integer"),
+                prop("firstSeenAt", "integer"),
+                prop("lastSeenAt", "integer")
+        ));
+        schemas.put("ExperimentRunRecord", objectWithProps(
+                prop("runId", "string"),
+                prop("campaignId", "string"),
+                prop("kind", "string"),
+                prop("title", "string"),
+                prop("summaryJson", "string"),
+                prop("summary", "object"),
+                prop("createdAt", "integer")
+        ));
+        schemas.put("AgentStatusResponse", objectWithProps(
+                prop("serverLlmConfigured", "boolean"),
+                prop("ragProxyConfigured", "boolean"),
+                prop("configuredModel", "string"),
+                prop("configuredBaseUrl", "string"),
+                prop("defaultMode", "string"),
+                prop("memoEntryCount", "integer"),
+                prop("totalTools", "integer")
         ));
 
         Map<String, Object> components = new LinkedHashMap<>();

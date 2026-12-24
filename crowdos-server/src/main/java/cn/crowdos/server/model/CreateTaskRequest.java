@@ -44,6 +44,9 @@ public class CreateTaskRequest {
     private Double minSensingRadius;
     private Double minPayloadCapacity;
     private Double requiredRange;
+    private String verificationMode;
+    private Boolean autoSettleOnMinSubmissions;
+    private Boolean openForClaim;
 
     public CreateTaskRequest() {
     }
@@ -204,5 +207,29 @@ public class CreateTaskRequest {
 
     public void setRequiredRange(Double requiredRange) {
         this.requiredRange = requiredRange;
+    }
+
+    public String getVerificationMode() {
+        return verificationMode;
+    }
+
+    public void setVerificationMode(String verificationMode) {
+        this.verificationMode = verificationMode;
+    }
+
+    public Boolean getAutoSettleOnMinSubmissions() {
+        return autoSettleOnMinSubmissions;
+    }
+
+    public void setAutoSettleOnMinSubmissions(Boolean autoSettleOnMinSubmissions) {
+        this.autoSettleOnMinSubmissions = autoSettleOnMinSubmissions;
+    }
+
+    public Boolean getOpenForClaim() {
+        return openForClaim;
+    }
+
+    public void setOpenForClaim(Boolean openForClaim) {
+        this.openForClaim = openForClaim;
     }
 }

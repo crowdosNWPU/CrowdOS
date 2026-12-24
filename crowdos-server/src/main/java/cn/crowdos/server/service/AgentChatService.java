@@ -16,6 +16,7 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentStatusResponse;
 import cn.crowdos.server.model.ExperimentAnalysisRequest;
 import cn.crowdos.server.model.ExperimentAnalysisResponse;
 
@@ -43,4 +44,20 @@ public interface AgentChatService {
      * @return structured analysis response
      */
     ExperimentAnalysisResponse analyzeExperiment(ExperimentAnalysisRequest request);
+
+    /**
+     * Returns non-secret CrowdBot / MeCo runtime configuration status (whether server-default
+     * LLM or {@code crowdos-slm} RAG proxy is configured, active model name, memo count, and tool count).
+     *
+     * @return agent status response
+     */
+    AgentStatusResponse getStatus();
+
+    /**
+     * Resets the agent session and clears MeCo task memoization cache.
+     *
+     * @param sessionId optional session identifier
+     * @return updated agent status response after reset
+     */
+    AgentStatusResponse resetSession(String sessionId);
 }

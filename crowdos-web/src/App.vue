@@ -10,6 +10,7 @@ import {
   zhCN,
   type GlobalThemeOverrides
 } from 'naive-ui'
+import CrowdBotWidget from '@/components/crowdbot/CrowdBotWidget.vue'
 import AppShell from '@/layouts/AppShell.vue'
 import { useAppStore } from '@/stores/app'
 
@@ -40,6 +41,7 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => ({
         <AppShell>
           <RouterView />
         </AppShell>
+        <CrowdBotWidget />
       </NDialogProvider>
     </NMessageProvider>
   </NConfigProvider>

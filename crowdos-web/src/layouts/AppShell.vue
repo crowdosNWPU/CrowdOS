@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
@@ -13,6 +13,8 @@ import {
   NTag,
   NTooltip
 } from 'naive-ui'
+import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
+import { OPEN_INVITE_MODAL_KEY } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
@@ -22,8 +24,15 @@ const store = useAppStore()
 const passcodeInput = ref('')
 const passcodeError = ref('')
 const unlocking = ref(false)
+const inviteModalOpen = ref(false)
 
-interface NavItem {
+function openInviteModal(): void {
+  inviteModalOpen.value = true
+}
+
+provide(OPEN_INVITE_MODAL_KEY, openInviteModal)
+
+interface WorkspaceTab {
   key: string
   path: string
   label: string
@@ -31,7 +40,7 @@ interface NavItem {
   matchPaths: string[]
 }
 
-const navItems: NavItem[] = [
+const primaryWorkspaces: WorkspaceTab[] = [
   {
     key: 'ops',
     path: '/',
@@ -45,29 +54,24 @@ const navItems: NavItem[] = [
     label: '🔬 科研实验平台',
     shortLabel: '🔬 科研台',
     matchPaths: ['/research']
-  },
-  {
-    key: 'worker',
-    path: '/worker',
-    label: '📱 工人采集端',
-    shortLabel: '📱 采集端',
-    matchPaths: ['/worker', '/worker.html']
   }
 ]
 
-const workspaceMode = computed(() => route.meta.workspaceMode ?? 'FIELD_OPS')
+const isWorkerRoute = computed<boolean>(
+  () => route.path === '/worker' || route.path === '/worker.html'
+)
 
 const sseStatusMeta = computed(() => {
   if (store.sseState === 'connected') {
-    return { type: 'success' as const, text: 'SSE 实时在线', dotClass: 'bg-emerald-400 sse-pulse' }
+    return { type: 'success' as const, text: 'SSE 实时已连', dotClass: 'bg-emerald-400 sse-pulse' }
   }
   if (store.sseState === 'connecting') {
     return { type: 'warning' as const, text: 'SSE 连接中', dotClass: 'bg-amber-400 sse-pulse' }
   }
-  return { type: 'error' as const, text: 'SSE 重连中', dotClass: 'bg-rose-400' }
+  return { type: 'error' as const, text: '重连中', dotClass: 'bg-rose-400' }
 })
 
-function isActiveNav(item: NavItem): boolean {
+function isActiveWorkspace(item: WorkspaceTab): boolean {
   return item.matchPaths.includes(route.path)
 }
 
@@ -109,14 +113,11 @@ onBeforeUnmount(() => {
   <NLayout class="min-h-screen bg-transparent">
     <NLayoutHeader
       bordered
-      class="sticky top-0 z-30 px-3 sm:px-5 py-2.5 backdrop-blur-md bg-white/90 dark:bg-slate-900/90 border-slate-200 dark:border-slate-800"
+      class="sticky top-0 z-30 px-3 sm:px-5 py-2.5 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800"
     >
       <div class="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
-        <!-- Brand -->
-        <div
-          class="flex items-center gap-2.5 cursor-pointer select-none"
-          @click="go('/')"
-        >
+        <!-- Brand & Version -->
+        <div class="flex items-center gap-2.5 cursor-pointer select-none" @click="go('/')">
           <svg
             viewBox="0 0 36 36"
             class="w-8 h-8 shrink-0"
@@ -164,30 +165,80 @@ onBeforeUnmount(() => {
               <NTag size="small" type="info" round :bordered="false" class="crowdos-mono font-semibold">
                 {{ store.versionTag }}
               </NTag>
+              <NTooltip v-if="store.activeCampaign" trigger="hover">
+                <template #trigger>
+                  <NTag
+                    size="small"
+                    round
+                    type="default"
+                    :bordered="false"
+                    class="hidden md:inline-flex max-w-[170px] truncate cursor-default"
+                  >
+                    📦 {{ store.activeCampaign.name }}
+                  </NTag>
+                </template>
+                当前活跃场次：{{ store.activeCampaign.name }}（{{ store.activeCampaign.campaignId }}）
+              </NTooltip>
             </div>
             <p class="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 m-0">
-              西北工业大学 · 群智感知任务调度与实景采集平台
+              西北工业大学 · 群智感知实景采集与科研平台
             </p>
           </div>
         </div>
 
-        <!-- Primary Workspace Switcher -->
-        <nav class="flex items-center gap-1.5 flex-wrap" aria-label="CrowdOS 工作区切换">
+        <!-- Isolated Primary Workspaces + Quick Mobile Entry & QR Invite -->
+        <nav class="flex items-center gap-2 flex-wrap" aria-label="CrowdOS 工作区切换">
+          <!-- Distinct Segmented Switcher for First-Class Workspaces -->
+          <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
+            <NButton
+              v-for="item in primaryWorkspaces"
+              :key="item.key"
+              size="small"
+              :type="isActiveWorkspace(item) ? 'primary' : 'default'"
+              :quaternary="!isActiveWorkspace(item)"
+              class="rounded-lg"
+              @click="go(item.path)"
+            >
+              <span class="hidden sm:inline font-medium">{{ item.label }}</span>
+              <span class="sm:hidden font-medium">{{ item.shortLabel }}</span>
+            </NButton>
+          </div>
+
+          <span class="hidden sm:inline-block h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
           <NButton
-            v-for="item in navItems"
-            :key="item.key"
             size="small"
-            :type="isActiveNav(item) ? 'primary' : 'default'"
-            :secondary="!isActiveNav(item)"
-            @click="go(item.path)"
+            :type="isWorkerRoute ? 'primary' : 'default'"
+            :secondary="!isWorkerRoute"
+            @click="go('/worker')"
           >
-            <span class="hidden sm:inline">{{ item.label }}</span>
-            <span class="sm:hidden">{{ item.shortLabel }}</span>
+            <span class="hidden sm:inline">📱 手机工人端</span>
+            <span class="sm:hidden">📱 工人端</span>
+          </NButton>
+
+          <NButton
+            size="small"
+            type="info"
+            secondary
+            @click="openInviteModal"
+          >
+            <span class="hidden sm:inline">📷 扫码邀请真人</span>
+            <span class="sm:hidden">📷 扫码</span>
           </NButton>
         </nav>
 
-        <!-- Status & Theme Controls -->
-        <NSpace align="center" :size="8" :wrap="true">
+        <!-- Live Status Pills & Theme Toggle -->
+        <NSpace align="center" :size="6" :wrap="true">
+          <NTag
+            size="small"
+            round
+            type="default"
+            :bordered="false"
+            class="hidden lg:inline-flex crowdos-mono"
+          >
+            任务 {{ store.activeTaskCount }}/{{ store.tasks.length }} · 真人 {{ store.humanWorkerCount }}
+          </NTag>
+
           <NTooltip trigger="hover">
             <template #trigger>
               <NTag
@@ -203,10 +254,11 @@ onBeforeUnmount(() => {
                 </span>
               </NTag>
             </template>
-            <div>
-              <div>后端状态：{{ store.health?.status ?? '检测中' }}</div>
-              <div>当前算法：{{ store.activeAlgorithm }}</div>
-              <div>存储引擎：{{ store.health?.storageType ?? '—' }}</div>
+            <div class="text-xs space-y-0.5">
+              <div>服务状态：{{ store.health?.status ?? '检测中' }}</div>
+              <div>持久化存储：{{ store.health?.storageType ?? 'H2' }}</div>
+              <div>在线真人 / 总任务：{{ store.humanWorkerCount }} 人 / {{ store.tasks.length }} 项</div>
+              <div>活跃场次：{{ store.activeCampaign?.name ?? '默认场次' }}</div>
               <div>实时订阅数：{{ store.health?.sseSubscribers ?? 0 }}</div>
             </div>
           </NTooltip>
@@ -219,7 +271,7 @@ onBeforeUnmount(() => {
             class="cursor-pointer"
             @click="store.authModalVisible = true"
           >
-            {{ store.authStatus.authenticated ? '🔓 口令已解锁' : '🔐 需要口令' }}
+            {{ store.authStatus.authenticated ? '🔓 已解锁' : '🔐 口令' }}
           </NTag>
 
           <NButton
@@ -241,16 +293,8 @@ onBeforeUnmount(() => {
       </div>
     </NLayoutContent>
 
-    <!-- Reserved Floating Mount Slot for Stage 9B 3D CrowdBot Assistant -->
-    <div
-      id="crowdbot-mount-root"
-      :data-workspace-mode="workspaceMode"
-      class="fixed bottom-5 right-5 z-40 pointer-events-none"
-    >
-      <div class="pointer-events-auto">
-        <slot name="floating" />
-      </div>
-    </div>
+    <!-- Offline QR Invite Modal -->
+    <InviteWorkerModal v-model:show="inviteModalOpen" />
 
     <!-- Optional Field Passcode Unlock Modal -->
     <NModal

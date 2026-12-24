@@ -48,9 +48,16 @@ import cn.crowdos.kernel.system.resource.AlgoContainer;
 import cn.crowdos.kernel.system.resource.ParticipantPool;
 import cn.crowdos.kernel.system.resource.TaskPool;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
+import cn.crowdos.server.model.ArchiveCampaignRequest;
+import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.AssignmentEdge;
+import cn.crowdos.server.model.AssignmentResponseStatus;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CampaignDetail;
+import cn.crowdos.server.model.CampaignSummary;
+import cn.crowdos.server.model.CandidateCheckDetail;
+import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
@@ -58,12 +65,14 @@ import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.IncentiveEvaluateRequest;
 import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.IncentiveMechanismSummary;
 import cn.crowdos.server.model.LeaderboardEntry;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ManualAssignRequest;
 import cn.crowdos.server.model.MediaItemView;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
@@ -77,12 +86,21 @@ import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.ServerEventPayload;
+import cn.crowdos.server.model.SettleTaskRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
+import cn.crowdos.server.model.SubmissionReviewRecord;
+import cn.crowdos.server.model.SubmissionReviewRequest;
+import cn.crowdos.server.model.SubmissionReviewStatus;
 import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.server.model.WorkerClaimRequest;
+import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.simsys.benchmark.BenchmarkReport;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
 import cn.crowdos.simsys.benchmark.ReportExporter;
@@ -130,6 +148,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -202,6 +221,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private boolean privacyEnabled = false;
     private double privacyEpsilon = 0.5;
     private long privacySeed = 42L;
+    private CampaignSummary activeCampaign;
     private final IncentiveEvaluator incentiveEvaluator = new IncentiveEvaluator();
 
     @Autowired
@@ -314,6 +334,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         this.fieldDeploymentService = fieldDeploymentService;
 
         recoverFromDisk();
+        lock.writeLock().lock();
+        try {
+            ensureActiveCampaignInitializedLocked();
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
     @Override
@@ -420,6 +446,21 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     request.getRequiredRange()
             );
 
+            VerificationMode verificationMode = VerificationMode.fromString(
+                    request.getVerificationMode(), VerificationMode.TRO_CONSENSUS
+            );
+            boolean autoSettle = request.getAutoSettleOnMinSubmissions() != null
+                    ? request.getAutoSettleOnMinSubmissions().booleanValue()
+                    : (verificationMode != VerificationMode.MANUAL_REVIEW);
+            boolean openForClaim = request.getOpenForClaim() == null
+                    || request.getOpenForClaim().booleanValue();
+
+            task.setVerificationMode(verificationMode);
+            task.setAutoSettleOnMinSubmissions(autoSettle);
+            task.setOpenForClaim(openForClaim);
+            ensureActiveCampaignInitializedLocked();
+            task.setCampaignId(activeCampaign.getCampaignId());
+
             tasksById.put(taskId, task);
             submissionsByTask.put(taskId, new ArrayList<TaskSubmission>());
             kernel.submitTask(task);
@@ -432,6 +473,8 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             data.put("x", Double.valueOf(x));
             data.put("y", Double.valueOf(y));
             data.put("rewardPool", Double.valueOf(rewardPool));
+            data.put("verificationMode", verificationMode.name());
+            data.put("openForClaim", Boolean.valueOf(openForClaim));
             events.add(buildEvent("TASK_CREATED", "Created task " + taskId + " (" + task.getTitle() + ")", data));
         } finally {
             lock.writeLock().unlock();
@@ -579,7 +622,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     continue;
                 }
                 LiveTask task = requireTaskLocked(trimmed);
-                if (!"COMPLETED".equals(task.getLiveStatus())) {
+                if (!"COMPLETED".equals(task.getLiveStatus()) && !"CLOSED".equals(task.getLiveStatus())) {
                     targetTasks.add(task);
                 }
             }
@@ -607,6 +650,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             }
         }
         if (availableCount == 0) {
+            response.setUnassignedDiagnostics(
+                    buildUnassignedDiagnosticsLocked(targetTasks, Collections.<String>emptySet())
+            );
             return response;
         }
 
@@ -812,6 +858,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         double totalDistance = 0.0;
         double totalCost = 0.0;
 
+        Set<String> assignedTaskIds = new LinkedHashSet<>();
         for (int i = 0; i < targetTasks.size(); i++) {
             LiveTask task = targetTasks.get(i);
             List<Participant> rawAssigned = (scheme != null && i < scheme.size() && scheme.get(i) != null)
@@ -835,6 +882,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             }
 
             dispatchedTaskCount++;
+            assignedTaskIds.add(task.getId());
             task.setLiveStatus("IN_PROGRESS");
             List<String> assignedIds = new ArrayList<>(assignedWorkers.size());
             Map<String, Double> perTaskAuction = auctionPaymentsByTask.get(task.getId());
@@ -843,6 +891,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 assignedIds.add(wp.getId());
                 wp.addAssignedTaskId(task.getId());
                 wp.touchActive();
+                if (task.getAssignmentResponses().get(wp.getId()) != AssignmentResponseStatus.ACCEPTED) {
+                    task.setAssignmentResponse(wp.getId(), AssignmentResponseStatus.ASSIGNED);
+                }
                 distinctAssignedWorkers.add(wp.getId());
 
                 double dist = wp.getLocation().distanceTo(task.getLocation());
@@ -877,12 +928,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             task.setAssignedParticipantIds(assignedIds);
         }
 
+        List<UnassignedDiagnostic> diagnostics = buildUnassignedDiagnosticsLocked(targetTasks, assignedTaskIds);
+
         response.setDispatchedTaskCount(dispatchedTaskCount);
         response.setTotalAssignedWorkers(distinctAssignedWorkers.size());
         response.setTotalTravelDistance(round4(totalDistance));
         response.setTotalEstimatedCost(round4(totalCost));
         response.setEdges(newEdges);
         response.setAuctionPayments(cumulativeAuctionPayments);
+        response.setUnassignedDiagnostics(diagnostics);
         if (usePrivacy) {
             response.setMeanPerturbationDistance(Double.valueOf(round4(meanPerturbationDistance)));
             double overhead = (baselineTrueDistance <= 1e-6 && totalDistance <= 1e-6)
@@ -902,10 +956,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         data.put("totalEstimatedCost", Double.valueOf(response.getTotalEstimatedCost()));
         data.put("edgeCount", Integer.valueOf(newEdges.size()));
         data.put("auctionPaymentCount", Integer.valueOf(cumulativeAuctionPayments.size()));
+        data.put("unassignedCount", Integer.valueOf(diagnostics.size()));
         events.add(buildEvent(
                 "TASKS_DISPATCHED",
                 "Dispatched " + dispatchedTaskCount + " task(s) to " + distinctAssignedWorkers.size()
-                        + " worker(s) using " + dispatchAlgo,
+                        + " worker(s) using " + dispatchAlgo
+                        + (diagnostics.isEmpty() ? "" : " (" + diagnostics.size() + " unassigned)"),
                 data
         ));
 
@@ -917,12 +973,13 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         String method = (request == null || request.getMethod() == null || request.getMethod().trim().isEmpty())
                 ? "truth-discovery"
                 : request.getMethod().trim();
+        boolean previewOnly = request != null && Boolean.TRUE.equals(request.getPreviewOnly());
         EvaluateTaskResponse response;
         List<ServerEventPayload> events = new ArrayList<>();
 
         lock.writeLock().lock();
         try {
-            response = evaluateTaskLocked(taskId, method, events);
+            response = evaluateTaskLocked(taskId, method, previewOnly, events);
         } finally {
             lock.writeLock().unlock();
         }
@@ -934,6 +991,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     private EvaluateTaskResponse evaluateTaskLocked(
             String taskId,
             String rawMethod,
+            boolean previewOnly,
             List<ServerEventPayload> events) {
         LiveTask task = requireTaskLocked(taskId);
         String normalizedMethod = normalizeEvaluationMethod(rawMethod);
@@ -945,16 +1003,57 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             taskSubmissions = Collections.emptyList();
         }
 
+        List<TaskSubmission> nonRejected = new ArrayList<>();
+        for (TaskSubmission sub : taskSubmissions) {
+            if (sub != null && !SubmissionReviewStatus.REJECTED.name().equalsIgnoreCase(sub.getReviewStatus())) {
+                nonRejected.add(sub);
+            }
+        }
+        List<TaskSubmission> evalSubmissions = nonRejected.isEmpty() ? taskSubmissions : nonRejected;
+
+        if (previewOnly) {
+            // Dry-run TRO preview: NEVER close/complete, NEVER settle, NEVER mutate worker credibility or rewards
+            QualityReport report = evaluatorRegistry.evaluate(normalizedMethod, task.getId(), evalSubmissions);
+            Map<String, Double> prospectiveRewards = computeRewardShares(task.getRewardPool(), report);
+
+            EvaluateTaskResponse preview = new EvaluateTaskResponse();
+            preview.setTaskId(task.getId());
+            preview.setMethod(normalizedMethod);
+            preview.setQualityReport(report);
+            preview.setRewardAllocations(prospectiveRewards);
+            preview.setLeaderboardUpdated(false);
+            preview.setPreviewOnly(true);
+
+            task.setLastTruthPreview(preview);
+            persistLocked();
+
+            Map<String, Object> troData = new LinkedHashMap<>();
+            troData.put("taskId", task.getId());
+            troData.put("method", normalizedMethod);
+            troData.put("previewOnly", Boolean.TRUE);
+            troData.put("aggregatedNumericTruth", report.getAggregatedNumericTruth());
+            troData.put("aggregatedCategoryTruth", report.getAggregatedCategoryTruth());
+            troData.put("submissionCount", Integer.valueOf(report.getSubmissionCount()));
+            troData.put("anomalyParticipantIds", new ArrayList<>(report.getAnomalyParticipantIds()));
+            events.add(buildEvent(
+                    "TRO_EVALUATED",
+                    "TRO preview evaluated task " + task.getId() + " via " + normalizedMethod
+                            + " (previewOnly=true, " + report.getAnomalyParticipantIds().size() + " outlier(s))",
+                    troData
+            ));
+            return preview;
+        }
+
         QualityReport report;
         if (qualityFeedbackService != null) {
-            syncTaskSubmissionsToRepo(task.getId(), taskSubmissions);
+            syncTaskSubmissionsToRepo(task.getId(), evalSubmissions);
             Map<String, Participant> participantMap = new LinkedHashMap<>();
             for (LiveParticipant p : participantsById.values()) {
                 participantMap.put(p.getId(), p);
             }
             report = qualityFeedbackService.evaluateAndUpdateCredibility(task.getId(), normalizedMethod, participantMap);
         } else {
-            report = evaluatorRegistry.evaluate(normalizedMethod, task.getId(), taskSubmissions);
+            report = evaluatorRegistry.evaluate(normalizedMethod, task.getId(), evalSubmissions);
         }
 
         // Roll back prior task reward allocations if task is being re-evaluated
@@ -996,43 +1095,35 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
 
         // Distribute rewardPool across non-outlier contributors proportional to quality scores
-        Map<String, Double> nonOutlierWeights = new LinkedHashMap<>();
-        double totalWeight = 0.0;
-        for (Map.Entry<String, Double> entry : report.getParticipantQualityScores().entrySet()) {
-            String pid = entry.getKey();
-            if (report.isAnomaly(pid)) {
-                continue;
-            }
-            double score = entry.getValue() == null ? 0.0 : Math.max(0.0, entry.getValue().doubleValue());
-            nonOutlierWeights.put(pid, Double.valueOf(score));
-            totalWeight += score;
-        }
-
-        Map<String, Double> rewardAllocations = new LinkedHashMap<>();
-        if (task.getRewardPool() > 0.0 && !nonOutlierWeights.isEmpty()) {
-            boolean equalFallback = totalWeight <= 1e-12;
-            double denom = equalFallback ? nonOutlierWeights.size() : totalWeight;
-            for (Map.Entry<String, Double> entry : nonOutlierWeights.entrySet()) {
-                String pid = entry.getKey();
-                double weight = equalFallback ? 1.0 : entry.getValue().doubleValue();
-                double share = round4(task.getRewardPool() * (weight / denom));
-                rewardAllocations.put(pid, Double.valueOf(share));
-                LiveParticipant p = participantsById.get(pid);
-                if (p != null) {
-                    p.addReward(share);
-                    leaderboardUpdated = true;
-                }
+        Map<String, Double> rewardAllocations = computeRewardShares(task.getRewardPool(), report);
+        for (Map.Entry<String, Double> entry : rewardAllocations.entrySet()) {
+            LiveParticipant p = participantsById.get(entry.getKey());
+            if (p != null && entry.getValue() != null) {
+                p.addReward(entry.getValue().doubleValue());
+                leaderboardUpdated = true;
             }
         }
 
+        for (String pid : evaluatedPids) {
+            LiveParticipant participant = participantsById.get(pid);
+            if (participant != null && participant.isHuman()) {
+                int completedDelta = rewardAllocations.containsKey(pid) ? 1 : 0;
+                syncHumanWorkerProfileLocked(participant, completedDelta, 0, 0);
+            }
+        }
+
+        long now = System.currentTimeMillis();
         task.setQualityReport(report);
         task.setRewardAllocations(rewardAllocations);
+        task.setSettled(true);
+        task.setSettledAt(Long.valueOf(now));
         task.setLiveStatus("COMPLETED");
         persistLocked();
 
         Map<String, Object> troData = new LinkedHashMap<>();
         troData.put("taskId", task.getId());
         troData.put("method", normalizedMethod);
+        troData.put("previewOnly", Boolean.FALSE);
         troData.put("aggregatedNumericTruth", report.getAggregatedNumericTruth());
         troData.put("aggregatedCategoryTruth", report.getAggregatedCategoryTruth());
         troData.put("submissionCount", Integer.valueOf(report.getSubmissionCount()));
@@ -1061,7 +1152,34 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         response.setQualityReport(report);
         response.setRewardAllocations(rewardAllocations);
         response.setLeaderboardUpdated(leaderboardUpdated);
+        response.setPreviewOnly(false);
         return response;
+    }
+
+    private static Map<String, Double> computeRewardShares(double rewardPool, QualityReport report) {
+        Map<String, Double> nonOutlierWeights = new LinkedHashMap<>();
+        double totalWeight = 0.0;
+        for (Map.Entry<String, Double> entry : report.getParticipantQualityScores().entrySet()) {
+            String pid = entry.getKey();
+            if (report.isAnomaly(pid)) {
+                continue;
+            }
+            double score = entry.getValue() == null ? 0.0 : Math.max(0.0, entry.getValue().doubleValue());
+            nonOutlierWeights.put(pid, Double.valueOf(score));
+            totalWeight += score;
+        }
+        Map<String, Double> rewardAllocations = new LinkedHashMap<>();
+        if (rewardPool > 0.0 && !nonOutlierWeights.isEmpty()) {
+            boolean equalFallback = totalWeight <= 1e-12;
+            double denom = equalFallback ? nonOutlierWeights.size() : totalWeight;
+            for (Map.Entry<String, Double> entry : nonOutlierWeights.entrySet()) {
+                String pid = entry.getKey();
+                double weight = equalFallback ? 1.0 : entry.getValue().doubleValue();
+                double share = round4(rewardPool * (weight / denom));
+                rewardAllocations.put(pid, Double.valueOf(share));
+            }
+        }
+        return rewardAllocations;
     }
 
     @Override
@@ -1128,6 +1246,23 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             );
 
             int initialCred = LiveParticipant.DEFAULT_INITIAL_CREDIBILITY;
+            double initialRewards = 0.0;
+            if ("HUMAN".equalsIgnoreCase(kind)) {
+                Optional<WorkerProfileResponse> existingProfile = stateStore.findWorkerProfile(participantId);
+                if (existingProfile.isPresent()) {
+                    WorkerProfileResponse prof = existingProfile.get();
+                    if (prof.getTotalCompletedTasks() > 0
+                            || prof.getTotalApprovedSubmissions() > 0
+                            || prof.getTotalRejectedSubmissions() > 0
+                            || prof.getCumulativeReward() > 0.0) {
+                        initialCred = LiveParticipant.clampCredibility(
+                                (int) Math.round(prof.getCumulativeCredibility())
+                        );
+                        initialRewards = Math.max(0.0, prof.getCumulativeReward());
+                    }
+                }
+            }
+
             LiveParticipant participant = new LiveParticipant(
                     participantId,
                     name,
@@ -1141,7 +1276,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     malicious,
                     initialCred,
                     initialCred >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD,
-                    0.0,
+                    initialRewards,
                     Collections.<String>emptyList(),
                     System.currentTimeMillis(),
                     capability
@@ -1152,6 +1287,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             kernel.registerParticipant(participant);
             if (qualityFeedbackService != null) {
                 qualityFeedbackService.registerParticipant(participantId, participant);
+            }
+            if (participant.isHuman()) {
+                syncHumanWorkerProfileLocked(participant, 0, 0, 0);
             }
             persistLocked();
 
@@ -1237,6 +1375,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 ));
             }
             participant.touchActive();
+            if (participant.isHuman()) {
+                syncHumanWorkerProfileLocked(participant, 0, 0, 0);
+            }
             persistLocked();
 
             updatedView = toParticipantViewLocked(participant);
@@ -1335,11 +1476,44 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             SubmitDataRequest request,
             List<ServerEventPayload> events) {
         LiveTask task = requireTaskLocked(taskId);
+        if ("CLOSED".equals(task.getLiveStatus())) {
+            throw new IllegalStateException("Cannot submit data to closed task: " + task.getId());
+        }
         LiveParticipant participant = requireParticipantLocked(request.getParticipantId());
 
         if (request.getNumericValue() != null && !Double.isFinite(request.getNumericValue().doubleValue())) {
             throw new IllegalArgumentException("numericValue must be finite");
         }
+
+        double submittedX = participant.getX();
+        double submittedY = participant.getY();
+        Double submittedLat = request.getSubmittedLat();
+        Double submittedLng = request.getSubmittedLng();
+        if (request.getSubmittedX() != null && request.getSubmittedY() != null) {
+            double rx = request.getSubmittedX().doubleValue();
+            double ry = request.getSubmittedY().doubleValue();
+            if (!Double.isFinite(rx) || !Double.isFinite(ry)) {
+                throw new IllegalArgumentException("submittedX and submittedY must be finite");
+            }
+            submittedX = rx;
+            submittedY = ry;
+        } else if (submittedLat != null && submittedLng != null) {
+            double lat = submittedLat.doubleValue();
+            double lng = submittedLng.doubleValue();
+            if (!Double.isFinite(lat) || !Double.isFinite(lng)
+                    || lat < -90.0 || lat > 90.0 || lng < -180.0 || lng > 180.0) {
+                throw new IllegalArgumentException(
+                        "submittedLat/submittedLng out of valid GPS range: " + lat + ", " + lng
+                );
+            }
+            double[] mapped = FieldDeploymentServiceImpl.mapGpsToCampusCanvas(lat, lng);
+            if (mapped != null) {
+                submittedX = mapped[0];
+                submittedY = mapped[1];
+            }
+        }
+        double distanceToTask = round4(new Coordinate(submittedX, submittedY).distanceTo(task.getLocation()));
+        boolean distanceWarning = distanceToTask > task.getRadius();
 
         MediaItemView attachedMedia = null;
         if (request.getMediaId() != null && !request.getMediaId().trim().isEmpty()) {
@@ -1362,6 +1536,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
 
         long now = System.currentTimeMillis();
+        String submissionId = "SUB-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
         TaskSubmission submission = new TaskSubmission(
                 task.getId(),
                 participant.getId(),
@@ -1370,6 +1545,23 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 effectivePayload,
                 now
         );
+        submission.setSubmissionId(submissionId);
+        submission.setMediaId(attachedMedia != null ? attachedMedia.getId() : null);
+        submission.setSubmittedX(Double.valueOf(round4(submittedX)));
+        submission.setSubmittedY(Double.valueOf(round4(submittedY)));
+        submission.setSubmittedLat(submittedLat);
+        submission.setSubmittedLng(submittedLng);
+        submission.setDistanceToTask(Double.valueOf(distanceToTask));
+        submission.setDistanceWarning(Boolean.valueOf(distanceWarning));
+
+        VerificationMode mode = task.getVerificationMode() != null
+                ? task.getVerificationMode()
+                : VerificationMode.TRO_CONSENSUS;
+        if (mode == VerificationMode.MANUAL_REVIEW) {
+            submission.setReviewStatus(SubmissionReviewStatus.PENDING_REVIEW.name());
+        } else {
+            submission.setReviewStatus(SubmissionReviewStatus.AUTO_ACCEPTED.name());
+        }
 
         List<TaskSubmission> bucket = submissionsByTask.get(task.getId());
         if (bucket == null) {
@@ -1393,10 +1585,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         persistLocked();
 
         Map<String, Object> subData = new LinkedHashMap<>();
+        subData.put("submissionId", submissionId);
         subData.put("taskId", task.getId());
         subData.put("participantId", participant.getId());
         subData.put("numericValue", submission.getNumericValue());
         subData.put("categoryValue", submission.getCategoryValue());
+        subData.put("reviewStatus", submission.getReviewStatus());
+        subData.put("distanceToTask", Double.valueOf(distanceToTask));
+        subData.put("distanceWarning", Boolean.valueOf(distanceWarning));
         subData.put("taskSubmissionCount", Integer.valueOf(bucket.size()));
         if (attachedMedia != null) {
             subData.put("mediaId", attachedMedia.getId());
@@ -1414,15 +1610,46 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         ack.setTaskSubmissionCount(bucket.size());
         ack.setMedia(attachedMedia);
 
-        boolean autoEval = request.getAutoEvaluate() == null || request.getAutoEvaluate().booleanValue();
+        if (mode == VerificationMode.MANUAL_REVIEW) {
+            events.add(buildEvent(
+                    "SUBMISSION_PENDING_REVIEW",
+                    "Submission " + submissionId + " for task " + task.getId() + " is awaiting manual review"
+                            + (distanceWarning ? " [DISTANCE WARNING]" : ""),
+                    subData
+            ));
+            ack.setAutoEvaluated(false);
+            return ack;
+        }
+
+        if (mode == VerificationMode.AUTO_RULE) {
+            boolean allowAutoSettle = task.isAutoSettleOnMinSubmissions()
+                    && (request.getAutoEvaluate() == null || request.getAutoEvaluate().booleanValue());
+            if (allowAutoSettle
+                    && bucket.size() >= task.getMinSubmissions()
+                    && !"COMPLETED".equals(task.getLiveStatus())
+                    && !"CLOSED".equals(task.getLiveStatus())) {
+                settleTaskLocked(
+                        task.getId(),
+                        new SettleTaskRequest(Boolean.TRUE, "Auto-settled by AUTO_RULE"),
+                        events
+                );
+            }
+            ack.setAutoEvaluated(false);
+            return ack;
+        }
+
+        // TRO_CONSENSUS (default / legacy compatible)
+        boolean autoEval = (request.getAutoEvaluate() == null || request.getAutoEvaluate().booleanValue())
+                && task.isAutoSettleOnMinSubmissions();
         if (autoEval
                 && bucket.size() >= task.getMinSubmissions()
                 && !"COMPLETED".equals(task.getLiveStatus())
+                && !"CLOSED".equals(task.getLiveStatus())
                 && hasEvaluableValues(bucket)) {
             String method = (request.getEvaluationMethod() == null || request.getEvaluationMethod().trim().isEmpty())
                     ? "truth-discovery"
                     : request.getEvaluationMethod().trim();
-            EvaluateTaskResponse evalResponse = evaluateTaskLocked(task.getId(), method, events);
+            EvaluateTaskResponse evalResponse = evaluateTaskLocked(task.getId(), method, false, events);
             ack.setAutoEvaluated(true);
             ack.setEvaluation(evalResponse);
         } else {
@@ -1603,6 +1830,15 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 data
         ));
 
+        Map<String, Object> expSummary = new LinkedHashMap<>(data);
+        expSummary.put("metric", metricKey.getKey());
+        expSummary.put("algorithms", extractAlgorithmNames(response.getAggregatedResults()));
+        recordExperimentRun(
+                "BENCHMARK",
+                "Benchmark: " + response.getScenarioName() + " (" + response.getResults().size() + " algos)",
+                expSummary
+        );
+
         return response;
     }
 
@@ -1664,6 +1900,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         } else {
             response.setSnapshot(null);
         }
+
+        Map<String, Object> dsSummary = new LinkedHashMap<>();
+        dsSummary.put("datasetId", datasetId);
+        dsSummary.put("format", formatStr);
+        dsSummary.put("taskCount", Integer.valueOf(scenario.getTasks().size()));
+        dsSummary.put("participantCount", Integer.valueOf(scenario.getParticipants().size()));
+        dsSummary.put("loadedToCanvas", Boolean.valueOf(loadToCanvas));
+        dsSummary.put("seed", Long.valueOf(seed));
+        recordExperimentRun("REAL_DATASET", "Dataset Import: " + datasetId + " [" + formatStr + "]", dsSummary);
+
         return response;
     }
 
@@ -1767,6 +2013,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 data
         ));
 
+        Map<String, Object> sweepSummary = new LinkedHashMap<>(data);
+        sweepSummary.put("algorithms", new ArrayList<>(report.getAlgorithms()));
+        recordExperimentRun(
+                "SWEEP",
+                "Parameter Sweep: " + param.getLabel() + " (" + report.getScenarioSource() + ")",
+                sweepSummary
+        );
+
         return response;
     }
 
@@ -1789,6 +2043,9 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             double previousBattery = participant.getBatteryLevel();
             participant.setBatteryLevel(clampedTarget);
             participant.touchActive();
+            if (participant.isHuman()) {
+                syncHumanWorkerProfileLocked(participant, 0, 0, 0);
+            }
             persistLocked();
 
             updatedView = toParticipantViewLocked(participant);
@@ -1991,6 +2248,19 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         response.setSeedsPerPoint(seedsPerPoint);
         response.setPoints(points);
         response.setSvg(renderPrivacyTradeoffSvg(algorithm, resolvedPresetLabel, baseSeed, seedsPerPoint, points));
+
+        Map<String, Object> ptSummary = new LinkedHashMap<>();
+        ptSummary.put("algorithm", algorithm);
+        ptSummary.put("preset", resolvedPresetLabel);
+        ptSummary.put("seed", Long.valueOf(baseSeed));
+        ptSummary.put("seedsPerPoint", Integer.valueOf(seedsPerPoint));
+        ptSummary.put("pointCount", Integer.valueOf(points.size()));
+        recordExperimentRun(
+                "PRIVACY_TRADEOFF",
+                "Geo-DP Tradeoff: " + algorithm + " on " + resolvedPresetLabel,
+                ptSummary
+        );
+
         return response;
     }
 
@@ -2082,6 +2352,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                         + ", bidders=" + bidders.size() + ", source=" + source + ")",
                 data
         ));
+
+        Map<String, Object> incSummary = new LinkedHashMap<>(data);
+        List<String> mechNames = new ArrayList<>(summaries.size());
+        for (IncentiveMechanismSummary s : summaries) {
+            mechNames.add(s.getMechanismName());
+        }
+        incSummary.put("mechanisms", mechNames);
+        recordExperimentRun(
+                "INCENTIVE_AUDIT",
+                "Incentive Audit (" + source + ", B=" + round4(budgetLimit) + ")",
+                incSummary
+        );
 
         return response;
     }
@@ -2638,8 +2920,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             if (autoEvaluate) {
                 for (LiveTask task : tasksById.values()) {
                     if (!"COMPLETED".equals(task.getLiveStatus())
+                            && !"CLOSED".equals(task.getLiveStatus())
+                            && task.getVerificationMode() != VerificationMode.MANUAL_REVIEW
+                            && task.isAutoSettleOnMinSubmissions()
                             && task.getSubmissionCount() >= task.getMinSubmissions()) {
-                        evaluateTaskLocked(task.getId(), evaluationMethod, events);
+                        evaluateTaskLocked(task.getId(), evaluationMethod, false, events);
                         evaluatedTasks++;
                     }
                 }
@@ -2725,6 +3010,19 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     && persisted.getPrivacyEpsilon() > 0.0)
                     ? persisted.getPrivacyEpsilon() : 0.5;
             this.privacySeed = persisted.getPrivacySeed();
+            if (persisted.getActiveCampaignId() != null && !persisted.getActiveCampaignId().trim().isEmpty()) {
+                Optional<CampaignDetail> restoredCampaign = stateStore.findCampaign(persisted.getActiveCampaignId().trim());
+                if (restoredCampaign.isPresent()) {
+                    this.activeCampaign = new CampaignSummary(restoredCampaign.get());
+                } else {
+                    CampaignSummary c = new CampaignSummary();
+                    c.setCampaignId(persisted.getActiveCampaignId().trim());
+                    c.setName("默认实景采集场次 / Default Field Campaign");
+                    c.setStatus("ACTIVE");
+                    c.setCreatedAt(System.currentTimeMillis());
+                    this.activeCampaign = c;
+                }
+            }
 
             ParticipantPool participantPool = getKernelParticipantPool();
             CredibilityBasedIncentive incentive = extractKernelIncentive();
@@ -2799,6 +3097,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                     lt.setSubmissionCount(tView.getSubmissionCount());
                     lt.setQualityReport(tView.getQualityReport());
                     lt.setRewardAllocations(tView.getRewardAllocations());
+                    lt.setVerificationMode(VerificationMode.fromString(
+                            tView.getVerificationMode(), VerificationMode.TRO_CONSENSUS
+                    ));
+                    lt.setAutoSettleOnMinSubmissions(tView.isAutoSettleOnMinSubmissions());
+                    lt.setOpenForClaim(tView.isOpenForClaim());
+                    lt.setSettled(tView.isSettled());
+                    lt.setSettledAt(tView.getSettledAt());
+                    lt.setLastTruthPreview(tView.getLastTruthPreview());
+                    lt.setAssignmentResponsesFromStrings(tView.getAssignmentResponses());
+                    lt.setCampaignId(tView.getCampaignId());
 
                     tasksById.put(lt.getId(), lt);
                     submissionsByTask.put(lt.getId(), new ArrayList<TaskSubmission>());
@@ -2823,12 +3131,16 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
             for (TaskSubmission sub : persisted.getSubmissions()) {
                 if (sub != null && sub.getTaskId() != null && sub.getParticipantId() != null) {
+                    TaskSubmission copied = copySubmission(sub);
+                    if (copied.getSubmissionId() == null || copied.getSubmissionId().trim().isEmpty()) {
+                        copied.setSubmissionId("SUB-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+                    }
                     List<TaskSubmission> bucket = submissionsByTask.get(sub.getTaskId());
                     if (bucket == null) {
                         bucket = new ArrayList<>();
                         submissionsByTask.put(sub.getTaskId(), bucket);
                     }
-                    bucket.add(copySubmission(sub));
+                    bucket.add(copied);
                 }
             }
             for (Map.Entry<String, List<TaskSubmission>> entry : submissionsByTask.entrySet()) {
@@ -2880,10 +3192,14 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     private void persistLocked() {
+        ensureActiveCampaignInitializedLocked();
+        refreshActiveCampaignCountersLocked();
         if (!stateStore.isEnabled()) {
+            stateStore.saveCampaign(new CampaignSummary(activeCampaign), (String) null, null);
             return;
         }
         RuntimeStateStore.PersistedRuntimeState state = new RuntimeStateStore.PersistedRuntimeState();
+        state.setActiveCampaignId(activeCampaign.getCampaignId());
         state.setActiveAlgorithm(kernel.getActiveAlgorithm());
         state.setStepNumber(stepNumber);
         state.setTaskSequence(taskSequence);
@@ -2929,6 +3245,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         }
 
         stateStore.save(state);
+        stateStore.saveCampaign(new CampaignSummary(activeCampaign), (String) null, null);
     }
 
     void persistCurrentState() {
@@ -2990,14 +3307,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
 
         int totalTasks = tasksById.size();
         int completedTasks = 0;
+        int closedTasks = 0;
         for (LiveTask task : tasksById.values()) {
             if ("COMPLETED".equals(task.getLiveStatus())) {
                 completedTasks++;
+            } else if ("CLOSED".equals(task.getLiveStatus())) {
+                closedTasks++;
             }
         }
         health.setTotalTasks(totalTasks);
         health.setCompletedTasks(completedTasks);
-        health.setActiveTasks(totalTasks - completedTasks);
+        health.setActiveTasks(Math.max(0, totalTasks - completedTasks - closedTasks));
 
         int totalParticipants = participantsById.size();
         int onlineParticipants = 0;
@@ -3099,13 +3419,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         snapshot.setAssignments(edgeCopies);
         snapshot.setLeaderboard(leaderboard);
         snapshot.setRecentEvents(sseEventHub.getRecentEvents(50));
+        if (activeCampaign != null) {
+            CampaignSummary summaryCopy = buildActiveCampaignSummaryCopyLocked();
+            snapshot.setActiveCampaign(summaryCopy);
+        }
         return snapshot;
     }
 
     private LiveTask findNextPendingTaskForWorkerLocked(LiveParticipant worker) {
         for (String taskId : worker.getAssignedTaskIds()) {
             LiveTask task = tasksById.get(taskId);
-            if (task == null || "COMPLETED".equals(task.getLiveStatus())) {
+            if (task == null || "COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
                 continue;
             }
             if (!hasParticipantSubmittedLocked(task.getId(), worker.getId())) {
@@ -3447,7 +3771,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     private static TaskSubmission copySubmission(TaskSubmission sub) {
-        return new TaskSubmission(
+        TaskSubmission copy = new TaskSubmission(
                 sub.getTaskId(),
                 sub.getParticipantId(),
                 sub.getNumericValue(),
@@ -3455,6 +3779,19 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 sub.getPayload(),
                 sub.getTimestamp()
         );
+        copy.setSubmissionId(sub.getSubmissionId());
+        copy.setMediaId(sub.getMediaId());
+        copy.setReviewStatus(sub.getReviewStatus());
+        copy.setReviewReason(sub.getReviewReason());
+        copy.setReviewedAt(sub.getReviewedAt());
+        copy.setReviewedBy(sub.getReviewedBy());
+        copy.setDistanceToTask(sub.getDistanceToTask());
+        copy.setDistanceWarning(sub.getDistanceWarning());
+        copy.setSubmittedX(sub.getSubmittedX());
+        copy.setSubmittedY(sub.getSubmittedY());
+        copy.setSubmittedLat(sub.getSubmittedLat());
+        copy.setSubmittedLng(sub.getSubmittedLng());
+        return copy;
     }
 
     static double round4(double value) {
@@ -3603,7 +3940,1179 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
         if (fieldDeploymentService != null) {
             view.setMediaAttachments(fieldDeploymentService.getMediaForTask(task.getId()));
         }
+        List<TaskSubmission> subs = submissionsByTask.get(task.getId());
+        if (subs != null && !subs.isEmpty()) {
+            List<TaskSubmission> copies = new ArrayList<>(subs.size());
+            int pending = 0;
+            int approved = 0;
+            int rejected = 0;
+            for (TaskSubmission sub : subs) {
+                if (sub == null) {
+                    continue;
+                }
+                copies.add(copySubmission(sub));
+                String status = sub.getReviewStatus();
+                if (SubmissionReviewStatus.PENDING_REVIEW.name().equalsIgnoreCase(status)) {
+                    pending++;
+                } else if (SubmissionReviewStatus.APPROVED.name().equalsIgnoreCase(status)
+                        || SubmissionReviewStatus.AUTO_ACCEPTED.name().equalsIgnoreCase(status)) {
+                    approved++;
+                } else if (SubmissionReviewStatus.REJECTED.name().equalsIgnoreCase(status)) {
+                    rejected++;
+                }
+            }
+            view.setSubmissions(copies);
+            view.setPendingReviewCount(pending);
+            view.setApprovedSubmissionCount(approved);
+            view.setRejectedSubmissionCount(rejected);
+        }
         return view;
+    }
+
+    // -------------------------------------------------------------------------
+    // Milestone 9: Diagnostics, Manual Assign, Claim, Review, Settle, Campaigns
+    // -------------------------------------------------------------------------
+
+    List<UnassignedDiagnostic> diagnoseUnassignedTasks(String selectedTaskId) {
+        lock.readLock().lock();
+        try {
+            List<LiveTask> targets = new ArrayList<>();
+            if (selectedTaskId != null && !selectedTaskId.trim().isEmpty()) {
+                LiveTask t = tasksById.get(selectedTaskId.trim());
+                if (t != null && !"COMPLETED".equals(t.getLiveStatus()) && !"CLOSED".equals(t.getLiveStatus())) {
+                    targets.add(t);
+                }
+            }
+            if (targets.isEmpty()) {
+                for (LiveTask task : tasksById.values()) {
+                    if ("READY".equals(task.getLiveStatus())
+                            || ("IN_PROGRESS".equals(task.getLiveStatus())
+                            && task.getAssignedParticipantIds().isEmpty())) {
+                        targets.add(task);
+                    }
+                }
+            }
+            return buildUnassignedDiagnosticsLocked(targets, Collections.<String>emptySet());
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    private List<UnassignedDiagnostic> buildUnassignedDiagnosticsLocked(
+            List<LiveTask> targetTasks,
+            Set<String> assignedTaskIds) {
+        List<UnassignedDiagnostic> diagnostics = new ArrayList<>();
+        if (targetTasks == null || targetTasks.isEmpty()) {
+            return diagnostics;
+        }
+        for (LiveTask task : targetTasks) {
+            if (task == null || assignedTaskIds.contains(task.getId())) {
+                continue;
+            }
+            diagnostics.add(diagnoseSingleTaskLocked(task));
+        }
+        return diagnostics;
+    }
+
+    private UnassignedDiagnostic diagnoseSingleTaskLocked(LiveTask task) {
+        // 1. Check unmet task dependencies
+        List<String> unmetDeps = new ArrayList<>();
+        for (String depId : task.getDependencyTaskIds()) {
+            LiveTask dep = tasksById.get(depId);
+            if (dep == null || (!"COMPLETED".equals(dep.getLiveStatus()) && !"CLOSED".equals(dep.getLiveStatus()))) {
+                unmetDeps.add(depId);
+            }
+        }
+        if (!unmetDeps.isEmpty()) {
+            String summary = "前置依赖未完成 " + unmetDeps + "，请先完成前置任务。/ Unmet task dependencies "
+                    + unmetDeps + ".";
+            return new UnassignedDiagnostic(
+                    task.getId(),
+                    task.getTitle(),
+                    "DEPENDENCY_UNMET",
+                    summary,
+                    Collections.<CandidateCheckDetail>emptyList()
+            );
+        }
+
+        // 2. Check worker availability & per-worker constraint eligibility
+        int onlineCount = 0;
+        for (LiveParticipant w : participantsById.values()) {
+            if (w.getStatus() != Participant.ParticipantStatus.DISABLED) {
+                onlineCount++;
+            }
+        }
+        if (participantsById.isEmpty() || onlineCount == 0) {
+            List<CandidateCheckDetail> details = new ArrayList<>(participantsById.size());
+            for (LiveParticipant w : participantsById.values()) {
+                details.add(new CandidateCheckDetail(
+                        w.getId(),
+                        w.getName(),
+                        false,
+                        Collections.singletonList("WORKER_NOT_AVAILABLE: 工人当前离线 (" + w.getStatus().name()
+                                + ") / Worker is offline")
+                ));
+            }
+            String summary = "当前没有在线工人（在线 0/" + participantsById.size()
+                    + "），请先扫码接入真人或投放虚拟工人。/ No online workers available (0/"
+                    + participantsById.size() + ").";
+            return new UnassignedDiagnostic(task.getId(), task.getTitle(), "NO_WORKERS_ONLINE", summary, details);
+        }
+
+        List<CandidateCheckDetail> candidateDetails = new ArrayList<>(participantsById.size());
+        Map<String, Integer> reasonCounts = new LinkedHashMap<>();
+        int eligibleCount = 0;
+
+        for (LiveParticipant w : participantsById.values()) {
+            List<String> reasons = new ArrayList<>();
+            List<String> codes = new ArrayList<>();
+
+            if (!w.available()) {
+                codes.add("WORKER_NOT_AVAILABLE");
+                reasons.add("WORKER_NOT_AVAILABLE: 状态为 " + w.getStatus().name()
+                        + " / Worker status is " + w.getStatus().name());
+            }
+
+            if (!task.getAllowedNodeTypes().isEmpty()
+                    && !task.getAllowedNodeTypes().contains(w.getNodeType().name())) {
+                codes.add("NODE_TYPE_MISMATCH");
+                reasons.add("NODE_TYPE_MISMATCH: 需要节点类型 " + task.getAllowedNodeTypes()
+                        + "，当前为 " + w.getNodeType().name()
+                        + " / Requires " + task.getAllowedNodeTypes() + ", got " + w.getNodeType().name());
+            }
+
+            if (w.isDepleted()
+                    || (task.getMinBatteryLevel() != null
+                    && w.getBatteryLevel() + 1e-9 < task.getMinBatteryLevel().doubleValue())) {
+                double reqBatt = task.getMinBatteryLevel() != null ? task.getMinBatteryLevel().doubleValue() : 1.0;
+                codes.add("LOW_BATTERY");
+                reasons.add(String.format(Locale.US,
+                        "LOW_BATTERY: 电量不足 (%.1f%% < %.1f%%) / Battery too low",
+                        w.getBatteryLevel(), reqBatt));
+            } else if (task.getRequiredRange() != null) {
+                double remainingRange = w.getMaxRange() * (w.getBatteryLevel() / 100.0);
+                if (remainingRange + 1e-9 < task.getRequiredRange().doubleValue()) {
+                    codes.add("LOW_BATTERY");
+                    reasons.add(String.format(Locale.US,
+                            "LOW_BATTERY: 剩余航程不足 (%.1f < %.1f) / Insufficient remaining range",
+                            remainingRange, task.getRequiredRange().doubleValue()));
+                }
+            }
+
+            if (!task.getRequiredSkills().isEmpty()) {
+                Set<String> workerSkills = new HashSet<>(w.getSkills());
+                List<String> missing = new ArrayList<>();
+                for (String reqSkill : task.getRequiredSkills()) {
+                    if (!workerSkills.contains(reqSkill)) {
+                        missing.add(reqSkill);
+                    }
+                }
+                if (!missing.isEmpty()) {
+                    codes.add("MISSING_SKILLS");
+                    reasons.add("MISSING_SKILLS: 缺少技能 " + missing + " / Missing required skills " + missing);
+                }
+            }
+
+            double dist = w.getLocation().distanceTo(task.getLocation());
+            if (dist > task.getRadius() + 1e-9) {
+                codes.add("OUT_OF_RANGE");
+                reasons.add(String.format(Locale.US,
+                        "OUT_OF_RANGE: 距离超范围 (%.2f > 半径 %.2f) / Distance exceeds radius",
+                        dist, task.getRadius()));
+            }
+
+            if (task.getMaxBudget() != null && w.getBidCost() > task.getMaxBudget().doubleValue() + 1e-9) {
+                codes.add("EXCEEDS_BUDGET");
+                reasons.add(String.format(Locale.US,
+                        "EXCEEDS_BUDGET: 报价超预算 (%.2f > %.2f) / Bid exceeds budget",
+                        w.getBidCost(), task.getMaxBudget().doubleValue()));
+            }
+
+            if (task.getMinReliability() != null
+                    && w.getReliability() + 1e-9 < task.getMinReliability().doubleValue()) {
+                codes.add("LOW_RELIABILITY");
+                reasons.add(String.format(Locale.US,
+                        "LOW_RELIABILITY: 可靠度不足 (%.2f < %.2f) / Reliability below minimum",
+                        w.getReliability(), task.getMinReliability().doubleValue()));
+            }
+
+            if (task.getMinSpeed() != null && w.getSpeed() + 1e-9 < task.getMinSpeed().doubleValue()) {
+                codes.add("NODE_TYPE_MISMATCH");
+                reasons.add(String.format(Locale.US,
+                        "NODE_TYPE_MISMATCH: 移动速度不足 (%.1f < %.1f) / Speed below minimum",
+                        w.getSpeed(), task.getMinSpeed().doubleValue()));
+            }
+            if (task.getMinSensingRadius() != null
+                    && w.getSensingRadius() + 1e-9 < task.getMinSensingRadius().doubleValue()) {
+                codes.add("NODE_TYPE_MISMATCH");
+                reasons.add(String.format(Locale.US,
+                        "NODE_TYPE_MISMATCH: 感知半径不足 (%.1f < %.1f) / Sensing radius below minimum",
+                        w.getSensingRadius(), task.getMinSensingRadius().doubleValue()));
+            }
+            if (task.getMinPayloadCapacity() != null
+                    && w.getPayloadCapacity() + 1e-9 < task.getMinPayloadCapacity().doubleValue()) {
+                codes.add("NODE_TYPE_MISMATCH");
+                reasons.add(String.format(Locale.US,
+                        "NODE_TYPE_MISMATCH: 载荷能力不足 (%.1f < %.1f) / Payload capacity below minimum",
+                        w.getPayloadCapacity(), task.getMinPayloadCapacity().doubleValue()));
+            }
+
+            boolean eligible = reasons.isEmpty();
+            if (eligible) {
+                eligibleCount++;
+            } else {
+                Set<String> uniqueCodes = new LinkedHashSet<>(codes);
+                for (String code : uniqueCodes) {
+                    Integer prev = reasonCounts.get(code);
+                    reasonCounts.put(code, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
+                }
+            }
+            candidateDetails.add(new CandidateCheckDetail(w.getId(), w.getName(), eligible, reasons));
+        }
+
+        String primaryCode;
+        if (eligibleCount > 0) {
+            primaryCode = "EXCEEDS_BUDGET";
+            if (!reasonCounts.isEmpty()) {
+                primaryCode = pickPrimaryReasonCode(reasonCounts);
+            } else {
+                primaryCode = "ALGORITHM_UNSELECTED";
+            }
+        } else {
+            primaryCode = pickPrimaryReasonCode(reasonCounts);
+        }
+
+        String summary = buildDiagnosticSummary(primaryCode, eligibleCount, participantsById.size(), task);
+        return new UnassignedDiagnostic(task.getId(), task.getTitle(), primaryCode, summary, candidateDetails);
+    }
+
+    private static String pickPrimaryReasonCode(Map<String, Integer> counts) {
+        if (counts.isEmpty()) {
+            return "NO_WORKERS_ONLINE";
+        }
+        List<String> priority = Arrays.asList(
+                "MISSING_SKILLS",
+                "OUT_OF_RANGE",
+                "NODE_TYPE_MISMATCH",
+                "LOW_BATTERY",
+                "EXCEEDS_BUDGET",
+                "LOW_RELIABILITY",
+                "WORKER_NOT_AVAILABLE"
+        );
+        String bestCode = null;
+        int bestCount = -1;
+        for (String code : priority) {
+            Integer c = counts.get(code);
+            if (c != null && c.intValue() > bestCount) {
+                bestCount = c.intValue();
+                bestCode = code;
+            }
+        }
+        return bestCode != null ? bestCode : counts.keySet().iterator().next();
+    }
+
+    private static String buildDiagnosticSummary(String reasonCode, int eligibleCount, int totalWorkers, LiveTask task) {
+        String cnLabel;
+        String enLabel;
+        if ("MISSING_SKILLS".equals(reasonCode)) {
+            cnLabel = "缺少所需技能 " + task.getRequiredSkills();
+            enLabel = "Missing required skills " + task.getRequiredSkills();
+        } else if ("OUT_OF_RANGE".equals(reasonCode)) {
+            cnLabel = "工人超出任务半径 (" + round4(task.getRadius()) + ")";
+            enLabel = "Workers outside task radius (" + round4(task.getRadius()) + ")";
+        } else if ("WORKER_NOT_AVAILABLE".equals(reasonCode)) {
+            cnLabel = "工人状态不可用（忙碌/离线）";
+            enLabel = "Workers unavailable (BUSY/DISABLED)";
+        } else if ("EXCEEDS_BUDGET".equals(reasonCode)) {
+            cnLabel = "工人报价超出预算上限";
+            enLabel = "Worker bids exceed max budget";
+        } else if ("LOW_RELIABILITY".equals(reasonCode)) {
+            cnLabel = "工人可靠度低于门槛 (" + task.getMinReliability() + ")";
+            enLabel = "Worker reliability below threshold (" + task.getMinReliability() + ")";
+        } else if ("NODE_TYPE_MISMATCH".equals(reasonCode)) {
+            cnLabel = "节点类型/能力不匹配 " + task.getAllowedNodeTypes();
+            enLabel = "Node type or capability mismatch " + task.getAllowedNodeTypes();
+        } else if ("LOW_BATTERY".equals(reasonCode)) {
+            cnLabel = "节点电量或航程不足";
+            enLabel = "Insufficient node battery or range";
+        } else if ("ALGORITHM_UNSELECTED".equals(reasonCode)) {
+            cnLabel = "当前算法未选中此任务（存在符合条件工人，可尝试切换算法或手动指派）";
+            enLabel = "Not selected by active algorithm (eligible workers exist; try switching algorithm or Manual Assign)";
+        } else {
+            cnLabel = "暂无可用工人";
+            enLabel = "No eligible workers available";
+        }
+        return String.format(
+                Locale.US,
+                "未派单（%s）：共检查 %d 名工人，%d 名符合条件。/ Unassigned (%s): %d/%d workers eligible — %s.",
+                cnLabel, totalWorkers, eligibleCount, reasonCode, eligibleCount, totalWorkers, enLabel
+        );
+    }
+
+    @Override
+    public LiveTaskView manualAssign(String taskId, ManualAssignRequest request) {
+        if (request == null || request.getParticipantIds() == null || request.getParticipantIds().isEmpty()) {
+            throw new IllegalArgumentException("participantIds must contain at least one participantId");
+        }
+        List<String> cleanedIds = sanitizeIds(request.getParticipantIds());
+        if (cleanedIds.isEmpty()) {
+            throw new IllegalArgumentException("participantIds must contain at least one non-blank participantId");
+        }
+        boolean force = request.getForce() == null || request.getForce().booleanValue();
+
+        LiveTaskView view;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                throw new IllegalStateException("Cannot manually assign workers to completed or closed task: " + task.getId());
+            }
+
+            List<LiveParticipant> resolvedWorkers = new ArrayList<>(cleanedIds.size());
+            for (String pid : cleanedIds) {
+                resolvedWorkers.add(requireParticipantLocked(pid));
+            }
+
+            if (!force) {
+                UnassignedDiagnostic diag = diagnoseSingleTaskLocked(task);
+                Map<String, CandidateCheckDetail> detailMap = new LinkedHashMap<>();
+                for (CandidateCheckDetail d : diag.getCandidateDetails()) {
+                    detailMap.put(d.getParticipantId(), d);
+                }
+                for (LiveParticipant w : resolvedWorkers) {
+                    CandidateCheckDetail detail = detailMap.get(w.getId());
+                    if (detail != null && !detail.isEligible()) {
+                        throw new IllegalArgumentException(
+                                "Worker " + w.getId() + " does not satisfy task constraints (use force=true to override): "
+                                        + detail.getReasons()
+                        );
+                    }
+                }
+            }
+
+            Set<String> mergedAssignees = new LinkedHashSet<>(task.getAssignedParticipantIds());
+            for (LiveParticipant w : resolvedWorkers) {
+                mergedAssignees.add(w.getId());
+                w.addAssignedTaskId(task.getId());
+                w.touchActive();
+                if (task.getAssignmentResponses().get(w.getId()) != AssignmentResponseStatus.ACCEPTED) {
+                    task.setAssignmentResponse(w.getId(), AssignmentResponseStatus.ASSIGNED);
+                }
+                upsertAssignmentEdgeLocked(task, w, null);
+            }
+            task.setAssignedParticipantIds(new ArrayList<>(mergedAssignees));
+            if ("READY".equals(task.getLiveStatus())) {
+                task.setLiveStatus("IN_PROGRESS");
+            }
+            persistLocked();
+            view = toTaskViewLocked(task);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", task.getId());
+            data.put("participantIds", cleanedIds);
+            data.put("force", Boolean.valueOf(force));
+            data.put("note", request.getNote());
+            events.add(buildEvent(
+                    "TASK_MANUALLY_ASSIGNED",
+                    "Manually assigned task " + task.getId() + " to " + cleanedIds,
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return view;
+    }
+
+    @Override
+    public List<LiveTaskView> listOpenTasks(String participantId) {
+        String filterPid = (participantId == null || participantId.trim().isEmpty())
+                ? null
+                : participantId.trim();
+        lock.readLock().lock();
+        try {
+            List<LiveTaskView> result = new ArrayList<>();
+            for (LiveTask task : tasksById.values()) {
+                if (!task.isOpenForClaim()) {
+                    continue;
+                }
+                if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                    continue;
+                }
+                if (filterPid != null && task.getAssignedParticipantIds().contains(filterPid)) {
+                    continue;
+                }
+                result.add(toTaskViewLocked(task));
+            }
+            return result;
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @Override
+    public LiveTaskView claimTask(String taskId, WorkerClaimRequest request) {
+        if (request == null || request.getParticipantId() == null || request.getParticipantId().trim().isEmpty()) {
+            throw new IllegalArgumentException("participantId must not be null or blank");
+        }
+        String pid = request.getParticipantId().trim();
+        LiveTaskView view;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                throw new IllegalStateException("Cannot claim completed or closed task: " + task.getId());
+            }
+            if (!task.isOpenForClaim()) {
+                throw new IllegalStateException("Task is not open for self-claim: " + task.getId());
+            }
+            LiveParticipant worker = requireParticipantLocked(pid);
+
+            Set<String> merged = new LinkedHashSet<>(task.getAssignedParticipantIds());
+            merged.add(worker.getId());
+            task.setAssignedParticipantIds(new ArrayList<>(merged));
+            task.setAssignmentResponse(worker.getId(), AssignmentResponseStatus.ACCEPTED);
+            if ("READY".equals(task.getLiveStatus())) {
+                task.setLiveStatus("IN_PROGRESS");
+            }
+            worker.addAssignedTaskId(task.getId());
+            worker.touchActive();
+            upsertAssignmentEdgeLocked(task, worker, null);
+            persistLocked();
+            view = toTaskViewLocked(task);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", task.getId());
+            data.put("participantId", worker.getId());
+            data.put("participantName", worker.getName());
+            events.add(buildEvent(
+                    "TASK_CLAIMED",
+                    "Worker " + worker.getName() + " (" + worker.getId() + ") claimed task " + task.getId(),
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return view;
+    }
+
+    @Override
+    public LiveTaskView respondToAssignment(String taskId, WorkerRespondRequest request) {
+        if (request == null || request.getParticipantId() == null || request.getParticipantId().trim().isEmpty()) {
+            throw new IllegalArgumentException("participantId must not be null or blank");
+        }
+        if (request.getAction() == null || request.getAction().trim().isEmpty()) {
+            throw new IllegalArgumentException("action must be ACCEPT or DECLINE");
+        }
+        String action = request.getAction().trim().toUpperCase(Locale.ROOT);
+        if (!"ACCEPT".equals(action) && !"DECLINE".equals(action)) {
+            throw new IllegalArgumentException("Invalid response action '" + request.getAction() + "'. Expected ACCEPT or DECLINE.");
+        }
+        String pid = request.getParticipantId().trim();
+
+        LiveTaskView view;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
+                throw new IllegalStateException("Cannot respond to completed or closed task: " + task.getId());
+            }
+            LiveParticipant worker = requireParticipantLocked(pid);
+
+            if ("ACCEPT".equals(action)) {
+                if (!task.getAssignedParticipantIds().contains(worker.getId())) {
+                    throw new IllegalStateException(
+                            "Participant " + worker.getId() + " is not assigned to task " + task.getId()
+                    );
+                }
+                task.setAssignmentResponse(worker.getId(), AssignmentResponseStatus.ACCEPTED);
+                if ("READY".equals(task.getLiveStatus())) {
+                    task.setLiveStatus("IN_PROGRESS");
+                }
+                worker.touchActive();
+                persistLocked();
+                view = toTaskViewLocked(task);
+
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("taskId", task.getId());
+                data.put("participantId", worker.getId());
+                data.put("action", "ACCEPT");
+                data.put("reason", request.getReason());
+                events.add(buildEvent(
+                        "ASSIGNMENT_ACCEPTED",
+                        "Worker " + worker.getName() + " accepted task " + task.getId(),
+                        data
+                ));
+            } else {
+                task.setAssignmentResponse(worker.getId(), AssignmentResponseStatus.DECLINED);
+                List<String> remaining = new ArrayList<>();
+                for (String assignedId : task.getAssignedParticipantIds()) {
+                    if (!worker.getId().equals(assignedId)) {
+                        remaining.add(assignedId);
+                    }
+                }
+                task.setAssignedParticipantIds(remaining);
+                worker.removeAssignedTaskId(task.getId());
+                removeAssignmentEdgeLocked(task.getId(), worker.getId());
+                if (remaining.isEmpty() && "IN_PROGRESS".equals(task.getLiveStatus())) {
+                    task.setLiveStatus("READY");
+                }
+                worker.touchActive();
+                persistLocked();
+                view = toTaskViewLocked(task);
+
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("taskId", task.getId());
+                data.put("participantId", worker.getId());
+                data.put("action", "DECLINE");
+                data.put("reason", request.getReason());
+                data.put("taskStatus", task.getLiveStatus());
+                events.add(buildEvent(
+                        "ASSIGNMENT_DECLINED",
+                        "Worker " + worker.getName() + " declined task " + task.getId()
+                                + (remaining.isEmpty() ? " (returned to READY)" : ""),
+                        data
+                ));
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return view;
+    }
+
+    @Override
+    public SubmissionReviewRecord reviewSubmission(
+            String taskId, String submissionId, SubmissionReviewRequest request) {
+        if (request == null || request.getDecision() == null || request.getDecision().trim().isEmpty()) {
+            throw new IllegalArgumentException("Review decision (APPROVE or REJECT) must not be blank");
+        }
+        String rawDecision = request.getDecision().trim().toUpperCase(Locale.ROOT);
+        String decision;
+        if ("APPROVE".equals(rawDecision) || "APPROVED".equals(rawDecision)) {
+            decision = "APPROVE";
+        } else if ("REJECT".equals(rawDecision) || "REJECTED".equals(rawDecision)) {
+            decision = "REJECT";
+        } else {
+            throw new IllegalArgumentException(
+                    "Invalid review decision '" + request.getDecision() + "'. Expected APPROVE or REJECT."
+            );
+        }
+        if (submissionId == null || submissionId.trim().isEmpty()) {
+            throw new NoSuchElementException("Submission not found: " + submissionId);
+        }
+        String targetSubId = submissionId.trim();
+
+        SubmissionReviewRecord record;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            List<TaskSubmission> subs = submissionsByTask.get(task.getId());
+            TaskSubmission target = null;
+            if (subs != null) {
+                for (TaskSubmission s : subs) {
+                    if (s != null && targetSubId.equals(s.getSubmissionId())) {
+                        target = s;
+                        break;
+                    }
+                }
+            }
+            if (target == null) {
+                throw new NoSuchElementException(
+                        "Submission not found: " + targetSubId + " for task " + task.getId()
+                );
+            }
+
+            long now = System.currentTimeMillis();
+            String reviewer = (request.getReviewer() != null && !request.getReviewer().trim().isEmpty())
+                    ? request.getReviewer().trim()
+                    : "admin";
+            String reason = (request.getReason() != null && !request.getReason().trim().isEmpty())
+                    ? request.getReason().trim()
+                    : null;
+
+            double delta;
+            if ("APPROVE".equals(decision)) {
+                target.setReviewStatus(SubmissionReviewStatus.APPROVED.name());
+                delta = request.getCredibilityDelta() != null
+                        ? request.getCredibilityDelta().doubleValue()
+                        : 0.0;
+            } else {
+                target.setReviewStatus(SubmissionReviewStatus.REJECTED.name());
+                delta = request.getCredibilityDelta() != null
+                        ? request.getCredibilityDelta().doubleValue()
+                        : -5.0;
+                if (!"COMPLETED".equals(task.getLiveStatus()) && !"CLOSED".equals(task.getLiveStatus())) {
+                    task.setLiveStatus("IN_PROGRESS");
+                }
+            }
+            if (!Double.isFinite(delta)) {
+                throw new IllegalArgumentException("credibilityDelta must be finite");
+            }
+
+            target.setReviewReason(reason);
+            target.setReviewedAt(Long.valueOf(now));
+            target.setReviewedBy(reviewer);
+
+            LiveParticipant participant = participantsById.get(target.getParticipantId());
+            if (participant != null) {
+                if (Math.abs(delta) > 1e-9) {
+                    int nextCred = LiveParticipant.clampCredibility(
+                            (int) Math.round(participant.getCredibility() + delta)
+                    );
+                    participant.setCredibility(nextCred);
+                    CredibilityBasedIncentive incentive = extractKernelIncentive();
+                    if (incentive != null) {
+                        if (participant.isTrusted()) {
+                            incentive.addTrustedParticipant(participant);
+                        } else {
+                            incentive.removeTrustedParticipant(participant);
+                        }
+                    }
+                }
+                participant.touchActive();
+                if (participant.isHuman()) {
+                    syncHumanWorkerProfileLocked(
+                            participant,
+                            0,
+                            "APPROVE".equals(decision) ? 1 : 0,
+                            "REJECT".equals(decision) ? 1 : 0
+                    );
+                }
+            }
+
+            ensureActiveCampaignInitializedLocked();
+            record = new SubmissionReviewRecord();
+            record.setReviewId("REV-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+            record.setCampaignId(activeCampaign.getCampaignId());
+            record.setTaskId(task.getId());
+            record.setSubmissionId(targetSubId);
+            record.setParticipantId(target.getParticipantId());
+            record.setDecision(decision);
+            record.setReason(reason);
+            record.setCredibilityDelta(round4(delta));
+            record.setDistanceToTask(target.getDistanceToTask());
+            record.setDistanceWarning(Boolean.TRUE.equals(target.getDistanceWarning()));
+            record.setReviewer(reviewer);
+            record.setReviewedAt(now);
+
+            stateStore.saveSubmissionReview(record);
+            syncTaskSubmissionsToRepo(task.getId(), subs);
+            persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("reviewId", record.getReviewId());
+            data.put("taskId", task.getId());
+            data.put("submissionId", targetSubId);
+            data.put("participantId", target.getParticipantId());
+            data.put("decision", decision);
+            data.put("reviewStatus", target.getReviewStatus());
+            data.put("reason", reason);
+            data.put("credibilityDelta", Double.valueOf(record.getCredibilityDelta()));
+            data.put("reviewer", reviewer);
+            events.add(buildEvent(
+                    "SUBMISSION_REVIEWED",
+                    "Reviewed submission " + targetSubId + " (" + decision + ") for task " + task.getId(),
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return record;
+    }
+
+    @Override
+    public LiveTaskView settleTask(String taskId, SettleTaskRequest request) {
+        SettleTaskRequest effective = request != null ? request : new SettleTaskRequest();
+        LiveTaskView view;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            view = settleTaskLocked(taskId, effective, events);
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return view;
+    }
+
+    private LiveTaskView settleTaskLocked(
+            String taskId,
+            SettleTaskRequest request,
+            List<ServerEventPayload> events) {
+        LiveTask task = requireTaskLocked(taskId);
+        if ("CLOSED".equals(task.getLiveStatus())) {
+            throw new IllegalStateException("Cannot settle a closed task: " + task.getId());
+        }
+        if (task.isSettled()) {
+            throw new IllegalStateException("Task is already settled: " + task.getId());
+        }
+
+        boolean distribute = request == null
+                || request.getDistributeRewards() == null
+                || request.getDistributeRewards().booleanValue();
+
+        Map<String, Double> rewardAllocations = new LinkedHashMap<>();
+        if (distribute && task.getRewardPool() > 0.0) {
+            EvaluateTaskResponse preview = task.getLastTruthPreview();
+            if (preview != null
+                    && preview.getRewardAllocations() != null
+                    && !preview.getRewardAllocations().isEmpty()) {
+                rewardAllocations.putAll(preview.getRewardAllocations());
+                if (preview.getQualityReport() != null && task.getQualityReport() == null) {
+                    task.setQualityReport(preview.getQualityReport());
+                }
+            } else {
+                List<TaskSubmission> subs = submissionsByTask.get(task.getId());
+                Map<String, Integer> approvedCountsByPid = new LinkedHashMap<>();
+                int totalApproved = 0;
+                if (subs != null) {
+                    for (TaskSubmission sub : subs) {
+                        if (sub == null || sub.getParticipantId() == null) {
+                            continue;
+                        }
+                        String rs = sub.getReviewStatus();
+                        boolean eligible = SubmissionReviewStatus.APPROVED.name().equalsIgnoreCase(rs)
+                                || (task.getVerificationMode() != VerificationMode.MANUAL_REVIEW
+                                && (rs == null || SubmissionReviewStatus.AUTO_ACCEPTED.name().equalsIgnoreCase(rs)));
+                        if (eligible) {
+                            Integer prev = approvedCountsByPid.get(sub.getParticipantId());
+                            approvedCountsByPid.put(
+                                    sub.getParticipantId(),
+                                    Integer.valueOf(prev == null ? 1 : prev.intValue() + 1)
+                            );
+                            totalApproved++;
+                        }
+                    }
+                }
+                if (totalApproved > 0) {
+                    for (Map.Entry<String, Integer> entry : approvedCountsByPid.entrySet()) {
+                        double share = round4(task.getRewardPool() * ((double) entry.getValue().intValue() / totalApproved));
+                        rewardAllocations.put(entry.getKey(), Double.valueOf(share));
+                    }
+                }
+            }
+
+            for (Map.Entry<String, Double> entry : rewardAllocations.entrySet()) {
+                LiveParticipant p = participantsById.get(entry.getKey());
+                if (p != null && entry.getValue() != null) {
+                    p.addReward(entry.getValue().doubleValue());
+                    p.touchActive();
+                    if (p.isHuman()) {
+                        syncHumanWorkerProfileLocked(p, 1, 0, 0);
+                    }
+                }
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        task.setRewardAllocations(rewardAllocations);
+        task.setSettled(true);
+        task.setSettledAt(Long.valueOf(now));
+        task.setLiveStatus("COMPLETED");
+        persistLocked();
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("taskId", task.getId());
+        data.put("distributeRewards", Boolean.valueOf(distribute));
+        data.put("rewardPool", Double.valueOf(task.getRewardPool()));
+        data.put("rewardAllocations", new LinkedHashMap<>(rewardAllocations));
+        data.put("settledAt", Long.valueOf(now));
+        data.put("note", request != null ? request.getNote() : null);
+        events.add(buildEvent(
+                "TASK_SETTLED",
+                "Settled task " + task.getId() + " (" + rewardAllocations.size() + " rewarded contributor(s))",
+                data
+        ));
+        if (distribute && !rewardAllocations.isEmpty()) {
+            events.add(buildEvent(
+                    "REWARDS_SETTLED",
+                    "Settled rewards (" + round4(task.getRewardPool()) + ") for task " + task.getId()
+                            + " across " + rewardAllocations.size() + " contributor(s)",
+                    data
+            ));
+        }
+        return toTaskViewLocked(task);
+    }
+
+    @Override
+    public LiveTaskView closeTask(String taskId, CloseTaskRequest request) {
+        LiveTaskView view;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            LiveTask task = requireTaskLocked(taskId);
+            task.setLiveStatus("CLOSED");
+            persistLocked();
+            view = toTaskViewLocked(task);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", task.getId());
+            data.put("reason", request != null ? request.getReason() : null);
+            events.add(buildEvent(
+                    "TASK_CLOSED",
+                    "Closed task " + task.getId()
+                            + (request != null && request.getReason() != null && !request.getReason().trim().isEmpty()
+                            ? " (" + request.getReason().trim() + ")"
+                            : ""),
+                    data
+            ));
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        return view;
+    }
+
+    @Override
+    public List<CampaignSummary> listCampaigns() {
+        lock.writeLock().lock();
+        try {
+            ensureActiveCampaignInitializedLocked();
+            refreshActiveCampaignCountersLocked();
+            stateStore.saveCampaign(new CampaignSummary(activeCampaign), (String) null, null);
+        } finally {
+            lock.writeLock().unlock();
+        }
+        return stateStore.listCampaigns();
+    }
+
+    @Override
+    public CampaignDetail getCampaign(String campaignId) {
+        if (campaignId == null || campaignId.trim().isEmpty()) {
+            throw new NoSuchElementException("Campaign not found: " + campaignId);
+        }
+        String trimmed = campaignId.trim();
+        lock.readLock().lock();
+        try {
+            if (activeCampaign != null && trimmed.equals(activeCampaign.getCampaignId())) {
+                CampaignDetail liveDetail = new CampaignDetail(buildActiveCampaignSummaryCopyLocked());
+                liveDetail.setSnapshot(buildSnapshotLocked());
+                if (fieldDeploymentService != null) {
+                    liveDetail.setMediaItems(fieldDeploymentService.snapshotMediaMetadata());
+                }
+                liveDetail.setReviews(stateStore.listSubmissionReviews(trimmed, null));
+                liveDetail.setExperimentRuns(stateStore.listExperimentRuns(trimmed, null, 200));
+                return liveDetail;
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+        return stateStore.findCampaign(trimmed)
+                .orElseThrow(() -> new NoSuchElementException("Campaign not found: " + trimmed));
+    }
+
+    @Override
+    public ArchiveCampaignResponse archiveAndStartNewCampaign(ArchiveCampaignRequest request) {
+        ArchiveCampaignRequest effective = request != null ? request : new ArchiveCampaignRequest();
+        boolean keepHumanWorkers = effective.getKeepHumanWorkers() == null
+                || effective.getKeepHumanWorkers().booleanValue();
+
+        ArchiveCampaignResponse response;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        lock.writeLock().lock();
+        try {
+            ensureActiveCampaignInitializedLocked();
+            long now = System.currentTimeMillis();
+
+            // 1. Sync all current human worker profiles before archiving
+            List<LiveParticipantView> preservedHumans = new ArrayList<>();
+            for (LiveParticipant p : participantsById.values()) {
+                if (p.isHuman()) {
+                    syncHumanWorkerProfileLocked(p, 0, 0, 0);
+                    if (keepHumanWorkers) {
+                        preservedHumans.add(p.toView());
+                    }
+                }
+            }
+
+            // 2. Build frozen archived snapshot & campaign summary
+            CampaignSummary archivedSummary = buildActiveCampaignSummaryCopyLocked();
+            if (effective.getName() != null && !effective.getName().trim().isEmpty()) {
+                archivedSummary.setName(effective.getName().trim());
+            }
+            if (effective.getDescription() != null && !effective.getDescription().trim().isEmpty()) {
+                archivedSummary.setDescription(effective.getDescription().trim());
+            }
+            archivedSummary.setStatus("ARCHIVED");
+            archivedSummary.setArchivedAt(Long.valueOf(now));
+
+            SystemSnapshotResponse archivedSnapshot = buildSnapshotLocked();
+            archivedSnapshot.setActiveCampaign(new CampaignSummary(archivedSummary));
+
+            // 3. Stamp active unarchived media, reviews, and experiment runs with archived campaignId
+            stateStore.assignCampaignToActiveRecords(archivedSummary.getCampaignId());
+            stateStore.saveCampaign(archivedSummary, archivedSnapshot);
+
+            // 4. Clear transient live campaign state (preserves archived media/campaigns/profiles in H2)
+            clearLiveStateLocked();
+            if (fieldDeploymentService != null) {
+                fieldDeploymentService.clearAllFieldData();
+            }
+            sensorPipelineService.clearAll();
+
+            // 5. Open a fresh ACTIVE campaign
+            int nextIndex = stateStore.listCampaigns().size() + 1;
+            CampaignSummary nextCampaign = new CampaignSummary();
+            nextCampaign.setCampaignId("CMP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT));
+            nextCampaign.setName("场次 #" + nextIndex + " / Campaign #" + nextIndex);
+            nextCampaign.setDescription("Fresh CrowdOS live operations campaign");
+            nextCampaign.setStatus("ACTIVE");
+            nextCampaign.setCreatedAt(now);
+            this.activeCampaign = nextCampaign;
+
+            // 6. Restore human workers with their persistent cumulative credibility & rewards
+            ParticipantPool pPool = getKernelParticipantPool();
+            CredibilityBasedIncentive kernelIncentive = extractKernelIncentive();
+            for (LiveParticipantView hv : preservedHumans) {
+                hv.setAssignedTaskIds(Collections.<String>emptyList());
+                Optional<WorkerProfileResponse> profOpt = stateStore.findWorkerProfile(hv.getId());
+                if (profOpt.isPresent()) {
+                    WorkerProfileResponse prof = profOpt.get();
+                    hv.setCredibility(LiveParticipant.clampCredibility((int) Math.round(prof.getCumulativeCredibility())));
+                    hv.setTrusted(hv.getCredibility() >= LiveParticipant.TRUSTED_CREDIBILITY_THRESHOLD);
+                    hv.setTotalRewards(round4(prof.getCumulativeReward()));
+                }
+                LiveParticipant restored = LiveParticipant.fromView(hv);
+                restored.setStatus(Participant.ParticipantStatus.AVAILABLE);
+                restored.touchActive();
+                participantsById.put(restored.getId(), restored);
+                completedSubmissionsByParticipant.put(restored.getId(), Integer.valueOf(0));
+                if (pPool != null) {
+                    pPool.add(restored);
+                } else {
+                    kernel.registerParticipant(restored);
+                }
+                if (qualityFeedbackService != null) {
+                    qualityFeedbackService.registerParticipant(restored.getId(), restored);
+                }
+                if (kernelIncentive != null && restored.isTrusted()) {
+                    kernelIncentive.addTrustedParticipant(restored);
+                }
+            }
+
+            persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("archivedCampaignId", archivedSummary.getCampaignId());
+            data.put("archivedCampaignName", archivedSummary.getName());
+            data.put("activeCampaignId", nextCampaign.getCampaignId());
+            data.put("keptHumanWorkers", Integer.valueOf(preservedHumans.size()));
+            events.add(buildEvent(
+                    "CAMPAIGN_ARCHIVED",
+                    "Archived campaign " + archivedSummary.getName() + " (" + archivedSummary.getCampaignId()
+                            + ") and started " + nextCampaign.getCampaignId()
+                            + " (kept " + preservedHumans.size() + " human worker(s))",
+                    data
+            ));
+
+            SystemSnapshotResponse freshSnapshot = buildSnapshotLocked();
+            response = new ArchiveCampaignResponse(
+                    new CampaignSummary(archivedSummary),
+                    new CampaignSummary(nextCampaign),
+                    freshSnapshot
+            );
+        } finally {
+            lock.writeLock().unlock();
+        }
+
+        publishEvents(events);
+        response.getSnapshot().setRecentEvents(sseEventHub.getRecentEvents(50));
+        return response;
+    }
+
+    @Override
+    public List<WorkerProfileResponse> listWorkerProfiles() {
+        return stateStore.listWorkerProfiles();
+    }
+
+    @Override
+    public List<ExperimentRunRecord> listExperimentRuns() {
+        return stateStore.listExperimentRuns(null, null, 100);
+    }
+
+    public List<ExperimentRunRecord> listExperimentRuns(String campaignId, String kind, int limit) {
+        return stateStore.listExperimentRuns(campaignId, kind, limit);
+    }
+
+    @Override
+    public ExperimentRunRecord recordExperimentRun(String kind, String title, Object summary) {
+        String campaignId;
+        lock.readLock().lock();
+        try {
+            campaignId = activeCampaign != null ? activeCampaign.getCampaignId() : null;
+        } finally {
+            lock.readLock().unlock();
+        }
+        ExperimentRunRecord record = new ExperimentRunRecord();
+        record.setRunId("EXP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+        record.setCampaignId(campaignId);
+        record.setKind(kind == null || kind.trim().isEmpty() ? "BENCHMARK" : kind.trim().toUpperCase(Locale.ROOT));
+        record.setTitle(title == null || title.trim().isEmpty() ? record.getKind() : title.trim());
+        record.setCreatedAt(System.currentTimeMillis());
+        if (summary instanceof Map<?, ?>) {
+            Map<String, Object> converted = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) summary).entrySet()) {
+                if (entry.getKey() != null) {
+                    converted.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+            }
+            record.setSummary(converted);
+        } else if (summary != null) {
+            Map<String, Object> wrapper = new LinkedHashMap<>();
+            wrapper.put("value", summary);
+            record.setSummary(wrapper);
+        }
+        stateStore.saveExperimentRun(record);
+
+        Map<String, Object> eventData = new LinkedHashMap<>();
+        eventData.put("runId", record.getRunId());
+        eventData.put("campaignId", record.getCampaignId());
+        eventData.put("kind", record.getKind());
+        eventData.put("title", record.getTitle());
+        sseEventHub.publish(buildEvent(
+                "EXPERIMENT_RECORDED",
+                "Recorded " + record.getKind() + " run: " + record.getTitle(),
+                eventData
+        ));
+        return record;
+    }
+
+    private void ensureActiveCampaignInitializedLocked() {
+        if (activeCampaign != null) {
+            return;
+        }
+        List<CampaignSummary> existing = stateStore.listCampaigns();
+        for (CampaignSummary c : existing) {
+            if ("ACTIVE".equalsIgnoreCase(c.getStatus())) {
+                this.activeCampaign = new CampaignSummary(c);
+                return;
+            }
+        }
+        CampaignSummary created = new CampaignSummary();
+        created.setCampaignId("CMP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT));
+        created.setName("默认实景采集场次 / Default Field Campaign");
+        created.setDescription("Active CrowdOS live operations campaign");
+        created.setStatus("ACTIVE");
+        created.setCreatedAt(System.currentTimeMillis());
+        this.activeCampaign = created;
+        stateStore.saveCampaign(new CampaignSummary(created), (String) null, null);
+    }
+
+    private void refreshActiveCampaignCountersLocked() {
+        if (activeCampaign == null) {
+            return;
+        }
+        CampaignSummary updated = buildActiveCampaignSummaryCopyLocked();
+        activeCampaign.setTaskCount(updated.getTaskCount());
+        activeCampaign.setCompletedTaskCount(updated.getCompletedTaskCount());
+        activeCampaign.setSubmissionCount(updated.getSubmissionCount());
+        activeCampaign.setTotalRewardPaid(updated.getTotalRewardPaid());
+    }
+
+    private CampaignSummary buildActiveCampaignSummaryCopyLocked() {
+        CampaignSummary copy = new CampaignSummary(activeCampaign);
+        int totalTasks = tasksById.size();
+        int completed = 0;
+        int totalSubs = 0;
+        double totalPaid = 0.0;
+        for (LiveTask task : tasksById.values()) {
+            if ("COMPLETED".equals(task.getLiveStatus())) {
+                completed++;
+            }
+            List<TaskSubmission> bucket = submissionsByTask.get(task.getId());
+            if (bucket != null) {
+                totalSubs += bucket.size();
+            }
+            for (Double reward : task.getRewardAllocations().values()) {
+                if (reward != null && Double.isFinite(reward.doubleValue())) {
+                    totalPaid += reward.doubleValue();
+                }
+            }
+        }
+        copy.setTaskCount(totalTasks);
+        copy.setCompletedTaskCount(completed);
+        copy.setSubmissionCount(totalSubs);
+        copy.setTotalRewardPaid(round4(totalPaid));
+        return copy;
+    }
+
+    private void syncHumanWorkerProfileLocked(
+            LiveParticipant participant,
+            int completedTaskDelta,
+            int approvedDelta,
+            int rejectedDelta) {
+        if (participant == null || !participant.isHuman()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Optional<WorkerProfileResponse> existingOpt = stateStore.findWorkerProfile(participant.getId());
+        WorkerProfileResponse profile;
+        if (existingOpt.isPresent()) {
+            profile = existingOpt.get();
+        } else {
+            profile = new WorkerProfileResponse();
+            profile.setParticipantId(participant.getId());
+            profile.setFirstSeenAt(now);
+        }
+        profile.setDisplayName(participant.getName());
+        profile.setNodeType(participant.getNodeType().name());
+        profile.setSkills(new ArrayList<>(participant.getSkills()));
+        profile.setCumulativeCredibility(participant.getCredibility());
+        profile.setCumulativeReliability(round4(participant.getReliability()));
+        profile.setCumulativeReward(round4(Math.max(profile.getCumulativeReward(), participant.getTotalRewards())));
+        profile.setTotalCompletedTasks(Math.max(0, profile.getTotalCompletedTasks() + completedTaskDelta));
+        profile.setTotalApprovedSubmissions(Math.max(0, profile.getTotalApprovedSubmissions() + approvedDelta));
+        profile.setTotalRejectedSubmissions(Math.max(0, profile.getTotalRejectedSubmissions() + rejectedDelta));
+        profile.setLastSeenAt(now);
+        stateStore.saveWorkerProfile(profile);
+    }
+
+    private void upsertAssignmentEdgeLocked(LiveTask task, LiveParticipant worker, Double payment) {
+        double dist = round4(worker.getLocation().distanceTo(task.getLocation()));
+        for (int i = 0; i < assignments.size(); i++) {
+            AssignmentEdge existing = assignments.get(i);
+            if (task.getId().equals(existing.getTaskId()) && worker.getId().equals(existing.getParticipantId())) {
+                assignments.set(i, new AssignmentEdge(
+                        task.getId(),
+                        worker.getId(),
+                        dist,
+                        payment != null ? payment : existing.getPayment()
+                ));
+                return;
+            }
+        }
+        assignments.add(new AssignmentEdge(task.getId(), worker.getId(), dist, payment));
+    }
+
+    private void removeAssignmentEdgeLocked(String taskId, String participantId) {
+        List<AssignmentEdge> kept = new ArrayList<>(assignments.size());
+        for (AssignmentEdge edge : assignments) {
+            if (!(taskId.equals(edge.getTaskId()) && participantId.equals(edge.getParticipantId()))) {
+                kept.add(edge);
+            }
+        }
+        assignments.clear();
+        assignments.addAll(kept);
     }
 
     private static boolean hasEvaluableValues(List<TaskSubmission> submissions) {

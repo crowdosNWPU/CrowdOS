@@ -16,12 +16,19 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.server.model.AssignmentEdge;
+import cn.crowdos.server.model.CampaignDetail;
+import cn.crowdos.server.model.CampaignSummary;
+import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.MediaItemView;
+import cn.crowdos.server.model.SubmissionReviewRecord;
+import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.WorkerProfileResponse;
 import cn.crowdos.starter.CrowdOSProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -66,6 +73,10 @@ public class RuntimeStateStore {
     private final H2RuntimeDatabase h2Database;
     private final ObjectMapper objectMapper;
     private final Map<String, StoredMediaPayload> memoryMediaStore = new LinkedHashMap<>();
+    private final Map<String, CampaignDetail> memoryCampaigns = new LinkedHashMap<>();
+    private final Map<String, WorkerProfileResponse> memoryWorkerProfiles = new LinkedHashMap<>();
+    private final Map<String, SubmissionReviewRecord> memorySubmissionReviews = new LinkedHashMap<>();
+    private final Map<String, ExperimentRunRecord> memoryExperimentRuns = new LinkedHashMap<>();
 
     @Autowired
     public RuntimeStateStore(CrowdOSProperties properties) {
@@ -83,7 +94,7 @@ public class RuntimeStateStore {
             this.storageDir = properties.resolveStoragePath().toAbsolutePath().normalize();
             this.h2Database = new H2RuntimeDatabase(this.storageDir);
             this.stateFile = this.h2Database.getDatabaseFile();
-            this.mediaDir = null;
+            this.mediaDir = this.h2Database.getMediaDir();
         } else if (properties.isJsonStorage()) {
             this.storageType = CrowdOSProperties.StorageType.JSON;
             this.enabled = true;
@@ -136,7 +147,7 @@ public class RuntimeStateStore {
             this.storageDir = storageDir.toAbsolutePath().normalize();
             this.h2Database = new H2RuntimeDatabase(this.storageDir);
             this.stateFile = this.h2Database.getDatabaseFile();
-            this.mediaDir = null;
+            this.mediaDir = this.h2Database.getMediaDir();
         } else {
             this.storageType = CrowdOSProperties.StorageType.JSON;
             this.enabled = true;
@@ -169,6 +180,10 @@ public class RuntimeStateStore {
 
     public Path getStateFile() {
         return stateFile;
+    }
+
+    public Path getMediaDir() {
+        return mediaDir;
     }
 
     public H2RuntimeDatabase getH2Database() {
@@ -446,9 +461,277 @@ public class RuntimeStateStore {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // M9 Permanent Archive Operations (H2 backed, in-memory fallback for MEMORY/JSON)
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveCampaign(CampaignSummary summary, SystemSnapshotResponse snapshot) {
+        String snapshotJson = null;
+        if (snapshot != null) {
+            try {
+                snapshotJson = objectMapper.writeValueAsString(snapshot);
+            } catch (IOException ex) {
+                LOGGER.warn("Failed to serialize campaign snapshot JSON: {}", ex.getMessage());
+            }
+        }
+        saveCampaign(summary, snapshotJson, snapshot);
+    }
+
+    public synchronized void saveCampaign(CampaignSummary summary, String snapshotJson, SystemSnapshotResponse snapshot) {
+        if (summary == null || summary.getCampaignId() == null || summary.getCampaignId().trim().isEmpty()) {
+            throw new IllegalArgumentException("CampaignSummary with non-blank campaignId is required");
+        }
+        if (isH2Mode()) {
+            h2Database.saveCampaign(summary, snapshotJson);
+            return;
+        }
+        CampaignDetail detail = new CampaignDetail(summary);
+        detail.setSnapshotJson(snapshotJson);
+        detail.setSnapshot(snapshot);
+        memoryCampaigns.put(summary.getCampaignId().trim(), detail);
+    }
+
+    public synchronized List<CampaignSummary> listCampaigns() {
+        if (isH2Mode()) {
+            return h2Database.listCampaigns();
+        }
+        List<CampaignSummary> list = new ArrayList<>(memoryCampaigns.size());
+        for (CampaignDetail detail : memoryCampaigns.values()) {
+            list.add(new CampaignSummary(detail));
+        }
+        list.sort((a, b) -> {
+            long ta = a.getArchivedAt() != null ? a.getArchivedAt().longValue() : a.getCreatedAt();
+            long tb = b.getArchivedAt() != null ? b.getArchivedAt().longValue() : b.getCreatedAt();
+            int cmp = Long.compare(tb, ta);
+            return cmp != 0 ? cmp : Long.compare(b.getCreatedAt(), a.getCreatedAt());
+        });
+        return list;
+    }
+
+    public synchronized Optional<CampaignDetail> findCampaign(String campaignId) {
+        if (campaignId == null || campaignId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = campaignId.trim();
+        if (isH2Mode()) {
+            Optional<CampaignDetail> opt = h2Database.findCampaign(trimmed);
+            if (!opt.isPresent()) {
+                return Optional.empty();
+            }
+            CampaignDetail detail = opt.get();
+            if (detail.getSnapshot() == null && detail.getSnapshotJson() != null && !detail.getSnapshotJson().trim().isEmpty()) {
+                try {
+                    detail.setSnapshot(objectMapper.readValue(detail.getSnapshotJson(), SystemSnapshotResponse.class));
+                } catch (IOException ex) {
+                    LOGGER.warn("Failed to hydrate campaign {} snapshot JSON: {}", trimmed, ex.getMessage());
+                }
+            }
+            detail.setMediaItems(h2Database.listMediaMetadata(trimmed, null));
+            detail.setReviews(h2Database.listSubmissionReviews(trimmed, null));
+            detail.setExperimentRuns(h2Database.listExperimentRuns(trimmed, null, 200));
+            return Optional.of(detail);
+        }
+        CampaignDetail cached = memoryCampaigns.get(trimmed);
+        if (cached == null) {
+            return Optional.empty();
+        }
+        CampaignDetail copy = new CampaignDetail(cached);
+        copy.setSnapshotJson(cached.getSnapshotJson());
+        if (cached.getSnapshot() != null) {
+            copy.setSnapshot(cached.getSnapshot());
+        } else if (cached.getSnapshotJson() != null && !cached.getSnapshotJson().trim().isEmpty()) {
+            try {
+                copy.setSnapshot(objectMapper.readValue(cached.getSnapshotJson(), SystemSnapshotResponse.class));
+            } catch (IOException ignored) {
+                // Keep raw JSON
+            }
+        }
+        copy.setMediaItems(listMediaByCampaign(trimmed));
+        copy.setReviews(listSubmissionReviews(trimmed, null));
+        copy.setExperimentRuns(listExperimentRuns(trimmed, null, 200));
+        return Optional.of(copy);
+    }
+
+    public synchronized void saveWorkerProfile(WorkerProfileResponse profile) {
+        if (profile == null || profile.getParticipantId() == null || profile.getParticipantId().trim().isEmpty()) {
+            throw new IllegalArgumentException("WorkerProfileResponse with non-blank participantId is required");
+        }
+        if (isH2Mode()) {
+            h2Database.saveWorkerProfile(profile);
+            return;
+        }
+        memoryWorkerProfiles.put(profile.getParticipantId().trim(), new WorkerProfileResponse(profile));
+    }
+
+    public synchronized Optional<WorkerProfileResponse> findWorkerProfile(String participantId) {
+        if (participantId == null || participantId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isH2Mode()) {
+            return h2Database.findWorkerProfile(participantId.trim());
+        }
+        WorkerProfileResponse found = memoryWorkerProfiles.get(participantId.trim());
+        return found == null ? Optional.empty() : Optional.of(new WorkerProfileResponse(found));
+    }
+
+    public synchronized List<WorkerProfileResponse> listWorkerProfiles() {
+        if (isH2Mode()) {
+            return h2Database.listWorkerProfiles();
+        }
+        List<WorkerProfileResponse> list = new ArrayList<>(memoryWorkerProfiles.size());
+        for (WorkerProfileResponse p : memoryWorkerProfiles.values()) {
+            list.add(new WorkerProfileResponse(p));
+        }
+        list.sort((a, b) -> {
+            int cmp = Double.compare(b.getCumulativeReward(), a.getCumulativeReward());
+            if (cmp != 0) {
+                return cmp;
+            }
+            cmp = Double.compare(b.getCumulativeCredibility(), a.getCumulativeCredibility());
+            return cmp != 0 ? cmp : Long.compare(b.getLastSeenAt(), a.getLastSeenAt());
+        });
+        return list;
+    }
+
+    public synchronized void saveSubmissionReview(SubmissionReviewRecord record) {
+        if (record == null || record.getReviewId() == null || record.getReviewId().trim().isEmpty()) {
+            throw new IllegalArgumentException("SubmissionReviewRecord with non-blank reviewId is required");
+        }
+        if (isH2Mode()) {
+            h2Database.saveSubmissionReview(record);
+            return;
+        }
+        memorySubmissionReviews.put(record.getReviewId().trim(), new SubmissionReviewRecord(record));
+    }
+
+    public synchronized List<SubmissionReviewRecord> listSubmissionReviews(String campaignId, String taskId) {
+        if (isH2Mode()) {
+            return h2Database.listSubmissionReviews(campaignId, taskId);
+        }
+        String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+        String cleanTask = (taskId == null || taskId.trim().isEmpty()) ? null : taskId.trim();
+        List<SubmissionReviewRecord> list = new ArrayList<>();
+        for (SubmissionReviewRecord r : memorySubmissionReviews.values()) {
+            if (cleanCampaign != null && !cleanCampaign.equals(r.getCampaignId())) {
+                continue;
+            }
+            if (cleanTask != null && !cleanTask.equals(r.getTaskId())) {
+                continue;
+            }
+            list.add(new SubmissionReviewRecord(r));
+        }
+        list.sort((a, b) -> Long.compare(b.getReviewedAt(), a.getReviewedAt()));
+        return list;
+    }
+
+    public synchronized void saveExperimentRun(ExperimentRunRecord record) {
+        if (record == null || record.getRunId() == null || record.getRunId().trim().isEmpty()) {
+            throw new IllegalArgumentException("ExperimentRunRecord with non-blank runId is required");
+        }
+        if ((record.getSummaryJson() == null || record.getSummaryJson().trim().isEmpty())
+                && record.getSummary() != null && !record.getSummary().isEmpty()) {
+            try {
+                record.setSummaryJson(objectMapper.writeValueAsString(record.getSummary()));
+            } catch (IOException ignored) {
+                // Keep summary map
+            }
+        }
+        if (isH2Mode()) {
+            h2Database.saveExperimentRun(record);
+            return;
+        }
+        ExperimentRunRecord copy = new ExperimentRunRecord(record);
+        if ((copy.getSummary() == null || copy.getSummary().isEmpty())
+                && copy.getSummaryJson() != null && !copy.getSummaryJson().trim().isEmpty()) {
+            try {
+                Map<String, Object> parsed = objectMapper.readValue(
+                        copy.getSummaryJson(), new TypeReference<Map<String, Object>>() {
+                        }
+                );
+                copy.setSummary(parsed);
+            } catch (IOException ignored) {
+                // Leave summary empty
+            }
+        }
+        memoryExperimentRuns.put(copy.getRunId().trim(), copy);
+    }
+
+    public synchronized List<ExperimentRunRecord> listExperimentRuns(String campaignId, String kind, int limit) {
+        if (isH2Mode()) {
+            return h2Database.listExperimentRuns(campaignId, kind, limit);
+        }
+        String cleanCampaign = (campaignId == null || campaignId.trim().isEmpty()) ? null : campaignId.trim();
+        String cleanKind = (kind == null || kind.trim().isEmpty()) ? null : kind.trim();
+        int effectiveLimit = limit <= 0 ? 100 : Math.min(limit, 500);
+        List<ExperimentRunRecord> list = new ArrayList<>();
+        for (ExperimentRunRecord r : memoryExperimentRuns.values()) {
+            if (cleanCampaign != null && !cleanCampaign.equals(r.getCampaignId())) {
+                continue;
+            }
+            if (cleanKind != null && !cleanKind.equalsIgnoreCase(r.getKind())) {
+                continue;
+            }
+            list.add(new ExperimentRunRecord(r));
+        }
+        list.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        if (list.size() > effectiveLimit) {
+            return new ArrayList<>(list.subList(0, effectiveLimit));
+        }
+        return list;
+    }
+
+    public synchronized void assignCampaignToActiveRecords(String campaignId) {
+        if (campaignId == null || campaignId.trim().isEmpty()) {
+            return;
+        }
+        String cleanCampaign = campaignId.trim();
+        if (isH2Mode()) {
+            h2Database.assignCampaignToActiveMedia(cleanCampaign);
+            h2Database.assignCampaignToActiveReviews(cleanCampaign);
+            h2Database.assignCampaignToActiveExperimentRuns(cleanCampaign);
+            return;
+        }
+        for (Map.Entry<String, StoredMediaPayload> entry : memoryMediaStore.entrySet()) {
+            MediaItemView meta = entry.getValue().getMetadata();
+            if (meta != null && (meta.getCampaignId() == null || meta.getCampaignId().trim().isEmpty())) {
+                MediaItemView updated = new MediaItemView(meta);
+                updated.setCampaignId(cleanCampaign);
+                entry.setValue(new StoredMediaPayload(updated, entry.getValue().getBytes()));
+            }
+        }
+        for (SubmissionReviewRecord r : memorySubmissionReviews.values()) {
+            if (r.getCampaignId() == null || r.getCampaignId().trim().isEmpty()) {
+                r.setCampaignId(cleanCampaign);
+            }
+        }
+        for (ExperimentRunRecord r : memoryExperimentRuns.values()) {
+            if (r.getCampaignId() == null || r.getCampaignId().trim().isEmpty()) {
+                r.setCampaignId(cleanCampaign);
+            }
+        }
+    }
+
+    public synchronized List<MediaItemView> listMediaByCampaign(String campaignId) {
+        if (campaignId == null || campaignId.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+        String cleanCampaign = campaignId.trim();
+        if (isH2Mode()) {
+            return h2Database.listMediaMetadata(cleanCampaign, null);
+        }
+        List<MediaItemView> result = new ArrayList<>();
+        for (StoredMediaPayload payload : memoryMediaStore.values()) {
+            MediaItemView meta = payload.getMetadata();
+            if (meta != null && cleanCampaign.equals(meta.getCampaignId())) {
+                result.add(new MediaItemView(meta));
+            }
+        }
+        return result;
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
-        List<MediaItemView> h2Media = h2Database.listAllMediaMetadata();
+        List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
         Map<String, List<TrajectoryPoint>> h2Trajectories = h2Database.loadAllTrajectories(
                 FieldDeploymentServiceImpl.MAX_TRAJECTORY_POINTS_PER_PARTICIPANT
         );
@@ -543,7 +826,8 @@ public class RuntimeStateStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 1;
+        private int schemaVersion = 3;
+        private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;
         private long taskSequence;
@@ -569,6 +853,14 @@ public class RuntimeStateStore {
 
         public void setSchemaVersion(int schemaVersion) {
             this.schemaVersion = schemaVersion;
+        }
+
+        public String getActiveCampaignId() {
+            return activeCampaignId;
+        }
+
+        public void setActiveCampaignId(String activeCampaignId) {
+            this.activeCampaignId = activeCampaignId;
         }
 
         public String getActiveAlgorithm() {

@@ -31,6 +31,7 @@ public class SystemSnapshotResponse {
     private List<AssignmentEdge> assignments = new ArrayList<>();
     private List<LeaderboardEntry> leaderboard = new ArrayList<>();
     private List<ServerEventPayload> recentEvents = new ArrayList<>();
+    private CampaignSummary activeCampaign;
 
     public SystemSnapshotResponse() {
     }
@@ -91,5 +92,13 @@ public class SystemSnapshotResponse {
         this.recentEvents = recentEvents == null
                 ? new ArrayList<ServerEventPayload>()
                 : new ArrayList<>(recentEvents);
+    }
+
+    public CampaignSummary getActiveCampaign() {
+        return activeCampaign;
+    }
+
+    public void setActiveCampaign(CampaignSummary activeCampaign) {
+        this.activeCampaign = activeCampaign;
     }
 }

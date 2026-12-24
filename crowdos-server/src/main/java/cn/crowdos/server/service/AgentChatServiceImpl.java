@@ -19,9 +19,11 @@ import cn.crowdos.kernel.algorithms.AlgorithmMetadata;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatRequest;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.AgentStatusResponse;
 import cn.crowdos.server.model.AgentToolStep;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CandidateCheckDetail;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
@@ -40,6 +42,7 @@ import cn.crowdos.server.model.PrivacyConfigRequest;
 import cn.crowdos.server.model.PrivacyConfigResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.simsys.engine.SimulationResult;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -137,6 +140,7 @@ public class AgentChatServiceImpl implements AgentChatService {
     private final String llmApiKey;
     private final String llmBaseUrl;
     private final String llmModel;
+    private final boolean customBaseUrlConfigured;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
@@ -144,16 +148,26 @@ public class AgentChatServiceImpl implements AgentChatService {
             LiveCrowdService liveCrowdService,
             HybridCrowdService hybridCrowdService,
             AlgorithmCatalog algorithmCatalog,
-            @Value("${crowdos.server.memo-file:./crowdos-runtime-data/agent-memo.json}") String memoFilePath) {
+            @Value("${crowdos.server.memo-file:./crowdos-runtime-data/agent-memo.json}") String memoFilePath,
+            @Value("${crowdos.agent.api-key:}") String configuredApiKey,
+            @Value("${crowdos.agent.base-url:}") String configuredBaseUrl,
+            @Value("${crowdos.agent.model:}") String configuredModel) {
         this(
                 liveCrowdService,
                 hybridCrowdService,
                 algorithmCatalog,
                 Paths.get(memoFilePath),
-                System.getenv(ENV_API_KEY),
-                System.getenv(ENV_BASE_URL),
-                System.getenv(ENV_MODEL)
+                firstNonBlankStatic(configuredApiKey, System.getenv(ENV_API_KEY)),
+                firstNonBlankStatic(configuredBaseUrl, System.getenv(ENV_BASE_URL)),
+                firstNonBlankStatic(configuredModel, System.getenv(ENV_MODEL))
         );
+    }
+
+    private static String firstNonBlankStatic(String primary, String fallback) {
+        if (primary != null && !primary.trim().isEmpty()) {
+            return primary.trim();
+        }
+        return fallback == null ? "" : fallback.trim();
     }
 
     public AgentChatServiceImpl(
@@ -181,9 +195,10 @@ public class AgentChatServiceImpl implements AgentChatService {
         this.algorithmCatalog = algorithmCatalog;
         this.memoStore = new ServerTaskMemoStore(memoFile);
         this.llmApiKey = llmApiKey == null ? "" : llmApiKey.trim();
-        this.llmBaseUrl = (llmBaseUrl == null || llmBaseUrl.trim().isEmpty())
-                ? DEFAULT_LLM_BASE_URL
-                : llmBaseUrl.trim();
+        this.customBaseUrlConfigured = llmBaseUrl != null && !llmBaseUrl.trim().isEmpty();
+        this.llmBaseUrl = this.customBaseUrlConfigured
+                ? llmBaseUrl.trim()
+                : DEFAULT_LLM_BASE_URL;
         this.llmModel = (llmModel == null || llmModel.trim().isEmpty())
                 ? DEFAULT_LLM_MODEL
                 : llmModel.trim();
@@ -197,7 +212,28 @@ public class AgentChatServiceImpl implements AgentChatService {
     }
 
     public boolean isLlmConfigured() {
-        return !llmApiKey.isEmpty();
+        return !llmApiKey.isEmpty() || customBaseUrlConfigured;
+    }
+
+    @Override
+    public AgentStatusResponse getStatus() {
+        AgentStatusResponse status = new AgentStatusResponse();
+        boolean configured = isLlmConfigured();
+        boolean customProxy = customBaseUrlConfigured && !DEFAULT_LLM_BASE_URL.equalsIgnoreCase(llmBaseUrl);
+        status.setServerLlmConfigured(configured);
+        status.setRagProxyConfigured(customProxy);
+        status.setConfiguredModel(configured ? llmModel : "");
+        status.setConfiguredBaseUrl(configured ? llmBaseUrl : "");
+        status.setDefaultMode(configured ? "EXTERNAL_LLM" : "OFFLINE_BUILTIN");
+        status.setMemoEntryCount(memoStore.size());
+        status.setTotalTools(11);
+        return status;
+    }
+
+    @Override
+    public AgentStatusResponse resetSession(String sessionId) {
+        memoStore.clear();
+        return getStatus();
     }
 
     @Override
@@ -215,10 +251,14 @@ public class AgentChatServiceImpl implements AgentChatService {
             memoStore.clear();
         }
 
+        String workspaceMode = normalizeWorkspaceMode(request.getWorkspaceMode());
+        String activeRoute = request.getActiveRoute() == null ? "" : request.getActiveRoute().trim();
+        String selectedTaskId = request.getSelectedTaskId() == null ? "" : request.getSelectedTaskId().trim();
+
         String prompt = request.getPrompt() == null ? "" : request.getPrompt().trim();
         if (prompt.isEmpty()) {
             AgentChatResponse help = new AgentChatResponse();
-            help.setReply(buildOfflineHelp());
+            help.setReply(buildWorkspaceWelcome(workspaceMode));
             help.setToolUsed("help");
             help.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
             help.setMode(MODE_OFFLINE_SINGLE);
@@ -233,16 +273,30 @@ public class AgentChatServiceImpl implements AgentChatService {
         String effectiveApiKey = firstNonBlank(request.getApiKey(), llmApiKey);
         String effectiveBaseUrl = firstNonBlank(request.getBaseUrl(), llmBaseUrl);
         String effectiveModel = firstNonBlank(request.getModel(), llmModel);
+        boolean requestCustomBaseUrl = request.getBaseUrl() != null && !request.getBaseUrl().trim().isEmpty();
 
-        // 1. OpenAI-compatible Multi-Step Tool-Calling Loop when effective apiKey is configured
-        if (!effectiveApiKey.isEmpty()) {
+        // 1. OpenAI-compatible Multi-Step Tool-Calling Loop (supports server-default crowdos-slm RAG proxy)
+        if (!effectiveApiKey.isEmpty() || requestCustomBaseUrl || customBaseUrlConfigured) {
             AgentChatResponse llmResponse = tryRunLlmToolCallingLoop(
-                    prompt, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel
+                    prompt, language, maxSteps, effectiveApiKey, effectiveBaseUrl, effectiveModel,
+                    workspaceMode, activeRoute, selectedTaskId
             );
             if (llmResponse != null) {
                 return llmResponse;
             }
             // Round 0 unreachable/failed -> fall through cleanly to deterministic offline mode
+        }
+
+        // 1.5 CrowdBot contextual dispatch diagnosis & onboarding guides (M9)
+        String lower = prompt.toLowerCase(Locale.ROOT);
+        if (matchesDiagnoseDispatch(lower)) {
+            return handleDiagnoseDispatch(selectedTaskId, language);
+        }
+        if (isCrowdBotGuideQuestion(lower)) {
+            AgentChatResponse guide = tryHandleCrowdBotGuide(lower, workspaceMode, language);
+            if (guide != null) {
+                return guide;
+            }
         }
 
         // 2. Deterministic Offline Multi-Step Workflow detection (2+ distinct tool actions)
@@ -255,6 +309,14 @@ public class AgentChatServiceImpl implements AgentChatService {
         //    select_algorithm, hybrid_step, evaluate_incentives, analyze_experiment)
         if (plannedActions.size() == 1 && !isLegacySingleAction(plannedActions.get(0).toolName)) {
             return executeSingleM7Tool(prompt, language, plannedActions.get(0));
+        }
+
+        // 3.5 CrowdBot workspace-aware beginner / verification / archival guides
+        if (plannedActions.isEmpty()) {
+            AgentChatResponse guide = tryHandleCrowdBotGuide(lower, workspaceMode, language);
+            if (guide != null) {
+                return guide;
+            }
         }
 
         // 4. Backward-Compatible Single-Step Offline Planner with MeCo Memo Recall
@@ -271,11 +333,14 @@ public class AgentChatServiceImpl implements AgentChatService {
             int maxSteps,
             String apiKey,
             String baseUrl,
-            String model) {
+            String model,
+            String workspaceMode,
+            String activeRoute,
+            String selectedTaskId) {
         ArrayNode messages = objectMapper.createArrayNode();
         ObjectNode sysMsg = objectMapper.createObjectNode();
         sysMsg.put("role", "system");
-        sysMsg.put("content", buildLlmSystemPrompt(language));
+        sysMsg.put("content", buildLlmSystemPrompt(language, workspaceMode, activeRoute, selectedTaskId));
         messages.add(sysMsg);
 
         ObjectNode userMsg = objectMapper.createObjectNode();
@@ -431,7 +496,9 @@ public class AgentChatServiceImpl implements AgentChatService {
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        if (apiKey != null && !apiKey.isEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        }
 
         byte[] body = objectMapper.writeValueAsBytes(payload);
         try {
@@ -456,16 +523,39 @@ public class AgentChatServiceImpl implements AgentChatService {
         }
     }
 
-    private String buildLlmSystemPrompt(String language) {
+    private String buildLlmSystemPrompt(
+            String language,
+            String workspaceMode,
+            String activeRoute,
+            String selectedTaskId) {
         SystemHealthResponse h = liveCrowdService.getHealth();
         StringBuilder sb = new StringBuilder();
-        sb.append("You are CrowdOS 2.0 Live Operations & Research AI Agent (Northwestern Polytechnical University).\n")
+        sb.append("You are CrowdBot, the CrowdOS 2.1 Live Operations & Research AI Guide (Northwestern Polytechnical University).\n")
                 .append("You can directly control the live CrowdOS server using the 11 provided tools.\n")
+                .append("Current workspace context: workspaceMode=").append(workspaceMode);
+        if (activeRoute != null && !activeRoute.isEmpty()) {
+            sb.append(", activeRoute=").append(activeRoute);
+        }
+        if (selectedTaskId != null && !selectedTaskId.isEmpty()) {
+            sb.append(", selectedTaskId=").append(selectedTaskId);
+            try {
+                LiveTaskView selected = liveCrowdService.getTask(selectedTaskId);
+                sb.append(" (title=").append(selected.getTitle())
+                        .append(", status=").append(selected.getStatus())
+                        .append(", mode=").append(selected.getVerificationMode())
+                        .append(", submissions=").append(selected.getSubmissionCount()).append(")");
+            } catch (RuntimeException ignored) {
+                // Ignore missing task id
+            }
+        }
+        sb.append(".\n")
                 .append("Current live status: activeAlgorithm=").append(h.getActiveAlgorithm())
                 .append(", tasks=").append(h.getTotalTasks())
                 .append(" (completed=").append(h.getCompletedTasks()).append(")")
                 .append(", participants=").append(h.getTotalParticipants())
-                .append(" (nodeTypes=").append(h.getNodeTypeCounts()).append(").\n")
+                .append(" (human=").append(h.getHumanParticipants())
+                .append(", virtual=").append(h.getVirtualParticipants())
+                .append(", nodeTypes=").append(h.getNodeTypeCounts()).append(").\n")
                 .append("Academic integrity guardrail: ONLY the 6 @PaperReference SPI algorithms ")
                 .append("(STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction) ")
                 .append("have peer-reviewed citations. HeteroCollab and StackelbergIncentive are CrowdOS SPI extensions ")
@@ -1761,7 +1851,214 @@ public class AgentChatServiceImpl implements AgentChatService {
                 "select algorithm", "select ", "switch to", "switch algorithm", "set algorithm", "use algorithm");
     }
 
+    private static boolean matchesDiagnoseDispatch(String lower) {
+        return containsAny(lower,
+                "为什么派不出单", "派不出单", "诊断派单", "派单失败", "为什么没派", "派单诊断",
+                "why unassigned", "diagnose dispatch", "dispatch diagnostic", "cannot dispatch", "why not assigned");
+    }
+
+    private AgentChatResponse handleDiagnoseDispatch(String selectedTaskId, String language) {
+        long startNs = System.nanoTime();
+        List<UnassignedDiagnostic> diagnostics;
+        if (liveCrowdService instanceof LiveCrowdServiceImpl) {
+            diagnostics = ((LiveCrowdServiceImpl) liveCrowdService).diagnoseUnassignedTasks(selectedTaskId);
+        } else {
+            diagnostics = Collections.emptyList();
+        }
+        SystemHealthResponse h = liveCrowdService.getHealth();
+        boolean zh = "zh".equals(language);
+
+        StringBuilder sb = new StringBuilder();
+        if (diagnostics.isEmpty()) {
+            if (h.getTotalTasks() == 0) {
+                sb.append(zh
+                        ? "当前画布还没有待派发的任务。请先在实景工作台第 1 步点击地图「发布任务」，再让真人扫码上线或点击「一键派单」。"
+                        : "There are currently no pending tasks on the canvas. Create a task first, ensure workers are online, and then dispatch.");
+            } else {
+                sb.append(zh
+                        ? "当前所有任务均已处于派发中或已完成状态（总任务 " + h.getTotalTasks() + "，在线工人 "
+                        + h.getOnlineParticipants() + "）。如需补充指定真人，可使用任务卡片上的「手动指定派单」。"
+                        : "All current tasks are already assigned or completed (tasks=" + h.getTotalTasks()
+                        + ", onlineWorkers=" + h.getOnlineParticipants() + ").");
+            }
+        } else {
+            sb.append(zh
+                    ? "🔍 CrowdBot 实时派单诊断（当前待派任务 " + diagnostics.size() + " 项，在线工人 "
+                    + h.getOnlineParticipants() + " 人）：\n"
+                    : "CrowdBot Live Dispatch Diagnostics (" + diagnostics.size() + " pending task(s), "
+                    + h.getOnlineParticipants() + " online worker(s)):\n");
+            for (UnassignedDiagnostic d : diagnostics) {
+                sb.append("\n• 任务 ").append(d.getTaskId()).append("「").append(d.getTaskTitle()).append("」 -> [")
+                        .append(d.getReasonCode()).append("]\n  ").append(d.getSummary());
+                int shown = 0;
+                for (CandidateCheckDetail cd : d.getCandidateDetails()) {
+                    if (!cd.isEligible() && shown < 4) {
+                        sb.append("\n  - ").append(cd.getParticipantName()).append(" (").append(cd.getParticipantId())
+                                .append("): ").append(String.join("; ", cd.getReasons()));
+                        shown++;
+                    }
+                }
+                sb.append("\n  👉 ").append(actionableFixHint(d.getReasonCode(), zh));
+            }
+        }
+
+        Map<String, Object> args = new LinkedHashMap<>();
+        if (selectedTaskId != null && !selectedTaskId.isEmpty()) {
+            args.put("selectedTaskId", selectedTaskId);
+        }
+        AgentToolStep step = new AgentToolStep(
+                1, "diagnose_dispatch", args, true,
+                "Diagnosed " + diagnostics.size() + " pending task(s)",
+                elapsedMillis(startNs)
+        );
+        AgentChatResponse response = new AgentChatResponse();
+        response.setReply(sb.toString());
+        response.setToolUsed("diagnose_dispatch");
+        response.setRecommendedAlgorithm(h.getActiveAlgorithm());
+        response.setActionResult(diagnostics);
+        response.setToolSteps(Collections.singletonList(step));
+        response.setStateChanged(false);
+        response.setUsedLlm(false);
+        response.setMode(MODE_OFFLINE_SINGLE);
+        return response;
+    }
+
+    private static String actionableFixHint(String reasonCode, boolean zh) {
+        if ("NO_WORKERS_ONLINE".equals(reasonCode)) {
+            return zh
+                    ? "建议：让真人用手机扫描右侧「采集端二维码」打开 /worker 上线，或在科研工作区投放虚拟工人。"
+                    : "Fix: Have human workers scan the /worker QR code to come online, or spawn virtual workers.";
+        }
+        if ("MISSING_SKILLS".equals(reasonCode)) {
+            return zh
+                    ? "建议：检查工人技能标签是否涵盖任务要求（如 camera/gps），或使用「👤 手动指定派单」强制指派给指定真人。"
+                    : "Fix: Update worker skills to match requiredSkills, or use Manual Assign (force=true).";
+        }
+        if ("OUT_OF_RANGE".equals(reasonCode)) {
+            return zh
+                    ? "建议：增大任务采集半径，或让真人移动到任务附近 / 使用「👤 手动指定派单」。"
+                    : "Fix: Increase task radius, move workers closer, or use Manual Assign.";
+        }
+        if ("LOW_RELIABILITY".equals(reasonCode)) {
+            return zh
+                    ? "建议：降低任务 minReliability 门槛，或让工人先完成简单任务提升信誉/可靠度。"
+                    : "Fix: Lower task minReliability or use Manual Assign.";
+        }
+        if ("EXCEEDS_BUDGET".equals(reasonCode)) {
+            return zh
+                    ? "建议：提高任务 maxBudget 预算上限，或降低工人报价。"
+                    : "Fix: Increase task maxBudget or lower worker bidCost.";
+        }
+        if ("NODE_TYPE_MISMATCH".equals(reasonCode)) {
+            return zh
+                    ? "建议：确认任务 allowedNodeTypes（HUMAN/UAV/VEHICLE）与在线节点类型一致。"
+                    : "Fix: Align task allowedNodeTypes with online participant node types.";
+        }
+        if ("LOW_BATTERY".equals(reasonCode)) {
+            return zh
+                    ? "建议：对低电量 UAV/车载节点执行「充电」接口 (/recharge) 后重新派单。"
+                    : "Fix: Recharge depleted UAV/VEHICLE nodes via /recharge and re-dispatch.";
+        }
+        if ("DEPENDENCY_UNMET".equals(reasonCode)) {
+            return zh
+                    ? "建议：先完成前置依赖任务的采集与结单，再派发本任务。"
+                    : "Fix: Complete and settle predecessor dependency tasks first.";
+        }
+        return zh
+                ? "建议：可使用「👤 手动指定派单」直接指派，或开放「任务大厅」让真人主动抢单。"
+                : "Fix: Use Manual Assign or leave openForClaim=true so workers can self-claim.";
+    }
+
+    private static boolean isCrowdBotGuideQuestion(String lower) {
+        return containsAny(lower, "怎么", "如何", "区别", "怎么选", "是什么", "还在吗", "新手", "指南",
+                "常见问题", "3步", "3 步", "how to", "difference", "getting started", "onboarding", "guide");
+    }
+
+    private AgentChatResponse tryHandleCrowdBotGuide(String lower, String workspaceMode, String language) {
+        boolean zh = "zh".equals(language);
+        String reply = null;
+
+        if (containsAny(lower, "人工审核", "真值发现", "验收模式", "verification mode", "manual review")
+                && containsAny(lower, "区别", "怎么选", "对比", "说明", "介绍", "哪个", "difference", "vs", "mode")) {
+            reply = zh
+                    ? "📋 CrowdOS 2.1 三档验收模式对比：\n"
+                    + "1. 【人工审核 MANUAL_REVIEW】（实景拍照/巡检默认）：工人提交后进入「待审核 PENDING_REVIEW」，绝不自动关单发奖；系统自动标注上报点距任务点距离（超半径标红），管理员逐份点 ✅通过 或 ❌驳回（附原因+扣信誉+退回重采），审完后单独点击「结单发奖」。\n"
+                    + "2. 【群体真值发现 TRO_CONSENSUS】（多人数值/分类采集）：收集多人读数后，点击「🔬 试算真值 (previewOnly=true)」仅预览估计真值与异常工人，不强行关单；确认无误后再点「结单发奖」。\n"
+                    + "3. 【规则自动通过 AUTO_RULE】：达标自动接收，适合无需人工复核的常规遥测。"
+                    : "CrowdOS 2.1 offers 3 verification modes: MANUAL_REVIEW (pending human review, approve/reject with reasons & distance warnings, explicit settle), TRO_CONSENSUS (multi-worker truth discovery with safe previewOnly=true dry-run before settle), and AUTO_RULE.";
+        } else if (containsAny(lower, "怎么归档", "场次归档", "归档", "历史记录", "重置会丢", "照片还在", "信誉还在", "archive campaign")) {
+            reply = zh
+                    ? "📦 场次归档与持久存储指南：\n"
+                    + "1. 默认采用嵌入式 H2 文件库（Schema v3）+ 独立磁盘目录 ${storageDir}/media/ 落盘保存原图，服务重启自动恢复。\n"
+                    + "2. 切勿误用「科研清空重置」来结束一轮实采——请点击实景工作台顶部的「📦 归档当前场次，开启新场次」：\n"
+                    + "   • 当前所有任务、现场照片、逐份审核记录与科研实验结果都会永久封存到历史场次列表，随时可回看；\n"
+                    + "   • 默认勾选「保留真人档案」，真人采集员的累计信誉分、累计收益与技能标签会跨场次永久继承！"
+                    : "Use 'Archive & Start New Campaign' (POST /api/v1/campaigns/archive-and-new): all tasks, disk photos, review records, and experiment runs are permanently archived in H2 while human worker profiles, cumulative credibility, and rewards carry over across campaigns.";
+        } else if (containsAny(lower, "手动指派", "指派给", "直接派给") && containsAny(lower, "怎么", "如何", "真人")) {
+            reply = zh
+                    ? "👤 手动指派真人操作步骤：\n"
+                    + "1. 先让采集员通过右上角「📷 扫码邀请真人」或打开 `/worker` 注册上线；\n"
+                    + "2. 在「📋 任务发布与派单」列表中找到目标任务，或在自动派单诊断卡片中点击「👤 仍手动指派给指定真人」；\n"
+                    + "3. 勾选一位或多位在线真人（默认开启「强制指派」，可跳过技能/半径严格限制），点击「✅ 确认指派」即可实时推送到对方手机端「📋 我的任务」待确认列表！"
+                    : "Click 'Manual Assign' on any task card or inside the Unassigned Diagnostics banner, select online human worker(s) (with Force Assign enabled if bypassing skill/radius constraints), and confirm to push directly to their /worker inbox.";
+        } else if (containsAny(lower, "拍照", "真人", "发任务", "新手", "3步", "3 步", "怎么用", "操作指南", "快速上手", "常见问题",
+                "how to assign", "getting started", "onboarding", "guide")) {
+            reply = buildWorkspaceWelcome(workspaceMode);
+        }
+
+        if (reply == null) {
+            return null;
+        }
+        AgentToolStep step = new AgentToolStep(1, "crowdbot_guide",
+                Collections.<String, Object>singletonMap("workspaceMode", workspaceMode),
+                true, "Provided contextual CrowdBot guidance for " + workspaceMode, 0L);
+        AgentChatResponse resp = new AgentChatResponse();
+        resp.setReply(reply);
+        resp.setToolUsed("crowdbot_guide");
+        resp.setRecommendedAlgorithm(liveCrowdService.getActiveAlgorithm().getActiveAlgorithm());
+        resp.setToolSteps(Collections.singletonList(step));
+        resp.setStateChanged(false);
+        resp.setUsedLlm(false);
+        resp.setMode(MODE_OFFLINE_SINGLE);
+        return resp;
+    }
+
+    private String buildWorkspaceWelcome(String workspaceMode) {
+        if ("RESEARCH".equals(workspaceMode)) {
+            return "🔬 欢迎来到【科研实验平台】！快速指引：\n"
+                    + "1. 在左侧加载 6 种合成预设或导入 GeoLife/Foursquare/Taxi 真实数据集；\n"
+                    + "2. 运行 13 算法多种子横评与 6 维参数扫参，一键导出 IEEE LaTeX / BibTeX / SVG；\n"
+                    + "3. 可体验 Geo-DP 位置隐私权衡与 Stackelberg IR/DSIC 博弈审计；\n"
+                    + "4. 所有实验自动留档至「实验历史」并可随时让我生成论文中英文结论分析！";
+        }
+        if ("WORKER".equals(workspaceMode)) {
+            return "📱 欢迎使用【真人采集端 /worker】！三步完成实采：\n"
+                    + "1. 填写昵称并选择技能（如拍照、GPS）点击上线，初始信誉 60 分且跨场次永久保留；\n"
+                    + "2. 在「📢 公开任务大厅」主动抢单，或对管理员指派的任务点击「确认接单 / 拒单」；\n"
+                    + "3. 拍照/录入数值并提交，实时查看管理员审核结果（通过/驳回原因）与累计收益！";
+        }
+        return "📍 欢迎来到【实景采集工作台】！给真人发任务只需 4 步：\n"
+                + "1. 【发任务 & 扫码接入】：在地图点击选点发布任务（拍照类默认「人工审核」），让真人扫码打开 /worker 上线；\n"
+                + "2. 【派单或手动指派】：点「一键派单」（未派出会自动显示原因诊断），或点「👤 手动指派」直接派给指定真人，也可开放「公开任务大厅」让真人主动抢单；\n"
+                + "3. 【实时追踪与审核】：查看原图与异地距离提示，逐份点 ✅通过 或 ❌驳回（附原因退回重采），审完点「结单发奖」；\n"
+                + "4. 【场次归档】：结束本轮采集点「📦 归档当前场次，开启新场次」，历史照片与真人累计信誉永久保留！";
+    }
+
+    private static String normalizeWorkspaceMode(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "FIELD_OPS";
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if ("RESEARCH".equals(upper) || "WORKER".equals(upper) || "FIELD_OPS".equals(upper)) {
+            return upper;
+        }
+        return "FIELD_OPS";
+    }
+
     private static boolean matchesDispatch(String lower) {
+        if (matchesDiagnoseDispatch(lower)) {
+            return false;
+        }
         return containsAny(lower, "dispatch", "派单", "一键派单", "分配任务", "调度任务", "开始调度", "执行派单", "并派单", "再派单");
     }
 

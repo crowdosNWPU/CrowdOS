@@ -17,10 +17,15 @@ package cn.crowdos.server.controller;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.service.LiveCrowdService;
+import cn.crowdos.server.service.QrSvgEncoder;
 import cn.crowdos.server.service.SseEventHub;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -84,5 +89,27 @@ public class SystemController {
     @GetMapping(value = "/openapi.json", produces = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> getOpenApiSpec() {
         return openApiSpec;
+    }
+
+    /**
+     * Renders an offline ISO/IEC 18004 QR code as standalone {@code image/svg+xml} for
+     * worker onboarding URLs and field deployment signage.
+     *
+     * @param text payload text to encode (required)
+     * @param size optional pixel width/height (default 220)
+     * @param ecc  optional error correction level ({@code L}, {@code M}, {@code Q}, {@code H}; default {@code M})
+     * @return SVG XML response
+     */
+    @GetMapping(value = "/system/qr.svg", produces = "image/svg+xml")
+    public ResponseEntity<String> renderQrSvg(
+            @RequestParam("text") String text,
+            @RequestParam(value = "size", required = false, defaultValue = "220") int size,
+            @RequestParam(value = "ecc", required = false, defaultValue = "M") String ecc) {
+        String svg = QrSvgEncoder.encodeToSvg(text, ecc, size);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("image/svg+xml;charset=UTF-8"));
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Cache-Control", "public, max-age=300");
+        return new ResponseEntity<>(svg, headers, HttpStatus.OK);
     }
 }

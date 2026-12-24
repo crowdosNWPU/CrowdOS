@@ -15,6 +15,7 @@
 package cn.crowdos.server.model;
 
 import cn.crowdos.dataservice.quality.QualityReport;
+import cn.crowdos.kernel.resource.TaskSubmission;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.ArrayList;
@@ -55,6 +56,18 @@ public class LiveTaskView {
     private Double minPayloadCapacity;
     private Double requiredRange;
     private List<MediaItemView> mediaAttachments = new ArrayList<>();
+    private String verificationMode = VerificationMode.TRO_CONSENSUS.name();
+    private boolean autoSettleOnMinSubmissions = true;
+    private boolean openForClaim = true;
+    private boolean settled;
+    private Long settledAt;
+    private EvaluateTaskResponse lastTruthPreview;
+    private Map<String, String> assignmentResponses = new LinkedHashMap<>();
+    private String campaignId;
+    private int pendingReviewCount;
+    private int approvedSubmissionCount;
+    private int rejectedSubmissionCount;
+    private List<TaskSubmission> submissions = new ArrayList<>();
 
     public LiveTaskView() {
     }
@@ -285,5 +298,107 @@ public class LiveTaskView {
         this.mediaAttachments = mediaAttachments == null
                 ? new ArrayList<MediaItemView>()
                 : new ArrayList<>(mediaAttachments);
+    }
+
+    public String getVerificationMode() {
+        return verificationMode;
+    }
+
+    public void setVerificationMode(String verificationMode) {
+        this.verificationMode = (verificationMode == null || verificationMode.trim().isEmpty())
+                ? VerificationMode.TRO_CONSENSUS.name()
+                : verificationMode.trim();
+    }
+
+    public boolean isAutoSettleOnMinSubmissions() {
+        return autoSettleOnMinSubmissions;
+    }
+
+    public void setAutoSettleOnMinSubmissions(boolean autoSettleOnMinSubmissions) {
+        this.autoSettleOnMinSubmissions = autoSettleOnMinSubmissions;
+    }
+
+    public boolean isOpenForClaim() {
+        return openForClaim;
+    }
+
+    public void setOpenForClaim(boolean openForClaim) {
+        this.openForClaim = openForClaim;
+    }
+
+    public boolean isSettled() {
+        return settled;
+    }
+
+    public void setSettled(boolean settled) {
+        this.settled = settled;
+    }
+
+    public Long getSettledAt() {
+        return settledAt;
+    }
+
+    public void setSettledAt(Long settledAt) {
+        this.settledAt = settledAt;
+    }
+
+    public EvaluateTaskResponse getLastTruthPreview() {
+        return lastTruthPreview;
+    }
+
+    public void setLastTruthPreview(EvaluateTaskResponse lastTruthPreview) {
+        this.lastTruthPreview = lastTruthPreview;
+    }
+
+    public Map<String, String> getAssignmentResponses() {
+        return assignmentResponses;
+    }
+
+    public void setAssignmentResponses(Map<String, String> assignmentResponses) {
+        this.assignmentResponses = assignmentResponses == null
+                ? new LinkedHashMap<String, String>()
+                : new LinkedHashMap<>(assignmentResponses);
+    }
+
+    public String getCampaignId() {
+        return campaignId;
+    }
+
+    public void setCampaignId(String campaignId) {
+        this.campaignId = campaignId;
+    }
+
+    public int getPendingReviewCount() {
+        return pendingReviewCount;
+    }
+
+    public void setPendingReviewCount(int pendingReviewCount) {
+        this.pendingReviewCount = Math.max(0, pendingReviewCount);
+    }
+
+    public int getApprovedSubmissionCount() {
+        return approvedSubmissionCount;
+    }
+
+    public void setApprovedSubmissionCount(int approvedSubmissionCount) {
+        this.approvedSubmissionCount = Math.max(0, approvedSubmissionCount);
+    }
+
+    public int getRejectedSubmissionCount() {
+        return rejectedSubmissionCount;
+    }
+
+    public void setRejectedSubmissionCount(int rejectedSubmissionCount) {
+        this.rejectedSubmissionCount = Math.max(0, rejectedSubmissionCount);
+    }
+
+    public List<TaskSubmission> getSubmissions() {
+        return submissions;
+    }
+
+    public void setSubmissions(List<TaskSubmission> submissions) {
+        this.submissions = submissions == null
+                ? new ArrayList<TaskSubmission>()
+                : new ArrayList<>(submissions);
     }
 }

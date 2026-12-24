@@ -42,7 +42,7 @@ import java.util.Set;
  */
 public class LiveParticipant extends AbstractParticipant {
 
-    public static final int DEFAULT_INITIAL_CREDIBILITY = 55;
+    public static final int DEFAULT_INITIAL_CREDIBILITY = 60;
     public static final int TRUSTED_CREDIBILITY_THRESHOLD = 60;
 
     private final String id;

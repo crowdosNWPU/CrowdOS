@@ -31,6 +31,18 @@ public class TaskSubmission {
     private String categoryValue;
     private String payload;
     private long timestamp;
+    private String submissionId;
+    private String mediaId;
+    private String reviewStatus;
+    private String reviewReason;
+    private Long reviewedAt;
+    private String reviewedBy;
+    private Double distanceToTask;
+    private Boolean distanceWarning;
+    private Double submittedX;
+    private Double submittedY;
+    private Double submittedLat;
+    private Double submittedLng;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -126,6 +138,102 @@ public class TaskSubmission {
         this.timestamp = timestamp;
     }
 
+    public String getSubmissionId() {
+        return submissionId;
+    }
+
+    public void setSubmissionId(String submissionId) {
+        this.submissionId = submissionId;
+    }
+
+    public String getMediaId() {
+        return mediaId;
+    }
+
+    public void setMediaId(String mediaId) {
+        this.mediaId = mediaId;
+    }
+
+    public String getReviewStatus() {
+        return reviewStatus;
+    }
+
+    public void setReviewStatus(String reviewStatus) {
+        this.reviewStatus = reviewStatus;
+    }
+
+    public String getReviewReason() {
+        return reviewReason;
+    }
+
+    public void setReviewReason(String reviewReason) {
+        this.reviewReason = reviewReason;
+    }
+
+    public Long getReviewedAt() {
+        return reviewedAt;
+    }
+
+    public void setReviewedAt(Long reviewedAt) {
+        this.reviewedAt = reviewedAt;
+    }
+
+    public String getReviewedBy() {
+        return reviewedBy;
+    }
+
+    public void setReviewedBy(String reviewedBy) {
+        this.reviewedBy = reviewedBy;
+    }
+
+    public Double getDistanceToTask() {
+        return distanceToTask;
+    }
+
+    public void setDistanceToTask(Double distanceToTask) {
+        this.distanceToTask = distanceToTask;
+    }
+
+    public Boolean getDistanceWarning() {
+        return distanceWarning;
+    }
+
+    public void setDistanceWarning(Boolean distanceWarning) {
+        this.distanceWarning = distanceWarning;
+    }
+
+    public Double getSubmittedX() {
+        return submittedX;
+    }
+
+    public void setSubmittedX(Double submittedX) {
+        this.submittedX = submittedX;
+    }
+
+    public Double getSubmittedY() {
+        return submittedY;
+    }
+
+    public void setSubmittedY(Double submittedY) {
+        this.submittedY = submittedY;
+    }
+
+    public Double getSubmittedLat() {
+        return submittedLat;
+    }
+
+    public void setSubmittedLat(Double submittedLat) {
+        this.submittedLat = submittedLat;
+    }
+
+    public Double getSubmittedLng() {
+        return submittedLng;
+    }
+
+    public void setSubmittedLng(Double submittedLng) {
+        this.submittedLng = submittedLng;
+    }
+
     public boolean hasNumericValue() {
         return numericValue != null;
     }
@@ -144,22 +252,43 @@ public class TaskSubmission {
                 && Objects.equals(participantId, that.participantId)
                 && Objects.equals(numericValue, that.numericValue)
                 && Objects.equals(categoryValue, that.categoryValue)
-                && Objects.equals(payload, that.payload);
+                && Objects.equals(payload, that.payload)
+                && Objects.equals(submissionId, that.submissionId)
+                && Objects.equals(mediaId, that.mediaId)
+                && Objects.equals(reviewStatus, that.reviewStatus)
+                && Objects.equals(reviewReason, that.reviewReason)
+                && Objects.equals(reviewedAt, that.reviewedAt)
+                && Objects.equals(reviewedBy, that.reviewedBy)
+                && Objects.equals(distanceToTask, that.distanceToTask)
+                && Objects.equals(distanceWarning, that.distanceWarning)
+                && Objects.equals(submittedX, that.submittedX)
+                && Objects.equals(submittedY, that.submittedY)
+                && Objects.equals(submittedLat, that.submittedLat)
+                && Objects.equals(submittedLng, that.submittedLng);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(taskId, participantId, numericValue, categoryValue, payload, timestamp);
+        return Objects.hash(
+                taskId, participantId, numericValue, categoryValue, payload, timestamp,
+                submissionId, mediaId, reviewStatus, reviewReason, reviewedAt, reviewedBy,
+                distanceToTask, distanceWarning, submittedX, submittedY, submittedLat, submittedLng
+        );
     }
 
     @Override
     public String toString() {
         return "TaskSubmission{"
-                + "taskId='" + taskId + '\''
+                + "submissionId='" + submissionId + '\''
+                + ", taskId='" + taskId + '\''
                 + ", participantId='" + participantId + '\''
                 + ", numericValue=" + numericValue
                 + ", categoryValue='" + categoryValue + '\''
                 + ", payload='" + payload + '\''
+                + ", mediaId='" + mediaId + '\''
+                + ", reviewStatus='" + reviewStatus + '\''
+                + ", distanceToTask=" + distanceToTask
+                + ", distanceWarning=" + distanceWarning
                 + ", timestamp=" + timestamp
                 + '}';
     }

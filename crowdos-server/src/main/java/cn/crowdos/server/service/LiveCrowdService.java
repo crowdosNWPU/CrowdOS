@@ -17,8 +17,13 @@ package cn.crowdos.server.service;
 import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorSummary;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
+import cn.crowdos.server.model.ArchiveCampaignRequest;
+import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
+import cn.crowdos.server.model.CampaignDetail;
+import cn.crowdos.server.model.CampaignSummary;
+import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
@@ -26,10 +31,12 @@ import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
+import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.IncentiveEvaluateRequest;
 import cn.crowdos.server.model.IncentiveEvaluateResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ManualAssignRequest;
 import cn.crowdos.server.model.ParameterSweepRequest;
 import cn.crowdos.server.model.ParameterSweepResponse;
 import cn.crowdos.server.model.PrivacyConfigRequest;
@@ -39,12 +46,18 @@ import cn.crowdos.server.model.PrivacyTradeoffResponse;
 import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
+import cn.crowdos.server.model.SettleTaskRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
+import cn.crowdos.server.model.SubmissionReviewRecord;
+import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.server.model.WorkerClaimRequest;
+import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.simsys.dataset.DatasetSummary;
 import cn.crowdos.simsys.scenario.ScenarioSpec;
 
@@ -299,4 +312,121 @@ public interface LiveCrowdService {
      * @return constructed scenario specification
      */
     ScenarioSpec buildCurrentCanvasScenario(String name);
+
+    // -------------------------------------------------------------------------
+    // Milestone 9: Field Ops Dispatch/Claim/Review/Settle & Campaign Archival
+    // -------------------------------------------------------------------------
+
+    /**
+     * Manually assigns one or more participants to a live task.
+     *
+     * @param taskId  task identifier
+     * @param request manual assignment payload
+     * @return updated task view
+     */
+    LiveTaskView manualAssign(String taskId, ManualAssignRequest request);
+
+    /**
+     * Lists active tasks open for worker self-claim in the public task hall.
+     *
+     * @param participantId optional worker identifier for filtering/ordering
+     * @return ordered list of claimable task views
+     */
+    List<LiveTaskView> listOpenTasks(String participantId);
+
+    /**
+     * Allows a worker to self-claim an open task from the public task hall.
+     *
+     * @param taskId  task identifier
+     * @param request claim request identifying the participant
+     * @return updated task view
+     */
+    LiveTaskView claimTask(String taskId, WorkerClaimRequest request);
+
+    /**
+     * Records a worker's {@code ACCEPT} or {@code DECLINE} response to an assigned task.
+     *
+     * @param taskId  task identifier
+     * @param request worker response payload
+     * @return updated task view
+     */
+    LiveTaskView respondToAssignment(String taskId, WorkerRespondRequest request);
+
+    /**
+     * Reviews an individual task submission ({@code APPROVE} or {@code REJECT}), updates
+     * participant credibility and persistent profile statistics, and records a permanent audit row.
+     *
+     * @param taskId       task identifier
+     * @param submissionId submission identifier
+     * @param request      review decision payload
+     * @return persisted submission review audit record
+     */
+    SubmissionReviewRecord reviewSubmission(String taskId, String submissionId, SubmissionReviewRequest request);
+
+    /**
+     * Explicitly settles a task, marking it {@code COMPLETED} and optionally distributing rewards.
+     *
+     * @param taskId  task identifier
+     * @param request settle configuration (may be {@code null} for defaults)
+     * @return settled task view
+     */
+    LiveTaskView settleTask(String taskId, SettleTaskRequest request);
+
+    /**
+     * Manually closes a task without forcing truth discovery or reward settlement.
+     *
+     * @param taskId  task identifier
+     * @param request close request with optional reason
+     * @return closed task view
+     */
+    LiveTaskView closeTask(String taskId, CloseTaskRequest request);
+
+    /**
+     * Lists all active and archived field collection campaigns newest first.
+     *
+     * @return list of campaign summaries
+     */
+    List<CampaignSummary> listCampaigns();
+
+    /**
+     * Retrieves full details (snapshot, media, reviews, experiment runs) for a single campaign.
+     *
+     * @param campaignId campaign identifier
+     * @return campaign detail
+     * @throws java.util.NoSuchElementException if no campaign exists with {@code campaignId}
+     */
+    CampaignDetail getCampaign(String campaignId);
+
+    /**
+     * Archives the current active campaign (preserving tasks, photos, reviews, and experiment runs)
+     * and starts a fresh campaign while optionally keeping human worker profiles online.
+     *
+     * @param request archive request parameters (may be {@code null} for defaults)
+     * @return archived campaign summary, new active campaign summary, and fresh live snapshot
+     */
+    ArchiveCampaignResponse archiveAndStartNewCampaign(ArchiveCampaignRequest request);
+
+    /**
+     * Lists permanent cross-campaign worker profiles ordered by cumulative reward and credibility.
+     *
+     * @return ordered list of worker profiles
+     */
+    List<WorkerProfileResponse> listWorkerProfiles();
+
+    /**
+     * Lists recorded research experiment runs newest first.
+     *
+     * @return ordered list of experiment run records
+     */
+    List<ExperimentRunRecord> listExperimentRuns();
+
+    /**
+     * Persists a permanent summary record for a completed research experiment run.
+     *
+     * @param kind    experiment kind (e.g. {@code BENCHMARK}, {@code SWEEP}, {@code PRIVACY_TRADEOFF}, {@code INCENTIVE_AUDIT})
+     * @param title   human-readable run title
+     * @param summary structured summary object or map
+     * @return persisted experiment run record
+     */
+    ExperimentRunRecord recordExperimentRun(String kind, String title, Object summary);
 }

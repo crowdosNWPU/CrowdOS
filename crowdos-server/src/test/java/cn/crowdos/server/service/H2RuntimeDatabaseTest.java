@@ -14,14 +14,27 @@
  */
 package cn.crowdos.server.service;
 
+import cn.crowdos.server.model.CampaignDetail;
+import cn.crowdos.server.model.CampaignSummary;
+import cn.crowdos.server.model.ExperimentRunRecord;
 import cn.crowdos.server.model.MediaItemView;
+import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
+import cn.crowdos.server.model.WorkerProfileResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,20 +47,27 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for {@link H2RuntimeDatabase} covering snapshot CLOB persistence, media BLOB
- * CRUD & linking, bounded trajectory queries, table clearing, and reopen recovery on
- * {@link TempDir} without Windows file-lock leaks.
+ * Unit tests for {@link H2RuntimeDatabase} Schema v3 covering:
+ * <ol>
+ *   <li>Snapshot CLOB persistence, disk {@code ${storageDir}/media/} atomic write/read, and trajectories;</li>
+ *   <li>Idempotent Schema v2 &rarr; v3 upgrade and legacy BLOB fallback reading;</li>
+ *   <li>Full CRUD &amp; reopen recovery for all 4 permanent M9 archive tables
+ *       ({@code crowdos_campaigns}, {@code crowdos_worker_profiles},
+ *       {@code crowdos_submission_reviews}, {@code crowdos_experiment_runs});</li>
+ *   <li>Archive preservation across {@link H2RuntimeDatabase#clearAll()} and zero Windows file-lock leaks.</li>
+ * </ol>
  */
 class H2RuntimeDatabaseTest {
 
     @Test
-    void snapshotMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) {
+    void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
+        assertEquals(3, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertTrue(Files.exists(db1.getDatabaseFile()), "Expected crowdos-h2.mv.db to exist");
 
-        // 1. Snapshot save, overwrite, and load
+        // 1. Snapshot save, overwrite, and load (records schema_version=3)
         assertFalse(db1.loadSnapshotJson().isPresent());
         db1.saveSnapshotJson("{\"activeAlgorithm\":\"DefaultAlgo\",\"stepNumber\":1}", 1000L);
         assertEquals("{\"activeAlgorithm\":\"DefaultAlgo\",\"stepNumber\":1}", db1.loadSnapshotJson().get());
@@ -55,7 +75,14 @@ class H2RuntimeDatabaseTest {
         db1.saveSnapshotJson("{\"activeAlgorithm\":\"RobustTA\",\"stepNumber\":5}", 2000L);
         assertEquals("{\"activeAlgorithm\":\"RobustTA\",\"stepNumber\":5}", db1.loadSnapshotJson().get());
 
-        // 2. Media BLOB save, link update, load, and metadata listing (newest first)
+        try (Connection conn = DriverManager.getConnection(db1.getJdbcUrl(), "sa", "");
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
+            assertTrue(rs.next());
+            assertEquals(3, rs.getInt(1));
+        }
+
+        // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
         byte[] jpegBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x10, 0x20, 0x30};
         MediaItemView m1 = new MediaItemView();
         m1.setId("M-H2-001");
@@ -69,6 +96,20 @@ class H2RuntimeDatabaseTest {
         m1.setCreatedAt(10000L);
         db1.saveMedia(m1, jpegBytes);
 
+        Path expectedJpegOnDisk = tempDir.resolve("media").resolve("M-H2-001.jpg");
+        assertTrue(Files.isRegularFile(expectedJpegOnDisk), "Expected media file to be written to ${storageDir}/media/");
+        assertArrayEquals(jpegBytes, Files.readAllBytes(expectedJpegOnDisk));
+
+        try (Connection conn = DriverManager.getConnection(db1.getJdbcUrl(), "sa", "");
+             PreparedStatement ps = conn.prepareStatement("SELECT file_path, payload_bytes FROM crowdos_media WHERE media_id=?")) {
+            ps.setString(1, "M-H2-001");
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                assertEquals("media/M-H2-001.jpg", rs.getString("file_path"));
+                assertNull(rs.getBytes("payload_bytes"), "v3 disk-stored media should leave payload_bytes NULL");
+            }
+        }
+
         byte[] pngBytes = "FAKE-PNG-PAYLOAD-BYTES".getBytes(StandardCharsets.UTF_8);
         MediaItemView m2 = new MediaItemView();
         m2.setId("M-H2-002");
@@ -80,10 +121,11 @@ class H2RuntimeDatabaseTest {
         m2.setCreatedAt(20000L);
         db1.saveMedia(m2, pngBytes);
 
+        assertTrue(Files.isRegularFile(tempDir.resolve("media").resolve("M-H2-002.png")));
         assertTrue(db1.updateMediaAttachment("M-H2-001", "T-1", "W-1"));
         assertFalse(db1.updateMediaAttachment("M-MISSING", "T-1", "W-1"));
 
-        Optional<StoredMediaPayload> loadedM1 = db1.loadMedia("M-H2-001");
+        Optional<StoredMediaPayload> loadedM1 = db1.findMedia("M-H2-001");
         assertTrue(loadedM1.isPresent());
         assertArrayEquals(jpegBytes, loadedM1.get().getBytes());
         assertEquals("T-1", loadedM1.get().getMetadata().getTaskId());
@@ -136,11 +178,296 @@ class H2RuntimeDatabaseTest {
         assertEquals(5, reopenedTraj.get("W-1").size());
         assertEquals(1, reopenedTraj.get("W-2").size());
 
-        // 5. Clear all tables and confirm empty state
+        // 5. Clear active tables and confirm empty active state + unarchived disk files cleaned
         db2.clearAll();
         assertFalse(db2.loadSnapshotJson().isPresent());
         assertTrue(db2.listAllMediaMetadata().isEmpty());
+        assertFalse(Files.exists(expectedJpegOnDisk), "Unarchived disk media file should be cleaned on clearAll()");
         assertTrue(db2.loadAllTrajectories(10).isEmpty());
         assertNotNull(db2.getStorageDir());
+    }
+
+    @Test
+    void schemaV2UpgradesIdempotentlyToV3AndReadsLegacyBlobFallback(@TempDir Path tempDir) throws Exception {
+        Class.forName("org.h2.Driver");
+        String normalizedBase = tempDir.toAbsolutePath().normalize()
+                .resolve(H2RuntimeDatabase.DATABASE_BASE_NAME)
+                .toString()
+                .replace('\\', '/');
+        String jdbcUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE";
+        byte[] legacyBlob = "LEGACY-V2-JPEG-BYTES-12345".getBytes(StandardCharsets.UTF_8);
+
+        // Simulate an existing Milestone 6 Schema v2 database (payload_bytes NOT NULL, no file_path/campaign_id)
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
+             Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE crowdos_runtime_snapshot ("
+                    + "snapshot_key VARCHAR(64) PRIMARY KEY, "
+                    + "schema_version INT NOT NULL, "
+                    + "saved_at BIGINT NOT NULL, "
+                    + "state_json CLOB NOT NULL)");
+            st.execute("CREATE TABLE crowdos_media ("
+                    + "media_id VARCHAR(64) PRIMARY KEY, "
+                    + "task_id VARCHAR(64), "
+                    + "participant_id VARCHAR(64), "
+                    + "file_name VARCHAR(255), "
+                    + "content_type VARCHAR(64) NOT NULL, "
+                    + "size_bytes INT NOT NULL, "
+                    + "img_width INT, "
+                    + "img_height INT, "
+                    + "caption VARCHAR(512), "
+                    + "created_at BIGINT NOT NULL, "
+                    + "payload_bytes BLOB NOT NULL)");
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO crowdos_media (media_id, task_id, participant_id, file_name, content_type, "
+                            + "size_bytes, img_width, img_height, caption, created_at, payload_bytes) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, "M-LEGACY-V2");
+                ps.setString(2, "T-OLD");
+                ps.setString(3, "W-OLD");
+                ps.setString(4, "legacy.jpg");
+                ps.setString(5, "image/jpeg");
+                ps.setInt(6, legacyBlob.length);
+                ps.setInt(7, 320);
+                ps.setInt(8, 240);
+                ps.setString(9, "M6 Legacy BLOB");
+                ps.setLong(10, 9999L);
+                ps.setBytes(11, legacyBlob);
+                ps.executeUpdate();
+            }
+        }
+
+        // Open Schema v3 database on top of v2 directory (must migrate idempotently without error)
+        H2RuntimeDatabase migrated = new H2RuntimeDatabase(tempDir);
+
+        // Legacy BLOB row must remain 100% readable via fallback
+        Optional<StoredMediaPayload> legacyRead = migrated.findMedia("M-LEGACY-V2");
+        assertTrue(legacyRead.isPresent(), "Legacy v2 BLOB row should still be readable after v3 migration");
+        assertArrayEquals(legacyBlob, legacyRead.get().getBytes());
+        assertEquals("M6 Legacy BLOB", legacyRead.get().getMetadata().getCaption());
+
+        // New v3 media writes cleanly to disk with payload_bytes=NULL on migrated table
+        byte[] v3DiskBytes = "NEW-V3-DISK-WEBP".getBytes(StandardCharsets.UTF_8);
+        MediaItemView v3Meta = new MediaItemView();
+        v3Meta.setId("M-NEW-V3");
+        v3Meta.setCampaignId("CMP-001");
+        v3Meta.setTaskId("T-NEW");
+        v3Meta.setContentType("image/webp");
+        v3Meta.setCreatedAt(20000L);
+        migrated.saveMedia(v3Meta, v3DiskBytes);
+
+        assertTrue(Files.isRegularFile(tempDir.resolve("media").resolve("M-NEW-V3.webp")));
+        Optional<StoredMediaPayload> v3Read = migrated.findMedia("M-NEW-V3");
+        assertTrue(v3Read.isPresent());
+        assertArrayEquals(v3DiskBytes, v3Read.get().getBytes());
+        assertEquals("CMP-001", v3Read.get().getMetadata().getCampaignId());
+
+        // Path traversal guard: forged file_path outside storageDir is rejected safely
+        try (Connection conn = DriverManager.getConnection(migrated.getJdbcUrl(), "sa", "");
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE crowdos_media SET file_path = '../../outside.txt' WHERE media_id = 'M-NEW-V3'")) {
+            ps.executeUpdate();
+        }
+        assertFalse(migrated.findMedia("M-NEW-V3").isPresent(), "Path traversal file_path must be rejected");
+    }
+
+    @Test
+    void permanentArchiveTablesCrudReopenAndSurviveActiveClear(@TempDir Path tempDir) {
+        H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
+
+        // 1. crowdos_campaigns CRUD
+        CampaignSummary c1 = new CampaignSummary();
+        c1.setCampaignId("CMP-2026-01");
+        c1.setName("Chang'an Noise Survey Round 1");
+        c1.setDescription("Morning campus field test");
+        c1.setStatus("ARCHIVED");
+        c1.setCreatedAt(100000L);
+        c1.setArchivedAt(200000L);
+        c1.setTaskCount(5);
+        c1.setCompletedTaskCount(4);
+        c1.setSubmissionCount(12);
+        c1.setTotalRewardPaid(320.5);
+        db1.saveCampaign(c1, "{\"health\":{\"status\":\"UP\"}}");
+
+        CampaignSummary c2 = new CampaignSummary();
+        c2.setCampaignId("CMP-2026-02");
+        c2.setName("Chang'an Photo Inspection Round 2");
+        c2.setStatus("ACTIVE");
+        c2.setCreatedAt(250000L);
+        c2.setTaskCount(2);
+        db1.saveCampaign(c2, "{\"health\":{\"status\":\"UP\"}}");
+
+        // Update c1 summary
+        c1.setCompletedTaskCount(5);
+        db1.saveCampaign(c1, "{\"health\":{\"status\":\"UP\",\"updated\":true}}");
+
+        // 2. crowdos_worker_profiles CRUD
+        WorkerProfileResponse wp = new WorkerProfileResponse();
+        wp.setParticipantId("W-HUMAN-1");
+        wp.setDisplayName("Alice (NWPU)");
+        wp.setNodeType("HUMAN");
+        wp.setSkills(Arrays.asList("photo", "noise", "gps"));
+        wp.setCumulativeCredibility(78.5);
+        wp.setCumulativeReliability(0.88);
+        wp.setCumulativeReward(185.0);
+        wp.setTotalCompletedTasks(6);
+        wp.setTotalApprovedSubmissions(9);
+        wp.setTotalRejectedSubmissions(1);
+        wp.setFirstSeenAt(100000L);
+        wp.setLastSeenAt(260000L);
+        db1.saveWorkerProfile(wp);
+
+        // 3. crowdos_submission_reviews CRUD
+        SubmissionReviewRecord rev = new SubmissionReviewRecord();
+        rev.setReviewId("REV-001");
+        rev.setCampaignId("CMP-2026-01");
+        rev.setTaskId("T-10");
+        rev.setSubmissionId("SUB-100");
+        rev.setParticipantId("W-HUMAN-1");
+        rev.setDecision("REJECT");
+        rev.setReason("Photo taken indoors away from target POI");
+        rev.setCredibilityDelta(-10.0);
+        rev.setDistanceToTask(Double.valueOf(185.4));
+        rev.setDistanceWarning(true);
+        rev.setReviewer("admin");
+        rev.setReviewedAt(180000L);
+        db1.saveSubmissionReview(rev);
+
+        // 4. crowdos_experiment_runs CRUD
+        ExperimentRunRecord exp = new ExperimentRunRecord();
+        exp.setRunId("EXP-001");
+        exp.setCampaignId("CMP-2026-01");
+        exp.setKind("BENCHMARK");
+        exp.setTitle("13-Algo Campus Comparison");
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("topAlgorithm", "RobustTA");
+        summary.put("completionRate", Double.valueOf(0.95));
+        exp.setSummary(summary);
+        exp.setCreatedAt(190000L);
+        db1.saveExperimentRun(exp);
+
+        // 5. Archived media attached to campaign survives clearAll()
+        byte[] archivedPhoto = "ARCHIVED-PHOTO-BYTES".getBytes(StandardCharsets.UTF_8);
+        MediaItemView archivedMedia = new MediaItemView();
+        archivedMedia.setId("M-ARCH-1");
+        archivedMedia.setTaskId("T-10");
+        archivedMedia.setContentType("image/png");
+        archivedMedia.setCreatedAt(150000L);
+        db1.saveMedia(archivedMedia, archivedPhoto);
+        assertEquals(1, db1.assignCampaignToActiveMedia("CMP-2026-01"));
+
+        // Clear active runtime tables -> archived records MUST survive!
+        db1.clearAll();
+
+        // Reopen fresh DB handle to verify full durability across restarts
+        H2RuntimeDatabase db2 = new H2RuntimeDatabase(tempDir);
+
+        List<CampaignSummary> campaigns = db2.listCampaigns();
+        assertEquals(2, campaigns.size());
+        assertEquals("CMP-2026-02", campaigns.get(0).getCampaignId());
+        assertEquals("CMP-2026-01", campaigns.get(1).getCampaignId());
+        assertEquals(5, campaigns.get(1).getCompletedTaskCount());
+
+        Optional<CampaignDetail> c1Detail = db2.findCampaign("CMP-2026-01");
+        assertTrue(c1Detail.isPresent());
+        assertTrue(c1Detail.get().getSnapshotJson().contains("\"updated\":true"));
+        assertEquals(Long.valueOf(200000L), c1Detail.get().getArchivedAt());
+
+        List<WorkerProfileResponse> profiles = db2.listWorkerProfiles();
+        assertEquals(1, profiles.size());
+        assertEquals("W-HUMAN-1", profiles.get(0).getParticipantId());
+        assertEquals(Arrays.asList("photo", "noise", "gps"), profiles.get(0).getSkills());
+        assertEquals(185.0, profiles.get(0).getCumulativeReward(), 1e-6);
+        assertEquals(9, profiles.get(0).getTotalApprovedSubmissions());
+        assertEquals(1, profiles.get(0).getTotalRejectedSubmissions());
+
+        List<SubmissionReviewRecord> reviews = db2.listSubmissionReviews("CMP-2026-01", "T-10");
+        assertEquals(1, reviews.size());
+        assertEquals("REV-001", reviews.get(0).getReviewId());
+        assertEquals("REJECT", reviews.get(0).getDecision());
+        assertEquals(-10.0, reviews.get(0).getCredibilityDelta(), 1e-6);
+        assertTrue(reviews.get(0).isDistanceWarning());
+        assertEquals(Double.valueOf(185.4), reviews.get(0).getDistanceToTask());
+
+        List<ExperimentRunRecord> runs = db2.listExperimentRuns("CMP-2026-01", "BENCHMARK", 20);
+        assertEquals(1, runs.size());
+        assertEquals("EXP-001", runs.get(0).getRunId());
+        assertEquals("RobustTA", runs.get(0).getSummary().get("topAlgorithm"));
+
+        Optional<StoredMediaPayload> survivedPhoto = db2.findMedia("M-ARCH-1");
+        assertTrue(survivedPhoto.isPresent(), "Archived campaign media must survive clearAll()");
+        assertArrayEquals(archivedPhoto, survivedPhoto.get().getBytes());
+        assertEquals("CMP-2026-01", survivedPhoto.get().getMetadata().getCampaignId());
+        assertTrue(db2.listActiveMediaMetadata().isEmpty());
+        assertEquals(1, db2.listMediaMetadata("CMP-2026-01", null).size());
+        assertTrue(db2.deleteWorkerProfile("W-HUMAN-1"));
+        assertEquals(Collections.emptyList(), db2.listWorkerProfiles());
+    }
+
+    @Test
+    void runtimeStateStoreMemoryAndH2ModesHandleArchivesAndDiskMediaConsistently(@TempDir Path tempDir) {
+        // Verify MEMORY mode fallback for all 4 archive tables
+        RuntimeStateStore memStore = new RuntimeStateStore((Path) null, cn.crowdos.starter.CrowdOSProperties.StorageType.MEMORY);
+        assertFalse(memStore.isH2Mode());
+        CampaignSummary memCamp = new CampaignSummary();
+        memCamp.setCampaignId("CMP-MEM-1");
+        memCamp.setName("Memory Campaign");
+        memCamp.setStatus("ARCHIVED");
+        memCamp.setCreatedAt(1000L);
+        memCamp.setArchivedAt(2000L);
+        memStore.saveCampaign(memCamp, "{\"health\":{\"status\":\"UP\"}}", null);
+        assertEquals(1, memStore.listCampaigns().size());
+        assertTrue(memStore.findCampaign("CMP-MEM-1").isPresent());
+        assertNotNull(memStore.findCampaign("CMP-MEM-1").get().getSnapshot());
+
+        WorkerProfileResponse memWorker = new WorkerProfileResponse();
+        memWorker.setParticipantId("W-MEM-1");
+        memWorker.setDisplayName("MemWorker");
+        memWorker.setCumulativeReward(42.0);
+        memStore.saveWorkerProfile(memWorker);
+        assertEquals(1, memStore.listWorkerProfiles().size());
+        assertEquals(42.0, memStore.findWorkerProfile("W-MEM-1").get().getCumulativeReward(), 1e-6);
+
+        SubmissionReviewRecord memRev = new SubmissionReviewRecord();
+        memRev.setReviewId("REV-MEM-1");
+        memRev.setTaskId("T-1");
+        memRev.setSubmissionId("S-1");
+        memRev.setParticipantId("W-MEM-1");
+        memRev.setDecision("APPROVE");
+        memRev.setReviewedAt(3000L);
+        memStore.saveSubmissionReview(memRev);
+
+        ExperimentRunRecord memExp = new ExperimentRunRecord();
+        memExp.setRunId("EXP-MEM-1");
+        memExp.setKind("SWEEP");
+        memExp.setTitle("Memory Sweep");
+        memExp.setCreatedAt(4000L);
+        memStore.saveExperimentRun(memExp);
+
+        memStore.assignCampaignToActiveRecords("CMP-MEM-1");
+        assertEquals(1, memStore.listSubmissionReviews("CMP-MEM-1", "T-1").size());
+        assertEquals(1, memStore.listExperimentRuns("CMP-MEM-1", "SWEEP", 10).size());
+
+        // Verify H2 mode RuntimeStateStore hydrates CampaignDetail (snapshot + media + reviews + experiments)
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
+        assertTrue(h2Store.isH2Mode());
+        assertEquals(tempDir.toAbsolutePath().normalize().resolve("media"), h2Store.getMediaDir());
+
+        MediaItemView photoMeta = new MediaItemView();
+        photoMeta.setId("M-STORE-1");
+        photoMeta.setTaskId("T-H2-1");
+        photoMeta.setContentType("image/png");
+        photoMeta.setCreatedAt(5000L);
+        h2Store.saveMediaBytes(photoMeta, "PNG-DATA".getBytes(StandardCharsets.UTF_8));
+        h2Store.saveSubmissionReview(memRev);
+        h2Store.saveExperimentRun(memExp);
+        h2Store.assignCampaignToActiveRecords("CMP-MEM-1");
+        h2Store.saveCampaign(memCamp, "{\"health\":{\"status\":\"UP\"}}", null);
+
+        CampaignDetail hydrated = h2Store.findCampaign("CMP-MEM-1").get();
+        assertNotNull(hydrated.getSnapshot());
+        assertEquals("UP", hydrated.getSnapshot().getHealth().getStatus());
+        assertEquals(1, hydrated.getMediaItems().size());
+        assertEquals(1, hydrated.getReviews().size());
+        assertEquals(1, hydrated.getExperimentRuns().size());
     }
 }

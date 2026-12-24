@@ -1,163 +1,462 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   NAlert,
+  NBadge,
   NButton,
   NCard,
-  NEmpty,
   NInput,
-  NInputNumber,
-  NProgress,
-  NSelect,
-  NSpace,
+  NModal,
   NTag,
-  useMessage,
-  type SelectOption
+  useMessage
 } from 'naive-ui'
-import CampusMap from '@/components/CampusMap.vue'
-import { crowdosApi, withPasscodeQuery } from '@/api/client'
+import {
+  ApiError,
+  capturePasscodeFromUrl,
+  crowdosApi,
+  getStoredPasscode,
+  setStoredPasscode
+} from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import {
-  NODE_TYPE_LABELS,
   NWPU_LANDMARKS,
   type LiveParticipantView,
   type LiveTaskView,
+  type MediaItemView,
   type NodeType,
-  type TaskSubmission
+  type ServerEventPayload,
+  type SubmissionAckResponse,
+  type TaskSubmission,
+  type TrajectoryPoint,
+  type WorkerProfileResponse
 } from '@/types/crowdos'
+import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
+import MyTasksTab from '@/components/worker/MyTasksTab.vue'
+import OpenHallTab from '@/components/worker/OpenHallTab.vue'
+import WorkerInboxTab from '@/components/worker/WorkerInboxTab.vue'
+import TaskSubmitSheet from '@/components/worker/TaskSubmitSheet.vue'
+import {
+  GPS_THROTTLE_MS,
+  WORKER_ID_STORAGE_KEY,
+  campusCoordsToGps,
+  extractEventField,
+  formatPhotoSize,
+  formatTimeShort,
+  getMyAssignmentResponse,
+  getMyLatestSubmissionForTask,
+  gpsToCampusCoords,
+  isEventRelevantToWorker,
+  loadCachedWorkerDraft,
+  loadLocalPasscode,
+  safeMediaUrl,
+  saveCachedWorkerDraft,
+  saveLocalPasscode,
+  type CachedWorkerDraft,
+  type GpsAnchor,
+  type MediaPreviewPayload
+} from '@/components/worker/workerUtils'
 
-const WORKER_ID_KEY = 'crowdos_worker_id'
+type WorkerTabKey = 'my-tasks' | 'open-hall' | 'inbox'
 
 const store = useAppStore()
+const router = useRouter()
 const message = useMessage()
 
+// Auth / Passcode Unlock State
+const passcodeInput = ref('')
+const passcodeError = ref('')
+const unlocking = ref(false)
+
+// Worker Identity & Core Data
 const workerId = ref<string | null>(null)
 const profile = ref<LiveParticipantView | null>(null)
+const cachedDraft = ref<CachedWorkerDraft | null>(loadCachedWorkerDraft())
+const rejoinBannerText = ref('')
 const assignedTasks = ref<LiveTaskView[]>([])
+const openTasks = ref<LiveTaskView[]>([])
 const recentSubmissions = ref<TaskSubmission[]>([])
+const workerMedia = ref<MediaItemView[]>([])
 
+// Trajectory & GPS State
+const trajectoryPoints = ref<TrajectoryPoint[]>([])
+const trajectoryTotalPoints = ref(0)
+const gpsTracking = ref(false)
+const gpsStatusText = ref('')
+const currentLatLng = ref<{ lat: number; lng: number } | null>(null)
+const gpsAnchorRef: { current: GpsAnchor | null } = { current: null }
+let gpsWatchId: number | null = null
+let lastGpsSendAt = 0
+let gpsPostInFlight = false
+const simWalkTargetIdx = ref(0)
+
+// Busy Flags & Navigation
 const submittingProfile = ref(false)
 const walking = ref(false)
-const submittingTaskId = ref<string | null>(null)
-const walkIdx = ref(0)
+const recharging = ref(false)
+const loadingTasks = ref(false)
+const loadingOpenHall = ref(false)
+const activeTab = ref<WorkerTabKey>('my-tasks')
+const highlightedTaskId = ref<string | null>(null)
+const unreadInboxCount = ref(0)
+const seenEventIds = new Set<string>()
+const inlineNotice = ref<{ type: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null)
 
-const form = reactive({
-  name: '',
-  nodeType: 'HUMAN' as NodeType,
-  bidCost: 12,
-  skills: ['noise', 'air', 'photo', 'gps'] as string[],
-  x: 48,
-  y: 50
+// Submission Sheet & Photo Lightbox State
+const submitSheetVisible = ref(false)
+const submitSheetTask = ref<LiveTaskView | null>(null)
+const submitSheetRejectedReason = ref<string | null>(null)
+const lightboxMedia = ref<MediaPreviewPayload | null>(null)
+
+const onboardingRef = ref<InstanceType<typeof WorkerOnboarding> | null>(null)
+
+const needsPasscodeScreen = computed(
+  () => Boolean(store.authStatus.enabled && !store.authStatus.authenticated)
+)
+
+const sseBadgeMeta = computed(() => {
+  if (store.sseState === 'connected') {
+    return { label: '实时在线', type: 'success' as const, dotClass: 'bg-emerald-400 sse-pulse' }
+  }
+  if (store.sseState === 'connecting') {
+    return { label: '连接中', type: 'warning' as const, dotClass: 'bg-amber-400 sse-pulse' }
+  }
+  return { label: '重连中', type: 'error' as const, dotClass: 'bg-rose-400' }
 })
 
-const taskDrafts = reactive<Record<string, { numericValue: number | null; categoryValue: string; mediaId: string }>>({})
+const persistentProfile = computed<WorkerProfileResponse | null>(() => {
+  if (!workerId.value && !profile.value) return null
+  return (
+    store.workerProfiles.find(
+      (wp) =>
+        (workerId.value && wp.participantId === workerId.value) ||
+        (profile.value?.name && wp.displayName === profile.value.name)
+    ) ?? null
+  )
+})
 
-const skillCatalog = ['noise', 'air', 'photo', 'traffic', 'temperature', 'wifi', 'camera', 'gps']
+const myTaskIds = computed<Set<string>>(() => {
+  const set = new Set<string>()
+  for (const t of assignedTasks.value) set.add(t.id)
+  for (const s of recentSubmissions.value) set.add(s.taskId)
+  return set
+})
 
-const nodeTypeOptions: SelectOption[] = [
-  { label: '🚶 行人终端 (HUMAN)', value: 'HUMAN' },
-  { label: '🚁 无人机 (UAV)', value: 'UAV' },
-  { label: '🚗 车载终端 (VEHICLE)', value: 'VEHICLE' }
-]
-
-const selectedPoint = computed(() => ({ x: form.x, y: form.y }))
-
-function ensureTaskDraft(taskId: string): { numericValue: number | null; categoryValue: string; mediaId: string } {
-  if (!taskDrafts[taskId]) {
-    taskDrafts[taskId] = { numericValue: 55.0, categoryValue: '正常', mediaId: '' }
+// Merge server assignments with live snapshot tasks assigned to this worker
+const mergedAssignedTasks = computed<LiveTaskView[]>(() => {
+  const map = new Map<string, LiveTaskView>()
+  for (const t of assignedTasks.value) {
+    map.set(t.id, t)
   }
-  return taskDrafts[taskId]
-}
+  if (workerId.value) {
+    for (const t of store.tasks) {
+      if (t.assignedParticipantIds?.includes(workerId.value)) {
+        map.set(t.id, t)
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+})
 
-function toggleSkill(skill: string): void {
-  const idx = form.skills.indexOf(skill)
-  if (idx >= 0) {
-    form.skills.splice(idx, 1)
+const myActionBadgeCount = computed<number>(() => {
+  if (!workerId.value) return 0
+  let count = 0
+  for (const task of mergedAssignedTasks.value) {
+    const status = String(task.status || '').toUpperCase()
+    if (task.settled || status === 'COMPLETED' || status === 'CLOSED') continue
+    const resp = getMyAssignmentResponse(task, workerId.value)
+    const latest = getMyLatestSubmissionForTask(task, workerId.value, recentSubmissions.value)
+    const rev = latest?.reviewStatus ? String(latest.reviewStatus).toUpperCase() : ''
+    if (resp === 'ASSIGNED' || rev === 'REJECTED' || !latest) {
+      count += 1
+    }
+  }
+  return count
+})
+
+const localApprovedCount = computed<number>(() => {
+  if (!workerId.value) return 0
+  const ids = new Set<string>()
+  let count = 0
+  for (const t of mergedAssignedTasks.value) {
+    for (const s of t.submissions ?? []) {
+      if (s.participantId !== workerId.value) continue
+      const key = s.submissionId || `${t.id}-${s.timestamp}`
+      if (ids.has(key)) continue
+      ids.add(key)
+      const rs = String(s.reviewStatus || '').toUpperCase()
+      if (rs === 'APPROVED' || rs === 'AUTO_ACCEPTED') count += 1
+    }
+  }
+  for (const s of recentSubmissions.value) {
+    const key = s.submissionId || `${s.taskId}-${s.timestamp}`
+    if (ids.has(key)) continue
+    ids.add(key)
+    const rs = String(s.reviewStatus || '').toUpperCase()
+    if (rs === 'APPROVED' || rs === 'AUTO_ACCEPTED') count += 1
+  }
+  return count
+})
+
+const localRejectedCount = computed<number>(() => {
+  if (!workerId.value) return 0
+  const ids = new Set<string>()
+  let count = 0
+  for (const t of mergedAssignedTasks.value) {
+    for (const s of t.submissions ?? []) {
+      if (s.participantId !== workerId.value) continue
+      const key = s.submissionId || `${t.id}-${s.timestamp}`
+      if (ids.has(key)) continue
+      ids.add(key)
+      if (String(s.reviewStatus || '').toUpperCase() === 'REJECTED') count += 1
+    }
+  }
+  for (const s of recentSubmissions.value) {
+    const key = s.submissionId || `${s.taskId}-${s.timestamp}`
+    if (ids.has(key)) continue
+    ids.add(key)
+    if (String(s.reviewStatus || '').toUpperCase() === 'REJECTED') count += 1
+  }
+  return count
+})
+
+const relevantEvents = computed<ServerEventPayload[]>(() =>
+  store.recentEvents.filter((ev) =>
+    isEventRelevantToWorker(ev, workerId.value, profile.value?.name ?? null, myTaskIds.value)
+  )
+)
+
+/* ================= Auth & Passcode Sync ================= */
+async function initPasscodeTransport(): Promise<boolean> {
+  // 1. Capture ?passcode=... from URL query (via api/client.ts)
+  const fromUrlOrSession = capturePasscodeFromUrl()
+  if (fromUrlOrSession) {
+    saveLocalPasscode(fromUrlOrSession)
   } else {
-    form.skills.push(skill)
+    // 2. Restore from localStorage if sessionStorage was empty (mobile browser reopened)
+    const fromLocal = loadLocalPasscode()
+    if (fromLocal) {
+      setStoredPasscode(fromLocal)
+    }
   }
+
+  const ok = await store.checkAuth()
+  if (!ok) {
+    // Clear stale invalid local passcode if auth rejected it
+    if (getStoredPasscode()) {
+      passcodeError.value = '缓存或链接中的外场口令已失效，请重新输入'
+    }
+    return false
+  }
+  return true
 }
 
-function handleMapPick(pos: { x: number; y: number }): void {
-  form.x = pos.x
-  form.y = pos.y
-}
-
-function handleAutoGeoLocate(): void {
-  if (!navigator.geolocation) {
-    message.warning('当前浏览器不支持地理定位，请直接点击地图选点')
+async function handlePasscodeUnlock(): Promise<void> {
+  const code = passcodeInput.value.trim()
+  if (!code) {
+    passcodeError.value = '请输入现场管理员提供的外场访问口令'
     return
   }
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const mapped = store.latLngToCanvas(pos.coords.latitude, pos.coords.longitude)
-      form.x = mapped.x
-      form.y = mapped.y
-      message.success(`已定位到校园坐标 (${mapped.x}, ${mapped.y})`)
-    },
-    () => {
-      message.warning('定位未授权或非 HTTPS 环境，可直接点击校园地图选点')
-    },
-    { enableHighAccuracy: true, timeout: 6000 }
-  )
+  unlocking.value = true
+  passcodeError.value = ''
+  try {
+    const ok = await store.unlockWithPasscode(code)
+    if (!ok) {
+      saveLocalPasscode('')
+      passcodeError.value = '口令验证未通过，请向现场管理员确认后重试'
+    } else {
+      saveLocalPasscode(code)
+      passcodeInput.value = ''
+      message.success('🔓 外场口令验证通过，已解锁采集端')
+      await initializeWorkerSession()
+    }
+  } finally {
+    unlocking.value = false
+  }
 }
 
-async function refreshWorkerInbox(): Promise<void> {
+/* ================= Worker Data Refresh ================= */
+async function refreshMyTasks(silent = true): Promise<void> {
   if (!workerId.value) return
+  loadingTasks.value = true
   try {
     const res = await crowdosApi.getWorkerAssignments(workerId.value)
     profile.value = res.participant
     assignedTasks.value = res.assignedTasks ?? []
     recentSubmissions.value = res.recentSubmissions ?? []
-    for (const t of assignedTasks.value) {
-      ensureTaskDraft(t.id)
+    rejoinBannerText.value = ''
+    if (res.participant) {
+      const nextDraft: CachedWorkerDraft = {
+        id: res.participant.id,
+        name: res.participant.name,
+        nodeType: res.participant.nodeType,
+        bidCost: res.participant.bidCost,
+        skills: [...(res.participant.skills ?? [])],
+        x: res.participant.x,
+        y: res.participant.y
+      }
+      cachedDraft.value = nextDraft
+      saveCachedWorkerDraft(nextDraft)
     }
-  } catch {
-    // Worker may have been cleared by server reset
-    profile.value = null
-    assignedTasks.value = []
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      stopGpsTracking(true)
+      const prevName = cachedDraft.value?.name
+      workerId.value = null
+      profile.value = null
+      assignedTasks.value = []
+      recentSubmissions.value = []
+      workerMedia.value = []
+      trajectoryPoints.value = []
+      trajectoryTotalPoints.value = 0
+      try {
+        localStorage.removeItem(WORKER_ID_STORAGE_KEY)
+      } catch {
+        // Ignore
+      }
+      rejoinBannerText.value = prevName
+        ? `服务端已开启新场次或已重置，已自动保留「${prevName}」的技能与位置配置，点击下方「确认上线」即可一键恢复！`
+        : '原采集身份已过期或服务端已开启新场次，请重新确认上线。'
+    } else if (!silent) {
+      message.error(err instanceof Error ? err.message : '拉取我的任务失败')
+    }
+  } finally {
+    loadingTasks.value = false
   }
 }
 
-async function handleSaveProfile(): Promise<void> {
-  if (!form.name.trim()) {
-    message.warning('请输入参与者昵称')
+async function refreshOpenHall(silent = true): Promise<void> {
+  loadingOpenHall.value = true
+  try {
+    openTasks.value = (await crowdosApi.listOpenTasks(workerId.value ?? undefined)) ?? []
+  } catch (err) {
+    if (!silent) {
+      message.error(err instanceof Error ? err.message : '刷新公开大厅失败')
+    }
+  } finally {
+    loadingOpenHall.value = false
+  }
+}
+
+async function refreshWorkerMedia(): Promise<void> {
+  if (!workerId.value) {
+    workerMedia.value = []
+    return
+  }
+  try {
+    workerMedia.value = (await crowdosApi.listMedia({ participantId: workerId.value, limit: 50 })) ?? []
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function refreshTrajectory(): Promise<void> {
+  if (!workerId.value) {
+    trajectoryPoints.value = []
+    trajectoryTotalPoints.value = 0
+    return
+  }
+  try {
+    const res = await crowdosApi.getParticipantTrajectory(workerId.value, 200)
+    trajectoryPoints.value = res.points ?? []
+    trajectoryTotalPoints.value = res.pointCount ?? trajectoryPoints.value.length
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function refreshAllWorkerData(silent = true): Promise<void> {
+  if (needsPasscodeScreen.value) return
+  await Promise.all([
+    refreshMyTasks(silent),
+    refreshOpenHall(silent),
+    refreshWorkerMedia(),
+    refreshTrajectory(),
+    store.refreshWorkerProfiles()
+  ])
+}
+
+async function initializeWorkerSession(): Promise<void> {
+  try {
+    const savedId = localStorage.getItem(WORKER_ID_STORAGE_KEY)
+    if (savedId && savedId.trim()) {
+      workerId.value = savedId.trim()
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  // Seed seenEventIds with already loaded historical events so we don't spam toasts on page load
+  for (const ev of store.recentEvents) {
+    seenEventIds.add(ev.eventId)
+  }
+
+  await refreshAllWorkerData(true)
+}
+
+/* ================= Registration, Profile, Status & Recharge ================= */
+async function handleSaveProfile(payload: {
+  name: string
+  nodeType: NodeType
+  bidCost: number
+  skills: string[]
+  x: number
+  y: number
+}): Promise<void> {
+  if (!payload.name) {
+    message.warning('请先输入你的参与者昵称（例如：pxl）')
     return
   }
   submittingProfile.value = true
   try {
     if (workerId.value && profile.value) {
       const updated = await crowdosApi.updateParticipant(workerId.value, {
-        name: form.name.trim(),
-        nodeType: form.nodeType,
-        bidCost: form.bidCost,
-        skills: [...form.skills],
-        x: form.x,
-        y: form.y
+        name: payload.name,
+        nodeType: payload.nodeType,
+        bidCost: payload.bidCost,
+        skills: payload.skills,
+        x: payload.x,
+        y: payload.y
       })
       profile.value = updated
-      message.success('个人信息与位置已更新')
+      const nextDraft: CachedWorkerDraft = { id: updated.id, ...payload }
+      cachedDraft.value = nextDraft
+      saveCachedWorkerDraft(nextDraft)
+      message.success('个人档案与校园坐标已更新')
     } else {
+      // Omit reliability so backend applies M9 newcomer default (credibility 60 / reliability 0.60)
+      // or restores persisted cross-campaign credibility from crowdos_worker_profiles.
+      const rejoinId =
+        rejoinBannerText.value &&
+        cachedDraft.value?.id &&
+        cachedDraft.value.name === payload.name
+          ? cachedDraft.value.id
+          : undefined
       const created = await crowdosApi.registerParticipant({
-        name: form.name.trim(),
+        id: rejoinId,
+        name: payload.name,
         kind: 'HUMAN',
-        nodeType: form.nodeType,
-        bidCost: form.bidCost,
-        skills: [...form.skills],
-        x: form.x,
-        y: form.y,
-        reliability: 0.9
+        nodeType: payload.nodeType,
+        bidCost: payload.bidCost,
+        skills: payload.skills,
+        x: payload.x,
+        y: payload.y
       })
       workerId.value = created.id
       profile.value = created
+      rejoinBannerText.value = ''
+      gpsAnchorRef.current = null
+      const nextDraft: CachedWorkerDraft = { id: created.id, ...payload }
+      cachedDraft.value = nextDraft
+      saveCachedWorkerDraft(nextDraft)
       try {
-        localStorage.setItem(WORKER_ID_KEY, created.id)
+        localStorage.setItem(WORKER_ID_STORAGE_KEY, created.id)
       } catch {
-        // Ignore storage restrictions
+        // Ignore storage errors
       }
-      message.success(`上线成功！参与者编号：${created.id}`)
+      message.success(`🚀 上线成功！欢迎 ${created.name}（初始信誉 ${created.credibility} 分）`)
     }
-    await Promise.all([refreshWorkerInbox(), store.refreshSnapshot()])
+    await Promise.all([refreshAllWorkerData(true), store.refreshSnapshot()])
   } catch (err) {
     message.error(err instanceof Error ? err.message : '保存身份失败')
   } finally {
@@ -170,358 +469,821 @@ async function handleToggleStatus(status: 'AVAILABLE' | 'BUSY'): Promise<void> {
   try {
     profile.value = await crowdosApi.updateParticipant(workerId.value, { status })
     await store.refreshSnapshot()
-    message.info(status === 'AVAILABLE' ? '已切换为接单中' : '已切换为暂停接单')
+    message.info(status === 'AVAILABLE' ? '🟢 已切换为接单中' : '⏸ 已暂停接单')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '切换状态失败')
   }
 }
 
-async function handleSimulateWalk(): Promise<void> {
+async function handleRecharge(): Promise<void> {
+  if (!workerId.value) return
+  recharging.value = true
+  try {
+    profile.value = await crowdosApi.rechargeParticipant(workerId.value, 100)
+    message.success(`⚡ 电量已充满 (${Math.round(profile.value.batteryLevel)}%)`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '充电失败')
+  } finally {
+    recharging.value = false
+  }
+}
+
+function handleSwitchAccount(): void {
+  stopGpsTracking(true)
+  workerId.value = null
+  profile.value = null
+  assignedTasks.value = []
+  recentSubmissions.value = []
+  workerMedia.value = []
+  trajectoryPoints.value = []
+  trajectoryTotalPoints.value = 0
+  currentLatLng.value = null
+  gpsAnchorRef.current = null
+  rejoinBannerText.value = ''
+  if (cachedDraft.value) {
+    cachedDraft.value = { ...cachedDraft.value, id: undefined }
+    saveCachedWorkerDraft(cachedDraft.value)
+  }
+  try {
+    localStorage.removeItem(WORKER_ID_STORAGE_KEY)
+  } catch {
+    // Ignore
+  }
+  message.info('已切换身份，可注册新采集员上线')
+}
+
+/* ================= Real GPS, Continuous Watch & Simulated Walk ================= */
+async function postTrajectoryPoint(req: {
+  x: number
+  y: number
+  lat?: number
+  lng?: number
+  accuracy?: number
+  speed?: number
+  source: 'GPS' | 'SIMULATED'
+}): Promise<number | null> {
+  if (!workerId.value) return null
+  const res = await crowdosApi.recordTrajectory(workerId.value, {
+    ...req,
+    updateLocation: true
+  })
+  if (res.point) {
+    trajectoryPoints.value = [...trajectoryPoints.value, res.point].slice(-200)
+    trajectoryTotalPoints.value = res.totalPoints ?? trajectoryPoints.value.length
+  }
+  if (res.participant) {
+    profile.value = res.participant
+    onboardingRef.value?.syncExternalCoords(res.participant.x, res.participant.y)
+  }
+  await store.refreshTrajectories()
+  return res.totalPoints
+}
+
+function handleLocateGps(): void {
+  const applyLandmarkFallback = (reason: string) => {
+    const lm = NWPU_LANDMARKS[Math.floor(Math.random() * NWPU_LANDMARKS.length)]
+    const nx = Number(Math.max(4, Math.min(96, lm.x + (Math.random() - 0.5) * 5)).toFixed(2))
+    const ny = Number(Math.max(4, Math.min(96, lm.y + (Math.random() - 0.5) * 5)).toFixed(2))
+    onboardingRef.value?.syncExternalCoords(nx, ny)
+    const gps = campusCoordsToGps(nx, ny, store.campus)
+    currentLatLng.value = gps
+    if (workerId.value && profile.value) {
+      void postTrajectoryPoint({ x: nx, y: ny, lat: gps.lat, lng: gps.lng, source: 'SIMULATED' })
+    }
+    message.warning(`${reason}，已就近定位至西工大${lm.name} (${nx.toFixed(1)}, ${ny.toFixed(1)})`)
+  }
+
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    applyLandmarkFallback('当前浏览器不支持地理定位')
+    return
+  }
+
+  gpsStatusText.value = '📍 正在获取真实 GPS 坐标...'
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude
+      const lng = pos.coords.longitude
+      currentLatLng.value = { lat, lng }
+      const fallbackPos = {
+        x: profile.value?.x ?? cachedDraft.value?.x ?? 50,
+        y: profile.value?.y ?? cachedDraft.value?.y ?? 50
+      }
+      const mapped = gpsToCampusCoords(lat, lng, fallbackPos, gpsAnchorRef)
+      onboardingRef.value?.syncExternalCoords(mapped.x, mapped.y)
+      gpsStatusText.value = `🛰 已获取 GPS (${lat.toFixed(5)}, ${lng.toFixed(5)}) → 校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`
+
+      if (workerId.value && profile.value) {
+        try {
+          await postTrajectoryPoint({
+            x: mapped.x,
+            y: mapped.y,
+            lat,
+            lng,
+            accuracy: Number.isFinite(pos.coords.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : undefined,
+            speed:
+              pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+                ? Number(pos.coords.speed.toFixed(2))
+                : undefined,
+            source: 'GPS'
+          })
+          message.success(`📍 真实 GPS 定位已同步 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
+          return
+        } catch {
+          // Fall through to local confirmation
+        }
+      }
+      message.success(`📍 已定位至校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
+    },
+    () => {
+      gpsStatusText.value = ''
+      applyLandmarkFallback('GPS 定位未授权或需 HTTPS 安全环境')
+    },
+    { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
+  )
+}
+
+function stopGpsTracking(silent = false): void {
+  if (gpsWatchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+    try {
+      navigator.geolocation.clearWatch(gpsWatchId)
+    } catch {
+      // Ignore
+    }
+  }
+  gpsWatchId = null
+  const wasTracking = gpsTracking.value
+  gpsTracking.value = false
+  gpsPostInFlight = false
+  gpsStatusText.value = ''
+  if (wasTracking && !silent) {
+    message.info('已停止连续 GPS 轨迹上报')
+  }
+}
+
+function handleToggleGpsWatch(): void {
+  if (gpsTracking.value) {
+    stopGpsTracking(false)
+    return
+  }
   if (!workerId.value) {
-    message.warning('请先确认上线')
+    message.warning('请先确认上线，再开启连续 GPS 上报')
+    return
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    message.warning('当前浏览器不支持连续 GPS，可使用「🚶 校园漫步」上报轨迹')
+    return
+  }
+  stopGpsTracking(true)
+  gpsTracking.value = true
+  lastGpsSendAt = 0
+  gpsStatusText.value = '🛰 连续 GPS 追踪已开启（每 ≥3 秒节流自动上报）...'
+  message.success('🛰 已开启连续 GPS 轨迹追踪')
+
+  gpsWatchId = navigator.geolocation.watchPosition(
+    async (pos) => {
+      if (!gpsTracking.value || !workerId.value) return
+      const now = Date.now()
+      if (gpsPostInFlight || (lastGpsSendAt && now - lastGpsSendAt < GPS_THROTTLE_MS)) return
+
+      const lat = pos.coords.latitude
+      const lng = pos.coords.longitude
+      currentLatLng.value = { lat, lng }
+      const fallbackPos = { x: profile.value?.x ?? 50, y: profile.value?.y ?? 50 }
+      const mapped = gpsToCampusCoords(lat, lng, fallbackPos, gpsAnchorRef)
+
+      gpsPostInFlight = true
+      lastGpsSendAt = now
+      try {
+        const total = await postTrajectoryPoint({
+          x: mapped.x,
+          y: mapped.y,
+          lat,
+          lng,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : undefined,
+          speed:
+            pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+              ? Number(pos.coords.speed.toFixed(2))
+              : undefined,
+          source: 'GPS'
+        })
+        gpsStatusText.value = `🛰 实时追踪中 · (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)}) · 已录 ${total ?? trajectoryPoints.value.length} 点`
+      } catch (err) {
+        gpsStatusText.value = `⚠️ 轨迹上报异常：${err instanceof Error ? err.message : '网络错误'}`
+      } finally {
+        gpsPostInFlight = false
+      }
+    },
+    (err) => {
+      if (!gpsTracking.value) return
+      if (err.code === 1) {
+        stopGpsTracking(true)
+        message.warning('GPS 权限被拒绝或非 HTTPS 环境，请使用「🚶 校园漫步」记录轨迹')
+      } else {
+        gpsStatusText.value = '⚠️ 卫星信号弱，可移至室外或使用「🚶 校园漫步」'
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+  )
+}
+
+async function handleSimulateWalk(): Promise<void> {
+  if (!workerId.value || !profile.value) {
+    message.warning('请先确认上线，再进行模拟校园漫步')
     return
   }
   walking.value = true
   try {
-    const landmark = NWPU_LANDMARKS[walkIdx.value % NWPU_LANDMARKS.length]
-    walkIdx.value += 1
-    const res = await crowdosApi.recordTrajectory(workerId.value, {
-      x: landmark.x,
-      y: landmark.y,
-      speed: 1.4,
-      source: 'SIMULATED',
-      updateLocation: true
+    const target = NWPU_LANDMARKS[simWalkTargetIdx.value % NWPU_LANDMARKS.length]
+    const curX = profile.value.x
+    const curY = profile.value.y
+    let dx = target.x - curX
+    let dy = target.y - curY
+    let dist = Math.hypot(dx, dy)
+    if (dist < 6) {
+      simWalkTargetIdx.value = (simWalkTargetIdx.value + 1) % NWPU_LANDMARKS.length
+      const nextLm = NWPU_LANDMARKS[simWalkTargetIdx.value]
+      dx = nextLm.x - curX
+      dy = nextLm.y - curY
+      dist = Math.max(0.01, Math.hypot(dx, dy))
+    }
+    const step = Math.min(dist, 4.5 + Math.random() * 2.5)
+    const nx = Number(Math.max(4, Math.min(96, curX + (dx / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2))
+    const ny = Number(Math.max(4, Math.min(96, curY + (dy / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2))
+    const gps = campusCoordsToGps(nx, ny, store.campus)
+    currentLatLng.value = gps
+
+    const total = await postTrajectoryPoint({
+      x: nx,
+      y: ny,
+      lat: gps.lat,
+      lng: gps.lng,
+      accuracy: Number((4.5 + Math.random() * 3.5).toFixed(1)),
+      speed: Number((1.2 + Math.random() * 0.6).toFixed(2)),
+      source: 'SIMULATED'
     })
-    form.x = res.participant.x
-    form.y = res.participant.y
-    profile.value = res.participant
-    await store.refreshTrajectories()
-    message.success(`已上报轨迹点：${landmark.name}（累计 ${res.totalPoints} 点）`)
+    const aimName = NWPU_LANDMARKS[simWalkTargetIdx.value % NWPU_LANDMARKS.length].name
+    gpsStatusText.value = `🚶 模拟漫步朝向${aimName} (${nx.toFixed(1)}, ${ny.toFixed(1)}) · 累计 ${total ?? trajectoryPoints.value.length} 点`
+    message.success(`🚶 已记录漫步轨迹点 #${total ?? trajectoryPoints.value.length}（朝向${aimName}）`)
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '上报轨迹失败')
+    message.error(err instanceof Error ? err.message : '模拟漫步上报失败')
   } finally {
     walking.value = false
   }
 }
 
-async function handlePhotoSelected(taskId: string, event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file || !workerId.value) return
+/* ================= Task Submission, Claim & Navigation ================= */
+function openSubmitSheet(payload: { task: LiveTaskView; rejectedReason: string | null }): void {
+  submitSheetTask.value = payload.task
+  submitSheetRejectedReason.value = payload.rejectedReason
+  submitSheetVisible.value = true
+}
 
-  try {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => reject(new Error('读取图片失败'))
-      reader.readAsDataURL(file)
-    })
-    const uploaded = await crowdosApi.uploadMedia({
-      participantId: workerId.value,
-      taskId,
-      fileName: file.name,
-      contentType: file.type || 'image/jpeg',
-      dataBase64: dataUrl,
-      caption: `工人 ${profile.value?.name ?? workerId.value} 现场上传`
-    })
-    ensureTaskDraft(taskId).mediaId = uploaded.id
-    message.success(`现场照片上传成功 (${uploaded.id})`)
-  } catch (err) {
-    message.error(err instanceof Error ? err.message : '图片上传失败（请确保小于 512KB）')
-  } finally {
-    input.value = ''
+async function handleSubmitted(payload: {
+  task: LiveTaskView
+  ack: SubmissionAckResponse
+  uploadedMedia: MediaItemView | null
+}): Promise<void> {
+  const { task, ack, uploadedMedia } = payload
+  if (uploadedMedia) {
+    workerMedia.value = [uploadedMedia, ...workerMedia.value.filter((m) => m.id !== uploadedMedia.id)]
+  }
+  const isManual = String(task.verificationMode || '').toUpperCase() === 'MANUAL_REVIEW'
+  if (isManual) {
+    message.success(`📤 「${task.title}」已提交，进入待人工审核状态！`)
+  } else if (ack.autoEvaluated) {
+    message.success(`🎉 「${task.title}」提交成功并已完成自动结算！`)
+  } else {
+    message.success(`📤 「${task.title}」提交成功（当前第 ${ack.taskSubmissionCount} 份）`)
+  }
+  await Promise.all([refreshAllWorkerData(true), store.refreshSnapshot()])
+}
+
+async function handleTaskClaimed(claimed: LiveTaskView): Promise<void> {
+  highlightedTaskId.value = claimed.id
+  activeTab.value = 'my-tasks'
+  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), store.refreshSnapshot()])
+  window.setTimeout(() => {
+    if (highlightedTaskId.value === claimed.id) {
+      highlightedTaskId.value = null
+    }
+  }, 4500)
+}
+
+function handleJumpToTask(taskId: string): void {
+  activeTab.value = 'my-tasks'
+  highlightedTaskId.value = taskId
+  window.setTimeout(() => {
+    if (highlightedTaskId.value === taskId) {
+      highlightedTaskId.value = null
+    }
+  }, 4000)
+}
+
+function switchTab(next: WorkerTabKey): void {
+  activeTab.value = next
+  if (next === 'inbox') {
+    unreadInboxCount.value = 0
+  } else if (next === 'open-hall') {
+    void refreshOpenHall(true)
+  } else if (next === 'my-tasks' && workerId.value) {
+    void refreshMyTasks(true)
   }
 }
 
-async function handleSubmitTask(task: LiveTaskView): Promise<void> {
-  if (!workerId.value) return
-  const draft = ensureTaskDraft(task.id)
-  submittingTaskId.value = task.id
-  try {
-    const ack = await crowdosApi.submitTaskData(task.id, {
-      participantId: workerId.value,
-      numericValue: task.taskType === 'NUMERIC' ? draft.numericValue : null,
-      categoryValue: task.taskType === 'CATEGORICAL' ? draft.categoryValue : null,
-      mediaId: draft.mediaId || null,
-      autoEvaluate: true
-    })
-    draft.mediaId = ''
-    await Promise.all([refreshWorkerInbox(), store.refreshSnapshot()])
-    message.success(
-      ack.autoEvaluated
-        ? `任务 ${task.title} 提交成功并已触发质检发奖！`
-        : `任务 ${task.title} 提交成功（当前第 ${ack.taskSubmissionCount} 份提交）`
-    )
-  } catch (err) {
-    message.error(err instanceof Error ? err.message : '提交任务结果失败')
-  } finally {
-    submittingTaskId.value = null
+function scrollToOnboarding(): void {
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 }
 
-function handleSwitchAccount(): void {
-  workerId.value = null
-  profile.value = null
-  assignedTasks.value = []
-  recentSubmissions.value = []
-  try {
-    localStorage.removeItem(WORKER_ID_KEY)
-  } catch {
-    // Ignore
-  }
-}
+/* ================= Real-Time SSE Event Toast & Sync ================= */
+watch(
+  () => store.recentEvents,
+  (events) => {
+    if (!events.length) return
+    let shouldRefresh = false
+    for (const ev of events.slice(0, 10)) {
+      if (!ev.eventId || seenEventIds.has(ev.eventId)) continue
+      seenEventIds.add(ev.eventId)
 
+      if (ev.type === 'TASK_CREATED' || ev.type === 'TASK_DELETED' || ev.type === 'TASK_CLOSED') {
+        void refreshOpenHall(true)
+      }
+      if (ev.type === 'CAMPAIGN_ARCHIVED' || ev.type === 'SYSTEM_RESET') {
+        shouldRefresh = true
+        if (ev.type === 'CAMPAIGN_ARCHIVED') {
+          inlineNotice.value = {
+            type: 'info',
+            text: '📦 管理员已归档上一场次并开启新场次，你的个人档案、累计信誉与收益已永久保留！'
+          }
+          message.info('📦 已进入新采集场次，累计信誉与收益已保留')
+        }
+        continue
+      }
+
+      if (!workerId.value) continue
+      const relevant = isEventRelevantToWorker(
+        ev,
+        workerId.value,
+        profile.value?.name ?? null,
+        myTaskIds.value
+      )
+      if (!relevant) continue
+
+      shouldRefresh = true
+      if (activeTab.value !== 'inbox') {
+        unreadInboxCount.value += 1
+      }
+
+      const data = ev.data || {}
+      if (ev.type === 'SUBMISSION_REVIEWED') {
+        const decision = String(extractEventField(data, 'decision') || '').toUpperCase()
+        const reasonRaw = extractEventField(data, 'reason')
+        const reason = typeof reasonRaw === 'string' ? reasonRaw : ''
+        if (decision === 'REJECT') {
+          const text = `❌ 你的提交被驳回：${reason || '请按要求重新拍摄提交'}`
+          inlineNotice.value = { type: 'error', text }
+          message.error(text, { duration: 6000 })
+        } else {
+          const text = `✅ 你的现场提交已审核通过！${reason ? ` (${reason})` : ''}`
+          inlineNotice.value = { type: 'success', text }
+          message.success(text, { duration: 5000 })
+        }
+      } else if (ev.type === 'TASK_MANUALLY_ASSIGNED' || ev.type === 'TASK_MANUAL_ASSIGNED') {
+        const text = `📩 管理员向你指派了新任务，请在「我的任务」中确认接单！`
+        inlineNotice.value = { type: 'info', text }
+        message.info(text, { duration: 5000 })
+      } else if (ev.type === 'TASKS_DISPATCHED' || ev.type === 'DISPATCH_COMPLETED') {
+        const text = '📩 收到新派单！请前往「我的任务」查看并确认接单'
+        inlineNotice.value = { type: 'info', text }
+        message.info(text, { duration: 4500 })
+      } else if (ev.type === 'TASK_SETTLED' || ev.type === 'REWARDS_SETTLED') {
+        const allocs = extractEventField(data, 'rewardAllocations') as Record<string, number> | undefined
+        const myPay = allocs && typeof allocs[workerId.value] === 'number' ? allocs[workerId.value] : null
+        const text =
+          myPay !== null
+            ? `💰 任务已结单！获得奖励 ¥${myPay.toFixed(2)}`
+            : '💰 任务已结单并发放奖励，请查看最新收益！'
+        inlineNotice.value = { type: 'success', text }
+        message.success(text, { duration: 5000 })
+      }
+    }
+
+    if (shouldRefresh) {
+      void refreshAllWorkerData(true)
+    }
+  },
+  { deep: false }
+)
+
+let taskSyncTimer: number | null = null
 watch(
   () => store.tasks,
   () => {
-    if (workerId.value) {
-      void refreshWorkerInbox()
+    if (needsPasscodeScreen.value) return
+    if (taskSyncTimer !== null) {
+      window.clearTimeout(taskSyncTimer)
+    }
+    taskSyncTimer = window.setTimeout(() => {
+      taskSyncTimer = null
+      void refreshOpenHall(true)
+      if (workerId.value) {
+        void refreshMyTasks(true)
+      }
+    }, 350)
+  }
+)
+
+watch(
+  () => store.authStatus.authenticated,
+  (authed) => {
+    if (authed) {
+      const code = getStoredPasscode()
+      if (code) {
+        saveLocalPasscode(code)
+      }
+      void initializeWorkerSession()
     }
   }
 )
 
 onMounted(async () => {
-  try {
-    const savedId = localStorage.getItem(WORKER_ID_KEY)
-    if (savedId) {
-      workerId.value = savedId
-      await refreshWorkerInbox()
-      if (profile.value) {
-        form.name = profile.value.name
-        form.nodeType = profile.value.nodeType
-        form.bidCost = profile.value.bidCost
-        form.skills = [...profile.value.skills]
-        form.x = profile.value.x
-        form.y = profile.value.y
-      }
-    }
-  } catch {
-    // Ignore storage access errors
+  const ok = await initPasscodeTransport()
+  if (ok) {
+    await initializeWorkerSession()
   }
+})
+
+onBeforeUnmount(() => {
+  if (taskSyncTimer !== null) {
+    window.clearTimeout(taskSyncTimer)
+    taskSyncTimer = null
+  }
+  stopGpsTracking(true)
 })
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto space-y-4">
-    <!-- Worker Identity & Position Card -->
-    <NCard size="small" class="rounded-xl" title="📱 工人采集端 · 我的参与者身份">
-      <template #header-extra>
-        <NTag size="small" round :type="profile ? 'success' : 'warning'">
-          {{ profile ? `已上线 · ${profile.id}` : '未上线' }}
-        </NTag>
-      </template>
-
-      <div v-if="profile" class="mb-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span>{{ NODE_TYPE_LABELS[profile.nodeType]?.icon ?? '🚶' }}</span>
-            <strong class="text-base">{{ profile.name }}</strong>
-            <NTag size="tiny" type="info">{{ NODE_TYPE_LABELS[profile.nodeType]?.label }}</NTag>
+  <div class="max-w-xl mx-auto pb-24 sm:pb-8 space-y-3">
+    <!-- Compact Mobile H5 Top Header -->
+    <header
+      class="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/90 px-3.5 py-2.5 shadow-sm backdrop-blur-md"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0 flex items-center gap-2">
+          <div
+            class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white flex items-center justify-center text-lg shrink-0 shadow-sm"
+          >
+            📡
           </div>
-          <NSpace :size="6">
-            <NButton
-              size="tiny"
-              :type="profile.status === 'AVAILABLE' ? 'success' : 'default'"
-              @click="handleToggleStatus('AVAILABLE')"
-            >
-              接单中
-            </NButton>
-            <NButton
-              size="tiny"
-              :type="profile.status === 'BUSY' ? 'warning' : 'default'"
-              @click="handleToggleStatus('BUSY')"
-            >
-              暂停接单
-            </NButton>
-            <NButton size="tiny" quaternary @click="handleSwitchAccount">切换身份</NButton>
-          </NSpace>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2 text-center text-xs">
-          <div class="p-2 rounded bg-white/70 dark:bg-slate-900/50">
-            <div class="text-slate-400">信誉分</div>
-            <div class="text-sm font-bold crowdos-mono">{{ profile.credibility }} / 100</div>
-          </div>
-          <div class="p-2 rounded bg-white/70 dark:bg-slate-900/50">
-            <div class="text-slate-400">累计奖励</div>
-            <div class="text-sm font-bold text-amber-500 crowdos-mono">
-              ¥{{ profile.totalRewards.toFixed(2) }}
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 m-0 truncate">
+                CrowdOS 真人采集端
+              </h1>
+              <NTag
+                v-if="store.activeCampaign?.name"
+                size="tiny"
+                round
+                type="info"
+                :bordered="false"
+                class="max-w-[120px] truncate"
+              >
+                {{ store.activeCampaign.name }}
+              </NTag>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full inline-block" :class="sseBadgeMeta.dotClass" />
+                <span>{{ sseBadgeMeta.label }}</span>
+              </span>
+              <span>·</span>
+              <span class="truncate">
+                {{
+                  profile
+                    ? `${profile.name} (${profile.status === 'AVAILABLE' ? '接单中' : '暂停'})`
+                    : '未上线'
+                }}
+              </span>
             </div>
           </div>
-          <div class="p-2 rounded bg-white/70 dark:bg-slate-900/50">
-            <div class="text-slate-400">电量</div>
-            <NProgress
-              type="line"
-              :percentage="Math.round(profile.batteryLevel)"
-              :height="6"
-              class="mt-1"
-            />
-          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <NTag
+            v-if="store.authStatus.enabled && store.authStatus.authenticated"
+            size="tiny"
+            round
+            type="success"
+            :bordered="false"
+          >
+            🔓 已解锁
+          </NTag>
+          <NButton
+            size="tiny"
+            secondary
+            class="hidden sm:inline-flex"
+            @click="router.push('/')"
+          >
+            🖥 PC 控制台
+          </NButton>
+          <NButton
+            size="tiny"
+            quaternary
+            class="sm:hidden"
+            title="返回 PC 控制台"
+            @click="router.push('/')"
+          >
+            🖥
+          </NButton>
         </div>
       </div>
+    </header>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <NInput v-model:value="form.name" size="small" placeholder="输入昵称，例如：西工大同学-01" />
-        <NSelect v-model:value="form.nodeType" :options="nodeTypeOptions" size="small" />
-        <NInputNumber v-model:value="form.bidCost" size="small" :min="0" :step="1">
-          <template #prefix>期望报酬¥:</template>
-        </NInputNumber>
-        <NSpace :size="6" align="center">
-          <NButton size="small" secondary @click="handleAutoGeoLocate">📍 自动定位</NButton>
+    <!-- Dedicated Passcode Unlock Screen (when server requires field passcode) -->
+    <NCard
+      v-if="needsPasscodeScreen"
+      class="rounded-2xl shadow-md border-slate-200 dark:border-slate-700"
+    >
+      <div class="py-3 space-y-4 text-center">
+        <div class="text-4xl">🔐</div>
+        <div class="space-y-1">
+          <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100 m-0">
+            外场实采访问口令验证
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 m-0">
+            请输入现场管理员提供的访问口令（或扫描大屏带口令二维码）解锁真人采集端。
+          </p>
+        </div>
+
+        <NAlert v-if="passcodeError" type="error" class="text-left rounded-xl text-xs">
+          {{ passcodeError }}
+        </NAlert>
+
+        <div class="space-y-2.5 text-left">
+          <NInput
+            v-model:value="passcodeInput"
+            type="password"
+            size="large"
+            show-password-on="click"
+            placeholder="请输入外场访问口令"
+            @keyup.enter="handlePasscodeUnlock"
+          />
           <NButton
-            v-if="profile"
-            size="small"
-            type="info"
-            secondary
-            :loading="walking"
-            @click="handleSimulateWalk"
+            type="primary"
+            size="large"
+            class="w-full"
+            :loading="unlocking"
+            @click="handlePasscodeUnlock"
           >
-            🚶 模拟校园漫步
+            🔓 验证并进入采集端
           </NButton>
-        </NSpace>
-      </div>
-
-      <div class="mt-2.5 flex flex-wrap gap-1.5">
-        <NTag
-          v-for="sk in skillCatalog"
-          :key="sk"
-          size="small"
-          checkable
-          :checked="form.skills.includes(sk)"
-          @update:checked="() => toggleSkill(sk)"
-        >
-          {{ sk }}
-        </NTag>
-      </div>
-
-      <div class="mt-3">
-        <CampusMap
-          :campus="store.campus"
-          :tasks="assignedTasks"
-          :participants="profile ? [profile] : []"
-          :selected-point="selectedPoint"
-          height="240px"
-          @pick="handleMapPick"
-        />
-      </div>
-
-      <div class="mt-3 flex items-center justify-between gap-2">
-        <span class="text-xs text-slate-500 crowdos-mono">
-          当前选点：({{ form.x.toFixed(1) }}, {{ form.y.toFixed(1) }})
-        </span>
-        <NButton type="primary" size="small" :loading="submittingProfile" @click="handleSaveProfile">
-          {{ profile ? '💾 更新位置与信息' : '🚀 确认上线，开始接单' }}
-        </NButton>
+        </div>
       </div>
     </NCard>
 
-    <!-- Assigned Tasks Inbox -->
-    <NCard size="small" class="rounded-xl" :title="`📥 派给我的采集任务 (${assignedTasks.length})`">
-      <template #header-extra>
-        <NButton size="tiny" quaternary :disabled="!workerId" @click="refreshWorkerInbox">
-          ↻ 刷新
-        </NButton>
-      </template>
+    <!-- Main Authenticated H5 Workspace -->
+    <template v-else>
+      <!-- Real-Time Inline Alert Banner (Approval / Rejection / Dispatch / Settlement) -->
+      <NAlert
+        v-if="inlineNotice"
+        :type="inlineNotice.type"
+        closable
+        class="rounded-2xl shadow-sm text-xs"
+        @close="inlineNotice = null"
+      >
+        {{ inlineNotice.text }}
+      </NAlert>
 
-      <NEmpty
-        v-if="assignedTasks.length === 0"
-        description="暂未收到派单：确认上线后，在「实景采集工作台」点击一键派单即可接单"
-        class="py-6"
+      <!-- 3-Step Newcomer Onboarding & Persistent Profile Card -->
+      <WorkerOnboarding
+        ref="onboardingRef"
+        :campus="store.campus"
+        :profile="profile"
+        :persistent-profile="persistentProfile"
+        :assigned-tasks="mergedAssignedTasks"
+        :approved-count="localApprovedCount"
+        :rejected-count="localRejectedCount"
+        :trajectory-points="trajectoryPoints"
+        :trajectory-total-points="trajectoryTotalPoints"
+        :gps-tracking="gpsTracking"
+        :gps-status-text="gpsStatusText"
+        :current-lat-lng="currentLatLng"
+        :walking="walking"
+        :recharging="recharging"
+        :submitting-profile="submittingProfile"
+        :rejoin-banner-text="rejoinBannerText"
+        :cached-draft="cachedDraft"
+        :privacy-config="store.privacyConfig"
+        :has-submissions="recentSubmissions.length > 0"
+        @save-profile="handleSaveProfile"
+        @toggle-status="handleToggleStatus"
+        @switch-account="handleSwitchAccount"
+        @recharge="handleRecharge"
+        @locate-gps="handleLocateGps"
+        @toggle-gps-watch="handleToggleGpsWatch"
+        @simulate-walk="handleSimulateWalk"
       />
 
-      <div v-else class="space-y-3">
-        <div
-          v-for="task in assignedTasks"
-          :key="task.id"
-          class="p-3 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-2"
+      <!-- Segmented Tabs Bar (Visible on both desktop & mobile top of task area) -->
+      <div
+        class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-slate-200/75 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70"
+        role="tablist"
+        aria-label="采集端功能分区"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'my-tasks'"
+          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          :class="
+            activeTab === 'my-tasks'
+              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          "
+          @click="switchTab('my-tasks')"
         >
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <strong class="text-sm">{{ task.title }}</strong>
-              <div class="text-xs text-slate-500 crowdos-mono">
-                {{ task.id }} · 坐标 ({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }}) · 奖励池 ¥{{
-                  task.rewardPool
-                }}
-              </div>
-            </div>
-            <NTag size="tiny" type="info">{{ task.taskType }}</NTag>
-          </div>
+          <span>📋 我的任务</span>
+          <NBadge v-if="myActionBadgeCount > 0" :value="myActionBadgeCount" :max="99" type="warning" />
+        </button>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <NInputNumber
-              v-if="task.taskType === 'NUMERIC'"
-              v-model:value="ensureTaskDraft(task.id).numericValue"
-              size="small"
-              class="w-40"
-              :step="0.5"
-              placeholder="输入采集数值"
-            />
-            <NInput
-              v-else
-              v-model:value="ensureTaskDraft(task.id).categoryValue"
-              size="small"
-              class="w-40"
-              placeholder="输入分类标签"
-            />
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'open-hall'"
+          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          :class="
+            activeTab === 'open-hall'
+              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          "
+          @click="switchTab('open-hall')"
+        >
+          <span>📢 公开大厅</span>
+          <NBadge v-if="openTasks.length > 0" :value="openTasks.length" :max="99" type="info" />
+        </button>
 
-            <label class="inline-flex items-center">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                class="hidden"
-                @change="(e) => handlePhotoSelected(task.id, e)"
-              />
-              <span
-                class="px-2.5 py-1 text-xs rounded-md border border-slate-300 dark:border-slate-600 cursor-pointer hover:border-sky-400"
-              >
-                📷 {{ ensureTaskDraft(task.id).mediaId ? '已附照片' : '附加照片' }}
-              </span>
-            </label>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'inbox'"
+          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          :class="
+            activeTab === 'inbox'
+              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          "
+          @click="switchTab('inbox')"
+        >
+          <span>🔔 审核消息</span>
+          <NBadge v-if="unreadInboxCount > 0" :value="unreadInboxCount" :max="99" type="error" />
+        </button>
+      </div>
 
-            <NButton
-              size="small"
-              type="primary"
-              :loading="submittingTaskId === task.id"
-              @click="handleSubmitTask(task)"
+      <!-- Tab Panels -->
+      <MyTasksTab
+        v-if="activeTab === 'my-tasks'"
+        :worker="profile"
+        :tasks="mergedAssignedTasks"
+        :recent-submissions="recentSubmissions"
+        :campus="store.campus"
+        :highlighted-task-id="highlightedTaskId"
+        :loading="loadingTasks"
+        @refresh="refreshAllWorkerData(false)"
+        @go-open-hall="switchTab('open-hall')"
+        @open-submit="openSubmitSheet"
+        @responded="refreshAllWorkerData(true)"
+        @preview-media="(m) => (lightboxMedia = m)"
+      />
+
+      <OpenHallTab
+        v-else-if="activeTab === 'open-hall'"
+        :worker="profile"
+        :tasks="openTasks"
+        :campus="store.campus"
+        :loading="loadingOpenHall"
+        @refresh="refreshOpenHall(false)"
+        @claimed="handleTaskClaimed"
+        @need-login="scrollToOnboarding"
+      />
+
+      <WorkerInboxTab
+        v-else
+        :worker="profile"
+        :events="relevantEvents"
+        :assigned-tasks="mergedAssignedTasks"
+        :recent-submissions="recentSubmissions"
+        :worker-media="workerMedia"
+        @jump-task="handleJumpToTask"
+        @preview-media="(m) => (lightboxMedia = m)"
+      />
+
+      <!-- Sticky Mobile Bottom Tab Navigation (visible on < sm screens for 375px thumb ergonomics) -->
+      <nav
+        class="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
+        aria-label="移动端底部导航"
+      >
+        <div class="grid grid-cols-3 gap-1 max-w-md mx-auto">
+          <button
+            type="button"
+            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
+            :class="
+              activeTab === 'my-tasks'
+                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
+                : 'text-slate-500 dark:text-slate-400'
+            "
+            @click="switchTab('my-tasks')"
+          >
+            <span class="text-lg leading-none">📋</span>
+            <span class="text-[11px] mt-0.5">我的任务</span>
+            <span
+              v-if="myActionBadgeCount > 0"
+              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center"
             >
-              📤 提交采集结果
-            </NButton>
-          </div>
+              {{ myActionBadgeCount }}
+            </span>
+          </button>
 
-          <div v-if="task.mediaAttachments.length > 0" class="flex flex-wrap gap-2 pt-1">
-            <img
-              v-for="m in task.mediaAttachments"
-              :key="m.id"
-              :src="withPasscodeQuery(m.url)"
-              :alt="m.caption || m.fileName || '现场照片'"
-              class="w-16 h-16 object-cover rounded-md border border-slate-200 dark:border-slate-700"
-            />
-          </div>
+          <button
+            type="button"
+            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
+            :class="
+              activeTab === 'open-hall'
+                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
+                : 'text-slate-500 dark:text-slate-400'
+            "
+            @click="switchTab('open-hall')"
+          >
+            <span class="text-lg leading-none">📢</span>
+            <span class="text-[11px] mt-0.5">公开大厅</span>
+            <span
+              v-if="openTasks.length > 0"
+              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-sky-500 text-white text-[10px] font-bold flex items-center justify-center"
+            >
+              {{ openTasks.length }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
+            :class="
+              activeTab === 'inbox'
+                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
+                : 'text-slate-500 dark:text-slate-400'
+            "
+            @click="switchTab('inbox')"
+          >
+            <span class="text-lg leading-none">🔔</span>
+            <span class="text-[11px] mt-0.5">审核消息</span>
+            <span
+              v-if="unreadInboxCount > 0"
+              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center"
+            >
+              {{ unreadInboxCount }}
+            </span>
+          </button>
+        </div>
+      </nav>
+    </template>
+
+    <!-- Photo / Data Submission Sheet -->
+    <TaskSubmitSheet
+      v-model:show="submitSheetVisible"
+      :task="submitSheetTask"
+      :worker="profile"
+      :campus="store.campus"
+      :current-lat-lng="currentLatLng"
+      :rejected-reason="submitSheetRejectedReason"
+      @submitted="handleSubmitted"
+      @request-gps="handleLocateGps"
+      @preview-media="(m) => (lightboxMedia = m)"
+    />
+
+    <!-- Full-Screen Media Lightbox Preview -->
+    <NModal
+      :show="Boolean(lightboxMedia)"
+      preset="card"
+      class="max-w-xl w-[94vw] rounded-2xl"
+      :title="`📷 ${lightboxMedia?.caption || '现场照片预览'}`"
+      @update:show="(v) => { if (!v) lightboxMedia = null }"
+    >
+      <div v-if="lightboxMedia" class="space-y-2.5">
+        <div class="rounded-xl overflow-hidden bg-slate-950/80 flex items-center justify-center max-h-[65vh]">
+          <img
+            :src="lightboxMedia.dataUrl || safeMediaUrl(lightboxMedia.url, lightboxMedia.id)"
+            :alt="lightboxMedia.caption || '现场照片大图'"
+            class="max-h-[65vh] w-auto object-contain"
+          />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 crowdos-mono">
+          <span>
+            {{ lightboxMedia.taskId ? `任务 ${lightboxMedia.taskId}` : '现场照片' }}
+            <span v-if="lightboxMedia.sizeBytes"> · {{ formatPhotoSize(lightboxMedia) }}</span>
+          </span>
+          <span v-if="lightboxMedia.createdAt">{{ formatTimeShort(lightboxMedia.createdAt) }}</span>
         </div>
       </div>
-    </NCard>
-
-    <!-- Recent Submissions -->
-    <NCard v-if="recentSubmissions.length > 0" size="small" class="rounded-xl" title="🧾 近期提交记录">
-      <div class="space-y-1.5 text-xs">
-        <div
-          v-for="(sub, idx) in recentSubmissions"
-          :key="`${sub.taskId}-${sub.timestamp}-${idx}`"
-          class="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800"
-        >
-          <span class="crowdos-mono font-semibold">{{ sub.taskId }}</span>
-          <span class="crowdos-mono text-sky-400">
-            {{ sub.numericValue ?? sub.categoryValue ?? sub.payload ?? '已附照片' }}
-          </span>
-          <span class="text-slate-400 crowdos-mono">
-            {{ new Date(sub.timestamp).toLocaleTimeString('zh-CN') }}
-          </span>
-        </div>
-      </div>
-    </NCard>
-
-    <NAlert v-if="store.privacyConfig?.enabled" type="info">
-      🛡 Geo-DP 位置隐私已启用 (ε = {{ store.privacyConfig.epsilon.toFixed(2) }})：调度器基于平面拉普拉斯扰动坐标派单，保护您的真实位置。
-    </NAlert>
+    </NModal>
   </div>
 </template>

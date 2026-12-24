@@ -14,14 +14,21 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.LiveTaskView;
+import cn.crowdos.server.model.ManualAssignRequest;
+import cn.crowdos.server.model.SettleTaskRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
+import cn.crowdos.server.model.SubmissionReviewRecord;
+import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
+import cn.crowdos.server.model.WorkerClaimRequest;
+import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.server.service.LiveCrowdService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +38,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -61,6 +69,18 @@ public class TaskController {
     @GetMapping
     public List<LiveTaskView> listTasks() {
         return liveCrowdService.listTasks();
+    }
+
+    /**
+     * Lists active tasks open for worker self-claim in the public task hall.
+     *
+     * @param participantId optional worker identifier to exclude already assigned tasks
+     * @return ordered list of claimable task views
+     */
+    @GetMapping("/open")
+    public List<LiveTaskView> listOpenTasks(
+            @RequestParam(value = "participantId", required = false) String participantId) {
+        return liveCrowdService.listOpenTasks(participantId);
     }
 
     /**
@@ -150,5 +170,106 @@ public class TaskController {
         }
         SubmissionAckResponse ack = liveCrowdService.submitData(taskId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ack);
+    }
+
+    /**
+     * Manually assigns one or more participants to a live task.
+     *
+     * @param taskId  task identifier
+     * @param request manual assignment payload
+     * @return updated task view
+     */
+    @PostMapping("/{taskId}/assign-manual")
+    public LiveTaskView manualAssign(
+            @PathVariable("taskId") String taskId,
+            @RequestBody ManualAssignRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Manual assignment request body must not be null");
+        }
+        return liveCrowdService.manualAssign(taskId, request);
+    }
+
+    /**
+     * Allows a worker to self-claim an open task from the public task hall.
+     *
+     * @param taskId  task identifier
+     * @param request claim payload identifying the participant
+     * @return updated task view
+     */
+    @PostMapping("/{taskId}/claim")
+    public LiveTaskView claimTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody WorkerClaimRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Claim request body must not be null");
+        }
+        return liveCrowdService.claimTask(taskId, request);
+    }
+
+    /**
+     * Records a worker's {@code ACCEPT} or {@code DECLINE} response to an assigned task.
+     *
+     * @param taskId  task identifier
+     * @param request worker response payload
+     * @return updated task view
+     */
+    @PostMapping("/{taskId}/respond")
+    public LiveTaskView respondToAssignment(
+            @PathVariable("taskId") String taskId,
+            @RequestBody WorkerRespondRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Worker response request body must not be null");
+        }
+        return liveCrowdService.respondToAssignment(taskId, request);
+    }
+
+    /**
+     * Reviews an individual task submission ({@code APPROVE} or {@code REJECT}), persists an
+     * audit row, and updates worker credibility and profile statistics.
+     *
+     * @param taskId       task identifier
+     * @param submissionId submission identifier
+     * @param request      review decision payload
+     * @return persisted submission review record
+     */
+    @PostMapping("/{taskId}/submissions/{submissionId}/review")
+    public SubmissionReviewRecord reviewSubmission(
+            @PathVariable("taskId") String taskId,
+            @PathVariable("submissionId") String submissionId,
+            @RequestBody SubmissionReviewRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Submission review request body must not be null");
+        }
+        return liveCrowdService.reviewSubmission(taskId, submissionId, request);
+    }
+
+    /**
+     * Explicitly settles a task, marking it {@code COMPLETED} and optionally distributing rewards.
+     *
+     * @param taskId  task identifier
+     * @param request optional settlement options
+     * @return settled task view
+     */
+    @PostMapping("/{taskId}/settle")
+    public LiveTaskView settleTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody(required = false) SettleTaskRequest request) {
+        SettleTaskRequest effective = request != null ? request : new SettleTaskRequest();
+        return liveCrowdService.settleTask(taskId, effective);
+    }
+
+    /**
+     * Manually closes a task without forcing truth discovery or reward settlement.
+     *
+     * @param taskId  task identifier
+     * @param request optional close reason payload
+     * @return closed task view
+     */
+    @PostMapping("/{taskId}/close")
+    public LiveTaskView closeTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody(required = false) CloseTaskRequest request) {
+        CloseTaskRequest effective = request != null ? request : new CloseTaskRequest();
+        return liveCrowdService.closeTask(taskId, effective);
     }
 }
