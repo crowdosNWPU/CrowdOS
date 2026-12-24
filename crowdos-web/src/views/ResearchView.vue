@@ -76,7 +76,7 @@ onMounted(async () => {
 
     <!-- 3. Structured Research Workbench Tabs -->
     <NTabs v-model:value="activeTab" type="segment" animated>
-      <NTabPane name="benchmark" tab="📊 13 算法多种子横评">
+      <NTabPane name="benchmark" :tab="`📊 ${store.algorithms.length || 15} 算法多种子横评`">
         <div class="mt-3">
           <BenchmarkPanel
             :datasets="datasets"
@@ -106,7 +106,7 @@ onMounted(async () => {
         </div>
       </NTabPane>
 
-      <NTabPane name="catalog" tab="📚 13 算法与论文目录">
+      <NTabPane name="catalog" :tab="`📚 ${store.algorithms.length || 15} 算法与论文目录`">
         <div class="mt-3">
           <AlgorithmCatalogPanel />
         </div>

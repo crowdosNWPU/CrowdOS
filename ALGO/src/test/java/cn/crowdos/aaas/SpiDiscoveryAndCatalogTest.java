@@ -14,7 +14,9 @@
  */
 package cn.crowdos.aaas;
 
+import cn.crowdos.aaas.algorithms.CCS_TAProvider;
 import cn.crowdos.aaas.algorithms.CompactDAGProvider;
+import cn.crowdos.aaas.algorithms.ICrowdProvider;
 import cn.crowdos.aaas.algorithms.OnlineMultiSkillProvider;
 import cn.crowdos.aaas.algorithms.PrivacyTruthfulAuctionProvider;
 import cn.crowdos.aaas.algorithms.RobustTAProvider;
@@ -45,13 +47,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpiDiscoveryAndCatalogTest {
 
-    private static final List<String> ALL_SIX_PAPER_ALGOS = Arrays.asList(
+    private static final List<String> ALL_PAPER_ALGOS = Arrays.asList(
             STCorrelatedMTAProvider.ALGO_NAME,
             CompactDAGProvider.ALGO_NAME,
             OnlineMultiSkillProvider.ALGO_NAME,
             RobustTAProvider.ALGO_NAME,
             TaskMeProvider.ALGO_NAME,
-            PrivacyTruthfulAuctionProvider.ALGO_NAME
+            PrivacyTruthfulAuctionProvider.ALGO_NAME,
+            CCS_TAProvider.ALGO_NAME,
+            ICrowdProvider.ALGO_NAME
     );
 
     private CrowdKernel kernel;
@@ -74,9 +78,9 @@ class SpiDiscoveryAndCatalogTest {
     }
 
     @Test
-    void testAllSixPaperAlgorithmsAutoDiscoveredAndSelectableViaSpi() {
+    void testAllPaperAlgorithmsAutoDiscoveredAndSelectableViaSpi() {
         Set<String> registered = kernel.getRegisteredAlgorithms();
-        for (String algoName : ALL_SIX_PAPER_ALGOS) {
+        for (String algoName : ALL_PAPER_ALGOS) {
             assertTrue(registered.contains(algoName), "Missing SPI algorithm: " + algoName);
             kernel.algoSelect(algoName);
             assertEquals(algoName, kernel.getActiveAlgorithm());
@@ -84,7 +88,7 @@ class SpiDiscoveryAndCatalogTest {
     }
 
     @Test
-    void testAccuratePaperReferenceMetadataForAllSixAlgorithms() {
+    void testAccuratePaperReferenceMetadataForAllPaperAlgorithms() {
         verifyMetadata("STCorrelatedMTA",
                 "Heterogeneous Multi-Task Assignment in Mobile Crowdsensing Using Spatiotemporal Correlation",
                 "Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu",
@@ -114,6 +118,16 @@ class SpiDiscoveryAndCatalogTest {
                 "Towards Privacy-Driven Truthful Incentives for Mobile Crowdsensing Under Untrusted Platform",
                 "Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li",
                 "IEEE TMC", 2023);
+
+        verifyMetadata("CCS_TA",
+                "CCS-TA: Quality-Guaranteed Online Task Allocation in Compressive Crowdsensing",
+                "Leye Wang, Daqing Zhang, Animesh Pathak, Chao Chen, Haoyi Xiong, Dingqi Yang, Yasha Wang",
+                "ACM UbiComp", 2015);
+
+        verifyMetadata("iCrowd",
+                "iCrowd: Near-Optimal Task Allocation for Piggyback Crowdsensing",
+                "Haoyi Xiong, Daqing Zhang, Guanling Chen, Leye Wang, Vincent Gauthier, Laura E. Barnes",
+                "IEEE TMC", 2016);
     }
 
     private void verifyMetadata(String name, String expectedTitle, String expectedAuthors, String expectedVenue, int expectedYear) {
@@ -135,10 +149,10 @@ class SpiDiscoveryAndCatalogTest {
         AlgorithmCatalog catalog = AlgorithmCatalog.fromKernel(kernel);
 
         assertEquals("RobustTA", catalog.getActiveAlgorithm());
-        assertTrue(catalog.size() >= 11);
+        assertEquals(15, catalog.size());
         assertEquals(5, catalog.listBuiltInAlgorithms().size());
-        assertTrue(catalog.listSpiAlgorithms().size() >= 6);
-        assertTrue(catalog.listPaperAlgorithms().size() >= 6);
+        assertEquals(10, catalog.listSpiAlgorithms().size());
+        assertEquals(8, catalog.listPaperAlgorithms().size());
 
         AlgorithmCatalog.AlgorithmEntry robust = catalog.get("RobustTA");
         assertNotNull(robust);
@@ -156,16 +170,22 @@ class SpiDiscoveryAndCatalogTest {
         assertNull(catalog.get(null));
         assertFalse(catalog.contains("NonExistentAlgo"));
 
-        assertEquals(5, catalog.findByVenue("IEEE TMC").size());
-        assertEquals(1, catalog.findByVenue("UbiComp").size());
-        assertEquals("TaskMe", catalog.findByVenue("UbiComp").get(0).getName());
+        assertEquals(6, catalog.findByVenue("IEEE TMC").size());
+        List<AlgorithmCatalog.AlgorithmEntry> ubicompEntries = catalog.findByVenue("UbiComp");
+        assertEquals(2, ubicompEntries.size());
+        List<String> ubicompNames = new ArrayList<>();
+        for (AlgorithmCatalog.AlgorithmEntry e : ubicompEntries) {
+            ubicompNames.add(e.getName());
+        }
+        assertTrue(ubicompNames.contains("TaskMe"));
+        assertTrue(ubicompNames.contains("CCS_TA"));
 
         assertFalse(catalog.findByCategory("DAG").isEmpty());
         assertFalse(catalog.findByConstraint("SkillSetConstraint").isEmpty());
         assertFalse(catalog.findByConstraint("PrivacyLocationConstraint").isEmpty());
 
         String markdown = catalog.formatMarkdownTable();
-        for (String algoName : ALL_SIX_PAPER_ALGOS) {
+        for (String algoName : ALL_PAPER_ALGOS) {
             assertTrue(markdown.contains(algoName), "Markdown table missing " + algoName);
         }
         assertTrue(markdown.contains("IEEE TMC"));
@@ -194,7 +214,7 @@ class SpiDiscoveryAndCatalogTest {
                 Arrays.<Constraint>asList(new POIConstraint(new Coordinate(9, 0), 30), new BudgetConstraint(15.0)),
                 Task.TaskDistributionType.ASSIGNMENT));
 
-        for (String algoName : ALL_SIX_PAPER_ALGOS) {
+        for (String algoName : ALL_PAPER_ALGOS) {
             kernel.algoSelect(algoName);
             List<List<Participant>> scheme = kernel.getTaskAssignmentScheme(tasks);
             assertNotNull(scheme, algoName + " must not return null");

@@ -203,7 +203,7 @@ class CrowdOSPluginSupportTest {
         List<String> names = CrowdOSPluginSupport.listDiscoveredSpiNames();
 
         assertEquals(discovered.size(), names.size());
-        assertTrue(discovered.size() >= 8);
+        assertTrue(discovered.size() >= 10);
 
         Set<String> expectedPaperPlugins = new HashSet<>(Arrays.asList(
                 "STCorrelatedMTA",
@@ -211,7 +211,9 @@ class CrowdOSPluginSupportTest {
                 "OnlineMultiSkill",
                 "RobustTA",
                 "TaskMe",
-                "PrivacyTruthfulAuction"
+                "PrivacyTruthfulAuction",
+                "CCS_TA",
+                "iCrowd"
         ));
         Set<String> expectedExtensionPlugins = new HashSet<>(Arrays.asList(
                 "HeteroCollab",
@@ -236,6 +238,18 @@ class CrowdOSPluginSupportTest {
         assertEquals("IEEE TMC", stMta.getMetadata().getVenue());
         assertEquals(2019, stMta.getMetadata().getYear());
 
+        CrowdOSPluginSupport.DiscoveredPlugin ccsTa = byName.get("CCS_TA");
+        assertNotNull(ccsTa);
+        assertTrue(ccsTa.hasPaperReference());
+        assertEquals("ACM UbiComp", ccsTa.getMetadata().getVenue());
+        assertEquals(2015, ccsTa.getMetadata().getYear());
+
+        CrowdOSPluginSupport.DiscoveredPlugin iCrowd = byName.get("iCrowd");
+        assertNotNull(iCrowd);
+        assertTrue(iCrowd.hasPaperReference());
+        assertEquals("IEEE TMC", iCrowd.getMetadata().getVenue());
+        assertEquals(2016, iCrowd.getMetadata().getYear());
+
         context = new AnnotationConfigApplicationContext(StarterConfig.class);
         CrowdKernel kernel = context.getBean(CrowdKernel.class);
         List<CrowdOSPluginSupport.DiscoveredPlugin> fromKernel = CrowdOSPluginSupport.discoverSpiPlugins(kernel);
@@ -246,14 +260,14 @@ class CrowdOSPluginSupportTest {
             assertTrue(kernel.getRegisteredAlgorithms().contains(plugin.getName()));
             if (expectedPaperPlugins.contains(plugin.getName())) {
                 assertTrue(plugin.hasPaperReference(),
-                        "NWPU paper plugin must carry @PaperReference: " + plugin.getName());
+                        "Verified paper plugin must carry @PaperReference: " + plugin.getName());
                 paperPluginCount++;
             } else if (expectedExtensionPlugins.contains(plugin.getName())) {
                 assertFalse(plugin.hasPaperReference(),
                         "Non-paper SPI extension must NOT carry fabricated @PaperReference: " + plugin.getName());
             }
         }
-        assertEquals(6, paperPluginCount);
+        assertEquals(8, paperPluginCount);
     }
 
     @Configuration
