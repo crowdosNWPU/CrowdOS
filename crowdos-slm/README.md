@@ -186,6 +186,21 @@ python -m unittest discover -s tests -v
 
 ---
 
+## Measured Benchmark Results (Single RTX 3090 · `Qwen2.5-7B-Instruct` + `bge-m3`)
+
+- **4-bit NF4 QLoRA Fine-Tuning** ([`reports/training_summary.json`](reports/training_summary.json)): `935` train / `81` val decontaminated bilingual samples (`0` benchmark leaks), `3` epochs (`174` steps, effective batch `16`, LoRA `r=16, alpha=32` on 7 attention/MLP projections, assistant-only loss masking), peak VRAM **`13.61 GiB`**, train loss `2.2556 → 0.7975`, final eval loss **`0.6352`** (perplexity **`1.8874`**), runtime `35.2 min`.
+- **Hybrid `bge-m3` (1024-dim) + BM25 RAG**: `260` unified docs (`160` docs, `37` code, `63` verified MCS papers incl. `18` NWPU team papers), **`92.76%` evidence Recall@5** on held-out 60-item `CrowdOS-Bench` (`100.0%` on `framework_usage`).
+- **4-Way Head-to-Head `CrowdOS-Bench` (60 items, greedy decoding, `seed=42`)** ([`reports/crowdos_bench_report.md`](reports/crowdos_bench_report.md), [`reports/crowdos_bench_report.tex`](reports/crowdos_bench_report.tex)):
+
+| Mode | Framework | Algo & Cite | Tool Calling | SPI & Kernel | MCS Lit. | Anti-Halluc. | Tool-JSON Valid | Pass Rate | **Overall** | Avg Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Base** | 24.1% | 33.0% | 12.7% | 42.6% | 83.3% | 25.0% (1/4) | 83.3% (10/12) | 25.0% (15/60) | **38.5%** | 13.46 s |
+| **Base+RAG** | 93.9% | 79.9% | 64.2% | 79.9% | **94.2%** | 50.0% (2/4) | 75.0% (9/12) | 83.3% (50/60) | **82.9%** | 14.21 s |
+| **SFT** | 75.5% | 75.5% | 85.3% | 66.8% | 73.3% | 25.0% (1/4) | **100.0% (12/12)** | 61.7% (37/60) | **75.6%** | 12.86 s |
+| **SFT+RAG** | **98.6%** | **91.3%** | **97.5%** | **92.7%** | 79.6% | **100.0% (4/4)** | **100.0% (12/12)** | **91.7% (55/60)** | **92.1%** | **12.65 s** |
+
+---
+
 ## Academic Integrity & Security Guardrails
 
 - **Zero Fabricated Citations**: Only the **6 verified NWPU `@PaperReference` algorithms** (`STCorrelatedMTA`, `CompactDAG`, `OnlineMultiSkill`, `RobustTA`, `TaskMe`, `PrivacyTruthfulAuction`) carry `@PaperReference` paper metadata. Built-in baselines (`DefaultAlgo`, `PTMost`, `T_Most`, `T_Random`, `GGA_I`) and Milestone 5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`) intentionally carry **no** `@PaperReference`.

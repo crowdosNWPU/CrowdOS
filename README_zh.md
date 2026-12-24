@@ -316,9 +316,18 @@ dist/crowdos-2.1/
 | **防泄漏 SFT 与统一语料构建** | `build_sft_dataset.py`（[`dataset_stats.json`](crowdos-slm/reports/dataset_stats.json)） | **`1,016` 条清洗后 SFT 样本**（`935 train / 81 val`，`493 EN / 523 ZH`），针对 60 题 `CrowdOS-Bench` 完成严格去污染校验（**`0` 条评测泄漏**），并构建 **`260` 篇统一 RAG 知识库** |
 | **`bge-m3` + BM25 混合 RAG** | `hybrid_index.py`、`retriever.py`（[`index_meta.json`](crowdos-slm/reports/index_meta.json)） | 基于 `BAAI/bge-m3`（1024 维）+ 双语 BM25 的 RRF 混合检索（`260` 篇文档），在留出 60 题 `CrowdOS-Bench` 上实测 **证据 Recall@5 达 92.76%**（`205/221` 证据组；Top-1 稠密余弦均值 `0.6889`），其中 `framework_usage` 维度达 **100.0%（`61/61`）** |
 | **OpenAI 兼容 RAG 代理服务** | `rag_openai_proxy.py`（[`proxy_smoke_sample.json`](crowdos-slm/reports/proxy_smoke_sample.json)） | 提供 `/v1/chat/completions`、`/v1/models`、`/v1/retrieve` 与 `/health` 接口，可直接配置接入 **CrowdOS Web 控制台 Tab 4 AI 助手**（`http://127.0.0.1:8000/v1`）与 **`crowdos-cli agent`** |
-| **模型无关 QLoRA 与 4 路评测** | `train_qlora.py`、`crowdos_bench.py`、`evaluate_models.py`（[`gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)） | 单卡 24 GiB GPU 4-bit NF4 QLoRA（默认 `Qwen/Qwen2.5-7B-Instruct`）+ 60 题 `CrowdOS-Bench` 四路对比评测（`Base` vs `Base+RAG` vs `SFT` vs `SFT+RAG`，含 4 项反引用幻觉探针与 12 项 MCP JSON 工具调用校验） |
+| **模型无关 QLoRA 与 4 路实机评测** | `train_qlora.py`、`crowdos_bench.py`、`evaluate_models.py`（[`training_summary.json`](crowdos-slm/reports/training_summary.json)、[`crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md)、[`.tex`](crowdos-slm/reports/crowdos_bench_report.tex)） | 单张 RTX 3090 完成 `Qwen2.5-7B-Instruct` 4-bit NF4 QLoRA 微调（174 步、峰值显存 `13.61 GiB`、训练损失 `2.2556 → 0.7975`、验证损失 `0.6352` / 困惑度 `1.8874`）及 60 题 `CrowdOS-Bench` 四路对比实测 |
 
-> **当前验证状态说明**：Python 单元测试（`9/9`）、`CrowdOS-Bench` 确定性评分自检（`60/60`）、`train_qlora.py --dry-run`（`935 train / 81 val`，`0` 跳过）、真实 `bge-m3` + BM25 建库及 60 题检索实测、以及本地 HTTP RAG 代理冒烟均已通过（详见 [`crowdos-slm/reports/gpu_execution_status.json`](crowdos-slm/reports/gpu_execution_status.json)）；完整 GPU QLoRA 微调与四路生成评测流程已就绪，可在任意单张空闲 24 GiB GPU 上直接启动（绝不虚构任何未运行的 GPU 评测分数）。
+### `CrowdOS-Bench` 四路实机对比结果（`Qwen2.5-7B-Instruct`，单张 RTX 3090，60 题双语）
+
+| 评测模式 | 框架使用 | 算法与引用 | 工具调用 | SPI 与内核 | MCS 文献 | 反引用幻觉 | 工具 JSON 合法 | 通过率 | **综合均分** | 平均延迟 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Base** | 24.1% | 33.0% | 12.7% | 42.6% | 83.3% | 25.0% (1/4) | 83.3% (10/12) | 25.0% (15/60) | **38.5%** | 13.46 s |
+| **Base+RAG**（`bge-m3`+BM25） | 93.9% | 79.9% | 64.2% | 79.9% | **94.2%** | 50.0% (2/4) | 75.0% (9/12) | 83.3% (50/60) | **82.9%** | 14.21 s |
+| **SFT**（4-bit QLoRA） | 75.5% | 75.5% | 85.3% | 66.8% | 73.3% | 25.0% (1/4) | **100.0% (12/12)** | 61.7% (37/60) | **75.6%** | 12.86 s |
+| **SFT+RAG（`CrowdOS-SLM`）** | **98.6%** | **91.3%** | **97.5%** | **92.7%** | 79.6% | **100.0% (4/4)** | **100.0% (12/12)** | **91.7% (55/60)** | **92.1%** | **12.65 s** |
+
+> 完整逐题评测明细、典型案例对比与可直接粘贴进论文的 LaTeX `booktabs` 三线表见 [`crowdos-slm/reports/crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md) 与 [`crowdos-slm/reports/crowdos_bench_report.tex`](crowdos-slm/reports/crowdos_bench_report.tex)。
 
 完整安装、数据蒸馏、单卡训练、评测及接入 Web Tab 4 / CLI 指南详见：**[`crowdos-slm/README.md`](crowdos-slm/README.md)**。
 

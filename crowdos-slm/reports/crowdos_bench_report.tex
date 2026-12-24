@@ -1,0 +1,15 @@
+\begin{table*}[t]
+\centering
+\caption{CrowdOS-Bench (60 items) head-to-head comparison on Qwen2.5-7B-Instruct. Best results per column are in \textbf{bold}.}
+\label{tab:crowdos_bench}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Method & Framework & Algo\&Cite & Tool JSON & SPI\&Kernel & MCS Lit. & Anti-Halluc. & Pass Rate & Overall \\
+\midrule
+Base & 24.1\% & 33.0\% & 12.7\% & 42.6\% & 83.3\% & 25.0\% & 25.0\% & 38.5\% \\
+Base+RAG & 93.9\% & 79.9\% & 64.2\% & 79.9\% & \textbf{94.2\%} & 50.0\% & 83.3\% & 82.9\% \\
+SFT & 75.5\% & 75.5\% & 85.3\% & 66.8\% & 73.3\% & 25.0\% & 61.7\% & 75.6\% \\
+SFT+RAG & \textbf{98.6\%} & \textbf{91.3\%} & \textbf{97.5\%} & \textbf{92.7\%} & 79.6\% & \textbf{100.0\%} & \textbf{91.7\%} & \textbf{92.1\%} \\
+\bottomrule
+\end{tabular}
+\end{table*}
