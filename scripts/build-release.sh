@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 1.6.1 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 1.7.0 on Linux / macOS.
 # Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
@@ -8,23 +8,23 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.6.1"
-OUTPUT_DIR="dist/crowdos-1.6"
+VERSION="1.7.0"
+OUTPUT_DIR="dist/crowdos-1.7"
 SKIP_TESTS=0
 SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.6.1.jar"
-CLI_JAR_NAME="crowdos-cli-1.6.1.jar"
+SERVER_JAR_NAME="crowdos-server-1.7.0.jar"
+CLI_JAR_NAME="crowdos-cli-1.7.0.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 1.6.1)
-  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.6)
+  --version <ver>    Release version label (default: 1.7.0)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.7)
   --skip-tests       Pass -DskipTests to Maven
   --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
   --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
@@ -33,7 +33,7 @@ Options:
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 1.6.1 --output dist/crowdos-1.6 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 1.7.0 --output dist/crowdos-1.7 --no-clean-cli --offline
 EOF
 }
 
@@ -354,12 +354,11 @@ Bundle Contents
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.6.1 Highlights (Open Multi-Tenant OS Ecosystem + Reliability Patch)
+CrowdOS 1.7.0 Highlights (Architecture Hardening, Production Ops & CI/CD)
 ------------------------------------------------------------------------
-- v1.6.1 Reliability Fixes: Enforce H2 WRITE_DELAY=0 synchronous durable
-  flushes so multi-version upgrades from legacy Schema v2-v4 H2 databases
-  to Schema v7 never drop metadata chunks on close; synchronize SPA browser
-  tab document titles to CrowdOS v1.6.1.
+- Production Ops & Observability (v1.7.0): Spring Boot Actuator health/info/
+  metrics/Prometheus endpoints, configurable rate limiting & security headers
+  (crowdos.ops.*), PostgreSQL HikariCP connection pooling, and CI/CD gates.
 - Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation
   (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,
   SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,

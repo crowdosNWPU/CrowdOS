@@ -169,7 +169,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @Service
 public class LiveCrowdServiceImpl implements LiveCrowdService {
 
-    public static final String SERVER_VERSION = "1.6.1";
+    public static final String SERVER_VERSION = "1.7.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;

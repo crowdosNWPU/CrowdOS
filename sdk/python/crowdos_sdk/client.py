@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Zero-dependency HTTP client for CrowdOS v1.6.1 REST APIs.
+"""Zero-dependency HTTP client for CrowdOS v1.7.0 REST APIs.
 
 Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
 `json`, `dataclasses`, `typing`, `pathlib`).
@@ -160,7 +160,7 @@ class CrowdOSError(Exception):
 
 
 class CrowdOSClient:
-    """Official zero-dependency Python client for CrowdOS v1.6.1.
+    """Official zero-dependency Python client for CrowdOS v1.7.0.
 
     Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
     ``X-CrowdOS-Workspace`` headers to every request.
@@ -205,7 +205,7 @@ class CrowdOSClient:
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Accept": accept,
-            "User-Agent": "crowdos-python-sdk/1.6.1",
+            "User-Agent": "crowdos-python-sdk/1.7.0",
         }
         if has_json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -357,7 +357,7 @@ class CrowdOSClient:
         return self._request_json("GET", "/api/v1/system/media-storage")
 
     # ------------------------------------------------------------------
-    # Multi-Tenant Workspace Endpoints (v1.6.1)
+    # Multi-Tenant Workspace Endpoints (v1.7.0)
     # ------------------------------------------------------------------
 
     def list_workspaces(self) -> List[Dict[str, Any]]:

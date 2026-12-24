@@ -16,7 +16,7 @@
 export const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 export const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
 export const DEFAULT_WORKSPACE_ID = 'ws-default'
-export const SDK_VERSION = '1.6.1'
+export const SDK_VERSION = '1.7.0'
 
 export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
 
@@ -499,7 +499,7 @@ export class CrowdOSClient {
   }
 
   // ------------------------------------------------------------------
-  // Multi-Tenant Workspace Endpoints (v1.6.1)
+  // Multi-Tenant Workspace Endpoints (v1.7.0)
   // ------------------------------------------------------------------
 
   public listWorkspaces(): Promise<WorkspaceRecord[]> {

@@ -59,7 +59,8 @@ import java.util.List;
         CrowdOSAuthProperties.class,
         CrowdOSDatabaseProperties.class,
         CrowdOSVlmProperties.class,
-        CrowdOSMediaProperties.class
+        CrowdOSMediaProperties.class,
+        CrowdOSOpsProperties.class
 })
 public class CrowdOSServerConfig implements WebMvcConfigurer {
 
