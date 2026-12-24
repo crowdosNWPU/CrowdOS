@@ -71,22 +71,21 @@ public class CampaignAndArchiveDelegate {
     }
 
     public CampaignSummary getActiveCampaign() {
-        ctx.getLock().writeLock().lock();
+        ctx.getLock().readLock().lock();
         try {
-            ensureActiveCampaignInitializedLocked();
             return ctx.buildActiveCampaignSummaryCopyLocked();
         } finally {
-            ctx.getLock().writeLock().unlock();
+            ctx.getLock().readLock().unlock();
         }
     }
 
     public String getActiveCampaignId() {
-        ctx.getLock().writeLock().lock();
+        ctx.getLock().readLock().lock();
         try {
-            ensureActiveCampaignInitializedLocked();
-            return ctx.getActiveCampaign().getCampaignId();
+            CampaignSummary active = ctx.getActiveCampaign();
+            return active != null ? active.getCampaignId() : null;
         } finally {
-            ctx.getLock().writeLock().unlock();
+            ctx.getLock().readLock().unlock();
         }
     }
 
@@ -96,20 +95,33 @@ public class CampaignAndArchiveDelegate {
 
     public List<CampaignSummary> listCampaigns(String workspaceId) {
         RuntimeStateStore stateStore = ctx.getStateStore();
-        ctx.getLock().writeLock().lock();
+        CampaignSummary activeCopy;
+        ctx.getLock().readLock().lock();
         try {
-            ensureActiveCampaignInitializedLocked();
-            refreshActiveCampaignCountersLocked();
-            stateStore.saveCampaign(new CampaignSummary(ctx.getActiveCampaign()), (String) null, null);
+            activeCopy = ctx.buildActiveCampaignSummaryCopyLocked();
         } finally {
-            ctx.getLock().writeLock().unlock();
+            ctx.getLock().readLock().unlock();
         }
-        List<CampaignSummary> all = stateStore.listCampaigns();
+        List<CampaignSummary> stored = stateStore.listCampaigns();
+        List<CampaignSummary> merged = new ArrayList<>(stored.size() + 1);
+        boolean activeMerged = false;
+        for (CampaignSummary c : stored) {
+            if (activeCopy != null && activeCopy.getCampaignId() != null
+                    && activeCopy.getCampaignId().equals(c.getCampaignId())) {
+                merged.add(activeCopy);
+                activeMerged = true;
+            } else {
+                merged.add(c);
+            }
+        }
+        if (!activeMerged && activeCopy != null) {
+            merged.add(0, activeCopy);
+        }
         if (workspaceId == null || workspaceId.trim().isEmpty() || LiveRuntimeContext.isAllWorkspaces(workspaceId)) {
-            return all;
+            return merged;
         }
         List<CampaignSummary> filtered = new ArrayList<>();
-        for (CampaignSummary c : all) {
+        for (CampaignSummary c : merged) {
             if (LiveRuntimeContext.matchesWorkspace(c.getWorkspaceId(), workspaceId)) {
                 filtered.add(c);
             }

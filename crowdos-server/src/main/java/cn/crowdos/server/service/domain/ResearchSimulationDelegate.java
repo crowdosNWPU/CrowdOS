@@ -524,7 +524,13 @@ public class ResearchSimulationDelegate {
         String rawPreset = (req.getPreset() == null || req.getPreset().trim().isEmpty())
                 ? "HETERO_COLLAB"
                 : req.getPreset().trim();
-        long baseSeed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
+        long rawBaseSeed = req.getSeed() != null ? req.getSeed().longValue() : 42L;
+        long baseSeed = rawBaseSeed;
+        if (baseSeed > Long.MAX_VALUE - 1000L) {
+            baseSeed = Long.MAX_VALUE - 1000L;
+        } else if (baseSeed < Long.MIN_VALUE + 1000L) {
+            baseSeed = Long.MIN_VALUE + 1000L;
+        }
         int rawSeedsPerPoint = req.getSeedsPerPoint() != null ? req.getSeedsPerPoint().intValue() : 2;
         if (rawSeedsPerPoint < 1) {
             throw new IllegalArgumentException("seedsPerPoint must be >= 1, got: " + rawSeedsPerPoint);

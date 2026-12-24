@@ -130,7 +130,9 @@ public class QualityAndReviewDelegate {
                 ack.getSubmission().setAiReviewSummary(aiRes.getAiReviewSummary());
                 ack.getSubmission().setAiReviewIssues(aiRes.getIssues());
             } catch (RuntimeException ex) {
-                LOGGER.warn("Auto AI pre-review skipped for task {}: {}", taskId, ex.getMessage());
+                String safeTaskId = taskId == null ? "" : taskId.replace('\r', '_').replace('\n', '_');
+                String safeMsg = ex.getMessage() == null ? "" : ex.getMessage().replace('\r', '_').replace('\n', '_');
+                LOGGER.warn("Auto AI pre-review skipped for task {}: {}", safeTaskId, safeMsg);
             }
         }
         return ack;
@@ -752,6 +754,11 @@ public class QualityAndReviewDelegate {
             }
             if (!Double.isFinite(delta)) {
                 throw new IllegalArgumentException("credibilityDelta must be finite");
+            }
+            if (delta < -100.0) {
+                delta = -100.0;
+            } else if (delta > 100.0) {
+                delta = 100.0;
             }
 
             target.setReviewReason(reason);

@@ -949,9 +949,17 @@ public class LiveRuntimeContext {
         return copy;
     }
 
+    private static final double ROUND4_MAX_ABS = 1.0e14;
+
     public static double round4(double value) {
         if (!Double.isFinite(value)) {
             return 0.0;
+        }
+        if (value > ROUND4_MAX_ABS) {
+            return ROUND4_MAX_ABS;
+        }
+        if (value < -ROUND4_MAX_ABS) {
+            return -ROUND4_MAX_ABS;
         }
         return Math.round(value * 10000.0) / 10000.0;
     }

@@ -105,7 +105,6 @@ public class WorkspaceAndApiKeyService {
     public List<V16Models.WorkspaceRecord> listWorkspaces() {
         List<V16Models.WorkspaceRecord> list;
         synchronized (lock) {
-            ensureDefaultWorkspace();
             list = stateStore.listWorkspaces();
         }
         enrichWorkspaceCounts(list);
@@ -217,7 +216,6 @@ public class WorkspaceAndApiKeyService {
                 ? null
                 : workspaceId.trim();
         synchronized (lock) {
-            ensureDefaultWorkspace();
             List<V16Models.AppApiKeyRecord> records = stateStore.listApiKeys(cleanWs);
             List<V16Models.AppApiKeyView> views = new ArrayList<>(records.size());
             for (V16Models.AppApiKeyRecord rec : records) {
