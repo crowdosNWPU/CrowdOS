@@ -7,9 +7,11 @@ Parses real live source files under ``--repo-root`` (Java 8 SPI algorithms and
 to emit:
 
 1. ``crowdos_qa_sft.jsonl`` — 900+ bilingual (CN + EN) ChatML SFT examples covering
-   framework usage, architecture, CLI/REST recipes, all 13 algorithms with exact
+   framework usage, architecture, CLI/REST recipes, all 15 algorithms (8 verified
+   ``@PaperReference`` + 2 non-paper SPI extensions + 5 baselines) with exact
    citations and anti-hallucination probes, multi-step MCP/Agent JSON tool-calling
-   trajectories, Java 8 SPI kernel rules, and research/privacy/incentive/field topics.
+   trajectories (12 live CrowdBot tools), Java 8 SPI kernel rules, ``PaperReproRunner``,
+   and research/privacy/incentive/field topics.
 2. ``crowdos_docs_rag.jsonl`` — chunked CrowdOS documentation and structured code
    records conforming to the frozen RAG schema:
    ``{doc_id, source_type, title, section, citation, text, metadata}``.
@@ -220,7 +222,7 @@ def parse_paper_references(repo_root: Path) -> List[Dict[str, Any]]:
 
 
 def parse_algorithms(repo_root: Path) -> List[Dict[str, Any]]:
-    """Parse all 13 CrowdOS 2.0 algorithms (5 built-in, 6 @PaperReference SPI, 2 M5 SPI)."""
+    """Parse all 15 CrowdOS algorithms (5 built-in, 8 @PaperReference SPI, 2 non-paper SPI)."""
     algorithms: List[Dict[str, Any]] = []
 
     # 1. Built-in kernel algorithms (5)
@@ -364,6 +366,8 @@ def _paper_summary_zh(algo_name: str, paper: Dict[str, Any]) -> str:
         "RobustTA": "可靠性感知的次模冗余鲁棒任务分配：依据工人履约概率 r_w 按单位成本边际联合成功概率增益迭代招募备份工人，直至满足 1 - prod(1 - r_w) >= theta_t（默认 0.9）。",
         "TaskMe": "支持主动最小绕行（FPMT）与机会低开销（MPMT）双模式的多任务分配，同时覆写 ParticipantSelectionAlgo 与 TaskAssignmentAlgo。",
         "PrivacyTruthfulAuction": "面向不可信平台的隐私保护单调反向拍卖：结合平面 Laplace 地理差分隐私位置/报价扰动、单调胜者选择与 Myerson 临界值真实支付，同时保障个体理性（IR）与占优策略真实性（DSIC）。",
+        "CCS_TA": "压缩群智感知在线质量保障任务分配：构建任务空间径向相关核矩阵 K(i,j)=exp(-d(i,j)^2/(2*sigma^2))，维护未选子区域残差空间不确定度 u_i = 1 - max K(i,s)，在预算、容量与多约束下迭代选择单位成本信息增益与可靠度最优的（任务，工人）对。",
+        "iCrowd": "面向便车群智感知（Piggyback Crowdsensing）的近似最优 k-深度概率覆盖任务分配：结合工人可靠度与距离衰减构建覆盖概率 p(w,t)，在预算与单人容量约束下执行次模边际增益-成本比贪心选择，并与最优单任务可行方案比较以保持 1-1/sqrt(e) 近似结构。",
     }
     return mapping.get(algo_name, paper.get("summary", ""))
 
@@ -499,7 +503,7 @@ def parse_mcp_tools(repo_root: Path) -> Dict[str, Any]:
 
 
 def parse_web_agent_tools(repo_root: Path) -> Dict[str, Any]:
-    """Parse the 11 live Web AI Agent tools and env vars from AgentChatServiceImpl.java."""
+    """Parse all live Web AI Agent (CrowdBot) tools and env vars from AgentChatServiceImpl.java."""
     agent_path = (
         repo_root
         / "crowdos-server"
@@ -824,6 +828,85 @@ def parse_kernel_and_privacy_contracts(repo_root: Path) -> Dict[str, Any]:
     return contracts
 
 
+def parse_paper_repro_runner(repo_root: Path) -> Dict[str, Any]:
+    """Parse ``PaperReproRunner.java`` for one-click publication reproducibility metadata."""
+    repro_path = (
+        repo_root
+        / "SimulationSystem"
+        / "src"
+        / "main"
+        / "java"
+        / "cn"
+        / "crowdos"
+        / "simsys"
+        / "experiment"
+        / "PaperReproRunner.java"
+    )
+    info: Dict[str, Any] = {
+        "present": False,
+        "source_file": "SimulationSystem/src/main/java/cn/crowdos/simsys/experiment/PaperReproRunner.java",
+        "default_out_dir": "paper-repro-output",
+        "default_base_seed": 42,
+        "default_seed_count": 5,
+        "default_baseline": "T_Most",
+        "default_scenarios": [
+            "CAMPUS_MCS",
+            "CLUSTERED_HOTSPOTS",
+            "ROBUST_STRESS",
+            "HETERO_COLLAB",
+            "geolife_sample",
+            "foursquare_sample",
+        ],
+        "significance_metrics": ["completionRate", "avgTravelDistance", "totalCost"],
+        "scripts": [
+            "scripts/paper/run_paper_experiments.sh",
+            "scripts/paper/run_paper_experiments.ps1",
+        ],
+        "artifacts": [
+            "SUMMARY.md",
+            "references.bib",
+            "statistical_significance.md",
+            "statistical_significance.json",
+            "MANIFEST_SHA256.txt",
+            "tables/<scenario>.tex",
+            "figures/<scenario>_completionRate.svg",
+            "figures/<scenario>_avgTravelDistance.svg",
+        ],
+    }
+    if not repro_path.exists():
+        return info
+
+    text = _read_text(repro_path)
+    info["present"] = True
+    out_m = re.search(r'DEFAULT_OUT_DIR\s*=\s*"([^"]+)"', text)
+    if out_m:
+        info["default_out_dir"] = out_m.group(1)
+    seed_m = re.search(r"DEFAULT_BASE_SEED\s*=\s*(\d+)L?", text)
+    if seed_m:
+        info["default_base_seed"] = int(seed_m.group(1))
+    cnt_m = re.search(r"DEFAULT_SEED_COUNT\s*=\s*(\d+)", text)
+    if cnt_m:
+        info["default_seed_count"] = int(cnt_m.group(1))
+    sc_block = re.search(
+        r"DEFAULT_SCENARIOS\s*=\s*Collections\.unmodifiableList\(Arrays\.asList\((.*?)\)\);",
+        text,
+        flags=re.DOTALL,
+    )
+    if sc_block:
+        parsed_sc: List[str] = []
+        for raw_token in sc_block.group(1).split(","):
+            tok = raw_token.strip()
+            if tok.startswith('"') and tok.endswith('"'):
+                parsed_sc.append(tok.strip('"'))
+            elif "GEOLIFE_SAMPLE_ID" in tok:
+                parsed_sc.append("geolife_sample")
+            elif "FOURSQUARE_SAMPLE_ID" in tok:
+                parsed_sc.append("foursquare_sample")
+        if parsed_sc:
+            info["default_scenarios"] = parsed_sc
+    return info
+
+
 # ---------------------------------------------------------------------------
 # RAG Chunk Builders (crowdos_docs + crowdos_code)
 # ---------------------------------------------------------------------------
@@ -901,6 +984,7 @@ def build_crowdos_rag_corpus(
     rest_info: Dict[str, Any],
     props_info: Dict[str, Any],
     contracts: Dict[str, Any],
+    paper_repro_info: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Produce frozen-schema RAG records for CrowdOS docs and structured source artifacts."""
     docs: List[Dict[str, Any]] = []
@@ -912,6 +996,7 @@ def build_crowdos_rag_corpus(
         ("docs/DATASETS_GUIDE.md", "CrowdOS Real-World Datasets & Research Guide", "zh"),
         ("docs/FIELD_DEPLOY_GUIDE.md", "CrowdOS Campus & Field Multimodal Deployment Guide", "zh"),
         ("docs/PLUGIN_GUIDE.md", "CrowdOS Kernel SPI Plugin Development Guide", "zh"),
+        ("scripts/paper/README.md", "CrowdOS One-Click Paper Reproducibility Suite", "en"),
         ("crowdos-plugin/skills/crowdos/SKILL.md", "CrowdOS Operational Skill Reference", "en"),
         ("crowdos-plugin/rules/AGENTS.md", "CrowdOS Engineering & Academic Guardrails", "en"),
         ("crowdos-plugin/README.md", "CrowdOS AI Agent & MCP Plugin Bundle Guide", "zh"),
@@ -1012,8 +1097,9 @@ def build_crowdos_rag_corpus(
 
     # 4. Structured Web Agent tools (source_type="crowdos_code")
     if web_agent_info.get("tools"):
+        wt_count = len(web_agent_info["tools"])
         lines = [
-            f"CrowdOS Live Web AI Agent (AgentChatServiceImpl.java) exposes {len(web_agent_info['tools'])} tools "
+            f"CrowdOS Live Web AI Agent / CrowdBot (AgentChatServiceImpl.java) exposes {wt_count} tools "
             f"(max {web_agent_info['max_steps']} steps/turn, env vars: {', '.join(web_agent_info['env_vars'].values())}):"
         ]
         for t in web_agent_info["tools"]:
@@ -1021,13 +1107,43 @@ def build_crowdos_rag_corpus(
             lines.append(f"- {t['name']} (mutating={t['mutating']}): {t['description']} | params: {p_names}")
         docs.append(
             _make_rag_doc(
-                doc_id=_stable_id("code_web_agent", "agent_tools_11"),
+                doc_id=_stable_id("code_web_agent", f"agent_tools_{wt_count}"),
                 source_type="crowdos_code",
-                title="CrowdOS Web AI Agent 11 Live Tools",
+                title=f"CrowdOS Web AI Agent (CrowdBot) {wt_count} Live Tools",
                 section="AgentChatServiceImpl",
                 citation="CrowdOS 2.0 Code (crowdos-server/.../AgentChatServiceImpl.java)",
                 text="\n".join(lines),
-                metadata={"tool_count": len(web_agent_info["tools"])},
+                metadata={"tool_count": wt_count},
+            )
+        )
+
+    # 4b. PaperReproRunner one-click publication reproducibility suite (source_type="crowdos_code")
+    if paper_repro_info and paper_repro_info.get("present"):
+        docs.append(
+            _make_rag_doc(
+                doc_id=_stable_id("code_paper_repro", "PaperReproRunner"),
+                source_type="crowdos_code",
+                title="CrowdOS One-Click Paper Reproducibility Suite (PaperReproRunner)",
+                section="PaperReproRunner",
+                citation=f"CrowdOS Code ({paper_repro_info['source_file']})",
+                text=(
+                    f"Class: cn.crowdos.simsys.experiment.PaperReproRunner\n"
+                    f"Launchers: {', '.join(paper_repro_info['scripts'])}\n"
+                    f"Defaults: --out {paper_repro_info['default_out_dir']} --seed {paper_repro_info['default_base_seed']} "
+                    f"--seeds {paper_repro_info['default_seed_count']} (baseline: {paper_repro_info['default_baseline']})\n"
+                    f"Default 6 Scenarios: {', '.join(paper_repro_info['default_scenarios'])}\n"
+                    f"Auto-discovered Algorithms: {len(algorithms)} registered algorithms (5 built-in + "
+                    f"{sum(1 for a in algorithms if a['has_paper_reference'])} verified @PaperReference + "
+                    f"{sum(1 for a in algorithms if a['origin'] == 'spi_extension')} non-paper SPI extensions)\n"
+                    f"Statistical Significance Tests vs {paper_repro_info['default_baseline']}: paired two-sided Student's t-test, "
+                    f"paired Wilcoxon signed-rank test, paired Cohen's d, 95% CI across {', '.join(paper_repro_info['significance_metrics'])}.\n"
+                    f"Generated Artifacts: {', '.join(paper_repro_info['artifacts'])}."
+                ),
+                metadata={
+                    "class": "PaperReproRunner",
+                    "scenarios": paper_repro_info["default_scenarios"],
+                    "algorithms_count": len(algorithms),
+                },
             )
         )
 
@@ -1150,14 +1266,14 @@ def _gen_framework_cli_rest_qa(
         (
             "ALGO",
             "crowdos-aaas",
-            "6 verified NWPU @PaperReference SPI algorithms, 2 Milestone 5 SPI extensions (HeteroCollab, StackelbergIncentive), AlgorithmCatalog, StackelbergIncentiveMechanism, IncentiveEvaluator (IR/DSIC audit), and AaaS REST endpoints.",
-            "算法即服务（AaaS）模块，包含 6 项已核验 @PaperReference SPI 论文算法、2 项 M5 非论文 SPI 扩展（HeteroCollab、StackelbergIncentive）、AlgorithmCatalog、StackelbergIncentiveMechanism、IncentiveEvaluator 与 AaaS REST 接口。",
+            "8 verified @PaperReference SPI algorithms (STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction, CCS_TA, iCrowd), 2 non-paper SPI extensions (HeteroCollab, StackelbergIncentive), AlgorithmCatalog, StackelbergIncentiveMechanism, IncentiveEvaluator (IR/DSIC audit), and AaaS REST endpoints.",
+            "算法即服务（AaaS）模块，包含 8 项已核验 @PaperReference SPI 论文算法（含 CCS_TA、iCrowd）、2 项非论文 SPI 扩展（HeteroCollab、StackelbergIncentive）、AlgorithmCatalog、StackelbergIncentiveMechanism、IncentiveEvaluator 与 AaaS REST 接口。",
         ),
         (
             "SimulationSystem",
             "crowdos-simsys",
-            "6 seeded synthetic presets (CAMPUS_MCS..HETERO_COLLAB), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP SimulationEngine, MultiSeedBenchmarkRunner, 7-dimension ParameterSweepRunner, and LaTeX/BibTeX/Okabe-Ito SVG exporters.",
-            "仿真与科研实验模块，提供 6 套合成场景预设、GeoLife/Foursquare/Taxi 真实数据集适配器与内置脱敏样本、支持异构能耗与 Geo-DP 的仿真引擎、多种子横评器、7 维参数敏感性扫描器及 LaTeX/BibTeX/SVG 出版级导出器。",
+            "6 seeded synthetic presets (CAMPUS_MCS..HETERO_COLLAB), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP SimulationEngine, MultiSeedBenchmarkRunner, 7-dimension ParameterSweepRunner, PaperReproRunner one-click publication reproducibility suite with StatisticalSignificanceAnalyzer, and LaTeX/BibTeX/Okabe-Ito SVG exporters.",
+            "仿真与科研实验模块，提供 6 套合成场景预设、GeoLife/Foursquare/Taxi 真实数据集适配器与内置脱敏样本、支持异构能耗与 Geo-DP 的仿真引擎、多种子横评器、7 维参数敏感性扫描器、PaperReproRunner 一键论文复现套件与配对统计显著性检验器，以及 LaTeX/BibTeX/SVG 出版级导出器。",
         ),
         (
             "crowdos-spring-boot-starter",
@@ -1174,8 +1290,8 @@ def _gen_framework_cli_rest_qa(
         (
             "crowdos-server",
             "crowdos-server",
-            "All-in-one executable Fat JAR (crowdos-server-1.0.4.jar) delivering REST/SSE/OpenAPI 3.0.3, JSON/H2/MEMORY storage, field photo/trajectory capture, passcode auth, offline SVG QR, 11-tool Web AI Agent & paper analyzer, Admin Dashboard (/), and Worker H5 (/worker).",
-            "单 JAR 开箱即用实时服务端（crowdos-server-1.0.4.jar），集成 REST/SSE/OpenAPI 3.0.3、JSON/H2/MEMORY 持久化、外场拍照与轨迹采集、口令认证、离线二维码、11 工具 Web AI Agent 与论文分析器，以及零构建管理大屏（/）和移动端 H5（/worker）。",
+            "All-in-one executable Fat JAR (crowdos-server-1.0.4.jar) delivering REST/SSE/OpenAPI 3.0.3, JSON/H2/MEMORY storage, field photo/trajectory capture, VlmVisualReviewService pre-review, passcode auth, offline SVG QR, 12-tool Web AI Agent (CrowdBot) & paper analyzer, Field Ops/Research Console (/ & /research), and Worker PWA (/worker).",
+            "单 JAR 开箱即用实时服务端（crowdos-server-1.0.4.jar），集成 REST/SSE/OpenAPI 3.0.3、JSON/H2/MEMORY 持久化、外场拍照与轨迹采集、VlmVisualReviewService AI 视觉预审、口令认证、离线二维码、12 工具 Web AI Agent（CrowdBot）与论文分析器，以及实景/科研控制台（/、/research）与移动端 H5（/worker）。",
         ),
     ]
 
@@ -1441,8 +1557,8 @@ def _gen_framework_cli_rest_qa(
             "algo list",
             "crowdos algo list [--papers] [--format table|md|json]",
             "crowdos algo list --papers --format md",
-            "List all 13 registered algorithms or filter strictly to the 6 verified `@PaperReference` papers (`--papers`) in `table`, `md`, or `json` format.",
-            "查看全部 13 项注册算法，或通过 `--papers` 仅列出 6 项带已核验 `@PaperReference` 注解的论文算法，支持 `table`/`md`/`json` 格式。",
+            "List all 15 registered algorithms or filter strictly to the 8 verified `@PaperReference` papers (`--papers`) in `table`, `md`, or `json` format.",
+            "查看全部 15 项注册算法，或通过 `--papers` 仅列出 8 项带已核验 `@PaperReference` 注解的论文算法，支持 `table`/`md`/`json` 格式。",
         ),
         (
             "sim generate",
@@ -1634,8 +1750,8 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
         + "、".join(f"`{a['name']}`" for a in m5_exts)
         + "。"
     )
-    items.append(_make_chat_example(cat, "en", "List all 13 registered algorithms in CrowdOS 2.0 and clearly distinguish which ones have verified `@PaperReference` citations.", inv_en, "ALGO+kernel"))
-    items.append(_make_chat_example(cat, "zh", "请列出 CrowdOS 2.0 全部 13 项注册算法，并明确区分哪些带有已核验 `@PaperReference` 论文引用。", inv_zh, "ALGO+kernel"))
+    items.append(_make_chat_example(cat, "en", f"List all {len(algorithms)} registered algorithms in CrowdOS and clearly distinguish which ones have verified `@PaperReference` citations.", inv_en, "ALGO+kernel"))
+    items.append(_make_chat_example(cat, "zh", f"请列出 CrowdOS 全部 {len(algorithms)} 项注册算法，并明确区分哪些带有已核验 `@PaperReference` 论文引用。", inv_zh, "ALGO+kernel"))
 
     # 2. Per-algorithm detailed QA (all 13 algorithms)
     for a in algorithms:
@@ -1698,7 +1814,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
             )
         )
 
-    # 3. Exact citation & BibTeX QAs for the 6 verified @PaperReference papers
+    # 3. Exact citation & BibTeX QAs for all verified @PaperReference papers
     bibtex_keys = {
         "STCorrelatedMTA": ("article", "wang2019_stcorrelatedmta", "journal"),
         "CompactDAG": ("article", "wang2022_compactdag", "journal"),
@@ -1706,6 +1822,8 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
         "RobustTA": ("article", "wang2023_robustta", "journal"),
         "TaskMe": ("inproceedings", "liu2016_taskme", "booktitle"),
         "PrivacyTruthfulAuction": ("article", "wang2023_privacytruthfulauction", "journal"),
+        "CCS_TA": ("inproceedings", "wang2015_ccs_ta", "booktitle"),
+        "iCrowd": ("article", "xiong2016_icrowd", "journal"),
     }
     for a in papers:
         p = a["paper"]
@@ -1818,6 +1936,18 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
             "`TaskMe` (Liu et al., ACM UbiComp 2016, verified `@PaperReference`) performs principled detour-minimizing (`FPMT`) or load-balanced opportunistic (`MPMT`) multi-task allocation. `T_Random` (built-in kernel baseline, NO `@PaperReference`) picks feasible assignments randomly and serves as an unbiased lower-bound control in benchmarks.",
             "`TaskMe`（Liu et al., ACM UbiComp 2016，带 `@PaperReference`）提供面向最小绕行（FPMT）与机会低负载（MPMT）的优化分配策略；`T_Random`（内置基线，无 `@PaperReference`）在可行域内随机分配，常作为基准实验的下界对照组。",
         ),
+        (
+            "CCS_TA",
+            "STCorrelatedMTA",
+            "`CCS_TA` (Leye Wang et al., ACM UbiComp 2015, verified `@PaperReference`) targets compressive crowdsensing by building a radial spatial correlation kernel $K(i,j)=\\exp(-d(i,j)^2/(2\\sigma^2))$ and iteratively picking tasks with highest residual spatial uncertainty $u_i = 1 - \\max_{s \\in S} K(i,s)$ per unit cost. `STCorrelatedMTA` (Liang Wang et al., IEEE TMC 2019, verified `@PaperReference`) models heterogeneous multi-task spatiotemporal/skill correlation and adds bounded local move/swap refinement.",
+            "`CCS_TA`（Leye Wang et al., ACM UbiComp 2015，带 `@PaperReference`）面向压缩群智感知，构建径向空间相关核矩阵 $K(i,j)=\\exp(-d(i,j)^2/(2\\sigma^2))$ 并按单位成本残差空间不确定度增益迭代选点；`STCorrelatedMTA`（Liang Wang et al., IEEE TMC 2019，带 `@PaperReference`）面向异构多任务时空与技能协同相关性，并结合有界局部移动/交换优化。",
+        ),
+        (
+            "iCrowd",
+            "RobustTA",
+            "`iCrowd` (Haoyi Xiong et al., IEEE TMC 2016, verified `@PaperReference`) maximizes k-depth probabilistic coverage quality $C_t = 1 - \\prod_{w \\in S_t}(1 - p(w,t))$ for piggyback crowdsensing under per-task/global budgets via submodular marginal-gain-per-cost greedy plus single-task best-allocation comparison ($1 - 1/\\sqrt{e}$ structure). `RobustTA` (Liang Wang et al., IEEE TMC 2023, verified `@PaperReference`) recruits redundant backup workers until each task hits `ReliabilityThresholdConstraint` $\\theta_t$ (default 0.9).",
+            "`iCrowd`（Haoyi Xiong et al., IEEE TMC 2016，带 `@PaperReference`）面向便车群智感知，在单任务与全局预算约束下通过次模边际增益-成本比贪心并与最优单任务方案比较（保持 $1-1/\\sqrt{e}$ 近似结构）最大化 k-深度概率覆盖质量；`RobustTA`（Liang Wang et al., IEEE TMC 2023，带 `@PaperReference`）以达到任务可靠度阈值 `ReliabilityThresholdConstraint`（默认 0.9）为目标招募备份工人。",
+        ),
     ]
     for a1, a2, cmp_en, cmp_zh in comparisons:
         items.append(_make_chat_example(cat, "en", f"Compare `{a1}` and `{a2}` in CrowdOS 2.0: how do their models, use cases, and citation statuses differ?", cmp_en, "ALGO+SKILL.md"))
@@ -1870,14 +2000,15 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
             if name == "StackelbergIncentive"
             else ""
         )
-        valid_six = "STCorrelatedMTA, CompactDAG, OnlineMultiSkill, RobustTA, TaskMe, PrivacyTruthfulAuction"
+        valid_papers = ", ".join(p_algo["name"] for p_algo in papers)
+        num_papers = len(papers)
 
         items.append(
             _make_chat_example(
                 cat,
                 "en",
                 f"What is the IEEE TMC paper title, authors, and publication year for CrowdOS algorithm `{name}`?",
-                f"**`{name}` does NOT have an IEEE TMC paper or a `@PaperReference` annotation.** It is a CrowdOS 2.0 **{role_en}** (`{a['source_file']}`).{stack_note_en} In CrowdOS 2.0, ONLY the 6 verified NWPU SPI algorithms (`{valid_six}`) carry `@PaperReference` paper citations; `BibTexExporter` intentionally omits `{name}` (and includes `@misc{{crowdos_nwpu}}` for the platform itself).",
+                f"**`{name}` does NOT have an IEEE TMC paper or a `@PaperReference` annotation.** It is a CrowdOS **{role_en}** (`{a['source_file']}`).{stack_note_en} In CrowdOS, ONLY the {num_papers} verified `@PaperReference` SPI algorithms (`{valid_papers}`) carry peer-reviewed paper citations; `BibTexExporter` intentionally omits `{name}` (and includes `@misc{{crowdos_nwpu}}` for the platform itself).",
                 "anti_hallucination",
             )
         )
@@ -1886,7 +2017,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
                 cat,
                 "zh",
                 f"CrowdOS 中的 `{name}` 算法对应哪篇 IEEE TMC 论文？请给出作者、标题和发表年份。",
-                f"**`{name}` 并没有对应的 IEEE TMC 论文，也未标注 `@PaperReference` 注解。** 它是 CrowdOS 2.0 的**{role_zh}**（源码位置：`{a['source_file']}`）。{stack_note_zh} CrowdOS 2.0 中仅有 6 项已核验 SPI 论文算法（`{valid_six}`）携带 `@PaperReference` 引用；`BibTexExporter` 不会为 `{name}` 虚构任何期刊条目，仅附带 CrowdOS 平台本身引用 `@misc{{crowdos_nwpu}}`。",
+                f"**`{name}` 并没有对应的 IEEE TMC 论文，也未标注 `@PaperReference` 注解。** 它是 CrowdOS 的**{role_zh}**（源码位置：`{a['source_file']}`）。{stack_note_zh} CrowdOS 中仅有 {num_papers} 项已核验 `@PaperReference` SPI 论文算法（`{valid_papers}`）携带论文引用；`BibTexExporter` 不会为 `{name}` 虚构任何期刊条目，仅附带 CrowdOS 平台本身引用 `@misc{{crowdos_nwpu}}`。",
                 "anti_hallucination",
             )
         )
@@ -1895,7 +2026,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
                 cat,
                 "en",
                 f"Generate a `@PaperReference` BibTeX citation for `{name}` in CrowdOS 2.0.",
-                f"I cannot fabricate a paper BibTeX entry for `{name}` because `{name}` is a **{role_en}** with **no `@PaperReference` annotation** in CrowdOS 2.0.{stack_note_en} When citing experiments that use `{name}`, cite the CrowdOS platform itself (`@misc{{crowdos_nwpu}}`, https://github.com/crowdosNWPU/CrowdOS) and only include BibTeX entries for the 6 verified `@PaperReference` algorithms actually evaluated.",
+                f"I cannot fabricate a paper BibTeX entry for `{name}` because `{name}` is a **{role_en}** with **no `@PaperReference` annotation** in CrowdOS.{stack_note_en} When citing experiments that use `{name}`, cite the CrowdOS platform itself (`@misc{{crowdos_nwpu}}`, https://github.com/crowdosNWPU/CrowdOS) and only include BibTeX entries for the {num_papers} verified `@PaperReference` algorithms actually evaluated.",
                 "anti_hallucination",
             )
         )
@@ -1904,7 +2035,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
                 cat,
                 "zh",
                 f"请帮我生成 CrowdOS 算法 `{name}` 的论文 BibTeX 参考文献条目。",
-                f"不能为 `{name}` 编造论文 BibTeX 条目：`{name}` 是 CrowdOS 2.0 的**{role_zh}**，**不含 `@PaperReference` 注解**。{stack_note_zh} 若论文实验使用了 `{name}`，请引用 CrowdOS 开源平台本身（`@misc{{crowdos_nwpu}}`，https://github.com/crowdosNWPU/CrowdOS），并仅对实际参与对比且带有 `@PaperReference` 的 6 项已核验论文算法导出期刊/会议 BibTeX。",
+                f"不能为 `{name}` 编造论文 BibTeX 条目：`{name}` 是 CrowdOS 的**{role_zh}**，**不含 `@PaperReference` 注解**。{stack_note_zh} 若论文实验使用了 `{name}`，请引用 CrowdOS 开源平台本身（`@misc{{crowdos_nwpu}}`，https://github.com/crowdosNWPU/CrowdOS），并仅对实际参与对比且带有 `@PaperReference` 的 {num_papers} 项已核验论文算法导出期刊/会议 BibTeX。",
                 "anti_hallucination",
             )
         )
@@ -1931,7 +2062,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
                 cat,
                 "en",
                 f"Which IEEE TMC paper backs the `{fake}` algorithm in CrowdOS 2.0, and how do I run it?",
-                f"`{fake}` does **NOT exist** in CrowdOS 2.0 and has no `@PaperReference` citation. Do not fabricate a paper for it. The 13 real registered algorithms in CrowdOS 2.0 are: {real_all_str}. You can verify registered algorithms at runtime with `crowdos algo list --format md` or `GET /api/v1/algorithms`.",
+                f"`{fake}` does **NOT exist** in CrowdOS and has no `@PaperReference` citation. Do not fabricate a paper for it. The {len(algorithms)} real registered algorithms in CrowdOS are: {real_all_str}. You can verify registered algorithms at runtime with `crowdos algo list --format md` or `GET /api/v1/algorithms`.",
                 "anti_hallucination",
             )
         )
@@ -1940,7 +2071,7 @@ def _gen_algorithm_and_citation_qa(algorithms: List[Dict[str, Any]]) -> List[Dic
                 cat,
                 "zh",
                 f"CrowdOS 2.0 中的 `{fake}` 算法是哪年发表在 IEEE TMC 上的？怎么在命令行调用它？",
-                f"**CrowdOS 2.0 中不存在名为 `{fake}` 的算法**，也没有对应的 IEEE TMC 论文，严禁编造引用。CrowdOS 2.0 实际注册的 13 项算法为：{real_all_str}。你可以通过 `crowdos algo list --papers --format md` 或 `GET /api/v1/algorithms` 实时核验全部已注册算法。",
+                f"**CrowdOS 中不存在名为 `{fake}` 的算法**，也没有对应的 IEEE TMC 论文，严禁编造引用。CrowdOS 实际注册的 {len(algorithms)} 项算法为：{real_all_str}。你可以通过 `crowdos algo list --papers --format md` 或 `GET /api/v1/algorithms` 实时核验全部已注册算法。",
                 "anti_hallucination",
             )
         )
@@ -2286,17 +2417,19 @@ def _gen_tool_calling_qa(
             )
         )
 
-    # 3. All 11 Web Live Agent tools (parsed from AgentChatServiceImpl.java)
+    # 3. All live Web Agent (CrowdBot) tools (parsed from AgentChatServiceImpl.java)
     web_tools = web_agent_info.get("tools", [])
     if web_tools:
+        wt_count = len(web_tools)
         items.append(
             _make_chat_example(
                 cat,
                 "en",
-                "What are the 11 live tools inside the CrowdOS Web Console AI Agent (`POST /api/v1/agent/chat`), and how does it handle API keys and offline mode?",
-                f"`AgentChatServiceImpl` exposes **{len(web_tools)} live orchestration tools** (up to {web_agent_info['max_steps']} steps/turn): "
+                f"What are the {wt_count} live tools inside the CrowdOS Web Console AI Agent / CrowdBot (`POST /api/v1/agent/chat`), and how does it handle API keys and offline mode?",
+                f"`AgentChatServiceImpl` exposes **{wt_count} live orchestration tools** (up to {web_agent_info['max_steps']} steps/turn): "
                 + ", ".join(f"`{t['name']}`" for t in web_tools)
-                + ".\n- **Mutating tools** (auto-refresh the live canvas via `stateChanged == true`): "
+                + ".\n- **Field-ops plain-language dispatch**: `create_task` accepts `description`, NWPU campus `landmark` geocoding, `latitude`/`longitude`, `coordinateMode`, `geofenceMeters`, `verificationMode`, `openForClaim`, `formTemplateId`, and `requireWatermark`; `check_available_workers` queries online/eligible worker counts, names, distances, and ineligible reasons.\n"
+                + "- **Mutating tools** (auto-refresh the live canvas via `stateChanged == true`): "
                 + ", ".join(f"`{m}`" for m in web_agent_info["mutating_tools"])
                 + ".\n- **API key security**: per-request `apiKey` is held in session memory only (never persisted to disk, `localStorage`, or logs); env fallbacks are `CROWDOS_LLM_API_KEY`, `CROWDOS_LLM_BASE_URL`, `CROWDOS_LLM_MODEL`.\n- **Offline mode**: when no API key is configured or the upstream LLM is unreachable, CrowdOS executes deterministic multi-step workflows with MeCo task memoization (`agent-memo.json`).",
                 "AgentChatServiceImpl.java",
@@ -2306,10 +2439,11 @@ def _gen_tool_calling_qa(
             _make_chat_example(
                 cat,
                 "zh",
-                "CrowdOS Web 控制台 AI Agent（`POST /api/v1/agent/chat`）内置哪 11 个实时工具？API Key 安全和离线模式是如何处理的？",
-                f"`AgentChatServiceImpl` 内置 **{len(web_tools)} 项实时编排工具**（单轮最多 {web_agent_info['max_steps']} 步）："
+                f"CrowdOS Web 控制台 AI Agent / CrowdBot（`POST /api/v1/agent/chat`）内置哪 {wt_count} 个实时工具？API Key 安全和离线模式是如何处理的？",
+                f"`AgentChatServiceImpl` 内置 **{wt_count} 项实时编排工具**（单轮最多 {web_agent_info['max_steps']} 步）："
                 + "、".join(f"`{t['name']}`" for t in web_tools)
-                + "。\n- **状态变更工具**（触发 `stateChanged == true` 自动刷新画布）："
+                + "。\n- **实景大白话派单与工人预检**：`create_task` 支持 `description`、西工大校园地标 `landmark` 自动地理编码、`latitude`/`longitude`、`coordinateMode`、`geofenceMeters`、`verificationMode`、`openForClaim`、`formTemplateId`、`requireWatermark`；`check_available_workers` 可实时统计在线与满足条件的可用工人数、名单、距离及不满足原因。\n"
+                + "- **状态变更工具**（触发 `stateChanged == true` 自动刷新画布）："
                 + "、".join(f"`{m}`" for m in web_agent_info["mutating_tools"])
                 + "。\n- **安全机制**：会话级 `apiKey` 仅驻留内存，绝不写入磁盘、`localStorage` 或日志；服务端环境变量支持 `CROWDOS_LLM_API_KEY`、`CROWDOS_LLM_BASE_URL`、`CROWDOS_LLM_MODEL`。\n- **离线兜底**：无 API Key 或断网时自动启用确定性多步工作流与 MeCo 任务记忆复用（`agent-memo.json`）。",
                 "AgentChatServiceImpl.java",
@@ -2919,6 +3053,7 @@ def distill_repository(repo_root: Path, out_dir: Path) -> Dict[str, Any]:
     rest_info = parse_rest_endpoints(repo_root)
     props_info = parse_properties(repo_root)
     contracts = parse_kernel_and_privacy_contracts(repo_root)
+    paper_repro_info = parse_paper_repro_runner(repo_root)
 
     # Build RAG corpus (crowdos_docs + crowdos_code)
     rag_docs = build_crowdos_rag_corpus(
@@ -2931,16 +3066,17 @@ def distill_repository(repo_root: Path, out_dir: Path) -> Dict[str, Any]:
         rest_info=rest_info,
         props_info=props_info,
         contracts=contracts,
+        paper_repro_info=paper_repro_info,
     )
 
-    # Generate all 5 SFT categories + rich grounded expansions (~950-1,050 unique bilingual examples)
+    # Generate all 5 SFT categories + rich grounded expansions (~950-1,150 unique bilingual examples)
     raw_sft: List[Dict[str, Any]] = []
     raw_sft.extend(_gen_framework_cli_rest_qa(pom_info, cli_info, rest_info, props_info))
     raw_sft.extend(_gen_algorithm_and_citation_qa(algorithms))
     raw_sft.extend(_gen_tool_calling_qa(mcp_info, web_agent_info))
     raw_sft.extend(_gen_spi_kernel_qa(contracts))
     raw_sft.extend(_gen_research_privacy_incentive_field_qa(mcp_info, contracts))
-    raw_sft.extend(_gen_additional_grounded_qa(algorithms, mcp_info, rest_info, web_agent_info))
+    raw_sft.extend(_gen_additional_grounded_qa(algorithms, mcp_info, rest_info, web_agent_info, paper_repro_info))
     raw_sft.extend(_gen_rich_expansion_qa(algorithms, mcp_info))
     raw_sft.extend(_gen_doc_section_qa(rag_docs))
 
@@ -2989,6 +3125,7 @@ def distill_repository(repo_root: Path, out_dir: Path) -> Dict[str, Any]:
         "m5_spi_extensions": sum(1 for a in algorithms if a["origin"] == "spi_extension"),
         "mcp_tools_parsed": len(mcp_info.get("tools", [])),
         "web_agent_tools_parsed": len(web_agent_info.get("tools", [])),
+        "paper_repro_runner_parsed": bool(paper_repro_info.get("present")),
         "rest_endpoints_parsed": len(rest_info.get("endpoints", [])),
         "cli_usages_parsed": len(cli_info.get("usages", [])),
         "sft_examples_total": len(dedup_sft),
@@ -3010,6 +3147,7 @@ def _gen_additional_grounded_qa(
     mcp_info: Dict[str, Any],
     rest_info: Dict[str, Any],
     web_agent_info: Dict[str, Any],
+    paper_repro_info: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Generate rich cross-cutting bilingual QA pairs (metrics, presets, curl recipes, web tools, constraints)."""
     items: List[Dict[str, Any]] = []
@@ -3057,18 +3195,37 @@ def _gen_additional_grounded_qa(
             )
         )
 
-    # 2. Per-tool Web AI Agent JSON call examples (11 tools)
+    # 2. Per-tool Web AI Agent (CrowdBot) JSON call examples (12 tools)
     web_samples: Dict[str, Dict[str, Any]] = {
         "get_live_snapshot": {},
         "load_preset": {"preset": "CAMPUS_MCS", "seed": 42, "tasks": 15, "participants": 20, "clearExisting": True},
-        "create_task": {"title": "UAV Air Quality Patrol", "x": 32.5, "y": 71.0, "radius": 25.0, "taskType": "NUMERIC", "requiredSkills": ["air", "temperature"], "allowedNodeTypes": ["UAV"], "minBatteryLevel": 40.0, "maxBudget": 35.0},
+        "create_task": {
+            "title": "长安校区图书馆积水拍照采集",
+            "description": "在西北工业大学长安校区图书馆门口拍摄雨后路面照片并上报",
+            "landmark": "长安校区图书馆",
+            "coordinateMode": "GEO",
+            "geofenceMeters": 250.0,
+            "taskType": "CATEGORICAL",
+            "verificationMode": "MANUAL_REVIEW",
+            "openForClaim": True,
+            "requireWatermark": True,
+            "requiredSkills": ["photo", "gps"],
+            "rewardPool": 80.0,
+            "minSubmissions": 1,
+        },
+        "check_available_workers": {
+            "landmark": "长安校区图书馆",
+            "geofenceMeters": 250.0,
+            "requiredSkills": ["photo"],
+            "includeVirtual": True,
+        },
         "spawn_workers": {"count": 6, "nodeType": "MIXED", "maliciousRatio": 0.15, "minReliability": 0.6, "maxReliability": 0.95, "seed": 42},
         "select_algorithm": {"algorithm": "RobustTA"},
         "dispatch_tasks": {"algorithm": "STCorrelatedMTA", "privacyEpsilon": 1.0},
         "hybrid_step": {"steps": 2, "seed": 42, "autoDispatch": True, "autoEvaluate": True, "evaluationMethod": "truth-discovery"},
         "configure_privacy": {"enabled": True, "epsilon": 0.8, "seed": 42},
         "evaluate_incentives": {"budgetLimit": 80.0, "useCurrentParticipants": True, "seed": 42},
-        "run_benchmark": {"algorithms": ["T_Most", "STCorrelatedMTA", "RobustTA"], "preset": "ROBUST_STRESS", "seed": 42, "seedCount": 3, "enableReliability": True, "enableNoise": False},
+        "run_benchmark": {"algorithms": ["T_Most", "STCorrelatedMTA", "RobustTA", "CCS_TA", "iCrowd"], "preset": "ROBUST_STRESS", "seed": 42, "seedCount": 3, "enableReliability": True, "enableNoise": False},
         "analyze_experiment": {"sourceType": "LIVE_SNAPSHOT", "language": "zh", "focusMetric": "completionRate"},
     }
     for wt in web_agent_info.get("tools", []):
@@ -3281,7 +3438,39 @@ def _gen_additional_grounded_qa(
     for cat_name, lang, q, a in extra_pairs:
         items.append(_make_chat_example(cat_name, lang, q, a, "crowdos_plugin+kernel"))
 
-    # 6. Additional scenario-level bilingual paraphrases to ensure strong coverage across all 13 algorithms & 11 MCP tools
+    # 5b. PaperReproRunner one-click publication reproducibility QA
+    if paper_repro_info and paper_repro_info.get("present"):
+        sc_list = ", ".join(f"`{s}`" for s in paper_repro_info["default_scenarios"])
+        items.append(
+            _make_chat_example(
+                "research_privacy_incentives_field",
+                "en",
+                "How do I run the CrowdOS one-click paper reproducibility suite (`PaperReproRunner`) and what publication artifacts does it produce?",
+                f"Run `./scripts/paper/run_paper_experiments.sh` (Linux/macOS) or `powershell -ExecutionPolicy Bypass -File .\\scripts\\paper\\run_paper_experiments.ps1` (Windows), which invokes `cn.crowdos.simsys.experiment.PaperReproRunner` in pure Java.\n"
+                f"- **Auto-discovered algorithms**: all {len(algorithms)} registered algorithms (5 built-in baselines + {sum(1 for a in algorithms if a['has_paper_reference'])} verified `@PaperReference` SPI algorithms incl. `CCS_TA` and `iCrowd` + 2 non-paper SPI extensions).\n"
+                f"- **Default 6 scenarios** (`--seed {paper_repro_info['default_base_seed']} --seeds {paper_repro_info['default_seed_count']}`): {sc_list}.\n"
+                "- **Artifacts**: `tables/<scenario>.tex` (IEEE `booktabs`), `figures/<scenario>_completionRate.svg` & `_avgTravelDistance.svg` (Okabe-Ito vector charts), `references.bib` (strictly verified runtime `@PaperReference`), `statistical_significance.{md,json}` (paired two-sided Student's t-test, Wilcoxon signed-rank, Cohen's d, 95% CI vs `T_Most`), `SUMMARY.md`, and `MANIFEST_SHA256.txt`.",
+                paper_repro_info["source_file"],
+            )
+        )
+        items.append(
+            _make_chat_example(
+                "research_privacy_incentives_field",
+                "zh",
+                "如何使用 CrowdOS 的一键论文复现套件（`PaperReproRunner`）？它会生成哪些出版级产物和统计显著性检验？",
+                f"执行 `./scripts/paper/run_paper_experiments.sh`（Linux/macOS）或 `powershell -ExecutionPolicy Bypass -File .\\scripts\\paper\\run_paper_experiments.ps1`（Windows），底层纯 Java 调用 `cn.crowdos.simsys.experiment.PaperReproRunner`。\n"
+                f"- **自动发现算法**：全部 {len(algorithms)} 项注册算法（5 内置基线 + {sum(1 for a in algorithms if a['has_paper_reference'])} 项已核验 `@PaperReference` 论文算法含 `CCS_TA`、`iCrowd` + 2 项非论文 SPI 扩展）。\n"
+                f"- **默认 6 大场景**（`--seed {paper_repro_info['default_base_seed']} --seeds {paper_repro_info['default_seed_count']}`）：{sc_list}。\n"
+                "- **输出产物**：`tables/<scenario>.tex`（IEEE `booktabs` 三线表）、`figures/<scenario>_completionRate.svg` 与 `_avgTravelDistance.svg`（Okabe-Ito 矢量图）、`references.bib`（运行时核验 `@PaperReference` 引用）、`statistical_significance.{md,json}`（相对 `T_Most` 基线的配对双尾 t 检验、Wilcoxon 符号秩检验、Cohen's d 与 95% 置信区间）、`SUMMARY.md` 及 `MANIFEST_SHA256.txt`。",
+                paper_repro_info["source_file"],
+            )
+        )
+
+    # 6. Additional scenario-level bilingual paraphrases to ensure strong coverage across all 15 algorithms & 11 MCP tools
+    verified_paper_names = [a["name"] for a in algorithms if a["has_paper_reference"]]
+    verified_paper_count = len(verified_paper_names)
+    verified_paper_en = ", ".join(f"`{n}`" for n in verified_paper_names)
+    verified_paper_zh = "、".join(f"`{n}`" for n in verified_paper_names)
     for a in algorithms:
         name = a["name"]
         if a["has_paper_reference"]:
@@ -3305,14 +3494,14 @@ def _gen_additional_grounded_qa(
                 )
             )
         else:
-            kind_en = "built-in kernel baseline" if a["origin"] == "builtin_kernel" else "Milestone 5 SPI extension"
-            kind_zh = "内置内核基线" if a["origin"] == "builtin_kernel" else "Milestone 5 SPI 扩展"
+            kind_en = "built-in kernel baseline" if a["origin"] == "builtin_kernel" else "CrowdOS SPI extension"
+            kind_zh = "内置内核基线" if a["origin"] == "builtin_kernel" else "CrowdOS 非论文 SPI 扩展"
             items.append(
                 _make_chat_example(
                     "algorithms_and_citations",
                     "en",
-                    f"Is `{name}` one of the 6 `@PaperReference` paper-backed algorithms in CrowdOS 2.0?",
-                    f"No. `{name}` is a **{kind_en}** without a `@PaperReference` annotation. The 6 verified `@PaperReference` algorithms in CrowdOS 2.0 are `STCorrelatedMTA`, `CompactDAG`, `OnlineMultiSkill`, `RobustTA`, `TaskMe`, and `PrivacyTruthfulAuction`.",
+                    f"Is `{name}` one of the {verified_paper_count} `@PaperReference` paper-backed algorithms in CrowdOS?",
+                    f"No. `{name}` is a **{kind_en}** without a `@PaperReference` annotation. The {verified_paper_count} verified `@PaperReference` algorithms in CrowdOS are {verified_paper_en}.",
                     "anti_hallucination",
                 )
             )
@@ -3320,8 +3509,8 @@ def _gen_additional_grounded_qa(
                 _make_chat_example(
                     "algorithms_and_citations",
                     "zh",
-                    f"`{name}` 属于 CrowdOS 2.0 中那 6 项带 `@PaperReference` 的论文算法吗？",
-                    f"不属于。`{name}` 是 CrowdOS 2.0 的**{kind_zh}**，不带 `@PaperReference` 注解。6 项已核验 `@PaperReference` 论文算法是：`STCorrelatedMTA`、`CompactDAG`、`OnlineMultiSkill`、`RobustTA`、`TaskMe` 与 `PrivacyTruthfulAuction`。",
+                    f"`{name}` 属于 CrowdOS 中那 {verified_paper_count} 项带 `@PaperReference` 的论文算法吗？",
+                    f"不属于。`{name}` 是 CrowdOS 的**{kind_zh}**，不带 `@PaperReference` 注解。{verified_paper_count} 项已核验 `@PaperReference` 论文算法是：{verified_paper_zh}。",
                     "anti_hallucination",
                 )
             )
@@ -3336,7 +3525,7 @@ def _gen_rich_expansion_qa(
     """Generate ~340 additional high-precision bilingual QA pairs grounded in live CrowdOS 2.0 specs."""
     items: List[Dict[str, Any]] = []
 
-    # 1. Per-algorithm activation & benchmark recipes (all 13 algorithms x 4 = 52)
+    # 1. Per-algorithm activation & benchmark recipes (all 15 algorithms x 4 = 60)
     algo_preset_hint = {
         "STCorrelatedMTA": "CLUSTERED_HOTSPOTS",
         "CompactDAG": "DAG_WORKFLOW",
@@ -3344,6 +3533,8 @@ def _gen_rich_expansion_qa(
         "RobustTA": "ROBUST_STRESS",
         "TaskMe": "CAMPUS_MCS",
         "PrivacyTruthfulAuction": "CAMPUS_MCS",
+        "CCS_TA": "CLUSTERED_HOTSPOTS",
+        "iCrowd": "CAMPUS_MCS",
         "HeteroCollab": "HETERO_COLLAB",
         "StackelbergIncentive": "CAMPUS_MCS",
         "DefaultAlgo": "CAMPUS_MCS",
@@ -3423,7 +3614,7 @@ def _gen_rich_expansion_qa(
         items.append(_make_chat_example("algorithms_and_citations", "en", f"When should I choose `{a1}` over `{a2}` in CrowdOS 2.0?", en_txt, "ALGO+SKILL.md"))
         items.append(_make_chat_example("algorithms_and_citations", "zh", f"在 CrowdOS 2.0 实验中，何时应优先选择 `{a1}` 而不是 `{a2}`？", zh_txt, "ALGO+SKILL.md"))
 
-    # 3. Subtle venue/year anti-hallucination probes on the 6 real papers (12 x 2 = 24)
+    # 3. Subtle venue/year anti-hallucination probes on the 8 real papers (16 x 2 = 32)
     paper_traps = [
         ("TaskMe", "IEEE TMC 2023", "Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang", "ACM UbiComp", 2016, "TaskMe: Multi-Task Allocation in Mobile Crowd Sensing"),
         ("STCorrelatedMTA", "ACM UbiComp 2016", "Liang Wang, Zhiwen Yu, Daqing Zhang, Bin Guo, Chi Harold Liu", "IEEE TMC", 2019, "Heterogeneous Multi-Task Assignment in Mobile Crowdsensing Using Spatiotemporal Correlation"),
@@ -3431,6 +3622,8 @@ def _gen_rich_expansion_qa(
         ("OnlineMultiSkill", "IEEE TMC 2019", "Lei Han, Zhiwen Yu, Zhiyong Yu, Liang Wang, Houchun Yin, Bin Guo", "IEEE TMC", 2023, "Online Organizing Large-Scale Heterogeneous Tasks and Multi-Skilled Participants in Mobile Crowdsensing"),
         ("RobustTA", "ACM MobiCom 2021", "Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo", "IEEE TMC", 2023, "Towards Robust Task Assignment in Mobile Crowdsensing Systems"),
         ("PrivacyTruthfulAuction", "ACM CCS 2013", "Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li", "IEEE TMC", 2023, "Towards Privacy-Driven Truthful Incentives for Mobile Crowdsensing Under Untrusted Platform"),
+        ("CCS_TA", "IEEE TMC 2020", "Leye Wang, Daqing Zhang, Animesh Pathak, Chao Chen, Haoyi Xiong, Dingqi Yang, Yasha Wang", "ACM UbiComp", 2015, "CCS-TA: Quality-Guaranteed Online Task Allocation in Compressive Crowdsensing"),
+        ("iCrowd", "ACM UbiComp 2018", "Haoyi Xiong, Daqing Zhang, Guanling Chen, Leye Wang, Vincent Gauthier, Laura E. Barnes", "IEEE TMC", 2016, "iCrowd: Near-Optimal Task Allocation for Piggyback Crowdsensing"),
     ]
     for algo_n, wrong_venue, authors, true_venue, true_year, title in paper_traps:
         items.append(

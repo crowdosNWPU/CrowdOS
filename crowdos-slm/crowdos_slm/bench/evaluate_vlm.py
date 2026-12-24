@@ -35,12 +35,18 @@ from crowdos_slm.bench.crowdos_bench import (
     grade_response as grade_text_response,
 )
 from crowdos_slm.bench.crowdos_vlm_bench import (
+    aggregate_nl_dispatch_results,
     aggregate_vlm_results,
+    grade_nl_dispatch_response,
     grade_vlm_response,
     load_vlm_bench,
     render_vlm_markdown_report,
 )
-from crowdos_slm.data.build_vlm_dataset import VLM_SYSTEM_PROMPT_EN, VLM_SYSTEM_PROMPT_ZH
+from crowdos_slm.data.build_vlm_dataset import (
+    NL_DISPATCH_TOOL_SYSTEM_PROMPT,
+    VLM_SYSTEM_PROMPT_EN,
+    VLM_SYSTEM_PROMPT_ZH,
+)
 from crowdos_slm.rag.retriever import HybridRetriever
 from crowdos_slm.train.train_qlora import sanitize_path_label
 from crowdos_slm.train.train_vlm_qlora import (
@@ -107,6 +113,7 @@ def run_vlm_evaluation(
     load_in_4bit: bool = True,
     run_text_retention: bool = True,
     retriever_device: str = "cpu",
+    nl_dispatch_bench_file: Optional[Path] = None,
 ) -> Dict[str, Any]:
     import torch
     from peft import PeftModel
@@ -266,6 +273,88 @@ def run_vlm_evaluation(
             encoding="utf-8",
         )
 
+    # Optional held-out NL field-task dispatch & worker check evaluation (same single GPU load!)
+    if nl_dispatch_bench_file is not None and nl_dispatch_bench_file.is_file():
+        nl_items = load_vlm_bench(nl_dispatch_bench_file)
+        nl_modes_to_run: List[str] = ["base"]
+        if has_adapter:
+            nl_modes_to_run.append("sft_rag")
+        nl_comparison: Dict[str, Any] = {
+            "bench_total": len(nl_items),
+            "modes": {},
+        }
+        for nl_mode in nl_modes_to_run:
+            use_sft = nl_mode == "sft_rag"
+            use_rag = nl_mode == "sft_rag" and retriever is not None
+            nl_graded: List[Dict[str, Any]] = []
+            nl_lats: List[float] = []
+            nl_samples: List[Dict[str, Any]] = []
+            ctx_manager = (
+                model.disable_adapter()
+                if (has_adapter and not use_sft and hasattr(model, "disable_adapter"))
+                else _NullContext()
+            )
+            with ctx_manager:
+                for nl_item in nl_items:
+                    sys_content = NL_DISPATCH_TOOL_SYSTEM_PROMPT
+                    if use_rag and retriever is not None:
+                        hits = retriever.retrieve(nl_item["prompt"], top_k=3)
+                        ctx_txt = retriever.format_context(hits, max_chars=1800)
+                        if ctx_txt:
+                            sys_content = f"{sys_content}\n\n[Retrieved Evidence]\n{ctx_txt}"
+                    nl_msgs = [
+                        {"role": "system", "content": sys_content},
+                        {"role": "user", "content": nl_item["prompt"]},
+                    ]
+                    t0 = time.perf_counter()
+                    reply = _generate_qwen2_vl(
+                        model=model,
+                        processor=processor,
+                        messages=nl_msgs,
+                        image_path=None,
+                        max_new_tokens=max_new_tokens,
+                    )
+                    lat = round(time.perf_counter() - t0, 3)
+                    nl_lats.append(lat)
+                    g = grade_nl_dispatch_response(nl_item, reply)
+                    g["latency_sec"] = lat
+                    nl_graded.append(g)
+                    nl_samples.append(
+                        {
+                            "id": nl_item["id"],
+                            "category": nl_item.get("category", "nl_dispatch"),
+                            "prompt": nl_item["prompt"],
+                            "score": g["score"],
+                            "passed": g["passed"],
+                            "tool_json_valid": g["tool_json_valid"],
+                            "parsed_tool_names": g["parsed_tool_names"],
+                            "response_preview": reply[:420],
+                        }
+                    )
+            nl_summary = aggregate_nl_dispatch_results(nl_graded)
+            nl_comparison["modes"][nl_mode] = {
+                "summary": nl_summary,
+                "avg_latency_sec": round(sum(nl_lats) / max(1, len(nl_lats)), 3),
+                "items": nl_samples,
+            }
+            print(
+                f"[NL-Dispatch-Eval] mode={nl_mode} mean={nl_summary['mean_score']*100:.1f}% "
+                f"pass={nl_summary['passed_count']}/{nl_summary['total']} "
+                f"json_valid={nl_summary['tool_json_valid_rate']*100:.1f}% "
+                f"arg_match={nl_summary['arg_match_rate']*100:.1f}%",
+                flush=True,
+            )
+            report["nl_dispatch_comparison"] = nl_comparison
+            output_dir.mkdir(parents=True, exist_ok=True)
+            (output_dir / "crowdos_vlm_bench_report.json").write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            (output_dir / "crowdos_vlm_bench_report.md").write_text(
+                render_vlm_markdown_report(report),
+                encoding="utf-8",
+            )
+
     # Optional 60-item pure-text CrowdOS-Bench retention verification on sft_rag
     if run_text_retention and has_adapter and retriever is not None:
         text_items = get_benchmark_items()
@@ -332,6 +421,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--skip-text-retention", action="store_true")
     parser.add_argument("--retriever-device", default="cpu")
+    parser.add_argument("--nl-dispatch-bench", default="", help="Optional held-out nl_dispatch_bench.jsonl path.")
     return parser.parse_args(argv)
 
 
@@ -351,6 +441,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         seed=args.seed,
         run_text_retention=not args.skip_text_retention,
         retriever_device=args.retriever_device,
+        nl_dispatch_bench_file=Path(args.nl_dispatch_bench) if args.nl_dispatch_bench else None,
     )
     return 0
 

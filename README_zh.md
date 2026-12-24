@@ -16,7 +16,7 @@
 
 围绕 **「一核两用」** 定位打造（忠于 *IEEE TMC 2022* 原始操作系统分层架构）：
 1. **开箱即用与开放生态层（主产品 `/`、`/worker`）**：1 分钟 `docker compose up` 或单 JAR 启动即可用于 **AI 实景多模态数据集采集、园区/校园/市政设施巡检、线下点位与门店核查**——内置**模块化生产后端架构**（`LiveCrowdServiceImpl` 由 7,232 行精简至 718 行、拆分为 10 个领域委托组件；`H2RuntimeDatabase` 由 3,416 行精简至 530 行、拆分为 7 个 JDBC 仓储模块）、**Spring Boot Actuator + Micrometer Prometheus（`/actuator/prometheus`）+ 11 面板 Grafana 监控看板（`--profile monitoring`）**、**令牌桶 API 限流与 HTTP 安全响应头**、**HikariCP PostgreSQL 连接池与 DDL 专用 `WRITE_DELAY=0`**、**跨平台自动备份与防灾恢复脚本（`scripts/backup-crowdos.*` / `restore-crowdos.*`）**、**多租户项目工作空间隔离（`X-CrowdOS-Workspace`）**、**开放应用 API Key（`X-CrowdOS-Api-Key`，`crdos_live_*`）**、**官方零依赖 Python & TypeScript SDK（`sdk/python`、`sdk/typescript`）**、**可插拔 S3/MinIO 纯 JDK AWS SigV4 对象存储（`--profile minio`）**、**条件跳题动态表单（`visibleWhen`）**、**黄金标准暗桩题自动评分与工人等级自动晋升/门槛准入（`TRAINEE`/`VERIFIED`/`EXPERT` + `minWorkerTier`）**、**解耦移动端打包模板（`mobile/capacitor`、`mobile/wechat-miniprogram`）**、**全球真实 WGS84 地图**（支持 OSM / Carto / 高德矢量与卫星图切换及透明 GCJ-02 偏移补偿）、**TRAF 多边形/路线自动拆单与定时周期巡检**、**IRM 跨任务数据复用与 TSP 顺路任务打包**、**内核 `InterruptManager` SLA 超时看门狗与自动回收重派**、**外业端多模态传感采集（扫码/录音/指南针/噪声分贝）**与 **TRO 空间 IDW 热力插值面图**、**离线 PWA 工人采集端（`/worker`）**、**VLM 多模态 AI 自动预审**、**多渠道异步 Webhook 通知（通用 HMAC-SHA256 / 飞书 / 钉钉 / 企业微信）**、**三角色轻量 RBAC 权限（`ADMIN` / `REVIEWER` / `WORKER`）**、**一键导出标准数据集 `.zip` 与劳务结算单 `.csv`**、**内置 H2 Schema v7 或外置 PostgreSQL 16**、**Caddy 自动 HTTPS** 以及悬浮 3D **`CrowdBot`** 智能导游抽屉。
-2. **开发者与科研引擎层（`crowdos-kernel`、`crowdos-spring-boot-starter`、`/research`）**：基于 **JDK 17 + Spring Boot 3.3.6** 的可嵌入任务调度与质检底座，提供 OpenAPI 3.0.3、**13 项内置与 Java SPI 算法**（含 6 项西工大已核验顶刊论文算法）、可按需开关的独立**科研实验平台（`/research`，生产部署可通过 `CROWDOS_RESEARCH_ENABLED=false` 隐藏）**、**11 工具 Stdio MCP Server** 以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** 领域模型与混合 RAG 模块。
+2. **开发者与科研引擎层（`crowdos-kernel`、`crowdos-spring-boot-starter`、`/research`）**：基于 **JDK 17 + Spring Boot 3.3.6** 的可嵌入任务调度与质检底座，提供 OpenAPI 3.0.3、**15 项内置与 Java SPI 算法**（含 **8 项已核验顶刊顶会 `@PaperReference` 论文算法**，新增 `CCS_TA` [ACM UbiComp 2015] 与 `iCrowd` [IEEE TMC 2016]）、一键**论文实验复现与统计显著性检验套件**（配对 *t* 检验 / Wilcoxon / Cohen's *d*，`scripts/paper/run_paper_experiments.{ps1,sh}`）、独立**科研实验平台（`/research`，生产可通过 `CROWDOS_RESEARCH_ENABLED=false` 隐藏）**、**12 工具 `CrowdBot` 智能助手**（一句大白话自动建单、预检可用工人数并下发 + 截屏看图讲解）、**11 工具 Stdio MCP Server**、真实浏览器 CDP 全链路 E2E 与 500 工人并发压测套件（`scripts/e2e`、`scripts/perf`），以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)**（**`CrowdOS-VLM v2`** 多模态小模型与 `bge-m3` 混合 RAG）。
 
 ---
 
@@ -28,7 +28,7 @@
 - [v1.5.0 论文级操作系统核心能力升级](#v150-论文级操作系统核心能力升级)
 - [v1.3.0 核心实用化升级亮点](#v130-核心实用化升级亮点)
 - [8 模块体系架构、Vue 3 前端与开放 SDK](#8-模块体系架构vue-3-前端与开放-sdk)
-- [13 项内置与 SPI 算法总览](#13-项内置与-spi-算法总览)
+- [15 项内置与 SPI 算法总览](#15-项内置与-spi-算法总览)
 - [科研实验与出版级导出套件（M4）](#科研实验与出版级导出套件m4)
 - [人-机-物异构协同、Geo-DP 与博弈激励（M5）](#人-机-物异构协同geo-dp-与博弈激励m5)
 - [校园外场真机多模态实采部署（M6）](#校园外场真机多模态实采部署m6)
@@ -103,7 +103,7 @@ java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
 
 - **实景采集工作台（`/`）**：`http://localhost:8080/` — 全球 WGS84 地图（OSM / Carto / 高德自动纠偏切换）、CSV/GeoJSON 批量导点、自定义表单模板库、派单诊断与手动指派、带防作弊风险标签的人工审图、场次归档、一键导出数据集 `.zip` 与劳务结算 `.csv`，以及悬浮 3D **`CrowdBot`**。
 - **移动端真人采集 H5（`/worker`）**：`http://localhost:8080/worker` — 手机号/工号持久注册登录（换手机不丢任务与收益）、动态采集表单渲染与强制实拍、公开任务大厅一键抢单、真机 GPS 定位与 SSE 实时审核提醒。
-- **科研实验平台（`/research`）**：`http://localhost:8080/research` — 独立学术工作台（13 算法目录、真实公开数据集、多种子横评、7 维扫参、Geo-DP 与博弈审计、LaTeX/BibTeX/SVG 导出）。
+- **科研实验平台（`/research`）**：`http://localhost:8080/research` — 独立学术工作台（**15 算法 / 8 篇核验顶刊顶会论文**、真实公开数据集、多种子横评、7 维扫参、Geo-DP 与博弈审计、统计显著性检验及 LaTeX/BibTeX/SVG 导出）。
 - **OpenAPI 3.0.3 接口描述**：`http://localhost:8080/api/v1/openapi.json`
 - **Actuator 健康检查与 Prometheus 指标**：`http://localhost:8080/actuator/health` · `http://localhost:8080/actuator/prometheus`
 - **SSE 实时事件流**：`http://localhost:8080/api/v1/events/stream`
@@ -125,8 +125,11 @@ crowdos-server\bin\start-server-https.cmd --port 8443 --storage H2 --passcode NW
 ### 3. CLI 命令行、实时服务控制与 Stdio MCP Server
 
 ```bash
-# 查看全部 13 项算法与已核验 @PaperReference 论文出处
+# 查看全部 15 项算法与已核验 @PaperReference 论文出处
 ./crowdos-cli/bin/crowdos algo list --papers --format md
+
+# 一键复现 6 场景 x 15 算法论文实验包（自动生成 LaTeX / BibTeX / SVG 与 p 值显著性报告）
+./scripts/paper/run_paper_experiments.sh --seeds 5 --seed 42
 
 # 导入内置脱敏真实轨迹样本（GeoLife / Foursquare）
 ./crowdos-cli/bin/crowdos sim import --sample --format geolife --out geolife.json
@@ -175,8 +178,8 @@ java -jar crowdos-cli/target/crowdos-cli-1.7.0.jar mcp
 | `pom.xml` | `cn.crowdos:CrowdOS` | 根多模块聚合 POM（Java 17 LTS、Spring Boot `3.3.6`、JUnit 5） |
 | `kernel/` | `crowdos-kernel` | `CrowdKernel` 内核、Constraint/Condition 双分派、`@ability` 注解反射、`AlgoFactoryProvider` Java SPI、`@PaperReference`、`NodeType`/`NodeCapabilityCondition`/`HeterogeneousNodeConstraint`、`PrivacyLocationConstraint`（Geo-DP）、`TaskSubmission`（人工审核、多模态传感与暗桩题评分字段）、`KernelEventBus`、5 项内置内核算法 |
 | `DataService/` | `crowdos-dataservice` | `Task`/`Participant`/`Submission` 仓储（内存 & 原子 JSON）、TRO 质量评估器（`majority` / `truth-discovery` / `outlier-mean`）、`QualityFeedbackService` 质量→信誉闭环、`SensorPipelineService` 传感器流水线 |
-| `ALGO/` | `crowdos-aaas` | 6 项西工大已核验 `@PaperReference` SPI 算法 + 2 项 M5 SPI 扩展算法（`HeteroCollab`、`StackelbergIncentive`）、`AlgorithmCatalog`、`StackelbergIncentiveMechanism`、`IncentiveEvaluator`（IR/IC 真实性审计）与 AaaS REST 服务 |
-| `SimulationSystem/` | `crowdos-simsys` | 6 套确定性合成预设（`CAMPUS_MCS`..`HETERO_COLLAB`）、GeoLife/Foursquare/Taxi 真实数据集适配器与内置样本、支持异构能耗/Geo-DP/博弈激励的 `SimulationEngine`、`MultiSeedBenchmarkRunner`、7 维 `ParameterSweepRunner` 与 LaTeX/BibTeX/SVG 出版级导出 |
+| `ALGO/` | `crowdos-aaas` | **8 项已核验 `@PaperReference` SPI 算法**（西工大团队 6 篇 + `CCS_TA` [UbiComp 2015] + `iCrowd` [IEEE TMC 2016]）+ 2 项 M5 SPI 扩展算法（`HeteroCollab`、`StackelbergIncentive`）、`AlgorithmCatalog`、`StackelbergIncentiveMechanism`、`IncentiveEvaluator`（IR/IC 真实性审计）与 AaaS REST 服务 |
+| `SimulationSystem/` | `crowdos-simsys` | 6 套确定性合成预设（`CAMPUS_MCS`..`HETERO_COLLAB`）、GeoLife/Foursquare/Taxi 真实数据集适配器与内置样本、支持异构能耗/Geo-DP/博弈激励的 `SimulationEngine`、`MultiSeedBenchmarkRunner`、`StatisticalSignificanceAnalyzer`（配对 *t* 检验 / Wilcoxon / Cohen's *d*）、`PaperReproRunner`、7 维 `ParameterSweepRunner` 与 LaTeX/BibTeX/SVG 出版级导出 |
 | `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Spring Boot 3.3.x 零配置自动装配 Starter（`crowdos.*` 含 `MEMORY`/`JSON`/`H2`/`POSTGRES` 存储枚举）、可选 `ALGO`/`DataService` 条件装配与 `CrowdOSPluginSupport` SPI 校验工具 |
 | `crowdos-cli/` | `crowdos-cli` | 可执行 Fat JAR（`crowdos-cli-1.7.0.jar`），提供确定性 CLI（`algo` / `sim` / `task` / `data` / `plugin` / `live`）、带任务记忆复用的交互式 `agent`、`LiveServerHttpClient` 与 **11 工具 Stdio MCP Server** |
 | `crowdos-server/` | `crowdos-server` | 单 JAR 开箱即用实时服务端（`crowdos-server-1.7.0.jar`），含 10 领域委托模块化服务与 7 个 JDBC 仓储、Spring Boot Actuator/Prometheus、令牌桶 API 限流与安全响应头、PostgreSQL HikariCP / 嵌入式 H2 **Schema v7**、多工作空间与开放 API Key、纯 JDK AWS SigV4 S3/MinIO 媒体存储、黄金标准暗桩题与 `WorkerTier` 准入、条件跳题表单校验、TRAF/IRM/SLA/IDW 论文级 OS 引擎、HITL/VLM 审图、离线 SVG 二维码、CrowdBot 智能导游与内置 Vue 3 SPA |
@@ -297,9 +300,9 @@ java -jar crowdos-cli/target/crowdos-cli-1.7.0.jar mcp
 
 ---
 
-## 13 项内置与 SPI 算法总览
+## 15 项内置与 SPI 算法总览
 
-CrowdOS 2.0 内置并自动注册 **13 项算法**，可通过 `kernel.getRegisteredAlgorithms()` 或 `GET /api/v1/algorithms` 动态查询与热切换。项目坚持严格学术诚信：**仅 6 项西工大已核验论文算法**标注 `@PaperReference` 并参与论文引用导出；内置基线与 M5 扩展算法均明确标为非论文实现，绝不虚构任何期刊/会议出处。
+CrowdOS 内置并自动注册 **15 项算法**，可通过 `kernel.getRegisteredAlgorithms()` 或 `GET /api/v1/algorithms` 动态查询与热切换。项目坚持严格学术诚信：**仅 8 项已核验顶刊顶会论文算法**标注 `@PaperReference` 并参与论文引用导出；内置基线与 M5 扩展算法均明确标为非论文实现，绝不虚构任何期刊/会议出处。
 
 | # | 算法名称 | 类型 | 已核验论文出处 / 来源 | 核心能力 |
 |---|---|---|---|---|
@@ -314,8 +317,14 @@ CrowdOS 2.0 内置并自动注册 **13 项算法**，可通过 `kernel.getRegist
 | 9 | `RobustTA` | SPI · 西工大论文 | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | 面向履约不确定性的次模联合成功率增益冗余鲁棒任务分配 |
 | 10 | `TaskMe` | SPI · 西工大论文 | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | 支持主动最小绕行（FPMT）与机会低开销（MPMT）双模式多任务分配与选人 |
 | 11 | `PrivacyTruthfulAuction` | SPI · 西工大论文 | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | 面向不可信平台的平面 Laplace 隐私保护单调反向拍卖与 Myerson 临界值真实支付 |
-| 12 | `HeteroCollab` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | 人-无人机-车载异构协同调度器，综合行程耗时、电量安全裕度、感知覆盖、可靠度与负载均衡 |
-| 13 | `StackelbergIncentive` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | Stackelberg 预算可行挂牌定价与在线动态预算激励分配器，配套经验 IR/IC 真实性审计 |
+| 12 | `CCS_TA` | SPI · 顶会论文 | Leye Wang, Daqing Zhang, Animesh Pathak, Chao Chen, Haoyi Xiong, Dingqi Yang, Yasha Wang (*ACM UbiComp 2015*) | 面向压缩群智感知的质量保障在线任务分配，结合空间相关性重建误差最小化感知成本 |
+| 13 | `iCrowd` | SPI · 顶刊论文 | Haoyi Xiong, Daqing Zhang, Guanling Chen, Leye Wang, Vincent Gauthier, Laura E. Barnes (*IEEE TMC 2016*) | 面向搭便车群智感知的近最优 *k*-depth 概率覆盖任务分配，兼顾预算与工人容量约束 |
+| 14 | `HeteroCollab` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | 人-无人机-车载异构协同调度器，综合行程耗时、电量安全裕度、感知覆盖、可靠度与负载均衡 |
+| 15 | `StackelbergIncentive` | SPI 扩展（CrowdOS 2.0） | M5 非论文 SPI 扩展 | Stackelberg 预算可行挂牌定价与在线动态预算激励分配器，配套经验 IR/IC 真实性审计 |
+
+> **一键论文实验复现包（`scripts/paper/run_paper_experiments.{ps1,sh}`）**：一条命令执行 6 场景 × 15 算法 × 5 种子（450 轮次约 6 秒），自动产出 LaTeX `booktabs` 三线表、核验 BibTeX、Okabe-Ito 矢量 SVG 及配对 *t* 检验 / Wilcoxon 符号秩 / Cohen's *d* 显著性报告，详见 **[docs/PAPER_REPRO_GUIDE.md](docs/PAPER_REPRO_GUIDE.md)**。
+>
+> **真实浏览器 CDP E2E 与并发压测套件**：零依赖 Headless Chrome CDP 全链路回归（`scripts/e2e/browser_e2e_suite.mjs`，覆盖 `/`、`/worker`、`/research` 与 CrowdBot **21/21 全过**，0 控制台报错 / 0 异常 HTTP），以及 500 工人 + 200 任务 + 500 GPS + 20 SSE 可复现压测（`scripts/perf/load_test_500w_200t.mjs`，工人注册 `1,007.8 RPS`、500×200 派单 `177.1ms`、`0` 个 5xx），详见 **[docs/PERFORMANCE_BENCHMARK.md](docs/PERFORMANCE_BENCHMARK.md)**。
 
 ---
 
@@ -447,7 +456,18 @@ dist/crowdos-1.7/
 
 > 完整逐题评测明细、典型案例对比与可直接粘贴进论文的 LaTeX `booktabs` 三线表见 [`crowdos-slm/reports/crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md) 与 [`crowdos-slm/reports/crowdos_bench_report.tex`](crowdos-slm/reports/crowdos_bench_report.tex)。
 
-完整安装、数据蒸馏、单卡训练、评测及接入 Web Tab 4 / CLI 指南详见：**[`crowdos-slm/README.md`](crowdos-slm/README.md)**。
+### `CrowdOS-VLM v2` 多模态看图导游、大白话自动下发与 VLM 视觉预审（`Qwen2-VL-7B-Instruct` + `bge-m3`，单张 RTX 3090）
+
+在 `CrowdOS-SLM` 基础上升级炼制的 **`CrowdOS-VLM v2`**（`1,720` 条统一训练样本 / `148` 验证样本、`365` 篇 `bge-m3` 混合 RAG 知识库、BF16 ViT + 4-bit NF4 LLM，峰值显存 `16.46 GiB`，验证损失 `0.4057` / 困惑度 `1.5003`），单模型同步打通 `v1.7+` 界面截图导游、12 工具大白话自动建单与可用工人预检，以及严格 JSON 格式的 `VlmVisualReviewService` 外场照片自动预审（详细报告见 [`crowdos-slm/reports/crowdos_vlm_bench_report.md`](crowdos-slm/reports/crowdos_vlm_bench_report.md)）：
+
+| 评测维度 | 底座（`Qwen2-VL-7B`） | `CrowdOS-VLM v2` | 关键表现 |
+|---|---:|---:|---|
+| **`CrowdOS-VLM-Bench`**（24 题零泄漏 `v1.7+` UI 截图） | 63.2% (9/24) | **90.3% (19/24, `sft`)** / 83.3% (`sft_rag`) | **反幻觉 100.0%（4/4）**，整页 **93.3%**，红框局部 **85.0%** |
+| **`CrowdOS-NL-Dispatch-Bench`**（10 题零泄漏大白话下发与查工人） | 75.7% (4/10) | **96.3% (10/10, `sft_rag`)** | **100.0% 通过率**，**100.0% 工具 JSON 合法**，**100.0% 工具名准确** |
+| **纯文本 `CrowdOS-Bench` 保持率**（60 题，`sft_rag`） | — | **83.7% (50/60)** | **工具 JSON 合法率 100.0%（12/12）**，完整保持源码/算法/CLI/文献能力 |
+| **实机全栈隧道联调**（`crowdos-server` ↔ `rag_openai_proxy`） | — | **4/4 全通过** | 大白话自动下发并报可用工人数（`usedLlm=true`）、严格 JSON 审图（**`usedRemoteVlm=true`**，`5.77 s`）、未见弹窗看图与非 CrowdOS 拒答 |
+
+完整安装、数据蒸馏、单卡训练、评测及接入 CrowdBot / AI 视觉预审指南详见：**[`crowdos-slm/README.md`](crowdos-slm/README.md)**。
 
 ---
 
@@ -550,6 +570,22 @@ kernel.submitTask(new SimpleTask(constraints, Task.TaskDistributionType.RECOMMEN
   year      = {2023},
   note      = {CrowdOS algorithm: PrivacyTruthfulAuction}
 }
+
+@inproceedings{wang2015_ccsta,
+  author    = {Leye Wang and Daqing Zhang and Animesh Pathak and Chao Chen and Haoyi Xiong and Dingqi Yang and Yasha Wang},
+  title     = {{CCS-TA: Quality-Guaranteed Online Task Allocation in Compressive Crowdsensing}},
+  booktitle = {ACM UbiComp},
+  year      = {2015},
+  note      = {CrowdOS algorithm: CCS\_TA}
+}
+
+@article{xiong2016_icrowd,
+  author    = {Haoyi Xiong and Daqing Zhang and Guanling Chen and Leye Wang and Vincent Gauthier and Laura E. Barnes},
+  title     = {{iCrowd: Near-Optimal Task Allocation for Piggyback Crowdsensing}},
+  journal   = {IEEE TMC},
+  year      = {2016},
+  note      = {CrowdOS algorithm: iCrowd}
+}
 ```
 
 ---
@@ -558,6 +594,8 @@ kernel.submitTask(new SimpleTask(constraints, Task.TaskDistributionType.RECOMMEN
 
 - **专题文档**：
   - **[2C4G 云主机生产级部署与灾备运维实战手册（v1.7.0）](docs/PRODUCTION_DEPLOY_GUIDE.md)**
+  - **[一键论文实验复现与统计显著性检验指南](docs/PAPER_REPRO_GUIDE.md)**
+  - **[真实浏览器 CDP E2E 与 500 工人 / 200 任务压测报告](docs/PERFORMANCE_BENCHMARK.md)**
   - [官方 Python SDK（`crowdos-sdk`）](sdk/python/README.md) · [官方 TypeScript SDK（`@crowdos/sdk`）](sdk/typescript/README.md)
   - [Capacitor 6 原生 Android / iOS 打包模板](mobile/capacitor/README.md) · [微信小程序容器模板](mobile/wechat-miniprogram/README.md)
   - [真实公开数据集与可复现科研实验指南](docs/DATASETS_GUIDE.md)

@@ -50,6 +50,7 @@ from crowdos_slm.rag.hybrid_index import (
     sanitize_model_identifier,
 )
 from crowdos_slm.rag.retriever import HybridRetriever
+from crowdos_slm.train.train_vlm_qlora import VLM_QUANT_SKIP_MODULES
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +63,12 @@ ENV_UPSTREAM_API_KEY = "CROWDOS_SLM_UPSTREAM_API_KEY"
 _TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
 _ACTION_INTENT_RE = re.compile(
-    r"(?:派单|发任务|创建任务|发布任务|加载场景|模拟|步进|横评|对比算法|基准|扫描|隐私|激励|重置|清空|快照|"
-    r"dispatch|create\s+task|load\s+preset|spawn|benchmark|sweep|configure\s+privacy|evaluate|snapshot|action)",
+    r"(?:派单|发任务|创建任务|发布任务|下发|发一个|发个|发一项|布置|"
+    r"可用工人|几个工人|多少工人|哪些工人|谁能接|查工人|"
+    r"加载场景|模拟|步进|横评|对比算法|基准|扫描|隐私|激励|重置|清空|快照|"
+    r"dispatch|create\s+task|issue\s+a\s+task|post\s+a\s+task|"
+    r"available\s+worker|eligible\s+worker|check_available_workers|"
+    r"load\s+preset|spawn|benchmark|sweep|configure\s+privacy|evaluate|snapshot|action)",
     re.IGNORECASE,
 )
 
@@ -286,7 +291,7 @@ class LocalPeftGenerator:
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=compute_dtype,
-                    llm_int8_skip_modules=["visual", "lm_head"],
+                    llm_int8_skip_modules=list(VLM_QUANT_SKIP_MODULES),
                 )
             else:
                 model_kwargs["torch_dtype"] = compute_dtype
@@ -565,7 +570,7 @@ class LocalPeftVlmGenerator:
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=compute_dtype,
-                    llm_int8_skip_modules=["visual", "lm_head"],
+                    llm_int8_skip_modules=list(VLM_QUANT_SKIP_MODULES),
                 )
             else:
                 model_kwargs["torch_dtype"] = compute_dtype
@@ -585,6 +590,31 @@ class LocalPeftVlmGenerator:
         self._processor = processor
         self._model = model
 
+    @staticmethod
+    def _format_assistant_tool_calls(tool_calls: Any) -> str:
+        """Serialize OpenAI ``tool_calls`` back into Qwen ``<tool_call>`` blocks."""
+        if not isinstance(tool_calls, list):
+            return ""
+        blocks: List[str] = []
+        for tc in tool_calls:
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+            name = str(fn.get("name") or "").strip()
+            if not name:
+                continue
+            raw_args = fn.get("arguments", {})
+            if isinstance(raw_args, str):
+                try:
+                    args_obj: Any = json.loads(raw_args) if raw_args.strip() else {}
+                except json.JSONDecodeError:
+                    args_obj = raw_args
+            else:
+                args_obj = raw_args if raw_args is not None else {}
+            payload = json.dumps({"name": name, "arguments": args_obj}, ensure_ascii=False)
+            blocks.append(f"<tool_call>{payload}</tool_call>")
+        return "\n".join(blocks)
+
     def _prepare_qwen2_vl_inputs(
         self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]]
     ) -> Tuple[List[Dict[str, Any]], List[Any]]:
@@ -592,10 +622,36 @@ class LocalPeftVlmGenerator:
 
         qwen_messages: List[Dict[str, Any]] = []
         pil_images: List[Any] = []
+        pending_tool_blocks: List[str] = []
+
+        def _flush_tool_blocks() -> None:
+            if pending_tool_blocks:
+                qwen_messages.append(
+                    {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "\n".join(pending_tool_blocks)}],
+                    }
+                )
+                pending_tool_blocks.clear()
 
         for msg in messages:
             role = str(msg.get("role") or "user")
             content = msg.get("content")
+
+            # Qwen2-VL chat templates expect only system/user/assistant roles; convert OpenAI
+            # `role="tool"` turns safely into grouped `<tool_response>` user blocks.
+            if role == "tool":
+                tool_name = str(msg.get("name") or "").strip()
+                body = _stringify_content(content).strip()
+                header = f'<tool_response name="{tool_name}">' if tool_name else "<tool_response>"
+                pending_tool_blocks.append(f"{header}\n{body}\n</tool_response>")
+                continue
+
+            _flush_tool_blocks()
+
+            if role not in ("system", "user", "assistant"):
+                role = "user"
+
             if isinstance(content, list):
                 parts: List[Dict[str, Any]] = []
                 for item in content:
@@ -615,11 +671,22 @@ class LocalPeftVlmGenerator:
                             parts.append({"type": "image"})
                         elif itype == "text" and isinstance(item.get("text"), str):
                             parts.append({"type": "text", "text": item["text"]})
+                if role == "assistant" and msg.get("tool_calls"):
+                    tc_text = self._format_assistant_tool_calls(msg["tool_calls"])
+                    if tc_text:
+                        parts.append({"type": "text", "text": tc_text})
                 if not parts:
                     parts.append({"type": "text", "text": ""})
                 qwen_messages.append({"role": role, "content": parts})
             else:
-                qwen_messages.append({"role": role, "content": [{"type": "text", "text": str(content or "")}]})
+                text_val = str(content or "")
+                if role == "assistant" and msg.get("tool_calls"):
+                    tc_text = self._format_assistant_tool_calls(msg["tool_calls"])
+                    if tc_text:
+                        text_val = f"{text_val}\n{tc_text}".strip() if text_val.strip() else tc_text
+                qwen_messages.append({"role": role, "content": [{"type": "text", "text": text_val}]})
+
+        _flush_tool_blocks()
 
         if tools:
             tool_note = (
@@ -628,7 +695,11 @@ class LocalPeftVlmGenerator:
                 + json.dumps(tools, ensure_ascii=False)
             )
             if qwen_messages and qwen_messages[0].get("role") == "system":
-                qwen_messages[0]["content"].append({"type": "text", "text": tool_note})
+                sys_parts = qwen_messages[0]["content"]
+                if sys_parts and isinstance(sys_parts[-1], dict) and sys_parts[-1].get("type") == "text":
+                    sys_parts[-1]["text"] = str(sys_parts[-1].get("text") or "") + tool_note
+                else:
+                    sys_parts.append({"type": "text", "text": tool_note})
             else:
                 qwen_messages.insert(0, {"role": "system", "content": [{"type": "text", "text": tool_note.strip()}]})
 
@@ -1015,8 +1086,9 @@ def create_app(
         ret: Optional[HybridRetriever] = app.state.retriever
         effective_top_k = request.top_k if request.top_k is not None else app.state.default_top_k
 
+        strict_json = _caller_requests_strict_json(request)
         hits: List[Dict[str, Any]] = []
-        if request.use_rag and ret is not None and not _caller_requests_strict_json(request):
+        if request.use_rag and ret is not None and not strict_json:
             augmented_messages, hits = ret.build_grounded_messages(
                 user_messages=request.messages,
                 top_k=effective_top_k,
@@ -1033,7 +1105,8 @@ def create_app(
         )
         effective_tools = (
             None
-            if _should_skip_tools_for_fast_qa(
+            if strict_json
+            or _should_skip_tools_for_fast_qa(
                 augmented_messages, request.tools, request.tool_choice, effective_fast_qa
             )
             else request.tools

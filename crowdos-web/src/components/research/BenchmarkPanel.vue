@@ -331,7 +331,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-bold m-0">📊 13 算法多种子横向评测 (Mean ± SD)</h3>
+            <h3 class="text-sm font-bold m-0">📊 {{ store.algorithms.length || 15 }} 算法多种子横向评测 (Mean ± SD)</h3>
             <p class="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
               在确定性随机种子下公平对比西工大顶刊论文算法与经典基线，支持一键导出 LaTeX 三线表、BibTeX、SVG 与 AI 论文结论
             </p>

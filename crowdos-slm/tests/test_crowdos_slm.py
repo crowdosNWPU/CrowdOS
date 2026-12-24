@@ -62,6 +62,8 @@ VERIFIED_PAPER_ALGOS = {
     "RobustTA": ("2023", "IEEE TMC"),
     "TaskMe": ("2016", "UbiComp"),
     "PrivacyTruthfulAuction": ("2023", "IEEE TMC"),
+    "CCS_TA": ("2015", "UbiComp"),
+    "iCrowd": ("2016", "IEEE TMC"),
 }
 
 
@@ -224,12 +226,20 @@ class TestDataPipelineEndToEnd(unittest.TestCase):
         from crowdos_slm.data.distill_crowdos_qa import parse_paper_references
 
         paper_refs = parse_paper_references(REPO_ROOT)
-        self.assertEqual(len(paper_refs), 6, f"Expected exactly 6 @PaperReference entries, got {len(paper_refs)}")
+        self.assertEqual(len(paper_refs), 8, f"Expected exactly 8 @PaperReference entries, got {len(paper_refs)}")
         ref_blob = json.dumps(paper_refs, ensure_ascii=False)
         for algo_name, (year, venue) in VERIFIED_PAPER_ALGOS.items():
             self.assertIn(algo_name, ref_blob)
             self.assertIn(year, ref_blob)
             self.assertIn(venue, ref_blob)
+
+        stats_path = self._distill_dir / "distill_stats.json"
+        self.assertTrue(stats_path.is_file())
+        distill_stats = json.loads(stats_path.read_text(encoding="utf-8"))
+        self.assertEqual(distill_stats["algorithms_total"], 15)
+        self.assertEqual(distill_stats["verified_paper_references"], 8)
+        self.assertEqual(distill_stats["web_agent_tools_parsed"], 12)
+        self.assertTrue(distill_stats["paper_repro_runner_parsed"])
 
         sft_path = self._distill_dir / "crowdos_qa_sft.jsonl"
         rag_path = self._distill_dir / "crowdos_docs_rag.jsonl"

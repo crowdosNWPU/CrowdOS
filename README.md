@@ -16,7 +16,7 @@
 
 Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC 2022* ubiquitous OS architecture):
 1. **Out-of-the-Box Open Field Platform (`/`, `/worker`)**: Deploy in 1 minute via `docker compose up` (or a single Fat JAR) to collect physical-world AI datasets, inspect campus/municipal facilities, and verify offline POIs — featuring **Modular Production Architecture** (`LiveCrowdServiceImpl` slimmed 7,232 → 718 lines across 10 domain delegates; `H2RuntimeDatabase` 3,416 → 530 lines across 7 JDBC repositories), **Spring Boot Actuator + Micrometer Prometheus (`/actuator/prometheus`) + 11-Panel Grafana Dashboard (`--profile monitoring`)**, **Token-Bucket API Rate Limiting & HTTP Security Headers**, **HikariCP PostgreSQL Pooling & DDL-Only `WRITE_DELAY=0`**, **Cross-Platform Automated Backup & Restore (`scripts/backup-crowdos.*` / `restore-crowdos.*`)**, **Multi-Tenant Project Workspaces (`X-CrowdOS-Workspace`)**, **Scoped App API Keys (`X-CrowdOS-Api-Key`, `crdos_live_*`)**, **Official Zero-Dependency Python & TypeScript SDKs (`sdk/python`, `sdk/typescript`)**, **Pluggable S3/MinIO AWS SigV4 Media Storage (`--profile minio`)**, **Conditional Form Skip Logic (`visibleWhen`)**, **Gold Standard / Honeypot Auto-Grading & `WorkerTier` (`TRAINEE`/`VERIFIED`/`EXPERT`) Qualification Gating (`minWorkerTier`)**, **Decoupled Mobile Container Templates (`mobile/capacitor`, `mobile/wechat-miniprogram`)**, a **Global WGS84 Map** (with OSM / Carto / Amap automatic GCJ-02 offset compensation), **TRAF Polygon/Polyline Auto-Decomposition & Periodic Patrol Schedules**, **IRM Cross-Task Data Reuse & TSP Route Bundling**, **Kernel `InterruptManager` SLA Watchdog & Auto-Reassignment**, **Worker Multimodal Sensing (QR/Barcode, Audio Memo, Compass, Ambient Noise dB)**, **TRO IDW Spatial Heatmap Interpolation**, **Custom Collection Form Builder** + **3 Built-in Industry Templates**, **CSV / GeoJSON Bulk Point Import**, **Offline-Capable PWA Worker (`/worker`)** with **IndexedDB Draft Queue & Auto-Sync**, **Multimodal VLM Visual Pre-Review** (OpenAI Vision / local `Qwen2.5-VL` + built-in deterministic anti-cheat forensics fallback), **Multi-Channel Webhooks (Generic HMAC-SHA256 / Feishu / DingTalk / WeCom)**, **3-Role RBAC (`ADMIN` / `REVIEWER` / `WORKER`)**, **1-Click Standard Dataset `.zip` & Worker Payout `.csv` Deliverables Export**, **Embedded H2 Schema v7 or External PostgreSQL 16**, **Caddy Automatic HTTPS**, and the floating 3D **`CrowdBot`** AI Guide Drawer.
-2. **Developer & Research Engine (`crowdos-kernel`, `crowdos-spring-boot-starter`, `/research`)**: Embeddable **JDK 17 + Spring Boot 3.3.6** scheduling/quality kernel with OpenAPI 3.0.3, **13 built-in & Java SPI algorithms** (6 verified NWPU top-venue paper implementations), an isolated **Research Experiment Platform (`/research`, hideable via `CROWDOS_RESEARCH_ENABLED=false`)**, an **11-tool Stdio MCP Server**, and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** domain model & Hybrid RAG module.
+2. **Developer & Research Engine (`crowdos-kernel`, `crowdos-spring-boot-starter`, `/research`)**: Embeddable **JDK 17 + Spring Boot 3.3.6** scheduling/quality kernel with OpenAPI 3.0.3, **15 built-in & Java SPI algorithms** (**8 verified top-venue `@PaperReference` implementations**, incl. `CCS_TA` [ACM UbiComp 2015] & `iCrowd` [IEEE TMC 2016]), a 1-click **Paper Experiment Reproduction Pack** with paired Student's t-test / Wilcoxon / Cohen's *d* significance (`scripts/paper/run_paper_experiments.{ps1,sh}`), an isolated **Research Experiment Platform (`/research`, hideable via `CROWDOS_RESEARCH_ENABLED=false`)**, a **12-tool `CrowdBot` AI Guide** (plain-language NL task dispatch + live worker availability pre-check + screenshot Q&A), an **11-tool Stdio MCP Server**, real-browser CDP E2E + 500-worker load benchmarks (`scripts/e2e`, `scripts/perf`), and the standalone Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)** (**`CrowdOS-VLM v2`** multimodal model & `bge-m3` Hybrid RAG).
 
 ---
 
@@ -28,7 +28,7 @@ Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC
 - [What's New in v1.5.0 (Paper OS Core)](#whats-new-in-v150-paper-os-core)
 - [What's New in v1.3.0 (Practical Open-Source Edition)](#whats-new-in-v130-practical-open-source-edition)
 - [8-Module Architecture, Vue 3 Frontend & Open SDKs](#8-module-architecture-vue-3-frontend--open-sdks)
-- [13 Built-in & SPI Algorithms](#13-built-in--spi-algorithms)
+- [15 Built-in & SPI Algorithms](#15-built-in--spi-algorithms)
 - [Research & Publication Suite (M4)](#research--publication-suite-m4)
 - [Heterogeneous HMT, Geo-DP & Game Incentives (M5)](#heterogeneous-hmt-geo-dp--game-incentives-m5)
 - [Campus Field Multimodal Deployment (M6)](#campus-field-multimodal-deployment-m6)
@@ -103,7 +103,7 @@ Once started (~3 seconds), open:
 
 - **Real-World Operations Workbench (`/`)**: `http://localhost:8080/` — global WGS84 map (OSM / Carto / Amap GCJ-02 switch), CSV/GeoJSON bulk import, custom collection form templates, dispatch diagnostics & manual assign, HITL photo review with anti-cheat badges, campaign archiving, 1-click Dataset `.zip` / Payout `.csv` export, and floating 3D **`CrowdBot`**.
 - **Mobile-First Human Worker H5 (`/worker`)**: `http://localhost:8080/worker` — persistent worker account registration/login, dynamic form capture with camera-only enforcement, open hall 1-tap claim, GPS tracking, and live SSE review alerts.
-- **Research Experiment Platform (`/research`)**: `http://localhost:8080/research` — isolated academic lab (13 algorithms, real datasets, multi-seed benchmarks, 7-dimension sweeps, Geo-DP & Stackelberg/Myerson audits, LaTeX/BibTeX/SVG export).
+- **Research Experiment Platform (`/research`)**: `http://localhost:8080/research` — isolated academic lab (**15 algorithms / 8 verified papers**, real datasets, multi-seed benchmarks, 7-dimension sweeps, Geo-DP & Stackelberg/Myerson audits, statistical significance & LaTeX/BibTeX/SVG export).
 - **OpenAPI 3.0.3 Specification**: `http://localhost:8080/api/v1/openapi.json`
 - **Actuator Health & Prometheus Metrics**: `http://localhost:8080/actuator/health` · `http://localhost:8080/actuator/prometheus`
 - **Live SSE Event Stream**: `http://localhost:8080/api/v1/events/stream`
@@ -125,8 +125,11 @@ Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline I
 ### 3. CLI, Live Server Bridge & Stdio MCP Server
 
 ```bash
-# Inspect all 13 algorithms and verified @PaperReference citations
+# Inspect all 15 algorithms and verified @PaperReference citations
 ./crowdos-cli/bin/crowdos algo list --papers --format md
+
+# One-click 6-scenario x 15-algorithm paper reproduction pack (LaTeX + BibTeX + SVG + p-values)
+./scripts/paper/run_paper_experiments.sh --seeds 5 --seed 42
 
 # Import a built-in anonymized real dataset sample (GeoLife or Foursquare)
 ./crowdos-cli/bin/crowdos sim import --sample --format geolife --out geolife.json
@@ -175,8 +178,8 @@ The Maven reactor (`pom.xml` parent + 7 Java 17 child modules = **8 Maven reacto
 | `pom.xml` | `cn.crowdos:CrowdOS` | Multi-module Maven reactor parent (Java 17 LTS, Spring Boot `3.3.6`, JUnit 5) |
 | `kernel/` | `crowdos-kernel` | Core `CrowdKernel`, constraint/condition double dispatch, `@ability` reflection, `AlgoFactoryProvider` SPI, `@PaperReference`, `NodeType` / `NodeCapabilityCondition` / `HeterogeneousNodeConstraint`, `PrivacyLocationConstraint` (Geo-DP), `TaskSubmission` (HITL review, sensor readings, gold-standard scores), `KernelEventBus`, 5 built-in algorithms |
 | `DataService/` | `crowdos-dataservice` | `Task`/`Participant`/`Submission` repositories (In-Memory & atomic JSON), TRO quality evaluators (`majority`, `truth-discovery`, `outlier-mean`), `QualityFeedbackService` credibility closed loop, `SensorPipelineService` |
-| `ALGO/` | `crowdos-aaas` | 6 verified NWPU `@PaperReference` SPI algorithms + 2 M5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`), `AlgorithmCatalog`, `StackelbergIncentiveMechanism`, `IncentiveEvaluator` (IR/IC audit), AaaS REST (`/api/v1/algorithms`, `/api/v1/assign`, `/api/v1/auction/settle`, `/api/v1/auction/stackelberg`) |
-| `SimulationSystem/` | `crowdos-simsys` | 6 seeded synthetic presets (`CAMPUS_MCS`..`HETERO_COLLAB`), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP/incentive `SimulationEngine`, `MultiSeedBenchmarkRunner`, 7-dimension `ParameterSweepRunner`, LaTeX / BibTeX / Okabe-Ito SVG exporters |
+| `ALGO/` | `crowdos-aaas` | **8 verified `@PaperReference` SPI algorithms** (6 NWPU + `CCS_TA` [UbiComp 2015] + `iCrowd` [IEEE TMC 2016]) + 2 M5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`), `AlgorithmCatalog`, `StackelbergIncentiveMechanism`, `IncentiveEvaluator` (IR/IC audit), AaaS REST (`/api/v1/algorithms`, `/api/v1/assign`, `/api/v1/auction/settle`, `/api/v1/auction/stackelberg`) |
+| `SimulationSystem/` | `crowdos-simsys` | 6 seeded synthetic presets (`CAMPUS_MCS`..`HETERO_COLLAB`), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP/incentive `SimulationEngine`, `MultiSeedBenchmarkRunner`, `StatisticalSignificanceAnalyzer` (paired *t*-test / Wilcoxon / Cohen's *d*), `PaperReproRunner`, 7-dimension `ParameterSweepRunner`, LaTeX / BibTeX / Okabe-Ito SVG exporters |
 | `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Zero-config Spring Boot 3.3.x auto-configuration (`crowdos.*` properties incl. `MEMORY`/`JSON`/`H2`/`POSTGRES`), optional `ALGO` & `DataService` wiring, `CrowdOSPluginSupport` SPI validation SDK |
 | `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.7.0.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
 | `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.7.0.jar`) with modular 10-delegate domain services & 7 JDBC repositories, Spring Boot Actuator/Prometheus, token-bucket rate limiting & security headers, HikariCP PostgreSQL / embedded H2 **Schema v7**, Multi-Workspace & Scoped API Keys, pure-JDK AWS SigV4 S3/MinIO media storage, Gold Standard auto-grading & `WorkerTier` gating, conditional `visibleWhen` form validation, TRAF/IRM/SLA/IDW Paper OS engines, HITL/VLM review, offline QR SVG encoder, CrowdBot AI Guide & bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5) |
@@ -298,9 +301,9 @@ The Maven reactor (`pom.xml` parent + 7 Java 17 child modules = **8 Maven reacto
 
 ---
 
-## 13 Built-in & SPI Algorithms
+## 15 Built-in & SPI Algorithms
 
-CrowdOS 2.0 ships **13 ready-to-run algorithms** discoverable at runtime via `kernel.getRegisteredAlgorithms()` and `GET /api/v1/algorithms`. Academic citations are strictly grounded: **only the 6 verified NWPU `@PaperReference` algorithms** carry paper metadata, while built-in kernel baselines and M5 SPI extensions are explicitly labeled without fabricated venues.
+CrowdOS ships **15 ready-to-run algorithms** discoverable at runtime via `kernel.getRegisteredAlgorithms()` and `GET /api/v1/algorithms`. Academic citations are strictly grounded: **only the 8 verified `@PaperReference` algorithms** carry paper metadata, while built-in kernel baselines and M5 SPI extensions are explicitly labeled without fabricated venues.
 
 | # | Algorithm Name | Type | Verified Citation / Origin | Core Capability |
 |---|---|---|---|---|
@@ -315,8 +318,14 @@ CrowdOS 2.0 ships **13 ready-to-run algorithms** discoverable at runtime via `ke
 | 9 | `RobustTA` | SPI · NWPU Paper | Liang Wang, Zhiwen Yu, Kaishun Wu, Dingqi Yang, En Wang, Tian Wang, Yihan Mei, Bin Guo (*IEEE TMC 2023*) | Reliability-aware redundant task assignment maximizing marginal joint-success gain per cost |
 | 10 | `TaskMe` | SPI · NWPU Paper | Yan Liu, Bin Guo, Yang Wang, Wenle Wu, Zhiwen Yu, Daqing Zhang (*ACM UbiComp 2016*) | Dual-mode (FPMT intentional / MPMT opportunistic) multi-task allocation and participant selection |
 | 11 | `PrivacyTruthfulAuction` | SPI · NWPU Paper | Zhibo Wang, Jingxin Li, Jiahui Hu, Ju Ren, Qian Wang, Zhetao Li, Yanjun Li (*IEEE TMC 2023*) | Privacy-preserving monotone reverse auction with planar Laplace perturbation and Myerson critical-value truthful payments |
-| 12 | `HeteroCollab` | SPI Extension (CrowdOS 2.0) | Non-paper SPI extension (M5) | Human-UAV-Vehicle collaborative scheduler optimizing travel time, battery safety margin, sensing coverage, reliability, and workload balance |
-| 13 | `StackelbergIncentive` | SPI Extension (CrowdOS 2.0) | Non-paper SPI extension (M5) | Stackelberg budget-feasible posted-price & online dynamic budget incentive allocator paired with empirical IR/IC truthfulness auditing |
+| 12 | `CCS_TA` | SPI · MCS Paper | Leye Wang, Daqing Zhang, Animesh Pathak, Chao Chen, Haoyi Xiong, Dingqi Yang, Yasha Wang (*ACM UbiComp 2015*) | Quality-guaranteed compressive crowdsensing task allocation minimizing sensing cost under spatial correlation recovery |
+| 13 | `iCrowd` | SPI · MCS Paper | Haoyi Xiong, Daqing Zhang, Guanling Chen, Leye Wang, Vincent Gauthier, Laura E. Barnes (*IEEE TMC 2016*) | Near-optimal *k*-depth probabilistic piggyback crowdsensing task allocation under budget and worker capacity limits |
+| 14 | `HeteroCollab` | SPI Extension (CrowdOS 2.0) | Non-paper SPI extension (M5) | Human-UAV-Vehicle collaborative scheduler optimizing travel time, battery safety margin, sensing coverage, reliability, and workload balance |
+| 15 | `StackelbergIncentive` | SPI Extension (CrowdOS 2.0) | Non-paper SPI extension (M5) | Stackelberg budget-feasible posted-price & online dynamic budget incentive allocator paired with empirical IR/IC truthfulness auditing |
+
+> **1-Click Paper Reproduction Kit (`scripts/paper/run_paper_experiments.{ps1,sh}`)**: Runs all 6 deterministic scenarios × 15 algorithms across 5 seeds (450 runs in ~6s) and emits LaTeX `booktabs` tables, verified BibTeX, Okabe-Ito SVG figures, and paired Student's *t*-test / Wilcoxon signed-rank / Cohen's *d* significance summaries. See **[docs/PAPER_REPRO_GUIDE.md](docs/PAPER_REPRO_GUIDE.md)**.
+>
+> **Real-Browser CDP E2E & Load Benchmarks**: Zero-dependency Chrome CDP suite (`scripts/e2e/browser_e2e_suite.mjs`, **21/21 PASS** across `/`, `/worker`, `/research`, and CrowdBot with 0 console/HTTP errors) and reproducible 500-worker + 200-task + 500 GPS + 20 SSE load suite (`scripts/perf/load_test_500w_200t.mjs`, `1,007.8` worker RPS, `177.1ms` 500×200 dispatch, `0` 5xx). See **[docs/PERFORMANCE_BENCHMARK.md](docs/PERFORMANCE_BENCHMARK.md)**.
 
 ---
 
@@ -448,7 +457,18 @@ dist/crowdos-1.7/
 
 > Full per-item traces, Markdown breakdown, and ready-to-paste LaTeX `booktabs` table are archived in [`crowdos-slm/reports/crowdos_bench_report.md`](crowdos-slm/reports/crowdos_bench_report.md) and [`crowdos-slm/reports/crowdos_bench_report.tex`](crowdos-slm/reports/crowdos_bench_report.tex).
 
-Full setup, training, evaluation, and Web Tab 4 / CLI integration instructions: **[`crowdos-slm/README.md`](crowdos-slm/README.md)**.
+### `CrowdOS-VLM v2` Multimodal UI Guide, Plain-Language Task Dispatch & Remote VLM Pre-Review (`Qwen2-VL-7B-Instruct` + `bge-m3`, Single RTX 3090)
+
+Building on `CrowdOS-SLM`, **`CrowdOS-VLM v2`** (`1,720` unified train / `148` val, `365`-doc `bge-m3` Hybrid RAG, BF16 ViT + 4-bit NF4 LLM, `peak VRAM 16.46 GiB`, `eval_loss 0.4057`, `perplexity 1.5003`) adds live `v1.7+` UI screenshot comprehension, native plain-language task dispatch + worker pre-check (`12`-tool CrowdBot), and strict-JSON `VlmVisualReviewService` field-photo pre-review ([`crowdos-slm/reports/crowdos_vlm_bench_report.md`](crowdos-slm/reports/crowdos_vlm_bench_report.md)):
+
+| Evaluation Suite | Base (`Qwen2-VL-7B`) | `CrowdOS-VLM v2` | Key Highlights |
+|---|---:|---:|---|
+| **`CrowdOS-VLM-Bench`** (24 unseen `v1.7+` UI shots, 0 leaks) | 63.2% (9/24) | **90.3% (19/24, `sft`)** / 83.3% (`sft_rag`) | **100.0% anti-hallucination (4/4)**, **93.3%** full-page, **85.0%** red-box focus |
+| **`CrowdOS-NL-Dispatch-Bench`** (10 unseen plain-language prompts, 0 leaks) | 75.7% (4/10) | **96.3% (10/10, `sft_rag`)** | **100.0% pass rate**, **100.0% tool-JSON valid**, **100.0% tool-name accuracy** |
+| **Pure-Text `CrowdOS-Bench` Retention** (60 items, `sft_rag`) | — | **83.7% (50/60)** | **100.0% tool-JSON valid (12/12)**, strong academic/CLI/REST retention |
+| **Live Full-Stack Tunnel E2E** (`crowdos-server` ↔ `rag_openai_proxy`) | — | **4/4 PASS** | `usedLlm=true` NL dispatch (`create_task → check_available_workers → dispatch_tasks`), **`usedRemoteVlm=true`** strict JSON pre-review (`5.77 s`), unseen modal Q&A & non-CrowdOS refusal |
+
+Full setup, training, evaluation, and CrowdBot / VLM integration instructions: **[`crowdos-slm/README.md`](crowdos-slm/README.md)**.
 
 ---
 
@@ -551,6 +571,22 @@ If you use CrowdOS or any of its 6 paper-backed algorithms in your research, ple
   year      = {2023},
   note      = {CrowdOS algorithm: PrivacyTruthfulAuction}
 }
+
+@inproceedings{wang2015_ccsta,
+  author    = {Leye Wang and Daqing Zhang and Animesh Pathak and Chao Chen and Haoyi Xiong and Dingqi Yang and Yasha Wang},
+  title     = {{CCS-TA: Quality-Guaranteed Online Task Allocation in Compressive Crowdsensing}},
+  booktitle = {ACM UbiComp},
+  year      = {2015},
+  note      = {CrowdOS algorithm: CCS\_TA}
+}
+
+@article{xiong2016_icrowd,
+  author    = {Haoyi Xiong and Daqing Zhang and Guanling Chen and Leye Wang and Vincent Gauthier and Laura E. Barnes},
+  title     = {{iCrowd: Near-Optimal Task Allocation for Piggyback Crowdsensing}},
+  journal   = {IEEE TMC},
+  year      = {2016},
+  note      = {CrowdOS algorithm: iCrowd}
+}
 ```
 
 ---
@@ -559,6 +595,8 @@ If you use CrowdOS or any of its 6 paper-backed algorithms in your research, ple
 
 - **Guides**:
   - **[Production 2C4G Cloud VPS Deployment & Ops Runbook (v1.7.0)](docs/PRODUCTION_DEPLOY_GUIDE.md)**
+  - **[One-Click Paper Experiment Reproduction & Statistical Significance Guide](docs/PAPER_REPRO_GUIDE.md)**
+  - **[Real-Browser CDP E2E & 500-Worker / 200-Task Load Benchmark Report](docs/PERFORMANCE_BENCHMARK.md)**
   - [Official Python SDK (`crowdos-sdk`)](sdk/python/README.md) · [Official TypeScript SDK (`@crowdos/sdk`)](sdk/typescript/README.md)
   - [Capacitor 6 Native Android/iOS Wrapper](mobile/capacitor/README.md) · [WeChat Mini Program Wrapper](mobile/wechat-miniprogram/README.md)
   - [Real-World Datasets & Reproducible Research Guide](docs/DATASETS_GUIDE.md)
