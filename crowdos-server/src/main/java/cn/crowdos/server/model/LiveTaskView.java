@@ -94,6 +94,8 @@ public class LiveTaskView {
     private Double goldNumericTolerance = V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE;
     private String goldExpectedCategory;
     private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
+    private boolean requireSecondReview;
+    private List<String> annotationLabels = new ArrayList<>();
 
     public LiveTaskView() {
     }
@@ -642,5 +644,23 @@ public class LiveTaskView {
 
     public void setMinWorkerTier(String minWorkerTier) {
         this.minWorkerTier = V16Models.WorkerTier.fromString(minWorkerTier, V16Models.WorkerTier.TRAINEE).name();
+    }
+
+    public boolean isRequireSecondReview() {
+        return requireSecondReview;
+    }
+
+    public void setRequireSecondReview(boolean requireSecondReview) {
+        this.requireSecondReview = requireSecondReview;
+    }
+
+    public List<String> getAnnotationLabels() {
+        return annotationLabels;
+    }
+
+    public void setAnnotationLabels(List<String> annotationLabels) {
+        this.annotationLabels = annotationLabels == null
+                ? new ArrayList<String>()
+                : new ArrayList<>(annotationLabels);
     }
 }

@@ -24,6 +24,7 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -69,7 +70,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertFalse(db1.getJdbcUrl().contains("WRITE_DELAY"));
@@ -89,7 +90,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(7, rs.getInt(1));
+            assertEquals(8, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
@@ -484,7 +485,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void schemaV6TaskGroupsSchedulesAndBundlesPersistAcrossReopenAndPostgresMode(@TempDir Path tempDir) {
         RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
-        assertEquals(7, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+        assertEquals(8, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
 
         V15Models.TaskGroupRecord group = new V15Models.TaskGroupRecord();
         group.setGroupId("GRP-1");
@@ -585,7 +586,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void schemaV7WorkspacesApiKeysWorkerTiersAndCampaignWorkspacePersistAcrossH2AndPostgres(@TempDir Path tempDir) {
         RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
-        assertEquals(7, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
 
         // 1. Workspaces CRUD
         V16Models.WorkspaceRecord wsDefault = new V16Models.WorkspaceRecord();
@@ -781,12 +782,12 @@ class H2RuntimeDatabaseTest {
         ws.setUpdatedAt(3000L);
         upgraded.saveWorkspace(ws);
 
-        // Verify all 17 tables and preserved legacy rows survive immediate fresh reopen
+        // Verify all 18 tables and preserved legacy rows survive immediate fresh reopen
         try (Connection conn = DriverManager.getConnection(upgraded.getJdbcUrl(), "sa", "");
              ResultSet rs = conn.createStatement().executeQuery(
                      "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'")) {
             assertTrue(rs.next());
-            assertEquals(17, rs.getInt(1), "All 17 Schema v7 tables must persist after v4->v7 upgrade");
+            assertEquals(18, rs.getInt(1), "All 18 Schema v8 tables must persist after v4->v8 upgrade");
         }
         H2RuntimeDatabase reopened = new H2RuntimeDatabase(tempDir);
         assertTrue(reopened.findWorkspace(V16Models.DEFAULT_WORKSPACE_ID).isPresent());
@@ -887,6 +888,121 @@ class H2RuntimeDatabaseTest {
             assertTrue(pgStore.findWorkspace("ws-pg-pool").isPresent());
             pgStore.close();
             assertTrue(pgStore.getH2Database().isClosed());
+        }
+    }
+
+    @Test
+    void schemaV8PayoutBatchesPersistAcrossH2ReopenMemoryAndPostgresDialect(@TempDir Path tempDir) {
+        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(8, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+
+        V18Models.PayoutBatchItem item1 = new V18Models.PayoutBatchItem();
+        item1.setParticipantId("W-101");
+        item1.setDisplayName("Alice");
+        item1.setWorkerTier("EXPERT");
+        item1.setApprovedCount(2);
+        item1.setTaskIds(Arrays.asList("T-1", "T-2"));
+        item1.setSubmissionIds(Arrays.asList("SUB-1", "SUB-2"));
+        item1.setTotalReward(45.5);
+
+        V18Models.PayoutBatchItem item2 = new V18Models.PayoutBatchItem();
+        item2.setParticipantId("W-102");
+        item2.setDisplayName("Bob");
+        item2.setWorkerTier("VERIFIED");
+        item2.setApprovedCount(1);
+        item2.setTaskIds(Collections.singletonList("T-3"));
+        item2.setSubmissionIds(Collections.singletonList("SUB-3"));
+        item2.setTotalReward(20.0);
+
+        V18Models.PayoutBatchRecord batch1 = new V18Models.PayoutBatchRecord();
+        batch1.setBatchId("PAY-2026-001");
+        batch1.setWorkspaceId("ws-field");
+        batch1.setCampaignId("CMP-01");
+        batch1.setTitle("Week 1 Campus Field Payout");
+        batch1.setNotes("Initial locked batch");
+        batch1.setStatus(V18Models.PAYOUT_STATUS_LOCKED);
+        batch1.setCreatedBy("admin");
+        batch1.setCreatedAt(10_000L);
+        batch1.setWorkerCount(2);
+        batch1.setSubmissionCount(3);
+        batch1.setTotalAmount(65.5);
+        batch1.setItems(Arrays.asList(item1, item2));
+
+        V18Models.PayoutBatchRecord batch2 = new V18Models.PayoutBatchRecord();
+        batch2.setBatchId("PAY-2026-002");
+        batch2.setWorkspaceId(V16Models.DEFAULT_WORKSPACE_ID);
+        batch2.setTitle("Default WS Batch");
+        batch2.setStatus(V18Models.PAYOUT_STATUS_LOCKED);
+        batch2.setCreatedBy("admin");
+        batch2.setCreatedAt(20_000L);
+        batch2.setWorkerCount(1);
+        batch2.setSubmissionCount(1);
+        batch2.setTotalAmount(15.0);
+        batch2.setItems(Collections.singletonList(item2));
+
+        // 1. H2 CRUD + update LOCKED -> PAID + reopen + survive clearAll()
+        RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, CrowdOSProperties.StorageType.H2);
+        h2Store.savePayoutBatch(batch1);
+        h2Store.savePayoutBatch(batch2);
+
+        assertEquals(2, h2Store.listPayoutBatches(null).size());
+        assertEquals("PAY-2026-002", h2Store.listPayoutBatches(null).get(0).getBatchId());
+        assertEquals(1, h2Store.listPayoutBatches("ws-field").size());
+        assertEquals(1, h2Store.listPayoutBatches(V16Models.DEFAULT_WORKSPACE_ID).size());
+
+        batch1.setStatus(V18Models.PAYOUT_STATUS_PAID);
+        batch1.setPaidAt(Long.valueOf(30_000L));
+        batch1.setPaidBy("finance-lead");
+        batch1.setNotes("Disbursed via bank transfer");
+        h2Store.savePayoutBatch(batch1);
+
+        // Permanent payout ledger must survive active runtime clearAll()
+        h2Store.getH2Database().clearAll();
+
+        RuntimeStateStore reopened = new RuntimeStateStore(tempDir, CrowdOSProperties.StorageType.H2);
+        V18Models.PayoutBatchRecord loaded1 = reopened.findPayoutBatch("PAY-2026-001").orElseThrow();
+        assertEquals("PAID", loaded1.getStatus());
+        assertEquals("ws-field", loaded1.getWorkspaceId());
+        assertEquals("CMP-01", loaded1.getCampaignId());
+        assertEquals(Long.valueOf(30_000L), loaded1.getPaidAt());
+        assertEquals("finance-lead", loaded1.getPaidBy());
+        assertEquals("Disbursed via bank transfer", loaded1.getNotes());
+        assertEquals(2, loaded1.getWorkerCount());
+        assertEquals(3, loaded1.getSubmissionCount());
+        assertEquals(65.5, loaded1.getTotalAmount(), 1e-6);
+        assertEquals(2, loaded1.getItems().size());
+        assertEquals("W-101", loaded1.getItems().get(0).getParticipantId());
+        assertEquals("EXPERT", loaded1.getItems().get(0).getWorkerTier());
+        assertEquals(Arrays.asList("SUB-1", "SUB-2"), loaded1.getItems().get(0).getSubmissionIds());
+
+        assertTrue(reopened.deletePayoutBatch("PAY-2026-002"));
+        assertFalse(reopened.findPayoutBatch("PAY-2026-002").isPresent());
+        assertEquals(1, reopened.listPayoutBatches().size());
+
+        // 2. MEMORY fallback consistency
+        RuntimeStateStore memStore = new RuntimeStateStore((Path) null, CrowdOSProperties.StorageType.MEMORY);
+        memStore.savePayoutBatch(batch1);
+        memStore.savePayoutBatch(batch2);
+        assertEquals(2, memStore.listPayoutBatches().size());
+        assertEquals(1, memStore.listPayoutBatches("ws-field").size());
+        assertEquals("PAID", memStore.findPayoutBatch("PAY-2026-001").orElseThrow().getStatus());
+        assertTrue(memStore.deletePayoutBatch("PAY-2026-001"));
+        assertEquals(1, memStore.listPayoutBatches().size());
+
+        // 3. PostgreSQL dialect compatibility via H2 MODE=PostgreSQL (CLOB -> TEXT)
+        String pgUrl = "jdbc:h2:mem:v18_pg_payout_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        try (H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg18"), pgUrl, "sa", "")) {
+            assertTrue(pgDb.isPostgresDialect());
+            assertTrue(pgDb.isPooled());
+            pgDb.savePayoutBatch(batch1);
+            pgDb.savePayoutBatch(batch2);
+            assertEquals(2, pgDb.listPayoutBatches(null).size());
+            assertEquals(1, pgDb.listPayoutBatches("ws-field").size());
+            V18Models.PayoutBatchRecord pgLoaded = pgDb.findPayoutBatch("PAY-2026-001").orElseThrow();
+            assertEquals(2, pgLoaded.getItems().size());
+            assertEquals(65.5, pgLoaded.getTotalAmount(), 1e-6);
+            assertTrue(pgDb.deletePayoutBatch("PAY-2026-001"));
+            assertEquals(1, pgDb.listPayoutBatches().size());
         }
     }
 }

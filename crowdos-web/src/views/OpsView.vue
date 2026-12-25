@@ -36,6 +36,7 @@ import WebhookManagerModal from '@/components/ops/WebhookManagerModal.vue'
 import WorkerProfilesPanel from '@/components/ops/WorkerProfilesPanel.vue'
 import {
   OPEN_INVITE_MODAL_KEY,
+  countTaskPendingAppeals,
   countTaskPendingReviews,
   getTaskStatusMeta,
   isClosedOrCompletedStatus,
@@ -155,6 +156,14 @@ const inProgressTaskCount = computed<number>(
 
 const totalPendingReviews = computed<number>(() =>
   store.tasks.reduce((sum, t) => sum + countTaskPendingReviews(t), 0)
+)
+
+const totalPendingAppeals = computed<number>(() =>
+  store.tasks.reduce((sum, t) => sum + countTaskPendingAppeals(t), 0)
+)
+
+const totalReviewBadgeCount = computed<number>(
+  () => totalPendingReviews.value + totalPendingAppeals.value
 )
 
 const totalPaidRewards = computed<number>(() => {
@@ -488,7 +497,7 @@ watch(
       <div
         class="p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2.5"
         :class="
-          totalPendingReviews > 0
+          totalReviewBadgeCount > 0
             ? 'border-rose-400/80 dark:border-rose-500/70 bg-rose-50/70 dark:bg-rose-950/25'
             : 'border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/70 hover:border-emerald-400/80'
         "
@@ -500,21 +509,24 @@ watch(
               4
             </span>
             <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-              逐份审核 / 结单发奖
+              逐份审核 / 2D 标注 / 发奖
             </span>
           </div>
           <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            待审 <strong class="crowdos-mono text-rose-500">{{ totalPendingReviews }}</strong> 份 · 已发
-            <strong class="crowdos-mono text-amber-500">¥{{ totalPaidRewards.toFixed(1) }}</strong>
+            待审 <strong class="crowdos-mono text-rose-500">{{ totalPendingReviews }}</strong>
+            <template v-if="totalPendingAppeals > 0">
+              · 申诉 <strong class="crowdos-mono text-purple-500">{{ totalPendingAppeals }}</strong>
+            </template>
+            · 已发 <strong class="crowdos-mono text-amber-500">¥{{ totalPaidRewards.toFixed(1) }}</strong>
           </div>
         </div>
         <NButton
           size="tiny"
-          :type="totalPendingReviews > 0 ? 'error' : 'success'"
+          :type="totalReviewBadgeCount > 0 ? 'error' : 'success'"
           secondary
           @click.stop="activeTab = 'review'"
         >
-          {{ totalPendingReviews > 0 ? `审图 (${totalPendingReviews})` : '去验收' }}
+          {{ totalReviewBadgeCount > 0 ? `审图 (${totalReviewBadgeCount})` : '去验收' }}
         </NButton>
       </div>
     </div>
@@ -680,8 +692,8 @@ watch(
               <span class="inline-flex items-center gap-1.5">
                 <span>🔍 人工审核与结单</span>
                 <NBadge
-                  v-if="totalPendingReviews > 0"
-                  :value="totalPendingReviews"
+                  v-if="totalReviewBadgeCount > 0"
+                  :value="totalReviewBadgeCount"
                   :max="99"
                   type="error"
                 />

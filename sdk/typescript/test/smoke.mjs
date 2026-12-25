@@ -76,6 +76,10 @@ function readJsonBody(req) {
 
 const SAMPLE_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00])
 const SAMPLE_CSV = Buffer.from('\uFEFFparticipantId,displayName,totalReward\np-1,Alice,15.00\n', 'utf8')
+const SAMPLE_PAYOUT_BATCH_CSV = Buffer.from(
+  '\uFEFFbatch_id,status,participant_id,display_name,worker_tier,approved_submissions,task_ids,total_reward_cny,created_at,paid_at\npb-1,LOCKED,p-1,Alice,VERIFIED,2,t-200;t-201,35.00,1735000000000,\n',
+  'utf8'
+)
 
 async function run() {
   const tmpDir = compileToTempDir()
@@ -112,9 +116,9 @@ async function run() {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/system/health') {
-        sendJson(200, { status: 'UP', version: '1.7.0', totalTasks: 1 })
+        sendJson(200, { status: 'UP', version: '1.8.0', totalTasks: 1 })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/snapshot') {
-        sendJson(200, { health: { status: 'UP', version: '1.7.0' }, tasks: [], participants: [] })
+        sendJson(200, { health: { status: 'UP', version: '1.8.0' }, tasks: [], participants: [] })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/media-storage') {
         sendJson(200, { storageType: 'S3', endpoint: 'http://minio:9000', bucket: 'crowdos-media', healthy: true })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/workspaces') {
@@ -141,6 +145,95 @@ async function run() {
       } else if (req.method === 'GET' && url.pathname === '/api/v1/campaigns/current/export/payout.csv') {
         res.writeHead(200, { 'Content-Type': 'text/csv;charset=UTF-8', 'Content-Length': SAMPLE_CSV.length })
         res.end(SAMPLE_CSV)
+      } else if (req.method === 'PUT' && url.pathname === '/api/v1/tasks/t-200/submissions/sub-1/annotations') {
+        sendJson(200, {
+          submissionId: 'sub-1',
+          taskId: 't-200',
+          participantId: 'p-1',
+          annotations: body?.annotations ?? [],
+          reviewedBy: body?.reviewer ?? null
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/tasks/t-200/submissions/sub-1/appeal') {
+        sendJson(200, {
+          submissionId: 'sub-1',
+          taskId: 't-200',
+          participantId: body?.participantId ?? 'p-1',
+          reviewStatus: 'REJECTED',
+          appealStatus: 'PENDING',
+          appealReason: body?.reason ?? '',
+          appealedAt: 1735000001000
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/tasks/t-200/submissions/sub-1/appeal/resolve') {
+        const upheld = body?.decision === 'UPHOLD'
+        sendJson(200, {
+          submissionId: 'sub-1',
+          taskId: 't-200',
+          participantId: 'p-1',
+          reviewStatus: upheld ? 'APPROVED' : 'REJECTED',
+          appealStatus: upheld ? 'UPHELD' : 'DENIED',
+          appealResolutionNote: body?.note ?? '',
+          appealResolvedBy: body?.reviewer ?? null,
+          appealResolvedAt: 1735000002000
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/payout-batches') {
+        sendJson(200, [
+          {
+            batchId: 'pb-1',
+            workspaceId: req.headers['x-crowdos-workspace'] ?? 'ws-default',
+            title: 'December Batch',
+            status: 'LOCKED',
+            createdAt: 1735000000000,
+            workerCount: 1,
+            submissionCount: 2,
+            totalAmount: 35.0,
+            items: [
+              {
+                participantId: 'p-1',
+                displayName: 'Alice',
+                workerTier: 'VERIFIED',
+                approvedCount: 2,
+                taskIds: ['t-200', 't-201'],
+                submissionIds: ['sub-1', 'sub-2'],
+                totalReward: 35.0
+              }
+            ]
+          }
+        ])
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/payout-batches') {
+        sendJson(201, {
+          batchId: 'pb-1',
+          workspaceId: body?.workspaceId ?? 'ws-default',
+          title: body?.title ?? 'Batch',
+          notes: body?.notes ?? '',
+          createdBy: body?.createdBy ?? null,
+          status: 'LOCKED',
+          createdAt: 1735000000000,
+          workerCount: 1,
+          submissionCount: 2,
+          totalAmount: 35.0,
+          items: []
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/payout-batches/pb-1/mark-paid') {
+        sendJson(200, {
+          batchId: 'pb-1',
+          workspaceId: 'ws-field',
+          title: 'December Batch',
+          status: 'PAID',
+          paidBy: body?.paidBy ?? null,
+          notes: body?.notes ?? '',
+          paidAt: 1735000005000,
+          createdAt: 1735000000000,
+          workerCount: 1,
+          submissionCount: 2,
+          totalAmount: 35.0,
+          items: []
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/payout-batches/pb-1/export.csv') {
+        res.writeHead(200, {
+          'Content-Type': 'text/csv;charset=UTF-8',
+          'Content-Length': SAMPLE_PAYOUT_BATCH_CSV.length
+        })
+        res.end(SAMPLE_PAYOUT_BATCH_CSV)
       } else {
         sendJson(404, { status: 404, error: 'Not Found', message: `Not found: ${url.pathname}` })
       }
@@ -158,7 +251,7 @@ async function run() {
 
     // 1. Health, snapshot & storage status + auth/workspace headers
     const health = await client.health()
-    assert.equal(health.version, '1.7.0')
+    assert.equal(health.version, '1.8.0')
     assert.equal(recorded.at(-1).apiKey, 'crdos_live_ts_key')
     assert.equal(recorded.at(-1).workspace, 'ws-field')
 
@@ -230,17 +323,112 @@ async function run() {
     assert.equal(poly.group.groupId, 'grp-9')
     assert.equal(recorded.at(-1).body.vertices.length, 3)
 
-    // 5. Binary dataset ZIP & payout CSV
-    const zipBytes = await client.downloadDatasetZip({ onlyApproved: true })
-    assert.ok(zipBytes instanceof Uint8Array)
-    assert.deepEqual(Buffer.from(zipBytes), SAMPLE_ZIP)
+    // 5. Binary dataset ZIP (0-arg backwards compat + v1.8.0 YOLO/workspace params) & payout CSV
+    const defaultZip = await client.downloadDatasetZip()
+    assert.ok(defaultZip instanceof Uint8Array)
+    assert.deepEqual(Buffer.from(defaultZip), SAMPLE_ZIP)
+    assert.equal(recorded.at(-1).searchParams.format, 'STANDARD')
+    assert.equal(recorded.at(-1).searchParams.onlyApproved, 'false')
+    assert.equal(recorded.at(-1).workspace, 'ws-field')
+
+    const yoloZip = await client.downloadDatasetZip({
+      format: 'YOLO',
+      onlyApproved: true,
+      workspaceId: 'ws-vision'
+    })
+    assert.ok(yoloZip instanceof Uint8Array)
+    assert.deepEqual(Buffer.from(yoloZip), SAMPLE_ZIP)
+    assert.equal(recorded.at(-1).searchParams.format, 'YOLO')
     assert.equal(recorded.at(-1).searchParams.onlyApproved, 'true')
+    assert.equal(recorded.at(-1).searchParams.workspaceId, 'ws-vision')
+    assert.equal(recorded.at(-1).workspace, 'ws-vision')
 
     const csv = await client.downloadPayoutCsv()
     assert.ok(csv.startsWith('participantId,displayName,totalReward'))
     assert.ok(csv.includes('p-1,Alice,15.00'))
 
-    // 6. CrowdOSApiError on 404 & 401
+    // 6. v1.8.0 2D annotations, worker appeals & payout batches
+    const annotated = await client.saveAnnotations(
+      't-200',
+      'sub-1',
+      [{ id: 'box-1', label: 'road_crack', x: 0.1, y: 0.2, width: 0.3, height: 0.4, confidence: 0.95 }],
+      'reviewer-alice'
+    )
+    assert.equal(annotated.annotations.length, 1)
+    assert.equal(recorded.at(-1).method, 'PUT')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200/submissions/sub-1/annotations')
+    assert.equal(recorded.at(-1).body.reviewer, 'reviewer-alice')
+    assert.equal(recorded.at(-1).body.annotations[0].label, 'road_crack')
+
+    const appealed = await client.submitAppeal('t-200', 'sub-1', {
+      participantId: 'p-1',
+      reason: 'EXIF GPS matches north gate'
+    })
+    assert.equal(appealed.appealStatus, 'PENDING')
+    assert.equal(recorded.at(-1).method, 'POST')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200/submissions/sub-1/appeal')
+    assert.deepEqual(recorded.at(-1).body, {
+      participantId: 'p-1',
+      reason: 'EXIF GPS matches north gate'
+    })
+
+    const resolved = await client.resolveAppeal('t-200', 'sub-1', {
+      decision: 'UPHOLD',
+      note: 'Manual EXIF check passed',
+      reviewer: 'admin-bob',
+      restoreCredibility: true
+    })
+    assert.equal(resolved.appealStatus, 'UPHELD')
+    assert.equal(resolved.reviewStatus, 'APPROVED')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200/submissions/sub-1/appeal/resolve')
+    assert.deepEqual(recorded.at(-1).body, {
+      decision: 'UPHOLD',
+      note: 'Manual EXIF check passed',
+      reviewer: 'admin-bob',
+      restoreCredibility: true
+    })
+
+    const createdBatch = await client.createPayoutBatch({
+      title: 'December Settlement',
+      notes: 'Approved field patrol tasks',
+      workspaceId: 'ws-finance',
+      createdBy: 'admin-bob'
+    })
+    assert.equal(createdBatch.batchId, 'pb-1')
+    assert.equal(createdBatch.status, 'LOCKED')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches')
+    assert.equal(recorded.at(-1).workspace, 'ws-finance')
+    assert.deepEqual(recorded.at(-1).body, {
+      title: 'December Settlement',
+      notes: 'Approved field patrol tasks',
+      workspaceId: 'ws-finance',
+      createdBy: 'admin-bob'
+    })
+
+    const batches = await client.listPayoutBatches('ws-finance')
+    assert.equal(batches.length, 1)
+    assert.equal(batches[0].batchId, 'pb-1')
+    assert.equal(recorded.at(-1).searchParams.workspaceId, 'ws-finance')
+    assert.equal(recorded.at(-1).workspace, 'ws-finance')
+
+    const batchCsv = await client.downloadPayoutBatchCsv('pb-1')
+    assert.ok(batchCsv.startsWith('batch_id,status,participant_id'))
+    assert.ok(batchCsv.includes('pb-1,LOCKED,p-1,Alice,VERIFIED'))
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches/pb-1/export.csv')
+
+    const paidBatch = await client.markPayoutBatchPaid('pb-1', {
+      paidBy: 'finance-ops',
+      notes: 'Payroll transfer completed'
+    })
+    assert.equal(paidBatch.status, 'PAID')
+    assert.equal(paidBatch.paidBy, 'finance-ops')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches/pb-1/mark-paid')
+    assert.deepEqual(recorded.at(-1).body, {
+      paidBy: 'finance-ops',
+      notes: 'Payroll transfer completed'
+    })
+
+    // 7. CrowdOSApiError on 404 & 401
     await assert.rejects(
       () => client.getTask('does-not-exist'),
       (err) => {
@@ -262,7 +450,7 @@ async function run() {
       }
     )
 
-    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 14 endpoints, headers, binary ZIP, CSV & error handling verified)')
+    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 21 endpoints, v1.8.0 exports/annotations/appeals/payout-batches, headers, binary ZIP, CSV & error handling verified)')
   } finally {
     if (server) {
       await new Promise((resolve) => server.close(resolve))

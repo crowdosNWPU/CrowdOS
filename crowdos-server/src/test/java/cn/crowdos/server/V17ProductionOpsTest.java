@@ -211,7 +211,7 @@ class V17ProductionOpsTest {
         HttpResponse<String> openApiResp = send("GET", base + "/api/v1/openapi.json", null, null);
         assertEquals(200, openApiResp.statusCode());
         JsonNode root = JSON.readTree(openApiResp.body());
-        assertEquals("1.7.0", root.path("info").path("version").asText());
+        assertEquals("1.8.0", root.path("info").path("version").asText());
 
         JsonNode paths = root.path("paths");
         assertTrue(paths.has("/actuator/health"), "OpenAPI missing /actuator/health");

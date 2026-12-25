@@ -22,6 +22,7 @@ import java.util.Locale;
 public enum SubmissionReviewStatus {
 
     PENDING_REVIEW,
+    PENDING_SECOND_REVIEW,
     APPROVED,
     REJECTED,
     AUTO_ACCEPTED;
@@ -43,7 +44,7 @@ public enum SubmissionReviewStatus {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException(
                     "Invalid submission review status '" + raw
-                            + "'. Expected PENDING_REVIEW, APPROVED, REJECTED, or AUTO_ACCEPTED."
+                            + "'. Expected PENDING_REVIEW, PENDING_SECOND_REVIEW, APPROVED, REJECTED, or AUTO_ACCEPTED."
             );
         }
     }

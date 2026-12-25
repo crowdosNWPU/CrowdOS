@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.7.0";
+    private static final String API_VERSION = "1.8.0";
 
     private OpenApiSpecBuilder() {
     }
@@ -82,6 +82,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Paper OS (v1.5.0)", "TRAF polygon/polyline task decomposition, periodic patrol schedules, IRM cross-task data reuse & TSP bundling, Kernel InterruptManager SLA watchdog, and TRO IDW spatial heatmaps"));
         tags.add(tag("Open Ecosystem (v1.6.0)", "Multi-tenant workspaces, scoped developer API keys (X-CrowdOS-Api-Key), S3/MinIO object storage status, Gold Standard honeypots, and WorkerTier qualification gating"));
         tags.add(tag("Production Operations (v1.7.0)", "Spring Boot Actuator health & Prometheus business metrics, token-bucket API rate limiting (X-RateLimit-*, Retry-After), and baseline HTTP security headers"));
+        tags.add(tag("Field-to-Dataset (v1.8.0)", "2D bounding-box annotations, two-stage QA & worker appeals, frozen auditable payout batches, and YOLO/COCO/HuggingFace/GeoPackage AI dataset exports"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
@@ -407,13 +408,17 @@ final class OpenApiSpecBuilder {
 
         paths.put("/api/v1/campaigns/{campaignId}/export/dataset.zip", pathItem(
                 "get", operation("Campaigns & History", "exportCampaignDatasetZip",
-                        "Download standard dataset ZIP archive (README, original photos, manifest.jsonl, submissions.csv, points.geojson)",
+                        "Download dataset ZIP archive in STANDARD, YOLO, COCO, HUGGINGFACE, or GEOPACKAGE format",
                         Arrays.asList(
                                 pathParam("campaignId", "Campaign ID or 'current'"),
-                                queryParam("onlyApproved", "Export only APPROVED/AUTO_ACCEPTED rows (default true)", "boolean", false)
+                                queryParam("onlyApproved", "Export only APPROVED/AUTO_ACCEPTED rows (default true)", "boolean", false),
+                                queryParam("format", "Dataset export format: STANDARD (default), YOLO, COCO, HUGGINGFACE, or GEOPACKAGE", "string", false),
+                                queryParam("workspaceId", "Optional workspace ID filter ('all' or '*' for all workspaces)", "string", false)
                         ),
                         null,
-                        responses("200", binaryImageResponse("ZIP archive bytes")))
+                        responses(
+                                "200", binaryImageResponse("ZIP archive bytes"),
+                                "400", errorResponse("Unsupported export format")))
         ));
         paths.put("/api/v1/campaigns/{campaignId}/export/payout.csv", pathItem(
                 "get", operation("Campaigns & History", "exportCampaignPayoutCsv",
@@ -1078,793 +1083,115 @@ final class OpenApiSpecBuilder {
                                 "200", plainTextResponse("Prometheus exposition format metrics scrape")))
         ));
 
+        // v1.8.0 Field-to-Dataset: 2D BBox Annotations, Worker Appeals & Payout Batches
+        paths.put("/api/v1/tasks/{taskId}/submissions/{submissionId}/annotations", pathItem(
+                "put", operation("Field-to-Dataset (v1.8.0)", "saveSubmissionAnnotations",
+                        "Save normalized 2D bounding-box annotations on a task submission (ADMIN/REVIEWER)",
+                        Arrays.asList(
+                                pathParam("taskId", "Task identifier"),
+                                pathParam("submissionId", "Submission identifier")
+                        ),
+                        jsonRequestBody(schemaRef("SaveAnnotationsRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated task submission with normalized annotations", objectSchema()),
+                                "400", errorResponse("Invalid annotation coordinates or blank label"),
+                                "404", errorResponse("Task or submission not found")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/submissions/{submissionId}/appeal", pathItem(
+                "post", operation("Field-to-Dataset (v1.8.0)", "submitWorkerAppeal",
+                        "Submit a worker appeal challenging a REJECTED submission (WORKER/ADMIN)",
+                        Arrays.asList(
+                                pathParam("taskId", "Task identifier"),
+                                pathParam("submissionId", "Submission identifier")
+                        ),
+                        jsonRequestBody(schemaRef("SubmitAppealRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated task submission with PENDING appeal status", objectSchema()),
+                                "400", errorResponse("Invalid appeal state, participant mismatch, or duplicate appeal"),
+                                "404", errorResponse("Task or submission not found")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/submissions/{submissionId}/appeal/resolve", pathItem(
+                "post", operation("Field-to-Dataset (v1.8.0)", "resolveWorkerAppeal",
+                        "Resolve a pending worker appeal via UPHOLD or DENY (ADMIN/REVIEWER)",
+                        Arrays.asList(
+                                pathParam("taskId", "Task identifier"),
+                                pathParam("submissionId", "Submission identifier")
+                        ),
+                        jsonRequestBody(schemaRef("ResolveAppealRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated task submission with resolved appeal", objectSchema()),
+                                "400", errorResponse("Invalid resolution decision or submission not pending appeal"),
+                                "404", errorResponse("Task or submission not found")))
+        ));
+
+        Map<String, Object> payoutBatchesItem = new LinkedHashMap<>();
+        payoutBatchesItem.put("get", operation("Field-to-Dataset (v1.8.0)", "listPayoutBatches",
+                "List frozen payout batches scoped to the active workspace (read-only)",
+                Arrays.asList(
+                        queryParam("workspaceId", "Optional workspace ID filter ('all' or '*' for all workspaces)", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                null,
+                responses("200", jsonResponse("Ordered payout batch records", arrayOfRef("PayoutBatchRecord")))));
+        payoutBatchesItem.put("post", operation("Field-to-Dataset (v1.8.0)", "createPayoutBatch",
+                "Atomically freeze all unpaid APPROVED submissions in the workspace into a LOCKED payout batch (ADMIN)",
+                Arrays.asList(
+                        queryParam("workspaceId", "Optional workspace ID override", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                jsonRequestBody(schemaRef("CreatePayoutBatchRequest"), false),
+                responses(
+                        "201", jsonResponse("Created LOCKED payout batch", schemaRef("PayoutBatchRecord")),
+                        "400", errorResponse("No unpaid APPROVED submissions available to freeze"))));
+        paths.put("/api/v1/payout-batches", payoutBatchesItem);
+
+        paths.put("/api/v1/payout-batches/{batchId}", pathItem(
+                "get", operation("Field-to-Dataset (v1.8.0)", "getPayoutBatch",
+                        "Retrieve a single payout batch record by ID (read-only)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        null,
+                        responses(
+                                "200", jsonResponse("Payout batch record", schemaRef("PayoutBatchRecord")),
+                                "404", errorResponse("Payout batch not found")))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/mark-paid", pathItem(
+                "post", operation("Field-to-Dataset (v1.8.0)", "markPayoutBatchPaid",
+                        "Mark a frozen payout batch as PAID with disbursement audit metadata (ADMIN)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        jsonRequestBody(schemaRef("MarkPayoutBatchPaidRequest"), false),
+                        responses(
+                                "200", jsonResponse("Updated PAID payout batch", schemaRef("PayoutBatchRecord")),
+                                "404", errorResponse("Payout batch not found")))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/export.csv", pathItem(
+                "get", operation("Field-to-Dataset (v1.8.0)", "exportPayoutBatchCsv",
+                        "Download UTF-8 BOM CSV financial disbursement sheet for a payout batch (read-only)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        null,
+                        responses(
+                                "200", plainTextResponse("UTF-8 BOM CSV disbursement sheet"),
+                                "404", errorResponse("Payout batch not found")))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/payout.csv", pathItem(
+                "get", operation("Field-to-Dataset (v1.8.0)", "exportPayoutBatchCsvAlias",
+                        "Alias endpoint downloading UTF-8 BOM CSV financial disbursement sheet for a payout batch (read-only)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        null,
+                        responses(
+                                "200", plainTextResponse("UTF-8 BOM CSV disbursement sheet"),
+                                "404", errorResponse("Payout batch not found")))
+        ));
+
         return paths;
     }
 
     private static Map<String, Object> buildComponents() {
-        Map<String, Object> schemas = new LinkedHashMap<>();
-        schemas.put("ErrorResponse", objectWithProps(
-                prop("timestamp", "integer"),
-                prop("status", "integer"),
-                prop("error", "string"),
-                prop("message", "string")
-        ));
-        schemas.put("DeleteTaskResponse", objectWithProps(
-                prop("taskId", "string"),
-                prop("deleted", "boolean")
-        ));
-        schemas.put("SystemHealthResponse", objectWithProps(
-                prop("status", "string"),
-                prop("version", "string"),
-                prop("activeAlgorithm", "string"),
-                prop("registeredAlgorithmCount", "integer"),
-                prop("totalTasks", "integer"),
-                prop("activeTasks", "integer"),
-                prop("completedTasks", "integer"),
-                prop("totalParticipants", "integer"),
-                prop("onlineParticipants", "integer"),
-                prop("humanParticipants", "integer"),
-                prop("virtualParticipants", "integer"),
-                prop("storageType", "string"),
-                prop("storageDir", "string"),
-                prop("sseSubscribers", "integer"),
-                prop("uptimeMillis", "integer"),
-                prop("nodeTypeCounts", "object")
-        ));
-        schemas.put("SystemSnapshotResponse", objectWithProps(
-                propRef("health", "SystemHealthResponse"),
-                propArrayRef("tasks", "LiveTaskView"),
-                propArrayRef("participants", "LiveParticipantView"),
-                propArray("assignments", "object"),
-                propArray("leaderboard", "object"),
-                propArray("recentEvents", "object")
-        ));
-        schemas.put("LiveTaskView", objectWithProps(
-                prop("id", "string"),
-                prop("title", "string"),
-                prop("description", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("radius", "number"),
-                prop("taskType", "string"),
-                prop("status", "string"),
-                propArray("requiredSkills", "string"),
-                prop("minReliability", "number"),
-                prop("maxBudget", "number"),
-                prop("rewardPool", "number"),
-                propArray("dependencyTaskIds", "string"),
-                prop("minSubmissions", "integer"),
-                propArray("assignedParticipantIds", "string"),
-                prop("submissionCount", "integer"),
-                prop("qualityReport", "object"),
-                prop("rewardAllocations", "object"),
-                prop("trueValue", "number"),
-                prop("createdAt", "integer"),
-                propArray("allowedNodeTypes", "string"),
-                prop("minBatteryLevel", "number"),
-                prop("minSpeed", "number"),
-                prop("minSensingRadius", "number"),
-                prop("minPayloadCapacity", "number"),
-                prop("requiredRange", "number"),
-                propArrayRef("mediaAttachments", "MediaItemView")
-        ));
-        schemas.put("CreateTaskRequest", objectWithProps(
-                prop("title", "string"),
-                prop("description", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("radius", "number"),
-                prop("taskType", "string"),
-                propArray("requiredSkills", "string"),
-                prop("minReliability", "number"),
-                prop("maxBudget", "number"),
-                prop("rewardPool", "number"),
-                propArray("dependencyTaskIds", "string"),
-                prop("minSubmissions", "integer"),
-                prop("trueValue", "number"),
-                propArray("allowedNodeTypes", "string"),
-                prop("minBatteryLevel", "number"),
-                prop("minSpeed", "number"),
-                prop("minSensingRadius", "number"),
-                prop("minPayloadCapacity", "number"),
-                prop("requiredRange", "number"),
-                propArrayRef("mediaAttachments", "MediaItemView")
-        ));
-        schemas.put("DispatchRequest", objectWithProps(
-                propArray("taskIds", "string"),
-                prop("algorithm", "string"),
-                prop("privacyEpsilon", "number")
-        ));
-        schemas.put("DispatchResponse", objectWithProps(
-                prop("algorithm", "string"),
-                prop("dispatchedTaskCount", "integer"),
-                prop("totalAssignedWorkers", "integer"),
-                prop("totalTravelDistance", "number"),
-                prop("totalEstimatedCost", "number"),
-                propArray("edges", "object"),
-                prop("auctionPayments", "object"),
-                prop("meanPerturbationDistance", "number"),
-                prop("travelOverheadRatio", "number"),
-                propRef("incentiveSummary", "IncentiveMechanismSummary")
-        ));
-        schemas.put("EvaluateTaskRequest", objectWithProps(
-                prop("method", "string")
-        ));
-        schemas.put("EvaluateTaskResponse", objectWithProps(
-                prop("taskId", "string"),
-                prop("method", "string"),
-                prop("qualityReport", "object"),
-                prop("rewardAllocations", "object"),
-                prop("leaderboardUpdated", "boolean")
-        ));
-        schemas.put("SubmitDataRequest", objectWithProps(
-                prop("participantId", "string"),
-                prop("numericValue", "number"),
-                prop("categoryValue", "string"),
-                prop("payload", "string"),
-                prop("autoEvaluate", "boolean"),
-                prop("evaluationMethod", "string"),
-                prop("mediaId", "string")
-        ));
-        schemas.put("SubmissionAckResponse", objectWithProps(
-                prop("submission", "object"),
-                prop("taskSubmissionCount", "integer"),
-                prop("autoEvaluated", "boolean"),
-                propRef("evaluation", "EvaluateTaskResponse"),
-                propRef("media", "MediaItemView")
-        ));
-        schemas.put("LiveParticipantView", objectWithProps(
-                prop("id", "string"),
-                prop("name", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("status", "string"),
-                prop("kind", "string"),
-                propArray("skills", "string"),
-                prop("reliability", "number"),
-                prop("bidCost", "number"),
-                prop("malicious", "boolean"),
-                prop("credibility", "integer"),
-                prop("trusted", "boolean"),
-                prop("totalRewards", "number"),
-                propArray("assignedTaskIds", "string"),
-                prop("lastActiveAt", "integer"),
-                prop("nodeType", "string"),
-                prop("batteryLevel", "number"),
-                prop("maxRange", "number"),
-                prop("speed", "number"),
-                prop("sensingRadius", "number"),
-                prop("energyPerDistance", "number"),
-                prop("payloadCapacity", "number"),
-                prop("perturbedX", "number"),
-                prop("perturbedY", "number"),
-                prop("perturbationDistance", "number")
-        ));
-        schemas.put("RegisterParticipantRequest", objectWithProps(
-                prop("id", "string"),
-                prop("name", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                propArray("skills", "string"),
-                prop("reliability", "number"),
-                prop("bidCost", "number"),
-                prop("kind", "string"),
-                prop("malicious", "boolean"),
-                prop("nodeType", "string"),
-                prop("batteryLevel", "number"),
-                prop("maxRange", "number"),
-                prop("speed", "number"),
-                prop("sensingRadius", "number"),
-                prop("energyPerDistance", "number"),
-                prop("payloadCapacity", "number")
-        ));
-        schemas.put("UpdateParticipantRequest", objectWithProps(
-                prop("name", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("status", "string"),
-                propArray("skills", "string"),
-                prop("reliability", "number"),
-                prop("bidCost", "number"),
-                prop("nodeType", "string"),
-                prop("batteryLevel", "number"),
-                prop("maxRange", "number"),
-                prop("speed", "number"),
-                prop("sensingRadius", "number"),
-                prop("energyPerDistance", "number"),
-                prop("payloadCapacity", "number")
-        ));
-        schemas.put("RechargeParticipantRequest", objectWithProps(
-                prop("targetBattery", "number")
-        ));
-        schemas.put("WorkerAssignmentsResponse", objectWithProps(
-                propRef("participant", "LiveParticipantView"),
-                propArrayRef("assignedTasks", "LiveTaskView"),
-                propArray("recentSubmissions", "object")
-        ));
-        schemas.put("SensorIngestRequest", objectWithProps(
-                prop("deviceId", "string"),
-                prop("sensorType", "string"),
-                prop("value", "number"),
-                prop("timestamp", "integer"),
-                prop("taskId", "string")
-        ));
-        schemas.put("SensorIngestResult", objectWithProps(
-                prop("status", "string"),
-                prop("reason", "string"),
-                prop("data", "object"),
-                prop("accepted", "boolean")
-        ));
-        schemas.put("SensorSummary", objectWithProps(
-                prop("deviceId", "string"),
-                prop("sensorType", "string"),
-                prop("windowStart", "integer"),
-                prop("windowEnd", "integer"),
-                prop("count", "integer"),
-                prop("min", "number"),
-                prop("max", "number"),
-                prop("mean", "number"),
-                prop("latest", "number"),
-                prop("latestTimestamp", "integer")
-        ));
-        schemas.put("ActiveAlgorithmRequest", objectWithProps(
-                prop("algorithm", "string")
-        ));
-        schemas.put("ActiveAlgorithmResponse", objectWithProps(
-                prop("activeAlgorithm", "string"),
-                prop("metadata", "object")
-        ));
-        schemas.put("HybridPresetRequest", objectWithProps(
-                prop("preset", "string"),
-                prop("seed", "integer"),
-                prop("tasks", "integer"),
-                prop("participants", "integer"),
-                prop("clearExisting", "boolean")
-        ));
-        schemas.put("HybridSpawnRequest", objectWithProps(
-                prop("count", "integer"),
-                prop("seed", "integer"),
-                prop("maliciousRatio", "number"),
-                prop("minReliability", "number"),
-                prop("maxReliability", "number"),
-                prop("nodeType", "string")
-        ));
-        schemas.put("HybridStepRequest", objectWithProps(
-                prop("seed", "integer"),
-                prop("autoDispatch", "boolean"),
-                prop("autoEvaluate", "boolean"),
-                prop("evaluationMethod", "string")
-        ));
-        schemas.put("HybridStepResponse", objectWithProps(
-                prop("stepNumber", "integer"),
-                prop("movedWorkers", "integer"),
-                prop("newSubmissions", "integer"),
-                prop("dropouts", "integer"),
-                prop("evaluatedTasks", "integer"),
-                propRef("snapshot", "SystemSnapshotResponse")
-        ));
-        schemas.put("BenchmarkRunRequest", objectWithProps(
-                propArray("algorithms", "string"),
-                prop("preset", "string"),
-                prop("dataset", "string"),
-                prop("useCurrentCanvas", "boolean"),
-                prop("seed", "integer"),
-                prop("seedCount", "integer"),
-                prop("timeSlots", "integer"),
-                prop("enableReliability", "boolean"),
-                prop("enableNoise", "boolean"),
-                prop("metric", "string")
-        ));
-        schemas.put("BenchmarkRunResponse", objectWithProps(
-                prop("scenarioName", "string"),
-                prop("seed", "integer"),
-                propArray("seeds", "integer"),
-                propArray("results", "object"),
-                propArray("aggregatedResults", "object"),
-                prop("markdown", "string"),
-                prop("csv", "string"),
-                prop("latex", "string"),
-                prop("bibtex", "string"),
-                prop("svg", "string")
-        ));
-        schemas.put("DatasetSummary", objectWithProps(
-                prop("id", "string"),
-                prop("name", "string"),
-                prop("format", "string"),
-                prop("description", "string"),
-                prop("sampleResource", "string"),
-                prop("participantCount", "integer"),
-                prop("taskCount", "integer"),
-                prop("timeSlots", "integer"),
-                prop("recordCount", "integer")
-        ));
-        schemas.put("DatasetImportRequest", objectWithProps(
-                prop("sampleId", "string"),
-                prop("format", "string"),
-                prop("rawContent", "string"),
-                prop("scenarioName", "string"),
-                prop("maxTasks", "integer"),
-                prop("maxParticipants", "integer"),
-                prop("timeSlots", "integer"),
-                prop("taskRadius", "number"),
-                prop("seed", "integer"),
-                prop("loadToCanvas", "boolean"),
-                prop("clearExisting", "boolean")
-        ));
-        schemas.put("DatasetImportResponse", objectWithProps(
-                prop("datasetId", "string"),
-                prop("format", "string"),
-                prop("scenario", "object"),
-                prop("loadedToCanvas", "boolean"),
-                propRef("snapshot", "SystemSnapshotResponse")
-        ));
-        schemas.put("ParameterSweepRequest", objectWithProps(
-                prop("parameter", "string"),
-                propArray("values", "number"),
-                propArray("algorithms", "string"),
-                prop("preset", "string"),
-                prop("dataset", "string"),
-                prop("useCurrentCanvas", "boolean"),
-                prop("seed", "integer"),
-                prop("seedsPerPoint", "integer"),
-                prop("timeSlots", "integer"),
-                prop("enableReliability", "boolean"),
-                prop("enableNoise", "boolean"),
-                prop("metric", "string")
-        ));
-        schemas.put("ParameterSweepResponse", objectWithProps(
-                prop("report", "object"),
-                prop("metric", "string"),
-                prop("markdown", "string"),
-                prop("csv", "string"),
-                prop("latex", "string"),
-                prop("bibtex", "string"),
-                prop("svg", "string"),
-                prop("svgByMetric", "object"),
-                prop("latexByMetric", "object")
-        ));
-        schemas.put("AgentChatRequest", objectWithProps(
-                prop("prompt", "string"),
-                propArray("images", "string"),
-                prop("resetMemo", "boolean"),
-                prop("baseUrl", "string"),
-                prop("apiKey", "string"),
-                prop("model", "string"),
-                prop("language", "string"),
-                prop("maxSteps", "integer"),
-                prop("workspaceMode", "string"),
-                prop("activeRoute", "string"),
-                prop("selectedTaskId", "string"),
-                prop("sessionId", "string")
-        ));
-        schemas.put("AgentToolStep", objectWithProps(
-                prop("stepIndex", "integer"),
-                prop("toolName", "string"),
-                prop("arguments", "object"),
-                prop("success", "boolean"),
-                prop("summary", "string"),
-                prop("durationMs", "integer")
-        ));
-        schemas.put("AgentChatResponse", objectWithProps(
-                prop("reply", "string"),
-                prop("recommendedAlgorithm", "string"),
-                prop("memoHit", "boolean"),
-                prop("memoHits", "integer"),
-                prop("toolUsed", "string"),
-                prop("actionResult", "object"),
-                propArrayRef("toolSteps", "AgentToolStep"),
-                prop("stateChanged", "boolean"),
-                prop("usedLlm", "boolean"),
-                prop("mode", "string")
-        ));
-        schemas.put("CitedPaperInfo", objectWithProps(
-                prop("algorithmName", "string"),
-                prop("citeKey", "string"),
-                prop("paperTitle", "string"),
-                prop("authors", "string"),
-                prop("venue", "string"),
-                prop("year", "integer")
-        ));
-        schemas.put("ExperimentAnalysisRequest", objectWithProps(
-                prop("sourceType", "string"),
-                prop("language", "string"),
-                prop("focusMetric", "string"),
-                prop("title", "string"),
-                prop("payload", "object"),
-                prop("baseUrl", "string"),
-                prop("apiKey", "string"),
-                prop("model", "string")
-        ));
-        schemas.put("ExperimentAnalysisResponse", objectWithProps(
-                prop("sourceType", "string"),
-                prop("language", "string"),
-                prop("title", "string"),
-                prop("executiveSummary", "string"),
-                propArray("keyFindings", "string"),
-                prop("latexDiscussionSnippet", "string"),
-                prop("markdownReport", "string"),
-                propArrayRef("citedPapers", "CitedPaperInfo"),
-                prop("usedLlm", "boolean"),
-                prop("groundedMetrics", "object")
-        ));
-        schemas.put("PrivacyConfigRequest", objectWithProps(
-                prop("enabled", "boolean"),
-                prop("epsilon", "number"),
-                prop("seed", "integer")
-        ));
-        schemas.put("ParticipantPrivacyOverlay", objectWithProps(
-                prop("participantId", "string"),
-                prop("displayName", "string"),
-                prop("nodeType", "string"),
-                prop("trueX", "number"),
-                prop("trueY", "number"),
-                prop("perturbedX", "number"),
-                prop("perturbedY", "number"),
-                prop("perturbationDistance", "number")
-        ));
-        schemas.put("PrivacyConfigResponse", objectWithProps(
-                prop("enabled", "boolean"),
-                prop("epsilon", "number"),
-                prop("seed", "integer"),
-                prop("expectedPerturbationDistance", "number"),
-                prop("meanPerturbationDistance", "number"),
-                prop("maxPerturbationDistance", "number"),
-                propArrayRef("overlays", "ParticipantPrivacyOverlay")
-        ));
-        schemas.put("PrivacyTradeoffRequest", objectWithProps(
-                propArray("epsilons", "number"),
-                prop("algorithm", "string"),
-                prop("preset", "string"),
-                prop("seed", "integer"),
-                prop("seedsPerPoint", "integer")
-        ));
-        schemas.put("PrivacyTradeoffPoint", objectWithProps(
-                prop("epsilon", "number"),
-                prop("theoreticalMeanPerturbation", "number"),
-                prop("meanPerturbationDistance", "number"),
-                prop("completionRate", "number"),
-                prop("totalTravelDistance", "number"),
-                prop("travelOverheadRatio", "number")
-        ));
-        schemas.put("PrivacyTradeoffResponse", objectWithProps(
-                prop("algorithm", "string"),
-                prop("preset", "string"),
-                prop("seed", "integer"),
-                prop("seedsPerPoint", "integer"),
-                propArrayRef("points", "PrivacyTradeoffPoint"),
-                prop("svg", "string")
-        ));
-        schemas.put("IncentiveEvaluateRequest", objectWithProps(
-                prop("budgetLimit", "number"),
-                prop("taskId", "string"),
-                prop("useCurrentParticipants", "boolean"),
-                prop("seed", "integer"),
-                prop("participantCount", "integer")
-        ));
-        schemas.put("IncentiveMechanismSummary", objectWithProps(
-                prop("mechanismName", "string"),
-                prop("winnerCount", "integer"),
-                prop("totalPayment", "number"),
-                prop("totalValue", "number"),
-                prop("budgetUtilization", "number"),
-                prop("budgetFeasible", "boolean"),
-                prop("platformUtility", "number"),
-                prop("totalWorkerUtility", "number"),
-                prop("avgWorkerUtility", "number"),
-                prop("irSatisfactionRate", "number"),
-                prop("maxTruthfulnessRegret", "number"),
-                prop("avgTruthfulnessRegret", "number"),
-                prop("truthfulnessPassRate", "number"),
-                prop("incentiveCompatible", "boolean")
-        ));
-        schemas.put("IncentiveEvaluateResponse", objectWithProps(
-                prop("budgetLimit", "number"),
-                prop("bidderCount", "integer"),
-                prop("source", "string"),
-                propArrayRef("mechanisms", "IncentiveMechanismSummary"),
-                prop("svg", "string")
-        ));
-        schemas.put("LanAddressInfo", objectWithProps(
-                prop("interfaceName", "string"),
-                prop("displayName", "string"),
-                prop("ip", "string"),
-                prop("recommended", "boolean"),
-                prop("workerUrl", "string"),
-                prop("consoleUrl", "string")
-        ));
-        schemas.put("NetworkInfoResponse", objectWithProps(
-                prop("scheme", "string"),
-                prop("port", "integer"),
-                prop("httpsEnabled", "boolean"),
-                prop("authEnabled", "boolean"),
-                prop("primaryIp", "string"),
-                propArrayRef("lanAddresses", "LanAddressInfo"),
-                prop("recommendedWorkerUrl", "string"),
-                prop("recommendedConsoleUrl", "string"),
-                prop("localhostWorkerUrl", "string")
-        ));
-        schemas.put("AuthStatusResponse", objectWithProps(
-                prop("enabled", "boolean"),
-                prop("authenticated", "boolean"),
-                prop("headerName", "string"),
-                prop("queryParamName", "string")
-        ));
-        schemas.put("MediaUploadRequest", objectWithProps(
-                prop("participantId", "string"),
-                prop("taskId", "string"),
-                prop("fileName", "string"),
-                prop("contentType", "string"),
-                prop("dataBase64", "string"),
-                prop("width", "integer"),
-                prop("height", "integer"),
-                prop("caption", "string")
-        ));
-        schemas.put("MediaItemView", objectWithProps(
-                prop("id", "string"),
-                prop("taskId", "string"),
-                prop("participantId", "string"),
-                prop("fileName", "string"),
-                prop("contentType", "string"),
-                prop("sizeBytes", "integer"),
-                prop("width", "integer"),
-                prop("height", "integer"),
-                prop("caption", "string"),
-                prop("createdAt", "integer"),
-                prop("url", "string")
-        ));
-        schemas.put("TrajectoryPoint", objectWithProps(
-                prop("participantId", "string"),
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("lat", "number"),
-                prop("lng", "number"),
-                prop("accuracy", "number"),
-                prop("speed", "number"),
-                prop("source", "string"),
-                prop("timestamp", "integer")
-        ));
-        schemas.put("TrajectoryPointRequest", objectWithProps(
-                prop("x", "number"),
-                prop("y", "number"),
-                prop("lat", "number"),
-                prop("lng", "number"),
-                prop("accuracy", "number"),
-                prop("speed", "number"),
-                prop("timestamp", "integer"),
-                prop("source", "string"),
-                prop("updateLocation", "boolean")
-        ));
-        schemas.put("TrajectoryReportResponse", objectWithProps(
-                prop("participantId", "string"),
-                propRef("point", "TrajectoryPoint"),
-                prop("totalPoints", "integer"),
-                propRef("participant", "LiveParticipantView")
-        ));
-        schemas.put("ParticipantTrajectoryResponse", objectWithProps(
-                prop("participantId", "string"),
-                prop("participantName", "string"),
-                prop("nodeType", "string"),
-                prop("kind", "string"),
-                prop("pointCount", "integer"),
-                propArrayRef("points", "TrajectoryPoint")
-        ));
-        schemas.put("AllTrajectoriesResponse", objectWithProps(
-                prop("totalParticipantsWithTrajectories", "integer"),
-                prop("totalPoints", "integer"),
-                propArrayRef("trajectories", "ParticipantTrajectoryResponse")
-        ));
-        schemas.put("CandidateCheckDetail", objectWithProps(
-                prop("participantId", "string"),
-                prop("participantName", "string"),
-                prop("eligible", "boolean"),
-                propArray("reasons", "string")
-        ));
-        schemas.put("UnassignedDiagnostic", objectWithProps(
-                prop("taskId", "string"),
-                prop("taskTitle", "string"),
-                prop("reasonCode", "string"),
-                prop("summary", "string"),
-                propArrayRef("candidateDetails", "CandidateCheckDetail")
-        ));
-        schemas.put("ManualAssignRequest", objectWithProps(
-                propArray("participantIds", "string"),
-                prop("force", "boolean"),
-                prop("note", "string")
-        ));
-        schemas.put("WorkerClaimRequest", objectWithProps(
-                prop("participantId", "string")
-        ));
-        schemas.put("WorkerRespondRequest", objectWithProps(
-                prop("participantId", "string"),
-                prop("action", "string"),
-                prop("reason", "string")
-        ));
-        schemas.put("SubmissionReviewRequest", objectWithProps(
-                prop("decision", "string"),
-                prop("reason", "string"),
-                prop("credibilityDelta", "number"),
-                prop("reviewer", "string")
-        ));
-        schemas.put("SubmissionReviewRecord", objectWithProps(
-                prop("reviewId", "string"),
-                prop("campaignId", "string"),
-                prop("taskId", "string"),
-                prop("submissionId", "string"),
-                prop("participantId", "string"),
-                prop("decision", "string"),
-                prop("reason", "string"),
-                prop("credibilityDelta", "number"),
-                prop("distanceToTask", "number"),
-                prop("distanceWarning", "boolean"),
-                prop("reviewer", "string"),
-                prop("reviewedAt", "integer")
-        ));
-        schemas.put("SettleTaskRequest", objectWithProps(
-                prop("distributeRewards", "boolean"),
-                prop("note", "string")
-        ));
-        schemas.put("CloseTaskRequest", objectWithProps(
-                prop("reason", "string")
-        ));
-        schemas.put("CampaignSummary", objectWithProps(
-                prop("campaignId", "string"),
-                prop("name", "string"),
-                prop("description", "string"),
-                prop("status", "string"),
-                prop("createdAt", "integer"),
-                prop("archivedAt", "integer"),
-                prop("taskCount", "integer"),
-                prop("completedTaskCount", "integer"),
-                prop("submissionCount", "integer"),
-                prop("totalRewardPaid", "number")
-        ));
-        schemas.put("CampaignDetail", objectWithProps(
-                prop("campaignId", "string"),
-                prop("name", "string"),
-                prop("description", "string"),
-                prop("status", "string"),
-                prop("createdAt", "integer"),
-                prop("archivedAt", "integer"),
-                prop("taskCount", "integer"),
-                prop("completedTaskCount", "integer"),
-                prop("submissionCount", "integer"),
-                prop("totalRewardPaid", "number"),
-                propRef("snapshot", "SystemSnapshotResponse"),
-                propArrayRef("mediaItems", "MediaItemView"),
-                propArrayRef("reviews", "SubmissionReviewRecord"),
-                propArrayRef("experimentRuns", "ExperimentRunRecord")
-        ));
-        schemas.put("ArchiveCampaignRequest", objectWithProps(
-                prop("name", "string"),
-                prop("description", "string"),
-                prop("keepHumanWorkers", "boolean")
-        ));
-        schemas.put("ArchiveCampaignResponse", objectWithProps(
-                propRef("archivedCampaign", "CampaignSummary"),
-                propRef("activeCampaign", "CampaignSummary"),
-                propRef("snapshot", "SystemSnapshotResponse")
-        ));
-        schemas.put("WorkerProfileResponse", objectWithProps(
-                prop("participantId", "string"),
-                prop("displayName", "string"),
-                prop("nodeType", "string"),
-                propArray("skills", "string"),
-                prop("cumulativeCredibility", "number"),
-                prop("cumulativeReliability", "number"),
-                prop("cumulativeReward", "number"),
-                prop("totalCompletedTasks", "integer"),
-                prop("totalApprovedSubmissions", "integer"),
-                prop("totalRejectedSubmissions", "integer"),
-                prop("firstSeenAt", "integer"),
-                prop("lastSeenAt", "integer")
-        ));
-        schemas.put("ExperimentRunRecord", objectWithProps(
-                prop("runId", "string"),
-                prop("campaignId", "string"),
-                prop("kind", "string"),
-                prop("title", "string"),
-                prop("summaryJson", "string"),
-                prop("summary", "object"),
-                prop("createdAt", "integer")
-        ));
-        schemas.put("AgentStatusResponse", objectWithProps(
-                prop("serverLlmConfigured", "boolean"),
-                prop("ragProxyConfigured", "boolean"),
-                prop("configuredModel", "string"),
-                prop("configuredBaseUrl", "string"),
-                prop("defaultMode", "string"),
-                prop("memoEntryCount", "integer"),
-                prop("totalTools", "integer")
-        ));
-        schemas.put("WorkspaceRecord", objectWithProps(
-                prop("workspaceId", "string"),
-                prop("name", "string"),
-                prop("slug", "string"),
-                prop("description", "string"),
-                prop("defaultWorkspace", "boolean"),
-                prop("createdAt", "integer"),
-                prop("updatedAt", "integer"),
-                prop("taskCount", "integer"),
-                prop("campaignCount", "integer")
-        ));
-        schemas.put("CreateWorkspaceRequest", objectWithProps(
-                prop("name", "string"),
-                prop("slug", "string"),
-                prop("description", "string")
-        ));
-        schemas.put("AppApiKeyView", objectWithProps(
-                prop("keyId", "string"),
-                prop("workspaceId", "string"),
-                prop("name", "string"),
-                prop("keyPrefix", "string"),
-                prop("role", "string"),
-                propArray("scopes", "string"),
-                prop("enabled", "boolean"),
-                prop("createdAt", "integer"),
-                prop("lastUsedAt", "integer"),
-                prop("expiresAt", "integer")
-        ));
-        schemas.put("CreateApiKeyRequest", objectWithProps(
-                prop("workspaceId", "string"),
-                prop("name", "string"),
-                prop("role", "string"),
-                propArray("scopes", "string"),
-                prop("expiresInDays", "integer")
-        ));
-        schemas.put("CreateApiKeyResponse", objectWithProps(
-                propRef("apiKey", "AppApiKeyView"),
-                prop("plaintextKey", "string")
-        ));
-        schemas.put("MediaStorageStatusView", objectWithProps(
-                prop("storageType", "string"),
-                prop("endpoint", "string"),
-                prop("bucket", "string"),
-                prop("region", "string"),
-                prop("keyPrefix", "string"),
-                prop("healthy", "boolean")
-        ));
-        schemas.put("ActuatorHealthResponse", objectWithProps(
-                prop("status", "string"),
-                prop("components", "object")
-        ));
-        schemas.put("RateLimitExceededResponse", objectWithProps(
-                prop("error", "string"),
-                prop("bucket", "string"),
-                prop("retryAfterSeconds", "integer")
-        ));
-
-        Map<String, Object> securitySchemes = new LinkedHashMap<>();
-        Map<String, Object> apiKeyAuth = new LinkedHashMap<>();
-        apiKeyAuth.put("type", "apiKey");
-        apiKeyAuth.put("in", "header");
-        apiKeyAuth.put("name", "X-CrowdOS-Api-Key");
-        apiKeyAuth.put("description", "Scoped developer API key (crdos_live_*)");
-        securitySchemes.put("ApiKeyAuth", apiKeyAuth);
-
-        Map<String, Object> bearerAuth = new LinkedHashMap<>();
-        bearerAuth.put("type", "http");
-        bearerAuth.put("scheme", "bearer");
-        bearerAuth.put("bearerFormat", "JWT");
-        securitySchemes.put("BearerAuth", bearerAuth);
-
-        Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("WorkspaceHeader", headerParam("X-CrowdOS-Workspace", "Target project workspace ID (defaults to ws-default)", false));
-        parameters.put("ApiKeyHeader", headerParam("X-CrowdOS-Api-Key", "Scoped developer API key (crdos_live_*)", false));
-
-        Map<String, Object> headers = new LinkedHashMap<>();
-        headers.put("X-RateLimit-Limit", responseHeader(
-                "Maximum requests per minute allowed for the matched traffic bucket (AUTH, UPLOAD, or API)", "integer"));
-        headers.put("X-RateLimit-Remaining", responseHeader(
-                "Approximate remaining token-bucket allowance for the caller IP in the current window", "integer"));
-        headers.put("Retry-After", responseHeader(
-                "Minimum seconds to wait before retrying after an HTTP 429 rate-limit response", "integer"));
-
-        Map<String, Object> components = new LinkedHashMap<>();
-        components.put("schemas", schemas);
-        components.put("securitySchemes", securitySchemes);
-        components.put("parameters", parameters);
-        components.put("headers", headers);
-        return components;
+        return OpenApiComponentsSupport.buildComponents();
     }
 
     private static Map<String, Object> pathItem(String method, Map<String, Object> op) {
@@ -1914,7 +1241,7 @@ final class OpenApiSpecBuilder {
         return param;
     }
 
-    private static Map<String, Object> headerParam(String name, String description, boolean required) {
+    static Map<String, Object> headerParam(String name, String description, boolean required) {
         Map<String, Object> param = new LinkedHashMap<>();
         param.put("name", name);
         param.put("in", "header");
@@ -2014,13 +1341,6 @@ final class OpenApiSpecBuilder {
         return resp;
     }
 
-    private static Map<String, Object> responseHeader(String description, String type) {
-        Map<String, Object> header = new LinkedHashMap<>();
-        header.put("description", description);
-        header.put("schema", simpleType(type));
-        return header;
-    }
-
     private static Map<String, Object> headerRef(String headerName) {
         Map<String, Object> ref = new LinkedHashMap<>();
         ref.put("$ref", "#/components/headers/" + headerName);
@@ -2048,45 +1368,5 @@ final class OpenApiSpecBuilder {
 
     private static Map<String, Object> objectSchema() {
         return simpleType("object");
-    }
-
-    private static Map<String, Object> objectWithProps(PropDef... props) {
-        Map<String, Object> schema = new LinkedHashMap<>();
-        schema.put("type", "object");
-        Map<String, Object> properties = new LinkedHashMap<>();
-        for (PropDef prop : props) {
-            properties.put(prop.name, prop.schema);
-        }
-        schema.put("properties", properties);
-        return schema;
-    }
-
-    private static PropDef prop(String name, String type) {
-        return new PropDef(name, simpleType(type));
-    }
-
-    private static PropDef propRef(String name, String refName) {
-        return new PropDef(name, schemaRef(refName));
-    }
-
-    private static PropDef propArray(String name, String itemType) {
-        Map<String, Object> schema = new LinkedHashMap<>();
-        schema.put("type", "array");
-        schema.put("items", simpleType(itemType));
-        return new PropDef(name, schema);
-    }
-
-    private static PropDef propArrayRef(String name, String refName) {
-        return new PropDef(name, arrayOfRef(refName));
-    }
-
-    private static final class PropDef {
-        private final String name;
-        private final Map<String, Object> schema;
-
-        private PropDef(String name, Map<String, Object> schema) {
-            this.name = name;
-            this.schema = schema;
-        }
     }
 }

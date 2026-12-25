@@ -1,7 +1,9 @@
 import type { InjectionKey } from 'vue'
 import type {
+  AppealStatus,
   LiveParticipantView,
   LiveTaskView,
+  PayoutBatchStatus,
   SubmissionReviewStatus,
   TaskGroupRecord,
   TaskSubmission,
@@ -11,6 +13,14 @@ import type {
 } from '@/types/crowdos'
 
 export const OPEN_INVITE_MODAL_KEY: InjectionKey<() => void> = Symbol('crowdos:openInviteModal')
+
+export const V18_FIELD_FACTORY_SSE_EVENTS = [
+  'SUBMISSION_ANNOTATED',
+  'SUBMISSION_APPEALED',
+  'APPEAL_RESOLVED',
+  'PAYOUT_BATCH_CREATED',
+  'PAYOUT_BATCH_PAID'
+] as const
 
 export interface PhotoPreviewPayload {
   imageUrl: string
@@ -80,10 +90,39 @@ export function getVerificationModeMeta(mode?: string | null): {
 export function getReviewStatusMeta(
   status?: SubmissionReviewStatus | string | null
 ): { label: string; type: 'warning' | 'success' | 'error' | 'info' } {
+  if (status === 'PENDING_SECOND_REVIEW') {
+    return { label: '🔍 一审通过 · 待复核', type: 'info' }
+  }
   if (status === 'APPROVED') return { label: '已通过', type: 'success' }
   if (status === 'REJECTED') return { label: '已驳回', type: 'error' }
   if (status === 'AUTO_ACCEPTED') return { label: '自动通过', type: 'info' }
   return { label: '待人工审核', type: 'warning' }
+}
+
+export function getAppealStatusMeta(
+  status?: AppealStatus | string | null
+): { label: string; shortLabel: string; type: 'warning' | 'success' | 'error' | 'default' } | null {
+  const norm = String(status || '').trim().toUpperCase()
+  if (norm === 'PENDING') {
+    return { label: '⏳ 申诉待裁决', shortLabel: '申诉待裁', type: 'warning' }
+  }
+  if (norm === 'UPHELD') {
+    return { label: '✅ 申诉成功 · 已改判通过', shortLabel: '申诉已支持', type: 'success' }
+  }
+  if (norm === 'DENIED') {
+    return { label: '❌ 申诉未通过 · 维持驳回', shortLabel: '维持驳回', type: 'error' }
+  }
+  return null
+}
+
+export function getPayoutBatchStatusMeta(
+  status?: PayoutBatchStatus | string | null
+): { label: string; type: 'warning' | 'success' } {
+  const norm = String(status || '').trim().toUpperCase()
+  if (norm === 'PAID') {
+    return { label: '✅ 已打款 PAID', type: 'success' }
+  }
+  return { label: '🔒 已锁定 LOCKED', type: 'warning' }
 }
 
 export function getAssignmentResponseMeta(
@@ -135,15 +174,28 @@ export function resolveWorkerDisplayName(
 }
 
 export function countTaskPendingReviews(task: LiveTaskView): number {
+  if (Array.isArray(task.submissions) && task.submissions.length > 0) {
+    return task.submissions.filter(
+      (s: TaskSubmission) =>
+        !s.reviewStatus ||
+        s.reviewStatus === 'PENDING_REVIEW' ||
+        s.reviewStatus === 'PENDING_SECOND_REVIEW'
+    ).length
+  }
   if (typeof task.pendingReviewCount === 'number' && task.pendingReviewCount > 0) {
     return task.pendingReviewCount
   }
-  if (Array.isArray(task.submissions) && task.submissions.length > 0) {
-    return task.submissions.filter(
-      (s: TaskSubmission) => !s.reviewStatus || s.reviewStatus === 'PENDING_REVIEW'
-    ).length
-  }
   return 0
+}
+
+export function countTaskSecondReviews(task: LiveTaskView): number {
+  if (!Array.isArray(task.submissions) || task.submissions.length === 0) return 0
+  return task.submissions.filter((s) => s.reviewStatus === 'PENDING_SECOND_REVIEW').length
+}
+
+export function countTaskPendingAppeals(task: LiveTaskView): number {
+  if (!Array.isArray(task.submissions) || task.submissions.length === 0) return 0
+  return task.submissions.filter((s) => String(s.appealStatus || '').toUpperCase() === 'PENDING').length
 }
 
 export function formatShortTime(ts?: number | null): string {

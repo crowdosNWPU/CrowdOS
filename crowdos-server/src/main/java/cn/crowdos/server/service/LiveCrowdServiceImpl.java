@@ -66,6 +66,7 @@ import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -454,6 +455,29 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public BatchReviewModels.BatchReviewResponse batchReviewSubmissions(
             BatchReviewModels.BatchReviewRequest request) {
         return qualityDelegate.batchReviewSubmissions(request);
+    }
+
+    @Override
+    public TaskSubmission saveSubmissionAnnotations(
+            String taskId, String submissionId, V18Models.SaveAnnotationsRequest request) {
+        return qualityDelegate.saveSubmissionAnnotations(taskId, submissionId, request);
+    }
+
+    @Override
+    public TaskSubmission submitAppeal(
+            String taskId, String submissionId, V18Models.SubmitAppealRequest request) {
+        return qualityDelegate.submitAppeal(taskId, submissionId, request);
+    }
+
+    @Override
+    public TaskSubmission resolveAppeal(
+            String taskId, String submissionId, V18Models.ResolveAppealRequest request) {
+        return qualityDelegate.resolveAppeal(taskId, submissionId, request);
+    }
+
+    @Override
+    public V18Models.PayoutBatchRecord freezePayoutBatch(V18Models.CreatePayoutBatchRequest request) {
+        return qualityDelegate.freezePayoutBatch(request);
     }
 
     @Override

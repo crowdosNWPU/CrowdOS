@@ -67,7 +67,59 @@ public class DeliverableExportService {
     }
 
     public byte[] exportDatasetZip(String campaignId, boolean onlyApproved) {
-        ExportContext ctx = resolveContext(campaignId);
+        return exportDatasetZip(campaignId, onlyApproved, "STANDARD", null);
+    }
+
+    public byte[] exportDatasetZip(
+            String campaignId,
+            boolean onlyApproved,
+            String format,
+            String workspaceId) {
+        String normalizedFormat = normalizeExportFormat(format);
+        ExportContext ctx = resolveContext(campaignId, workspaceId);
+        if ("YOLO".equals(normalizedFormat)) {
+            return AiDatasetFormatExporter.exportYoloZip(
+                    ctx.campaignId, ctx.campaignName, ctx.tasks, onlyApproved, this::loadMediaPayload
+            );
+        }
+        if ("COCO".equals(normalizedFormat)) {
+            return AiDatasetFormatExporter.exportCocoZip(
+                    ctx.campaignId, ctx.campaignName, ctx.tasks, onlyApproved, this::loadMediaPayload
+            );
+        }
+        if ("HUGGINGFACE".equals(normalizedFormat)) {
+            return AiDatasetFormatExporter.exportHuggingFaceZip(
+                    ctx.campaignId, ctx.campaignName, ctx.tasks, onlyApproved, this::loadMediaPayload
+            );
+        }
+        if ("GEOPACKAGE".equals(normalizedFormat)) {
+            return AiDatasetFormatExporter.exportGeoPackageZip(
+                    ctx.campaignId, ctx.campaignName, ctx.tasks, ctx.participantsById,
+                    onlyApproved, this::loadMediaPayload
+            );
+        }
+        return exportStandardDatasetZip(ctx, onlyApproved);
+    }
+
+    public static String normalizeExportFormat(String rawFormat) {
+        if (rawFormat == null || rawFormat.trim().isEmpty()) {
+            return "STANDARD";
+        }
+        String upper = rawFormat.trim().toUpperCase(Locale.ROOT).replace('-', '_');
+        if ("STANDARD".equals(upper)
+                || "YOLO".equals(upper)
+                || "COCO".equals(upper)
+                || "HUGGINGFACE".equals(upper)
+                || "GEOPACKAGE".equals(upper)) {
+            return upper;
+        }
+        throw new IllegalArgumentException(
+                "Unsupported dataset export format '" + rawFormat
+                        + "'. Expected STANDARD, YOLO, COCO, HUGGINGFACE, or GEOPACKAGE."
+        );
+    }
+
+    private byte[] exportStandardDatasetZip(ExportContext ctx, boolean onlyApproved) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream(8192);
         try (ZipOutputStream zos = new ZipOutputStream(baos, StandardCharsets.UTF_8)) {
             StringBuilder manifestBuilder = new StringBuilder();
@@ -343,15 +395,23 @@ public class DeliverableExportService {
     }
 
     private ExportContext resolveContext(String campaignId) {
+        return resolveContext(campaignId, null);
+    }
+
+    private ExportContext resolveContext(String campaignId, String workspaceId) {
+        String cleanWs = (workspaceId == null || workspaceId.trim().isEmpty()) ? null : workspaceId.trim();
+        boolean filterWs = cleanWs != null && !LiveCrowdServiceImpl.isAllWorkspaces(cleanWs);
         if (campaignId == null || campaignId.trim().isEmpty() || "current".equalsIgnoreCase(campaignId.trim())) {
-            SystemSnapshotResponse snap = liveCrowdService.getSnapshot();
+            SystemSnapshotResponse snap = filterWs
+                    ? liveCrowdService.getSnapshot(cleanWs)
+                    : liveCrowdService.getSnapshot();
             String cid = (snap.getActiveCampaign() != null && snap.getActiveCampaign().getCampaignId() != null)
                     ? snap.getActiveCampaign().getCampaignId()
                     : "current";
             String cname = (snap.getActiveCampaign() != null && snap.getActiveCampaign().getName() != null)
                     ? snap.getActiveCampaign().getName()
                     : "当前活跃场次";
-            return new ExportContext(cid, cname, snap.getTasks(), snap.getParticipants());
+            return new ExportContext(cid, cname, filterTasksByWorkspace(snap.getTasks(), cleanWs), snap.getParticipants());
         }
 
         CampaignDetail detail = liveCrowdService.getCampaign(campaignId.trim());
@@ -363,7 +423,23 @@ public class DeliverableExportService {
         String cname = (detail.getName() != null && !detail.getName().trim().isEmpty())
                 ? detail.getName()
                 : campaignId.trim();
-        return new ExportContext(campaignId.trim(), cname, tasks, participants);
+        return new ExportContext(campaignId.trim(), cname, filterTasksByWorkspace(tasks, cleanWs), participants);
+    }
+
+    private static List<LiveTaskView> filterTasksByWorkspace(List<LiveTaskView> tasks, String workspaceId) {
+        if (tasks == null) {
+            return new ArrayList<>();
+        }
+        if (workspaceId == null || workspaceId.trim().isEmpty() || LiveCrowdServiceImpl.isAllWorkspaces(workspaceId)) {
+            return tasks;
+        }
+        List<LiveTaskView> filtered = new ArrayList<>();
+        for (LiveTaskView task : tasks) {
+            if (task != null && LiveCrowdServiceImpl.matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                filtered.add(task);
+            }
+        }
+        return filtered;
     }
 
     private Optional<StoredMediaPayload> loadMediaPayload(String mediaId) {
@@ -384,7 +460,7 @@ public class DeliverableExportService {
         return Optional.empty();
     }
 
-    private static List<String> collectMediaIds(TaskSubmission sub) {
+    static List<String> collectMediaIds(TaskSubmission sub) {
         Set<String> ids = new LinkedHashSet<>();
         if (sub.getMediaId() != null && !sub.getMediaId().trim().isEmpty()) {
             ids.add(sub.getMediaId().trim());
@@ -399,7 +475,7 @@ public class DeliverableExportService {
         return new ArrayList<>(ids);
     }
 
-    private static boolean isAcceptedSubmission(TaskSubmission sub) {
+    static boolean isAcceptedSubmission(TaskSubmission sub) {
         String st = sub.getReviewStatus();
         if (st == null || st.trim().isEmpty()) {
             return true;
@@ -409,10 +485,7 @@ public class DeliverableExportService {
     }
 
     private static void writeZipEntry(ZipOutputStream zos, String name, byte[] bytes) throws IOException {
-        ZipEntry entry = new ZipEntry(name);
-        zos.putNextEntry(entry);
-        zos.write(bytes);
-        zos.closeEntry();
+        AiDatasetFormatExporter.writeZipEntry(zos, name, bytes);
     }
 
     private static String extensionFromMime(String mime) {
@@ -429,7 +502,7 @@ public class DeliverableExportService {
         return ".jpg";
     }
 
-    private static String sanitizeSegment(String raw) {
+    static String sanitizeSegment(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return "item";
         }

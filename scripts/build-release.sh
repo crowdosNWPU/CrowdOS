@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 1.7.0 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 1.8.0 on Linux / macOS.
 # Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
@@ -8,23 +8,23 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.7.0"
-OUTPUT_DIR="dist/crowdos-1.7"
+VERSION="1.8.0"
+OUTPUT_DIR="dist/crowdos-1.8"
 SKIP_TESTS=0
 SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.7.0.jar"
-CLI_JAR_NAME="crowdos-cli-1.7.0.jar"
+SERVER_JAR_NAME="crowdos-server-1.8.0.jar"
+CLI_JAR_NAME="crowdos-cli-1.8.0.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 1.7.0)
-  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.7)
+  --version <ver>    Release version label (default: 1.8.0)
+  --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.8)
   --skip-tests       Pass -DskipTests to Maven
   --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
   --no-clean-cli     Build crowdos-server cleanly and reuse/package crowdos-cli without clean
@@ -33,7 +33,7 @@ Options:
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 1.7.0 --output dist/crowdos-1.7 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 1.8.0 --output dist/crowdos-1.8 --no-clean-cli --offline
 EOF
 }
 
@@ -355,38 +355,41 @@ Bundle Contents
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.7.0 Highlights (Modular Architecture, Production Ops & Full CI)
+CrowdOS 1.8.0 Highlights (Field-to-Dataset Pipeline, 15-Algo OS & VLM v2)
 ------------------------------------------------------------------------
-- Backend Architecture Slimming (v1.7.0): LiveCrowdServiceImpl decomposed
-  from 7,232 to 718 lines across 10 domain delegates (service.domain.*), and
-  H2RuntimeDatabase decomposed from 3,416 to 530 lines across 7 JDBC
-  repositories (persistence.*) with zero API breakage.
-- Production Ops, Observability & Security (v1.7.0): Spring Boot Actuator +
-  Micrometer Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard
-  (--profile monitoring), HikariCP PostgreSQL pooling & DDL-only H2
-  WRITE_DELAY=0, token-bucket API rate limiting & HTTP security headers
-  (crowdos.ops.*), cross-platform backup/restore scripts (backup-crowdos.* /
-  restore-crowdos.*), 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md),
-  plus Python/TS SDK CI tests, live Fat JAR smoke check, CodeQL & Dependabot.
-- Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation
-  (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,
-  SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,
-  sdk/typescript), pure-JDK AWS SigV4 S3/MinIO media storage (--profile minio),
-  conditional form skip logic (visibleWhen), Gold Standard auto-grading +
-  WorkerTier (TRAINEE/VERIFIED/EXPERT) qualification gating, and decoupled
-  Capacitor 6 & WeChat Mini Program mobile wrapper templates.
-- Paper OS Core (v1.5.0): TRAF polygon/polyline task auto-decomposition &
-  periodic patrol schedules, IRM cross-task data reuse & TSP route bundling,
-  Kernel InterruptManager SLA watchdog, multimodal sensing & IDW heatmap.
-- Modernized Stack: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6, embedded
-  H2 2.2.224 / PostgreSQL 16, and Vue 3 + TypeScript + Vite + Naive UI +
-  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR.
-- 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU
-  @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),
-  and 2 SPI extensions (HeteroCollab, StackelbergIncentive).
-- Research, Field Multimodal & 11-Tool MCP Bridge: GeoLife/Foursquare/Taxi
-  adapters, multi-seed benchmarks, 7-dim sweeps, LaTeX/BibTeX/SVG exports,
-  VLM visual pre-review, offline PWA worker, webhooks, and 11-tool crowdos-mcp.
+- Field-to-Dataset & QA Workbench (v1.8.0, Schema v8): Zero-dependency HTML5
+  Canvas 2D bounding-box annotator (normalized [0,1] coords + class palette),
+  two-stage QA verification (requireSecondReview -> PENDING_SECOND_REVIEW ->
+  APPROVED), worker rejection appeal & resolution workflow (UPHOLD/DENY +
+  credibility restore), auditable frozen Payout Batches (crowdos_payout_batches,
+  LOCKED -> PAID, zero double-payout, UTF-8 BOM financial CSV), 5-format AI
+  training-ready dataset exports (STANDARD / YOLO / COCO / HUGGINGFACE /
+  GEOPACKAGE), Python & TypeScript SDK full parity, and tightened Dependabot.
+- AI Multimodal, 15-Algo OS & E2E Reliability (M11-M14): CrowdOS-VLM v2
+  multimodal UI guide + strict-JSON remote VLM pre-review, 12-tool CrowdBot
+  plain-language NL task dispatch & live worker pre-check, 15 built-in & Java
+  SPI algorithms (8 verified @PaperReference papers incl. CCS_TA [UbiComp 2015]
+  & iCrowd [IEEE TMC 2016]) + 1-click paper reproduction & statistical
+  significance pack (paired t-test / Wilcoxon / Cohen's d), plus 21-item real
+  Chrome CDP E2E regression suite & 500-worker / 200-task load benchmark.
+- Backend Architecture Slimming & Production Ops (v1.7.0): LiveCrowdServiceImpl
+  decomposed across 10 domain delegates (service.domain.*) and H2RuntimeDatabase
+  across 7 JDBC repositories (persistence.*); Spring Boot Actuator + Micrometer
+  Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard (--profile
+  monitoring); HikariCP PostgreSQL pooling & DDL-only H2 WRITE_DELAY=0; token-
+  bucket API rate limiting & HTTP security headers; cross-platform backup/restore
+  scripts; 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md); CodeQL & CI.
+- Open Multi-Tenant Ecosystem & Paper OS Core (v1.5.0-v1.6.0): Multi-workspace
+  isolation (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys, official
+  zero-dep Python & TypeScript SDKs, pure-JDK AWS SigV4 S3/MinIO media storage,
+  conditional visibleWhen forms, Gold Standard auto-grading + WorkerTier gating,
+  TRAF polygon/polyline auto-decomposition & periodic patrol schedules, IRM
+  cross-task data reuse & TSP route bundling, Kernel InterruptManager SLA
+  watchdog, multimodal sensing & TRO IDW spatial heatmap.
+- Modernized Stack & MCP Bridge: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,
+  embedded H2 2.2.224 / PostgreSQL 16, Vue 3 + TypeScript + Vite + Naive UI +
+  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR, plus
+  GeoLife/Foursquare/Taxi adapters, offline PWA worker, webhooks & 11-tool MCP.
 
 Quick Start
 ------------------------------------------------------------------------

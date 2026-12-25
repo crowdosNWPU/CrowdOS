@@ -67,6 +67,16 @@ public class TaskSubmission {
     private Boolean goldEvaluated;
     private Boolean goldPassed;
     private Double goldScore;
+    private List<Map<String, Object>> annotations;
+    private String appealStatus;
+    private String appealReason;
+    private Long appealedAt;
+    private String appealResolutionNote;
+    private Long appealResolvedAt;
+    private String appealResolvedBy;
+    private String firstReviewedBy;
+    private Long firstReviewedAt;
+    private String payoutBatchId;
 
     /**
      * Default no-arg constructor for serialization frameworks (e.g., Jackson).
@@ -416,6 +426,96 @@ public class TaskSubmission {
 
     public void setGoldScore(Double goldScore) {
         this.goldScore = goldScore;
+    }
+
+    public List<Map<String, Object>> getAnnotations() {
+        return annotations;
+    }
+
+    public void setAnnotations(List<Map<String, Object>> annotations) {
+        if (annotations == null) {
+            this.annotations = null;
+            return;
+        }
+        List<Map<String, Object>> copied = new ArrayList<>(annotations.size());
+        for (Map<String, Object> item : annotations) {
+            if (item != null) {
+                copied.add(new LinkedHashMap<>(item));
+            }
+        }
+        this.annotations = copied;
+    }
+
+    public String getAppealStatus() {
+        return appealStatus;
+    }
+
+    public void setAppealStatus(String appealStatus) {
+        this.appealStatus = appealStatus;
+    }
+
+    public String getAppealReason() {
+        return appealReason;
+    }
+
+    public void setAppealReason(String appealReason) {
+        this.appealReason = appealReason;
+    }
+
+    public Long getAppealedAt() {
+        return appealedAt;
+    }
+
+    public void setAppealedAt(Long appealedAt) {
+        this.appealedAt = appealedAt;
+    }
+
+    public String getAppealResolutionNote() {
+        return appealResolutionNote;
+    }
+
+    public void setAppealResolutionNote(String appealResolutionNote) {
+        this.appealResolutionNote = appealResolutionNote;
+    }
+
+    public Long getAppealResolvedAt() {
+        return appealResolvedAt;
+    }
+
+    public void setAppealResolvedAt(Long appealResolvedAt) {
+        this.appealResolvedAt = appealResolvedAt;
+    }
+
+    public String getAppealResolvedBy() {
+        return appealResolvedBy;
+    }
+
+    public void setAppealResolvedBy(String appealResolvedBy) {
+        this.appealResolvedBy = appealResolvedBy;
+    }
+
+    public String getFirstReviewedBy() {
+        return firstReviewedBy;
+    }
+
+    public void setFirstReviewedBy(String firstReviewedBy) {
+        this.firstReviewedBy = firstReviewedBy;
+    }
+
+    public Long getFirstReviewedAt() {
+        return firstReviewedAt;
+    }
+
+    public void setFirstReviewedAt(Long firstReviewedAt) {
+        this.firstReviewedAt = firstReviewedAt;
+    }
+
+    public String getPayoutBatchId() {
+        return payoutBatchId;
+    }
+
+    public void setPayoutBatchId(String payoutBatchId) {
+        this.payoutBatchId = payoutBatchId;
     }
 
     public boolean hasNumericValue() {

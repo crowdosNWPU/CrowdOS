@@ -14,6 +14,8 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.kernel.resource.TaskSubmission;
+import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.BulkImportModels;
 import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
@@ -28,6 +30,8 @@ import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
+import cn.crowdos.server.model.UserAccountView;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerRespondRequest;
 import cn.crowdos.server.service.BulkTaskImportService;
@@ -43,6 +47,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -297,6 +302,110 @@ public class TaskController {
             throw new IllegalArgumentException("Submission review request body must not be null");
         }
         return liveCrowdService.reviewSubmission(taskId, submissionId, request);
+    }
+
+    /**
+     * Saves normalized 2D bounding-box annotations onto an individual task submission.
+     *
+     * @param taskId       task identifier
+     * @param submissionId submission identifier
+     * @param request      annotation payload
+     * @param httpRequest  servlet request for optional caller identity fallback
+     * @return updated task submission
+     */
+    @PutMapping("/{taskId}/submissions/{submissionId}/annotations")
+    public TaskSubmission saveSubmissionAnnotations(
+            @PathVariable("taskId") String taskId,
+            @PathVariable("submissionId") String submissionId,
+            @RequestBody V18Models.SaveAnnotationsRequest request,
+            HttpServletRequest httpRequest) {
+        if (request == null) {
+            throw new IllegalArgumentException("Annotations request body must not be null");
+        }
+        if (request.getReviewer() == null || request.getReviewer().trim().isEmpty()) {
+            String actor = resolveAuthenticatedActor(httpRequest);
+            if (actor != null) {
+                request.setReviewer(actor);
+            }
+        }
+        return liveCrowdService.saveSubmissionAnnotations(taskId, submissionId, request);
+    }
+
+    /**
+     * Submits a worker appeal challenging a rejected submission.
+     *
+     * @param taskId       task identifier
+     * @param submissionId submission identifier
+     * @param request      appeal payload
+     * @param httpRequest  servlet request for optional bound participant resolution
+     * @return updated task submission
+     */
+    @PostMapping("/{taskId}/submissions/{submissionId}/appeal")
+    public TaskSubmission submitAppeal(
+            @PathVariable("taskId") String taskId,
+            @PathVariable("submissionId") String submissionId,
+            @RequestBody V18Models.SubmitAppealRequest request,
+            HttpServletRequest httpRequest) {
+        if (request == null) {
+            throw new IllegalArgumentException("Appeal request body must not be null");
+        }
+        if (httpRequest != null) {
+            Object attr = httpRequest.getAttribute(FieldPasscodeFilter.ATTR_AUTH_USER);
+            if (attr instanceof UserAccountView) {
+                UserAccountView user = (UserAccountView) attr;
+                if ("WORKER".equalsIgnoreCase(user.getRole())
+                        && user.getBoundParticipantId() != null
+                        && !user.getBoundParticipantId().trim().isEmpty()
+                        && (request.getParticipantId() == null || request.getParticipantId().trim().isEmpty())) {
+                    request.setParticipantId(user.getBoundParticipantId().trim());
+                }
+            }
+        }
+        return liveCrowdService.submitAppeal(taskId, submissionId, request);
+    }
+
+    /**
+     * Resolves a pending worker appeal ({@code UPHOLD} or {@code DENY}).
+     *
+     * @param taskId       task identifier
+     * @param submissionId submission identifier
+     * @param request      appeal resolution payload
+     * @param httpRequest  servlet request for optional reviewer identity fallback
+     * @return updated task submission
+     */
+    @PostMapping("/{taskId}/submissions/{submissionId}/appeal/resolve")
+    public TaskSubmission resolveAppeal(
+            @PathVariable("taskId") String taskId,
+            @PathVariable("submissionId") String submissionId,
+            @RequestBody V18Models.ResolveAppealRequest request,
+            HttpServletRequest httpRequest) {
+        if (request == null) {
+            throw new IllegalArgumentException("Appeal resolution request body must not be null");
+        }
+        if (request.getReviewer() == null || request.getReviewer().trim().isEmpty()) {
+            String actor = resolveAuthenticatedActor(httpRequest);
+            if (actor != null) {
+                request.setReviewer(actor);
+            }
+        }
+        return liveCrowdService.resolveAppeal(taskId, submissionId, request);
+    }
+
+    private static String resolveAuthenticatedActor(HttpServletRequest httpRequest) {
+        if (httpRequest == null) {
+            return null;
+        }
+        Object attr = httpRequest.getAttribute(FieldPasscodeFilter.ATTR_AUTH_USER);
+        if (attr instanceof UserAccountView) {
+            UserAccountView user = (UserAccountView) attr;
+            if (user.getDisplayName() != null && !user.getDisplayName().trim().isEmpty()) {
+                return user.getDisplayName().trim();
+            }
+            if (user.getUsername() != null && !user.getUsername().trim().isEmpty()) {
+                return user.getUsername().trim();
+            }
+        }
+        return null;
     }
 
     /**

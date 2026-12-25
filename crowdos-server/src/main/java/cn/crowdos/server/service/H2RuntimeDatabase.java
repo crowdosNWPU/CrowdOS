@@ -25,6 +25,7 @@ import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -42,7 +43,7 @@ import java.util.Optional;
 
 /**
  * Facade over CrowdOS JDBC persistence repositories ({@code cn.crowdos.server.persistence.*})
- * supporting both embedded H2 2.x (Schema v7) and pooled PostgreSQL deployments.
+ * supporting both embedded H2 2.x (Schema v8) and pooled PostgreSQL deployments.
  *
  * <p>Preserves full backwards compatibility with all historical constructors, constants, and
  * data-access methods while delegating connection lifecycle, schema migration, and domain CRUD
@@ -526,5 +527,29 @@ public class H2RuntimeDatabase implements AutoCloseable {
 
     public synchronized void touchApiKeyLastUsed(String keyId, long usedAtEpochMs) {
         paperOsTenantRepository.touchApiKeyLastUsed(keyId, usedAtEpochMs);
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.8.0 Payout Batches (Schema v8)
+    // -------------------------------------------------------------------------
+
+    public synchronized void savePayoutBatch(V18Models.PayoutBatchRecord batch) {
+        paperOsTenantRepository.savePayoutBatch(batch);
+    }
+
+    public synchronized Optional<V18Models.PayoutBatchRecord> findPayoutBatch(String batchId) {
+        return paperOsTenantRepository.findPayoutBatch(batchId);
+    }
+
+    public synchronized List<V18Models.PayoutBatchRecord> listPayoutBatches() {
+        return paperOsTenantRepository.listPayoutBatches();
+    }
+
+    public synchronized List<V18Models.PayoutBatchRecord> listPayoutBatches(String workspaceId) {
+        return paperOsTenantRepository.listPayoutBatches(workspaceId);
+    }
+
+    public synchronized boolean deletePayoutBatch(String batchId) {
+        return paperOsTenantRepository.deletePayoutBatch(batchId);
     }
 }

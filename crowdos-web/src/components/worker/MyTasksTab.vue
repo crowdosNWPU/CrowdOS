@@ -65,8 +65,17 @@ const respondingTaskId = ref<string | null>(null)
 const declineModalVisible = ref(false)
 const declineTargetTask = ref<LiveTaskView | null>(null)
 const declineReason = ref('')
+const expandedAppealTaskId = ref<string | null>(null)
+const appealReasonDraft = ref('')
+const submittingAppealTaskId = ref<string | null>(null)
 const nowMs = ref(Date.now())
 let slaTimer: number | null = null
+
+const APPEAL_QUICK_REASONS = [
+  '照片清晰完整，已拍全任务要求的主体',
+  '现场 GPS 偶发漂移，实际已在任务点位拍摄',
+  '现场数值与文字说明均已核对无误，申请复核'
+]
 
 onMounted(() => {
   slaTimer = window.setInterval(() => {
@@ -103,7 +112,11 @@ interface EnrichedTaskRow {
   isPendingConfirm: boolean
   isRejected: boolean
   isPendingReview: boolean
+  isPendingSecondReview: boolean
   isApproved: boolean
+  appealStatus: 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
+  canAppeal: boolean
+  annotationCount: number
   myReward: number | null
   navOptions: DropdownOption[]
 }
@@ -130,10 +143,20 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
     const status = String(task.status || '').toUpperCase()
     const isFinished = Boolean(task.settled) || status === 'COMPLETED' || status === 'CLOSED'
     const reviewStatus = latestSub?.reviewStatus ? String(latestSub.reviewStatus).toUpperCase() : ''
+    const rawAppeal = latestSub?.appealStatus ? String(latestSub.appealStatus).toUpperCase() : 'NONE'
+    const appealStatus: 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED' =
+      rawAppeal === 'PENDING' || rawAppeal === 'UPHELD' || rawAppeal === 'DENIED'
+        ? rawAppeal
+        : 'NONE'
     const isPendingConfirm = !isFinished && assignmentResp === 'ASSIGNED'
     const isRejected = !isFinished && reviewStatus === 'REJECTED'
-    const isPendingReview = !isFinished && reviewStatus === 'PENDING_REVIEW'
+    const isPendingSecondReview = !isFinished && reviewStatus === 'PENDING_SECOND_REVIEW'
+    const isPendingReview =
+      !isFinished && (reviewStatus === 'PENDING_REVIEW' || reviewStatus === 'PENDING_SECOND_REVIEW')
     const isApproved = !isFinished && (reviewStatus === 'APPROVED' || reviewStatus === 'AUTO_ACCEPTED')
+    const canAppeal =
+      reviewStatus === 'REJECTED' && Boolean(latestSub?.submissionId) && appealStatus === 'NONE'
+    const annotationCount = Array.isArray(latestSub?.annotations) ? latestSub.annotations.length : 0
     const distanceUnits = computeCanvasDistance(props.worker!.x, props.worker!.y, task.x, task.y)
 
     const workerLat = props.currentLatLng?.lat ?? props.worker!.latitude
@@ -187,7 +210,11 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       isPendingConfirm,
       isRejected,
       isPendingReview,
+      isPendingSecondReview,
       isApproved,
+      appealStatus,
+      canAppeal,
+      annotationCount,
       myReward,
       navOptions
     }
@@ -372,6 +399,43 @@ async function confirmDecline(): Promise<void> {
     message.error(err instanceof Error ? err.message : '婉拒派单失败')
   } finally {
     respondingTaskId.value = null
+  }
+}
+
+function toggleAppealForm(taskId: string): void {
+  if (expandedAppealTaskId.value === taskId) {
+    expandedAppealTaskId.value = null
+    appealReasonDraft.value = ''
+  } else {
+    expandedAppealTaskId.value = taskId
+    appealReasonDraft.value = ''
+  }
+}
+
+async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
+  if (!props.worker || !row.latestSub?.submissionId) {
+    message.warning('当前提交缺少 submissionId，暂时无法发起申诉')
+    return
+  }
+  const reason = appealReasonDraft.value.trim()
+  if (!reason) {
+    message.warning('请填写申诉理由后再提交')
+    return
+  }
+  submittingAppealTaskId.value = row.task.id
+  try {
+    await crowdosApi.submitAppeal(row.task.id, row.latestSub.submissionId, {
+      participantId: props.worker.id,
+      reason
+    })
+    expandedAppealTaskId.value = null
+    appealReasonDraft.value = ''
+    message.success('⚖️ 申诉已提交，管理员将在审核工作台尽快复核裁决！')
+    emit('responded')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '发起申诉失败')
+  } finally {
+    submittingAppealTaskId.value = null
   }
 }
 </script>
@@ -598,9 +662,11 @@ async function confirmDecline(): Promise<void> {
             </div>
           </div>
 
-          <!-- v1.5.0 / v1.6.0 SLA Countdown, Tier Gate, Gold Verdict, Group Type, Bundle & Data Reuse Chips -->
+          <!-- v1.5.0 / v1.6.0 / v1.8.0 SLA Countdown, Tier Gate, Dual Review, Annotations, Gold Verdict, Group Type, Bundle & Data Reuse Chips -->
           <div
             v-if="
+              row.task.requireSecondReview ||
+              row.annotationCount > 0 ||
               row.slaBadge ||
               row.minTierBadge ||
               row.goldEvaluated ||
@@ -611,6 +677,24 @@ async function confirmDecline(): Promise<void> {
             "
             class="flex flex-wrap items-center gap-1.5"
           >
+            <NTag
+              v-if="row.task.requireSecondReview"
+              size="tiny"
+              round
+              type="info"
+              :bordered="false"
+            >
+              🔍 双级复核
+            </NTag>
+            <NTag
+              v-if="row.annotationCount > 0"
+              size="tiny"
+              round
+              type="info"
+              :bordered="false"
+            >
+              🎯 {{ row.annotationCount }} 个标注框
+            </NTag>
             <NTag
               v-if="row.minTierBadge"
               size="tiny"
@@ -777,10 +861,10 @@ async function confirmDecline(): Promise<void> {
             </div>
           </div>
 
-          <!-- CASE 2: Rejected Submission Vivid Red Alert Banner -->
+          <!-- CASE 2: Rejected Submission Vivid Red Alert Banner + Worker Appeal Flow (v1.8.0) -->
           <div
             v-else-if="row.isRejected"
-            class="rounded-xl p-3 bg-rose-500/12 border-2 border-rose-500/60 space-y-2"
+            class="rounded-xl p-3 bg-rose-500/12 border-2 border-rose-500/60 space-y-2.5"
           >
             <div class="flex items-start gap-2 text-rose-700 dark:text-rose-200">
               <span class="text-base leading-none">❌</span>
@@ -801,28 +885,121 @@ async function confirmDecline(): Promise<void> {
                 </div>
               </div>
             </div>
-            <NButton
-              type="error"
-              size="medium"
-              class="w-full"
-              @click="
-                emit('open-submit', {
-                  task: row.task,
-                  rejectedReason: row.latestSub?.reviewReason || '上次提交未通过审核'
-                })
-              "
+
+            <!-- Appeal Status Banner inside Rejected Card -->
+            <div
+              v-if="row.appealStatus === 'PENDING'"
+              class="rounded-lg p-2 bg-amber-500/15 border border-amber-400/60 space-y-1 text-xs"
             >
-              📸 重新拍摄提交
-            </NButton>
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <NTag size="small" round type="warning">⏳ 申诉审理中</NTag>
+                <span v-if="row.latestSub?.appealedAt" class="text-[10px] text-slate-500 crowdos-mono">
+                  {{ formatTimeShort(row.latestSub.appealedAt) }}
+                </span>
+              </div>
+              <div v-if="row.latestSub?.appealReason" class="text-amber-900 dark:text-amber-100 break-words">
+                我的申诉理由：{{ row.latestSub.appealReason }}
+              </div>
+            </div>
+
+            <div
+              v-else-if="row.appealStatus === 'DENIED'"
+              class="rounded-lg p-2 bg-rose-500/15 border border-rose-400/60 space-y-1 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <NTag size="small" round type="error">❌ 申诉未通过</NTag>
+                <span
+                  v-if="row.latestSub?.appealResolvedAt"
+                  class="text-[10px] text-slate-500 crowdos-mono"
+                >
+                  {{ formatTimeShort(row.latestSub.appealResolvedAt) }}
+                </span>
+              </div>
+              <div class="text-rose-800 dark:text-rose-200 break-words">
+                裁决说明：{{ row.latestSub?.appealResolutionNote || '管理员复核后维持原驳回决定，请重新拍摄提交' }}
+              </div>
+            </div>
+
+            <!-- Actions: Resubmit & Initiate Appeal -->
+            <div class="grid gap-2" :class="row.canAppeal ? 'grid-cols-2' : 'grid-cols-1'">
+              <NButton
+                type="error"
+                size="medium"
+                class="w-full"
+                @click="
+                  emit('open-submit', {
+                    task: row.task,
+                    rejectedReason: row.latestSub?.reviewReason || '上次提交未通过审核'
+                  })
+                "
+              >
+                📸 重新拍摄提交
+              </NButton>
+              <NButton
+                v-if="row.canAppeal"
+                type="warning"
+                secondary
+                size="medium"
+                class="w-full"
+                @click="toggleAppealForm(row.task.id)"
+              >
+                {{ expandedAppealTaskId === row.task.id ? '收起申诉' : '⚖️ 发起申诉' }}
+              </NButton>
+            </div>
+
+            <!-- Inline Appeal Submission Form -->
+            <div
+              v-if="row.canAppeal && expandedAppealTaskId === row.task.id"
+              class="rounded-xl p-2.5 bg-white/90 dark:bg-slate-900/85 border border-amber-400/70 space-y-2"
+            >
+              <div class="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                ⚖️ 填写申诉理由（支持申诉后将改判通过并恢复信誉分）
+              </div>
+              <div class="flex flex-wrap gap-1">
+                <button
+                  v-for="qr in APPEAL_QUICK_REASONS"
+                  :key="qr"
+                  type="button"
+                  class="px-2 py-0.5 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 hover:border-amber-400 hover:text-amber-600 transition-colors"
+                  @click="appealReasonDraft = qr"
+                >
+                  {{ qr }}
+                </button>
+              </div>
+              <NInput
+                v-model:value="appealReasonDraft"
+                type="textarea"
+                size="small"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                maxlength="300"
+                placeholder="请说明为何认为本次提交符合现场采集要求..."
+              />
+              <div class="flex items-center justify-end gap-2">
+                <NButton size="tiny" quaternary @click="toggleAppealForm(row.task.id)">取消</NButton>
+                <NButton
+                  size="tiny"
+                  type="warning"
+                  :loading="submittingAppealTaskId === row.task.id"
+                  @click="handleSubmitAppeal(row)"
+                >
+                  📤 提交申诉
+                </NButton>
+              </div>
+            </div>
           </div>
 
-          <!-- CASE 3: Pending Manual Review -->
+          <!-- CASE 3: Pending Manual Review / Pending Second Review -->
           <div
             v-else-if="row.isPendingReview"
             class="rounded-xl p-2.5 bg-sky-500/10 border border-sky-400/40 flex flex-wrap items-center justify-between gap-2"
           >
             <div class="text-xs text-sky-800 dark:text-sky-200">
-              ⏳ 已于 {{ formatTimeShort(row.latestSub?.timestamp) }} 提交，正在等待管理员人工审核…
+              <template v-if="row.isPendingSecondReview">
+                🔍 你的提交已通过一审，正在等待管理员二审复核终审…
+              </template>
+              <template v-else>
+                ⏳ 已于 {{ formatTimeShort(row.latestSub?.timestamp) }} 提交，正在等待管理员人工审核…
+              </template>
             </div>
             <NButton
               size="tiny"
@@ -835,34 +1012,105 @@ async function confirmDecline(): Promise<void> {
           </div>
 
           <!-- CASE 4: Approved, Waiting Settlement -->
-          <NAlert
-            v-else-if="row.isApproved"
-            type="success"
-            :bordered="false"
-            class="rounded-xl text-xs"
-          >
-            ✅ 你的提交已审核通过！等待管理员确认结单并发放奖励。
-          </NAlert>
+          <div v-else-if="row.isApproved" class="space-y-1.5">
+            <NAlert
+              type="success"
+              :bordered="false"
+              class="rounded-xl text-xs"
+            >
+              ✅ 你的提交已审核通过！等待管理员确认结单并发放奖励。
+            </NAlert>
+            <div
+              v-if="row.appealStatus === 'UPHELD'"
+              class="rounded-lg px-2.5 py-1.5 bg-emerald-500/12 border border-emerald-400/50 text-xs space-y-0.5"
+            >
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <NTag size="tiny" round type="success">✅ 申诉成功已改判通过</NTag>
+                <span class="text-[11px] text-emerald-700 dark:text-emerald-300">信誉分已恢复</span>
+              </div>
+              <div
+                v-if="row.latestSub?.appealResolutionNote"
+                class="text-[11px] text-slate-600 dark:text-slate-300"
+              >
+                裁决说明：{{ row.latestSub.appealResolutionNote }}
+              </div>
+            </div>
+          </div>
 
           <!-- CASE 5: Settled / Completed -->
           <div
             v-else-if="row.task.settled || String(row.task.status).toUpperCase() === 'COMPLETED'"
-            class="rounded-xl p-2.5 bg-emerald-500/12 border border-emerald-400/40 flex items-center justify-between gap-2 text-xs"
+            class="space-y-1.5"
           >
-            <span class="text-emerald-800 dark:text-emerald-200 font-medium">
-              🎉 任务已结单完成
-            </span>
-            <span v-if="row.myReward !== null" class="crowdos-mono font-bold text-amber-500 text-sm">
-              +¥{{ row.myReward.toFixed(2) }}
-            </span>
+            <div
+              class="rounded-xl p-2.5 bg-emerald-500/12 border border-emerald-400/40 flex items-center justify-between gap-2 text-xs"
+            >
+              <span class="text-emerald-800 dark:text-emerald-200 font-medium">
+                🎉 任务已结单完成
+              </span>
+              <span v-if="row.myReward !== null" class="crowdos-mono font-bold text-amber-500 text-sm">
+                +¥{{ row.myReward.toFixed(2) }}
+              </span>
+            </div>
+            <div
+              v-if="row.appealStatus === 'UPHELD'"
+              class="rounded-lg px-2.5 py-1.5 bg-emerald-500/10 border border-emerald-400/40 text-xs flex flex-wrap items-center gap-1.5"
+            >
+              <NTag size="tiny" round type="success">✅ 申诉成功已改判通过</NTag>
+              <span
+                v-if="row.latestSub?.appealResolutionNote"
+                class="text-[11px] text-slate-600 dark:text-slate-300"
+              >
+                {{ row.latestSub.appealResolutionNote }}
+              </span>
+            </div>
           </div>
 
           <!-- CASE 6: Closed -->
           <div
             v-else-if="String(row.task.status).toUpperCase() === 'CLOSED'"
-            class="rounded-xl p-2 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-500"
+            class="space-y-1.5"
           >
-            🔒 本任务已关闭
+            <div class="rounded-xl p-2 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-500">
+              🔒 本任务已关闭
+            </div>
+            <div
+              v-if="row.appealStatus !== 'NONE'"
+              class="rounded-lg px-2.5 py-1.5 border text-xs flex flex-wrap items-center gap-1.5"
+              :class="
+                row.appealStatus === 'UPHELD'
+                  ? 'bg-emerald-500/10 border-emerald-400/40'
+                  : row.appealStatus === 'PENDING'
+                    ? 'bg-amber-500/10 border-amber-400/40'
+                    : 'bg-rose-500/10 border-rose-400/40'
+              "
+            >
+              <NTag
+                size="tiny"
+                round
+                :type="
+                  row.appealStatus === 'UPHELD'
+                    ? 'success'
+                    : row.appealStatus === 'PENDING'
+                      ? 'warning'
+                      : 'error'
+                "
+              >
+                {{
+                  row.appealStatus === 'UPHELD'
+                    ? '✅ 申诉成功已改判通过'
+                    : row.appealStatus === 'PENDING'
+                      ? '⏳ 申诉审理中'
+                      : '❌ 申诉未通过'
+                }}
+              </NTag>
+              <span
+                v-if="row.latestSub?.appealResolutionNote"
+                class="text-[11px] text-slate-600 dark:text-slate-300"
+              >
+                {{ row.latestSub.appealResolutionNote }}
+              </span>
+            </div>
           </div>
 
           <!-- CASE 7: Ready to Collect & Submit -->

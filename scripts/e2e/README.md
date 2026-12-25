@@ -21,10 +21,10 @@ Zero-dependency Node.js 20 ESM regression suite driving a live Headless Chrome i
 1. Start `crowdos-server` on port `18130` (example using a clean temporary H2 data directory):
 
    ```bash
-   java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
+   java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
      --server.port=18130 \
-     --crowdos.server.data-dir=./tmp-e2e-data \
-     --crowdos.server.auth.enabled=false
+     --crowdos.storage-dir=./tmp-e2e-data \
+     --crowdos.auth.enabled=false
    ```
 
 2. Start Headless Chrome with remote debugging on port `9226`:
@@ -67,7 +67,7 @@ Zero-dependency Node.js 20 ESM regression suite driving a live Headless Chrome i
    - Claims an open task from `公开大厅`, accepts a directly assigned task in `我的任务`, opens `TaskSubmitSheet`, attaches and submits a synthetic PNG photo via the file input, and verifies media upload & storage.
    - Tests offline IndexedDB queue flow (`offline` event -> offline banner -> `crowdos_offline_queue` & `crowdos-offline-db` write/read -> `online` event -> automatic sync with zero JS errors).
 3. **Flow 3: `/research` Research Lab (`1280x800`)**
-   - Verifies the 13-algorithm catalog (6 `@PaperReference` entries).
+   - Verifies the 15-algorithm catalog (8 `@PaperReference` entries).
    - Loads the `HETERO_COLLAB` preset and runs a multi-seed benchmark comparing `HeteroCollab`, `STCorrelatedMTA`, and `T_Most`, asserting LaTeX (`\toprule`), BibTeX, interactive `<svg>`, and publication SVG rendering.
    - Runs a fast 2-point Parameter Sweep (`10, 20`) and verifies multi-series SVG curve rendering.
    - Verifies the Hetero/Incentive Audit tab (IR/IC audit) and Experiment History tab.

@@ -11,16 +11,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Official zero-dependency Python SDK for CrowdOS v1.7.0."""
+"""Official zero-dependency Python SDK for CrowdOS v1.8.0."""
 
-from .client import CrowdOSClient, CrowdOSConfig, CrowdOSError, GeoPoint
+from .client import (
+    DATASET_EXPORT_FORMATS,
+    AnnotationBox,
+    CrowdOSClient,
+    CrowdOSConfig,
+    CrowdOSError,
+    GeoPoint,
+)
 
 __all__ = [
+    "AnnotationBox",
     "CrowdOSClient",
     "CrowdOSConfig",
     "CrowdOSError",
+    "DATASET_EXPORT_FORMATS",
     "GeoPoint",
     "__version__",
 ]
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"

@@ -31,19 +31,23 @@ _SDK_ROOT = str(Path(__file__).resolve().parents[1])
 if _SDK_ROOT not in sys.path:
     sys.path.insert(0, _SDK_ROOT)
 
-from crowdos_sdk import CrowdOSClient, CrowdOSError, GeoPoint
+from crowdos_sdk import AnnotationBox, CrowdOSClient, CrowdOSError, GeoPoint
 
 
 def _build_sample_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.txt", "CrowdOS v1.7.0 dataset export\n")
+        zf.writestr("README.txt", "CrowdOS v1.8.0 dataset export\n")
         zf.writestr("manifest.jsonl", '{"taskId":"t-1","numericValue":46.5}\n')
     return buf.getvalue()
 
 
 SAMPLE_ZIP_BYTES = _build_sample_zip_bytes()
 SAMPLE_CSV_BYTES = "\ufeffparticipantId,displayName,totalReward\np-1,Alice,12.50\n".encode("utf-8")
+SAMPLE_PAYOUT_BATCH_CSV_BYTES = (
+    "\ufeffbatch_id,status,participant_id,display_name,worker_tier,approved_submissions,task_ids,total_reward_cny,created_at,paid_at\n"
+    "pb-1,LOCKED,p-1,Alice,VERIFIED,2,t-100;t-101,35.00,1735000000000,\n"
+).encode("utf-8")
 
 
 class _MockState:
@@ -99,9 +103,9 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/system/health":
-            self._send_json(200, {"status": "UP", "version": "1.7.0", "totalTasks": 2})
+            self._send_json(200, {"status": "UP", "version": "1.8.0", "totalTasks": 2})
         elif path == "/api/v1/system/snapshot":
-            self._send_json(200, {"health": {"status": "UP", "version": "1.7.0"}, "tasks": [], "participants": []})
+            self._send_json(200, {"health": {"status": "UP", "version": "1.8.0"}, "tasks": [], "participants": []})
         elif path == "/api/v1/system/media-storage":
             self._send_json(
                 200,
@@ -139,6 +143,54 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             self._send_bytes(200, "application/zip", SAMPLE_ZIP_BYTES)
         elif path == "/api/v1/campaigns/current/export/payout.csv":
             self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_CSV_BYTES)
+        elif path == "/api/v1/payout-batches":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                [
+                    {
+                        "batchId": "pb-1",
+                        "workspaceId": ws,
+                        "title": "December Batch",
+                        "status": "LOCKED",
+                        "workerCount": 1,
+                        "submissionCount": 2,
+                        "totalAmount": 35.0,
+                        "createdAt": 1735000000000,
+                        "items": [
+                            {
+                                "participantId": "p-1",
+                                "displayName": "Alice",
+                                "workerTier": "VERIFIED",
+                                "approvedCount": 2,
+                                "taskIds": ["t-100", "t-101"],
+                                "submissionIds": ["sub-1", "sub-2"],
+                                "totalReward": 35.0,
+                            }
+                        ],
+                    }
+                ],
+            )
+        elif path == "/api/v1/payout-batches/pb-1/export.csv":
+            self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_PAYOUT_BATCH_CSV_BYTES)
+        else:
+            self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
+
+    def do_PUT(self) -> None:
+        body = self._record_and_read_json() or {}
+        path = urllib.parse.urlsplit(self.path).path
+
+        if path == "/api/v1/tasks/t-100/submissions/sub-1/annotations":
+            self._send_json(
+                200,
+                {
+                    "submissionId": "sub-1",
+                    "taskId": "t-100",
+                    "participantId": "p-1",
+                    "annotations": body.get("annotations", []),
+                    "reviewedBy": body.get("reviewer"),
+                },
+            )
         else:
             self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
 
@@ -173,6 +225,68 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             self._send_json(201, {"id": "p-1", "status": "ONLINE", **body})
         elif path == "/api/v1/tasks/t-100/submissions":
             self._send_json(201, {"taskSubmissionCount": 1, "autoEvaluated": False, "submission": body})
+        elif path == "/api/v1/tasks/t-100/submissions/sub-1/appeal":
+            self._send_json(
+                200,
+                {
+                    "submissionId": "sub-1",
+                    "taskId": "t-100",
+                    "participantId": body.get("participantId"),
+                    "reviewStatus": "REJECTED",
+                    "appealStatus": "PENDING",
+                    "appealReason": body.get("reason"),
+                    "appealedAt": 1735000001000,
+                },
+            )
+        elif path == "/api/v1/tasks/t-100/submissions/sub-1/appeal/resolve":
+            upheld = body.get("decision") == "UPHOLD"
+            self._send_json(
+                200,
+                {
+                    "submissionId": "sub-1",
+                    "taskId": "t-100",
+                    "participantId": "p-1",
+                    "reviewStatus": "APPROVED" if upheld else "REJECTED",
+                    "appealStatus": "UPHELD" if upheld else "DENIED",
+                    "appealResolutionNote": body.get("note", ""),
+                    "appealResolvedBy": body.get("reviewer"),
+                    "appealResolvedAt": 1735000002000,
+                },
+            )
+        elif path == "/api/v1/payout-batches":
+            self._send_json(
+                201,
+                {
+                    "batchId": "pb-1",
+                    "workspaceId": body.get("workspaceId", "ws-default"),
+                    "title": body.get("title"),
+                    "notes": body.get("notes", ""),
+                    "createdBy": body.get("createdBy"),
+                    "status": "LOCKED",
+                    "workerCount": 1,
+                    "submissionCount": 2,
+                    "totalAmount": 35.0,
+                    "createdAt": 1735000000000,
+                    "items": [],
+                },
+            )
+        elif path == "/api/v1/payout-batches/pb-1/mark-paid":
+            self._send_json(
+                200,
+                {
+                    "batchId": "pb-1",
+                    "workspaceId": "ws-lab",
+                    "title": "December Batch",
+                    "status": "PAID",
+                    "paidBy": body.get("paidBy"),
+                    "notes": body.get("notes", ""),
+                    "paidAt": 1735000005000,
+                    "workerCount": 1,
+                    "submissionCount": 2,
+                    "totalAmount": 35.0,
+                    "items": [],
+                },
+            )
         elif path == "/api/v1/tasks/decompose/polygon":
             self._send_json(
                 201,
@@ -221,7 +335,7 @@ class CrowdOSClientTest(unittest.TestCase):
 
     def test_headers_and_system_endpoints(self) -> None:
         health = self.client.health()
-        self.assertEqual(health["version"], "1.7.0")
+        self.assertEqual(health["version"], "1.8.0")
         self.assertEqual(self.state.requests[-1]["api_key"], "crdos_live_test_secret")
         self.assertEqual(self.state.requests[-1]["workspace"], "ws-lab")
 
@@ -341,6 +455,148 @@ class CrowdOSClientTest(unittest.TestCase):
             self.assertIn("participantId,displayName,totalReward", csv_text)
             self.assertIn("p-1,Alice,12.50", csv_text)
             self.assertEqual(csv_out.read_bytes(), SAMPLE_CSV_BYTES)
+
+    def test_v18_multiformat_dataset_export_query_params(self) -> None:
+        # Backwards-compatible 0-arg default call
+        default_bytes = self.client.download_dataset_zip()
+        self.assertEqual(default_bytes, SAMPLE_ZIP_BYTES)
+        default_req = self.state.requests[-1]
+        self.assertEqual(default_req["query"], {"format": ["STANDARD"], "onlyApproved": ["false"]})
+        self.assertEqual(default_req["workspace"], "ws-lab")
+
+        # YOLO export with onlyApproved=true and workspace override
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            yolo_out = Path(tmp_dir) / "yolo.zip"
+            yolo_bytes = self.client.download_dataset_zip(
+                output_path=yolo_out,
+                export_format="YOLO",
+                only_approved=True,
+                workspace_id="ws-vision",
+            )
+            self.assertEqual(yolo_bytes, SAMPLE_ZIP_BYTES)
+            self.assertTrue(yolo_out.exists())
+            yolo_req = self.state.requests[-1]
+            self.assertEqual(
+                yolo_req["query"],
+                {
+                    "format": ["YOLO"],
+                    "onlyApproved": ["true"],
+                    "workspaceId": ["ws-vision"],
+                },
+            )
+            self.assertEqual(yolo_req["workspace"], "ws-vision")
+
+    def test_v18_annotations_and_worker_appeals(self) -> None:
+        annotated = self.client.save_annotations(
+            "t-100",
+            "sub-1",
+            [
+                AnnotationBox(id="box-1", label="road_crack", x=0.1, y=0.2, width=0.3, height=0.4, confidence=0.95),
+                {"label": "pothole", "x": 0.5, "y": 0.5, "width": 0.2, "height": 0.25},
+            ],
+            reviewer="reviewer-alice",
+        )
+        self.assertEqual(len(annotated["annotations"]), 2)
+        ann_req = self.state.requests[-1]
+        self.assertEqual(ann_req["method"], "PUT")
+        self.assertEqual(ann_req["path"], "/api/v1/tasks/t-100/submissions/sub-1/annotations")
+        self.assertEqual(ann_req["body"]["reviewer"], "reviewer-alice")
+        self.assertEqual(ann_req["body"]["annotations"][0]["label"], "road_crack")
+        self.assertEqual(ann_req["body"]["annotations"][1]["label"], "pothole")
+
+        appealed = self.client.submit_appeal(
+            "t-100",
+            "sub-1",
+            participant_id="p-1",
+            reason="GPS drift was within 5 meters of campus gate",
+        )
+        self.assertEqual(appealed["appealStatus"], "PENDING")
+        appeal_req = self.state.requests[-1]
+        self.assertEqual(appeal_req["method"], "POST")
+        self.assertEqual(appeal_req["path"], "/api/v1/tasks/t-100/submissions/sub-1/appeal")
+        self.assertEqual(
+            appeal_req["body"],
+            {
+                "participantId": "p-1",
+                "reason": "GPS drift was within 5 meters of campus gate",
+            },
+        )
+
+        resolved = self.client.resolve_appeal(
+            "t-100",
+            "sub-1",
+            decision="UPHOLD",
+            note="Verified EXIF coordinates on manual check",
+            reviewer="admin-bob",
+            restore_credibility=True,
+        )
+        self.assertEqual(resolved["appealStatus"], "UPHELD")
+        self.assertEqual(resolved["reviewStatus"], "APPROVED")
+        resolve_req = self.state.requests[-1]
+        self.assertEqual(resolve_req["method"], "POST")
+        self.assertEqual(resolve_req["path"], "/api/v1/tasks/t-100/submissions/sub-1/appeal/resolve")
+        self.assertEqual(
+            resolve_req["body"],
+            {
+                "decision": "UPHOLD",
+                "note": "Verified EXIF coordinates on manual check",
+                "reviewer": "admin-bob",
+                "restoreCredibility": True,
+            },
+        )
+
+    def test_v18_payout_batches_and_csv_export(self) -> None:
+        created = self.client.create_payout_batch(
+            title="December Field Settlement",
+            notes="Verified approved tasks",
+            workspace_id="ws-finance",
+            created_by="admin-bob",
+        )
+        self.assertEqual(created["batchId"], "pb-1")
+        self.assertEqual(created["status"], "LOCKED")
+        create_req = self.state.requests[-1]
+        self.assertEqual(create_req["method"], "POST")
+        self.assertEqual(create_req["path"], "/api/v1/payout-batches")
+        self.assertEqual(create_req["workspace"], "ws-finance")
+        self.assertEqual(
+            create_req["body"],
+            {
+                "title": "December Field Settlement",
+                "notes": "Verified approved tasks",
+                "workspaceId": "ws-finance",
+                "createdBy": "admin-bob",
+            },
+        )
+
+        listed = self.client.list_payout_batches(workspace_id="ws-finance")
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["batchId"], "pb-1")
+        list_req = self.state.requests[-1]
+        self.assertEqual(list_req["query"], {"workspaceId": ["ws-finance"]})
+        self.assertEqual(list_req["workspace"], "ws-finance")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            batch_csv_out = Path(tmp_dir) / "exports" / "pb-1.csv"
+            batch_csv = self.client.download_payout_batch_csv("pb-1", output_path=batch_csv_out)
+            self.assertTrue(batch_csv.startswith("batch_id,status,participant_id"))
+            self.assertIn("pb-1,LOCKED,p-1,Alice,VERIFIED", batch_csv)
+            self.assertEqual(batch_csv_out.read_bytes(), SAMPLE_PAYOUT_BATCH_CSV_BYTES)
+            self.assertEqual(self.state.requests[-1]["path"], "/api/v1/payout-batches/pb-1/export.csv")
+
+        paid = self.client.mark_payout_batch_paid(
+            "pb-1",
+            paid_by="finance-ops",
+            notes="Transferred via campus payroll",
+        )
+        self.assertEqual(paid["status"], "PAID")
+        self.assertEqual(paid["paidBy"], "finance-ops")
+        paid_req = self.state.requests[-1]
+        self.assertEqual(paid_req["method"], "POST")
+        self.assertEqual(paid_req["path"], "/api/v1/payout-batches/pb-1/mark-paid")
+        self.assertEqual(
+            paid_req["body"],
+            {"paidBy": "finance-ops", "notes": "Transferred via campus payroll"},
+        )
 
     def test_error_handling_raises_crowdos_error(self) -> None:
         with self.assertRaises(CrowdOSError) as ctx_404:

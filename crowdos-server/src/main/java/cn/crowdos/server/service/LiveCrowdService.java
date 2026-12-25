@@ -16,6 +16,7 @@ package cn.crowdos.server.service;
 
 import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorSummary;
+import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
@@ -55,6 +56,7 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -473,5 +475,40 @@ public interface LiveCrowdService {
      */
     default BatchReviewModels.BatchReviewResponse batchReviewSubmissions(BatchReviewModels.BatchReviewRequest request) {
         throw new UnsupportedOperationException("Batch review is not supported by this implementation");
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.8.0 Field-to-Dataset: 2D Annotations, Worker Appeals & Payout Batches
+    // -------------------------------------------------------------------------
+
+    /**
+     * Saves normalized 2D bounding-box annotations onto a task submission and emits {@code SUBMISSION_ANNOTATED}.
+     */
+    default TaskSubmission saveSubmissionAnnotations(
+            String taskId, String submissionId, V18Models.SaveAnnotationsRequest request) {
+        throw new UnsupportedOperationException("Submission annotations are not supported by this implementation");
+    }
+
+    /**
+     * Records a worker appeal against a rejected submission and emits {@code SUBMISSION_APPEALED}.
+     */
+    default TaskSubmission submitAppeal(
+            String taskId, String submissionId, V18Models.SubmitAppealRequest request) {
+        throw new UnsupportedOperationException("Submission appeals are not supported by this implementation");
+    }
+
+    /**
+     * Resolves a pending worker appeal ({@code UPHOLD} or {@code DENY}) and emits {@code APPEAL_RESOLVED}.
+     */
+    default TaskSubmission resolveAppeal(
+            String taskId, String submissionId, V18Models.ResolveAppealRequest request) {
+        throw new UnsupportedOperationException("Appeal resolution is not supported by this implementation");
+    }
+
+    /**
+     * Atomically freezes all unpaid {@code APPROVED} submissions in the requested workspace into a locked payout batch.
+     */
+    default V18Models.PayoutBatchRecord freezePayoutBatch(V18Models.CreatePayoutBatchRequest request) {
+        throw new UnsupportedOperationException("Payout batch freezing is not supported by this implementation");
     }
 }

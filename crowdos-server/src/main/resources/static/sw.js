@@ -1,5 +1,5 @@
-/* CrowdOS v1.7.0 Offline-Resilient Service Worker */
-const CACHE_NAME = 'crowdos-shell-v1.7.0'
+/* CrowdOS v1.8.0 Offline-Resilient Service Worker */
+const CACHE_NAME = 'crowdos-shell-v1.8.0'
 const CORE_ASSETS = ['/', '/worker', '/index.html', '/manifest.webmanifest', '/icon.svg']
 
 self.addEventListener('install', (event) => {
