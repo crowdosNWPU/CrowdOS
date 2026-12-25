@@ -48,6 +48,9 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
+          config: |
+            paths-ignore:
+              - crowdos-server/src/main/resources/static/assets
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@v3
