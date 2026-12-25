@@ -121,10 +121,19 @@ export function getAppealStatusMeta(
 
 export function getPayoutBatchStatusMeta(
   status?: PayoutBatchStatus | string | null
-): { label: string; type: 'warning' | 'success' } {
+): { label: string; type: 'warning' | 'success' | 'info' | 'error' } {
   const norm = String(status || '').trim().toUpperCase()
   if (norm === 'PAID') {
     return { label: '已打款 PAID', type: 'success' }
+  }
+  if (norm === 'APPROVED_FOR_PAYOUT') {
+    return { label: '已审批 APPROVED', type: 'info' }
+  }
+  if (norm === 'PROCESSING') {
+    return { label: '打款处理中 PROCESSING', type: 'info' }
+  }
+  if (norm === 'FAILED') {
+    return { label: '打款失败 FAILED', type: 'error' }
   }
   return { label: '已锁定 LOCKED', type: 'warning' }
 }

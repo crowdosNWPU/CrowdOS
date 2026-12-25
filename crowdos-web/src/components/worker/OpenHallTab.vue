@@ -5,6 +5,7 @@ import { NButton, NCard, NEmpty, NTag, useMessage } from 'naive-ui'
 import {
   ArrowRight,
   Award,
+  Ban,
   Check,
   Clock,
   Compass,
@@ -17,13 +18,15 @@ import {
   RefreshCw,
   Route,
   Sparkles,
+  User,
+  UserCheck,
   Users,
   X,
   Zap
 } from 'lucide-vue-next'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import ExternalNavSheet from '@/components/worker/ExternalNavSheet.vue'
-import { crowdosApi } from '@/api/client'
+import { ApiError, crowdosApi } from '@/api/client'
 import {
   BASE_MAP_PRESETS,
   formatMeters,
@@ -173,7 +176,16 @@ async function handleClaimBundle(bundle: TaskBundleRecord): Promise<void> {
     message.success(`整包认领成功：「${claimed.name || bundle.name}」（共 ${stopCount} 站）已加入我的任务`)
     emit('bundle-claimed', claimed)
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '整包认领失败，请刷新后重试')
+    if (isSelfClaimError(err)) {
+      message.warning(
+        t(
+          '无法认领包含自己发布任务的顺路包（防自接自审保护）',
+          'Cannot claim a bundle containing your own published task (anti-self-claim guard).'
+        )
+      )
+    } else {
+      message.error(err instanceof Error ? err.message : '整包认领失败，请刷新后重试')
+    }
   } finally {
     claimingBundleId.value = null
   }
@@ -194,7 +206,33 @@ interface OpenTaskCardModel {
   minTierBadge: ReturnType<typeof getMinWorkerTierBadge>
   requiredTierBadge: ReturnType<typeof getWorkerTierBadge>
   tierLocked: boolean
+  isOwnTask: boolean
+  creatorName: string | null
   targetGeo: { lat: number; lng: number }
+}
+
+const currentActorUserId = computed<string>(() => {
+  const fromStore = store.currentUser?.userId?.trim()
+  if (fromStore) return fromStore
+  const fromWorker = props.worker?.userId?.trim()
+  if (fromWorker) return fromWorker
+  return ''
+})
+
+function isOwnCreatedTask(task: LiveTaskView): boolean {
+  const creatorId = task.creatorUserId?.trim()
+  if (!creatorId || !currentActorUserId.value) return false
+  return creatorId === currentActorUserId.value
+}
+
+function isSelfClaimError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    const payloadCode = (err.payload as { code?: string } | undefined)?.code
+    const code = String(payloadCode || err.payload?.error || err.error || '').toUpperCase()
+    const msg = String(err.message || '').toUpperCase()
+    return code.includes('SELF_CLAIM_FORBIDDEN') || msg.includes('SELF_CLAIM_FORBIDDEN')
+  }
+  return err instanceof Error && err.message.toUpperCase().includes('SELF_CLAIM_FORBIDDEN')
 }
 
 const currentWorkerTier = computed(() =>
@@ -284,6 +322,8 @@ const openTaskRows = computed<OpenTaskCardModel[]>(() => {
       minTierBadge: getMinWorkerTierBadge(task.minWorkerTier, currentLoc),
       requiredTierBadge: getWorkerTierBadge(task.minWorkerTier, currentLoc),
       tierLocked: isTaskTierLocked(task),
+      isOwnTask: isOwnCreatedTask(task),
+      creatorName: task.creatorDisplayName?.trim() || null,
       targetGeo
     }
   })
@@ -374,8 +414,9 @@ function renderHallMap(forceFit = false): void {
     const pos = wgs84ToDisplay(row.targetGeo.lat, row.targetGeo.lng, preset.usesGcj02)
     bounds.push(pos)
     const isSelected = selectedMapTaskId.value === row.task.id
-    const bgColor = row.tierLocked ? '#64748b' : '#2563eb'
-    const ringColor = row.tierLocked ? 'rgba(100, 116, 139, 0.28)' : 'rgba(37, 99, 235, 0.28)'
+    const isBlocked = row.tierLocked || row.isOwnTask
+    const bgColor = isBlocked ? '#64748b' : '#2563eb'
+    const ringColor = isBlocked ? 'rgba(100, 116, 139, 0.28)' : 'rgba(37, 99, 235, 0.28)'
 
     if (isSelected) {
       L.circle(pos, {
@@ -394,7 +435,7 @@ function renderHallMap(forceFit = false): void {
         bgColor,
         ringColor,
         selected: isSelected,
-        badgeDotColor: !row.tierLocked && row.allSkillsMatched ? '#34d399' : undefined
+        badgeDotColor: !isBlocked && row.allSkillsMatched ? '#34d399' : undefined
       }),
       iconSize: [58, 34],
       iconAnchor: [29, 34]
@@ -469,6 +510,15 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
     emit('need-login')
     return
   }
+  if (isOwnCreatedTask(task)) {
+    message.warning(
+      t(
+        '无法认领自己发布的任务：双边公平策略禁止自接自审',
+        'Cannot claim your own published task (anti-self-claim policy).'
+      )
+    )
+    return
+  }
   if (isTaskTierLocked(task)) {
     const reqBadge = getWorkerTierBadge(task.minWorkerTier)
     message.warning(
@@ -482,7 +532,16 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
     message.success(`抢单成功：「${claimed.title || task.title}」已移入我的任务`)
     emit('claimed', claimed)
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '抢单失败，请稍后重试')
+    if (isSelfClaimError(err)) {
+      message.warning(
+        t(
+          '无法认领自己发布的任务：系统已启用防自接自审保护 (SELF_CLAIM_FORBIDDEN)',
+          'Cannot claim your own task: anti-self-claim protection is active (SELF_CLAIM_FORBIDDEN).'
+        )
+      )
+    } else {
+      message.error(err instanceof Error ? err.message : '抢单失败，请稍后重试')
+    }
   } finally {
     claimingTaskId.value = null
   }
@@ -577,6 +636,20 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
               >
                 {{ selectedMapRow.minTierBadge.label }}
               </NTag>
+              <span
+                v-if="selectedMapRow.isOwnTask"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300"
+              >
+                <UserCheck class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                {{ t('我发布的任务', 'Published by Me') }}
+              </span>
+              <span
+                v-else-if="selectedMapRow.creatorName"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
+              >
+                <User class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                {{ isEn ? `By ${selectedMapRow.creatorName}` : `由 ${selectedMapRow.creatorName} 发布` }}
+              </span>
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
@@ -638,18 +711,25 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
             </NButton>
 
             <NButton
-              :type="selectedMapRow.tierLocked ? 'default' : 'primary'"
+              :type="selectedMapRow.isOwnTask || selectedMapRow.tierLocked ? 'default' : 'primary'"
               size="medium"
               class="w-full font-semibold"
-              :disabled="selectedMapRow.tierLocked"
+              :disabled="selectedMapRow.isOwnTask || selectedMapRow.tierLocked"
               :loading="claimingTaskId === selectedMapRow.task.id"
               @click="handleClaim(selectedMapRow.task)"
             >
               <template #icon>
-                <Lock v-if="selectedMapRow.tierLocked" class="w-4 h-4" :stroke-width="1.85" />
+                <Ban v-if="selectedMapRow.isOwnTask" class="w-4 h-4" :stroke-width="1.85" />
+                <Lock v-else-if="selectedMapRow.tierLocked" class="w-4 h-4" :stroke-width="1.85" />
                 <Zap v-else class="w-4 h-4" :stroke-width="1.85" />
               </template>
-              {{ selectedMapRow.tierLocked ? t('等级不足', 'Locked') : t('抢单', 'Claim') }}
+              {{
+                selectedMapRow.isOwnTask
+                  ? t('不可自抢', 'Own Task')
+                  : selectedMapRow.tierLocked
+                    ? t('等级不足', 'Locked')
+                    : t('抢单', 'Claim')
+              }}
             </NButton>
           </div>
         </div>
@@ -806,7 +886,7 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
           :key="row.task.id"
           size="small"
           class="rounded-2xl shadow-sm"
-          :class="row.tierLocked ? 'opacity-85' : ''"
+          :class="row.tierLocked || row.isOwnTask ? 'opacity-90' : ''"
         >
           <div class="space-y-3.5">
             <!-- Top Row: Cobalt Distance Pill + Mode/SLA on Left, Bold Emerald Payout on Right -->
@@ -863,6 +943,22 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
                 >
                   <Clock class="w-3 h-3 shrink-0" :stroke-width="1.8" />
                   {{ row.slaBadge.label }}
+                </span>
+
+                <span
+                  v-if="row.isOwnTask"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                >
+                  <UserCheck class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                  {{ t('我发布的任务', 'Published by Me') }}
+                </span>
+
+                <span
+                  v-if="row.creatorName"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
+                >
+                  <User class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                  {{ isEn ? `By ${row.creatorName}` : `由 ${row.creatorName} 发布` }}
                 </span>
               </div>
 
@@ -947,9 +1043,25 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
               </template>
             </div>
 
+            <!-- Bilateral Anti-Self-Claim Notice -->
+            <div
+              v-if="row.isOwnTask"
+              class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2"
+            >
+              <Ban class="w-4 h-4 shrink-0 text-amber-500" :stroke-width="1.8" />
+              <span>
+                {{
+                  t(
+                    '此任务由你本人发布，双边公平机制禁止自接自审',
+                    'You published this task. Bilateral anti-self-claim policy disables self-claiming.'
+                  )
+                }}
+              </span>
+            </div>
+
             <!-- Higher Tier Lock Notice -->
             <div
-              v-if="row.tierLocked"
+              v-else-if="row.tierLocked"
               class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2"
             >
               <Award class="w-4 h-4 shrink-0 text-amber-500" :stroke-width="1.8" />
@@ -960,18 +1072,25 @@ async function handleClaim(task: LiveTaskView): Promise<void> {
 
             <!-- Full-Width Primary CTA -->
             <NButton
-              :type="row.tierLocked ? 'default' : 'primary'"
+              :type="row.isOwnTask || row.tierLocked ? 'default' : 'primary'"
               size="large"
               class="w-full font-semibold"
-              :disabled="row.tierLocked"
+              :disabled="row.isOwnTask || row.tierLocked"
               :loading="claimingTaskId === row.task.id"
               @click="handleClaim(row.task)"
             >
               <template #icon>
-                <Lock v-if="row.tierLocked" class="w-4 h-4" :stroke-width="1.85" />
+                <Ban v-if="row.isOwnTask" class="w-4 h-4" :stroke-width="1.85" />
+                <Lock v-else-if="row.tierLocked" class="w-4 h-4" :stroke-width="1.85" />
                 <Zap v-else class="w-4 h-4" :stroke-width="1.85" />
               </template>
-              {{ row.tierLocked ? t('等级不足', 'Tier Locked') : t('立即抢单', 'Claim Now') }}
+              {{
+                row.isOwnTask
+                  ? t('不可抢自己发布的任务', 'Cannot Claim Own Task')
+                  : row.tierLocked
+                    ? t('等级不足', 'Tier Locked')
+                    : t('立即抢单', 'Claim Now')
+              }}
             </NButton>
           </div>
         </NCard>

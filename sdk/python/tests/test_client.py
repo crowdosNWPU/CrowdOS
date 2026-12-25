@@ -31,13 +31,21 @@ _SDK_ROOT = str(Path(__file__).resolve().parents[1])
 if _SDK_ROOT not in sys.path:
     sys.path.insert(0, _SDK_ROOT)
 
-from crowdos_sdk import AnnotationBox, CrowdOSClient, CrowdOSError, GeoPoint
+from crowdos_sdk import (
+    PAYOUT_CSV_TEMPLATES,
+    PAYOUT_METHODS,
+    AnnotationBox,
+    CrowdOSClient,
+    CrowdOSError,
+    GeoPoint,
+    __version__,
+)
 
 
 def _build_sample_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.txt", "CrowdOS v1.8.2 dataset export\n")
+        zf.writestr("README.txt", "CrowdOS v1.8.3 dataset export\n")
         zf.writestr("manifest.jsonl", '{"taskId":"t-1","numericValue":46.5}\n')
     return buf.getvalue()
 
@@ -47,6 +55,18 @@ SAMPLE_CSV_BYTES = "\ufeffparticipantId,displayName,totalReward\np-1,Alice,12.50
 SAMPLE_PAYOUT_BATCH_CSV_BYTES = (
     "\ufeffbatch_id,status,participant_id,display_name,worker_tier,approved_submissions,task_ids,total_reward_cny,created_at,paid_at\n"
     "pb-1,LOCKED,p-1,Alice,VERIFIED,2,t-100;t-101,35.00,1735000000000,\n"
+).encode("utf-8")
+SAMPLE_CAMPUS_HR_CSV_BYTES = (
+    "\ufeffseq,recipient_name,school_or_unit,payout_method,account_number,amount_cny,task_summary,batch_id\n"
+    "1,Alice,NWPU CS,BANK_CAMPUS,6222****8899,35.00,t-100;t-101,pb-1\n"
+).encode("utf-8")
+SAMPLE_ALIPAY_BATCH_CSV_BYTES = (
+    "\ufeffout_biz_no,payee_account,payee_real_name,amount_cny,remark\n"
+    "IDEM-pb-1-1,138****5678,Alice,35.00,CrowdOS Batch pb-1\n"
+).encode("utf-8")
+SAMPLE_AUDIT_LOGS_CSV_BYTES = (
+    "\ufeffaudit_id,workspace_id,actor_user_id,actor_username,actor_role,action,target_type,target_id,summary,client_ip,created_at\n"
+    "aud-1,ws-lab,u-admin,admin,ADMIN,TASK_RESTORE,TASK,t-100,Restored task t-100,127.0.0.1,1735000010000\n"
 ).encode("utf-8")
 
 
@@ -103,9 +123,9 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/system/health":
-            self._send_json(200, {"status": "UP", "version": "1.8.2", "totalTasks": 2})
+            self._send_json(200, {"status": "UP", "version": "1.8.3", "totalTasks": 2})
         elif path == "/api/v1/system/snapshot":
-            self._send_json(200, {"health": {"status": "UP", "version": "1.8.2"}, "tasks": [], "participants": []})
+            self._send_json(200, {"health": {"status": "UP", "version": "1.8.3"}, "tasks": [], "participants": []})
         elif path == "/api/v1/system/media-storage":
             self._send_json(
                 200,
@@ -172,7 +192,139 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                 ],
             )
         elif path == "/api/v1/payout-batches/pb-1/export.csv":
-            self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_PAYOUT_BATCH_CSV_BYTES)
+            tpl = urllib.parse.parse_qs(parsed_url.query).get("template", ["STANDARD"])[0].upper()
+            if tpl == "CAMPUS_HR":
+                self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_CAMPUS_HR_CSV_BYTES)
+            elif tpl == "ALIPAY_BATCH":
+                self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_ALIPAY_BATCH_CSV_BYTES)
+            else:
+                self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_PAYOUT_BATCH_CSV_BYTES)
+        elif path == "/api/v1/tasks/trash":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                [
+                    {
+                        "id": "t-100",
+                        "title": "Soft Deleted Task",
+                        "workspaceId": ws,
+                        "status": "READY",
+                        "deletedAt": 1735000003000,
+                        "deletedBy": "admin",
+                        "deleteReason": "accidental",
+                    }
+                ],
+            )
+        elif path == "/api/v1/audit-logs":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            q = urllib.parse.parse_qs(parsed_url.query)
+            self._send_json(
+                200,
+                [
+                    {
+                        "auditId": "aud-1",
+                        "workspaceId": q.get("workspaceId", [ws])[0],
+                        "actorUserId": "u-admin",
+                        "actorUsername": q.get("actor", ["admin"])[0],
+                        "actorRole": "ADMIN",
+                        "action": q.get("action", ["TASK_RESTORE"])[0],
+                        "targetType": "TASK",
+                        "targetId": "t-100",
+                        "summary": "Restored task t-100",
+                        "clientIp": "127.0.0.1",
+                        "createdAt": 1735000010000,
+                    }
+                ],
+            )
+        elif path == "/api/v1/audit-logs/export.csv":
+            self._send_bytes(200, "text/csv;charset=UTF-8", SAMPLE_AUDIT_LOGS_CSV_BYTES)
+        elif path == "/api/v1/demo/sandbox-status":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                {
+                    "autoSandbox": True,
+                    "lockAuthSettings": True,
+                    "sandboxTtlHours": 24,
+                    "activeSandboxCount": 3,
+                    "currentWorkspaceId": ws,
+                    "isGuestWorkspace": ws.startswith("ws-guest-"),
+                    "expiresAt": 1735086400000,
+                },
+            )
+        elif path == "/api/v1/participants/p-1/payout-profile":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                {
+                    "participantId": "p-1",
+                    "workspaceId": ws,
+                    "payoutMethod": "ALIPAY",
+                    "accountName": "Alice",
+                    "accountMasked": "138****5678",
+                    "hasAccountNumber": True,
+                    "bankOrSchoolUnit": "NWPU CS",
+                    "qrMediaId": "m-qr-1",
+                    "qrMediaUrl": "/api/v1/media/m-qr-1",
+                    "configured": True,
+                    "updatedAt": 1735000004000,
+                },
+            )
+        elif path == "/api/v1/participants/p-1/wallet":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                {
+                    "participantId": "p-1",
+                    "workspaceId": ws,
+                    "displayName": "Alice",
+                    "frozenPendingReviewCny": 10.0,
+                    "availableBalanceCny": 35.0,
+                    "batchedPendingPayoutCny": 0.0,
+                    "pendingWithdrawalCny": 0.0,
+                    "paidTotalCny": 50.0,
+                    "totalEarnedCny": 95.0,
+                    "ledger": [{"entryId": "led-1", "status": "PAID", "amountCny": 50.0}],
+                    "withdrawals": [],
+                    "generatedAt": 1735000005000,
+                },
+            )
+        elif path == "/api/v1/withdrawals":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            q = urllib.parse.parse_qs(parsed_url.query)
+            self._send_json(
+                200,
+                [
+                    {
+                        "requestId": "wd-1",
+                        "workspaceId": q.get("workspaceId", [ws])[0],
+                        "participantId": q.get("participantId", ["p-1"])[0],
+                        "amountCny": 35.0,
+                        "status": q.get("status", ["PENDING"])[0],
+                        "createdAt": 1735000006000,
+                    }
+                ],
+            )
+        elif path == "/api/v1/payout-gateways":
+            self._send_json(
+                200,
+                [
+                    {
+                        "gatewayId": "MANUAL_OFFLINE",
+                        "displayName": "Manual Offline / QR",
+                        "liveMoney": False,
+                        "configured": True,
+                        "capabilities": {"singleLimitCny": 200.0, "dailyLimitCny": 2000.0},
+                    },
+                    {
+                        "gatewayId": "MOCK_SANDBOX",
+                        "displayName": "CrowdOS Mock Sandbox Gateway",
+                        "liveMoney": False,
+                        "configured": True,
+                        "capabilities": {"singleLimitCny": 200.0, "dailyLimitCny": 2000.0, "requiresDualApproval": True},
+                    },
+                ],
+            )
         else:
             self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
 
@@ -194,6 +346,20 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                     "removedEdgeCount": 1,
                 },
             )
+        elif path == "/api/v1/tasks/t-100":
+            self._send_json(
+                200,
+                {
+                    "taskId": "t-100",
+                    "deleted": True,
+                    "softDeleted": True,
+                    "deletedAt": 1735000003000,
+                    "deletedBy": "admin",
+                    "deleteReason": query.get("reason", [""])[0],
+                },
+            )
+        elif path == "/api/v1/tasks/t-100/purge":
+            self._send_json(200, {"taskId": "t-100", "purged": True})
         else:
             self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
 
@@ -223,6 +389,25 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                     "headerName": "X-CrowdOS-Passcode",
                     "queryParamName": "passcode",
                     "authMode": "RBAC_JWT" if body.get("enabled") else "DISABLED",
+                    "allowMemberSelfPublish": bool(body.get("allowMemberSelfPublish", True)),
+                },
+            )
+        elif path == "/api/v1/participants/p-1/payout-profile":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                200,
+                {
+                    "participantId": "p-1",
+                    "workspaceId": body.get("workspaceId", ws),
+                    "payoutMethod": body.get("payoutMethod", "ALIPAY"),
+                    "accountName": body.get("accountName"),
+                    "accountMasked": "138****5678",
+                    "hasAccountNumber": bool(body.get("accountNumber")),
+                    "bankOrSchoolUnit": body.get("bankOrSchoolUnit"),
+                    "qrMediaId": body.get("qrMediaId"),
+                    "qrMediaUrl": f"/api/v1/media/{body['qrMediaId']}" if body.get("qrMediaId") else None,
+                    "configured": True,
+                    "updatedAt": 1735000004500,
                 },
             )
         else:
@@ -358,7 +543,103 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                     "removedParticipants": 2 if body.get("clearVirtualOnly") else 4,
                     "removedTasks": 0 if body.get("clearVirtualOnly") else 2,
                     "message": "Cleared demo data",
-                    "snapshot": {"health": {"status": "UP", "version": "1.8.2"}, "tasks": [], "participants": []},
+                    "snapshot": {"health": {"status": "UP", "version": "1.8.3"}, "tasks": [], "participants": []},
+                },
+            )
+        elif path == "/api/v1/tasks/t-100/restore":
+            self._send_json(200, {"id": "t-100", "title": "Soft Deleted Task", "status": "READY", "deletedAt": None})
+        elif path == "/api/v1/demo/sandbox-session":
+            self._send_json(
+                200,
+                {
+                    "workspaceId": body.get("existingWorkspaceId") or "ws-guest-1a2b3c4d",
+                    "name": "Guest Sandbox",
+                    "createdAt": 1735000000000,
+                    "expiresAt": 1735086400000,
+                    "ttlHours": 24,
+                    "seeded": bool(body.get("seedDemo", True)),
+                    "autoSandbox": True,
+                    "lockAuthSettings": True,
+                    "invitePath": "/?workspace=ws-guest-1a2b3c4d",
+                    "message": "Sandbox created",
+                },
+            )
+        elif path == "/api/v1/withdrawals":
+            ws = self.headers.get("X-CrowdOS-Workspace", "ws-default")
+            self._send_json(
+                201,
+                {
+                    "requestId": "wd-1",
+                    "workspaceId": body.get("workspaceId", ws),
+                    "participantId": body.get("participantId"),
+                    "amountCny": body.get("amountCny", 35.0),
+                    "status": "PENDING",
+                    "note": body.get("note", ""),
+                    "createdAt": 1735000006000,
+                },
+            )
+        elif path == "/api/v1/withdrawals/wd-1/reject":
+            self._send_json(
+                200,
+                {
+                    "requestId": "wd-1",
+                    "participantId": "p-1",
+                    "amountCny": 35.0,
+                    "status": "REJECTED",
+                    "note": body.get("reason") or body.get("note") or "",
+                    "processedBy": body.get("processedBy"),
+                    "processedAt": 1735000007000,
+                },
+            )
+        elif path == "/api/v1/payout-batches/pb-1/approve":
+            self._send_json(
+                200,
+                {
+                    "batchId": "pb-1",
+                    "workspaceId": "ws-lab",
+                    "title": "December Batch",
+                    "status": "APPROVED_FOR_PAYOUT",
+                    "approvedBy": body.get("approvedBy"),
+                    "approvedAt": 1735000008000,
+                    "workerCount": 1,
+                    "submissionCount": 2,
+                    "totalAmount": 35.0,
+                    "items": [],
+                },
+            )
+        elif path == "/api/v1/payout-batches/pb-1/execute":
+            self._send_json(
+                200,
+                {
+                    "batchId": "pb-1",
+                    "workspaceId": "ws-lab",
+                    "title": "December Batch",
+                    "status": "PAID",
+                    "gatewayId": body.get("gatewayId", "MOCK_SANDBOX"),
+                    "idempotencyKey": body.get("idempotencyKey", "IDEM-pb-1"),
+                    "gatewayTxId": "SBX-TX-ABCDEF12345678",
+                    "idempotentReplay": False,
+                    "statusTransitions": ["APPROVED_FOR_PAYOUT", "PROCESSING", "PAID"],
+                    "workerCount": 1,
+                    "submissionCount": 2,
+                    "totalAmount": 35.0,
+                    "items": [],
+                },
+            )
+        elif path == "/api/v1/payout-batches/pb-1/receipt":
+            self._send_json(
+                200,
+                {
+                    "batchId": "pb-1",
+                    "workspaceId": "ws-lab",
+                    "title": "December Batch",
+                    "status": "PAID",
+                    "receiptMediaId": body.get("receiptMediaId"),
+                    "receiptMediaUrl": f"/api/v1/media/{body.get('receiptMediaId')}",
+                    "workerCount": 1,
+                    "submissionCount": 2,
+                    "totalAmount": 35.0,
+                    "items": [],
                 },
             )
         else:
@@ -400,8 +681,12 @@ class CrowdOSClientTest(unittest.TestCase):
         )
 
     def test_headers_and_system_endpoints(self) -> None:
+        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(PAYOUT_CSV_TEMPLATES, ("STANDARD", "CAMPUS_HR", "ALIPAY_BATCH"))
+        self.assertEqual(PAYOUT_METHODS, ("ALIPAY", "WECHAT_QR", "BANK_CAMPUS", "CUSTOM"))
+
         health = self.client.health()
-        self.assertEqual(health["version"], "1.8.2")
+        self.assertEqual(health["version"], "1.8.3")
         self.assertEqual(self.state.requests[-1]["api_key"], "crdos_live_test_secret")
         self.assertEqual(self.state.requests[-1]["workspace"], "ws-lab")
 
@@ -749,6 +1034,264 @@ class CrowdOSClientTest(unittest.TestCase):
             self.state.requests[-1]["body"],
             {"clearVirtualOnly": False, "clearAll": True},
         )
+
+    def test_v183_m15_governance_trash_audit_and_sandbox(self) -> None:
+        # Bilateral allow_member_self_publish in update_auth_settings
+        auth_status = self.client.update_auth_settings(
+            True,
+            worker_invite_code="NWPU2026",
+            allow_member_self_publish=True,
+        )
+        self.assertTrue(auth_status["enabled"])
+        self.assertTrue(auth_status["allowMemberSelfPublish"])
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "enabled": True,
+                "workerInviteCode": "NWPU2026",
+                "allowMemberSelfPublish": True,
+            },
+        )
+
+        # Soft-delete -> Recycle Bin -> Restore -> Permanent Purge
+        soft_del = self.client.delete_task("t-100", force=True, reason="cleanup test")
+        self.assertTrue(soft_del["deleted"])
+        self.assertTrue(soft_del["softDeleted"])
+        self.assertEqual(self.state.requests[-1]["method"], "DELETE")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/tasks/t-100")
+        self.assertEqual(
+            self.state.requests[-1]["query"],
+            {"force": ["true"], "reason": ["cleanup test"]},
+        )
+
+        trash = self.client.list_task_trash(workspace_id="ws-gov")
+        self.assertEqual(len(trash), 1)
+        self.assertEqual(trash[0]["id"], "t-100")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/tasks/trash")
+        self.assertEqual(self.state.requests[-1]["query"], {"workspaceId": ["ws-gov"]})
+        self.assertEqual(self.state.requests[-1]["workspace"], "ws-gov")
+
+        restored = self.client.restore_task("t-100")
+        self.assertEqual(restored["id"], "t-100")
+        self.assertIsNone(restored["deletedAt"])
+        self.assertEqual(self.state.requests[-1]["method"], "POST")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/tasks/t-100/restore")
+
+        purged = self.client.purge_task("t-100")
+        self.assertTrue(purged["purged"])
+        self.assertEqual(self.state.requests[-1]["method"], "DELETE")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/tasks/t-100/purge")
+
+        # Audit logs list + UTF-8 BOM CSV export
+        logs = self.client.list_audit_logs(
+            action="TASK_RESTORE",
+            actor="admin",
+            limit=50,
+            workspace_id="ws-gov",
+        )
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["auditId"], "aud-1")
+        self.assertEqual(logs[0]["action"], "TASK_RESTORE")
+        self.assertEqual(
+            self.state.requests[-1]["query"],
+            {
+                "action": ["TASK_RESTORE"],
+                "actor": ["admin"],
+                "limit": ["50"],
+                "workspaceId": ["ws-gov"],
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            csv_path = Path(tmp_dir) / "audit" / "logs.csv"
+            csv_text = self.client.export_audit_logs_csv(
+                action="TASK_RESTORE",
+                actor="admin",
+                limit=200,
+                workspace_id="ws-gov",
+                output_path=csv_path,
+            )
+            self.assertTrue(csv_text.startswith("audit_id,workspace_id,actor_user_id"))
+            self.assertIn("TASK_RESTORE", csv_text)
+            raw_saved = csv_path.read_bytes()
+            self.assertTrue(raw_saved.startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(raw_saved, SAMPLE_AUDIT_LOGS_CSV_BYTES)
+            self.assertEqual(self.state.requests[-1]["path"], "/api/v1/audit-logs/export.csv")
+
+        # Auto-Sandbox status + session
+        sbx_status = self.client.get_sandbox_status(workspace_id="ws-guest-1a2b3c4d")
+        self.assertTrue(sbx_status["autoSandbox"])
+        self.assertTrue(sbx_status["lockAuthSettings"])
+        self.assertTrue(sbx_status["isGuestWorkspace"])
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/demo/sandbox-status")
+        self.assertEqual(
+            self.state.requests[-1]["query"],
+            {"workspaceId": ["ws-guest-1a2b3c4d"]},
+        )
+
+        sbx_session = self.client.create_sandbox_session(
+            seed_demo=True,
+            reset_existing=False,
+            existing_workspace_id="ws-guest-1a2b3c4d",
+        )
+        self.assertEqual(sbx_session["workspaceId"], "ws-guest-1a2b3c4d")
+        self.assertTrue(sbx_session["seeded"])
+        self.assertEqual(self.state.requests[-1]["method"], "POST")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/demo/sandbox-session")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "seedDemo": True,
+                "resetExisting": False,
+                "existingWorkspaceId": "ws-guest-1a2b3c4d",
+            },
+        )
+
+    def test_v183_m16_wallet_withdrawals_gateways_and_payout_templates(self) -> None:
+        # Update & fetch encrypted payout profile
+        updated_profile = self.client.update_payout_profile(
+            "p-1",
+            payout_method="ALIPAY",
+            account_name="Alice",
+            account_number="13800135678",
+            bank_or_school_unit="NWPU CS",
+            qr_media_id="m-qr-1",
+        )
+        self.assertEqual(updated_profile["accountMasked"], "138****5678")
+        self.assertTrue(updated_profile["configured"])
+        self.assertEqual(self.state.requests[-1]["method"], "PUT")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/participants/p-1/payout-profile")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "payoutMethod": "ALIPAY",
+                "accountName": "Alice",
+                "accountNumber": "13800135678",
+                "bankOrSchoolUnit": "NWPU CS",
+                "qrMediaId": "m-qr-1",
+            },
+        )
+
+        fetched_profile = self.client.get_payout_profile("p-1")
+        self.assertEqual(fetched_profile["qrMediaUrl"], "/api/v1/media/m-qr-1")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/participants/p-1/payout-profile")
+
+        # Worker electronic wallet
+        wallet = self.client.get_worker_wallet("p-1")
+        self.assertEqual(wallet["availableBalanceCny"], 35.0)
+        self.assertEqual(wallet["paidTotalCny"], 50.0)
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/participants/p-1/wallet")
+
+        # Withdrawal lifecycle: create -> list -> reject
+        wd = self.client.create_withdrawal("p-1", amount_cny=35.0, note="Weekly settlement")
+        self.assertEqual(wd["requestId"], "wd-1")
+        self.assertEqual(wd["status"], "PENDING")
+        self.assertEqual(self.state.requests[-1]["method"], "POST")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/withdrawals")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {"participantId": "p-1", "amountCny": 35.0, "note": "Weekly settlement"},
+        )
+
+        wds = self.client.list_withdrawals(status="PENDING", participant_id="p-1", workspace_id="ws-fin")
+        self.assertEqual(len(wds), 1)
+        self.assertEqual(wds[0]["status"], "PENDING")
+        self.assertEqual(
+            self.state.requests[-1]["query"],
+            {"status": ["PENDING"], "participantId": ["p-1"], "workspaceId": ["ws-fin"]},
+        )
+
+        rejected = self.client.reject_withdrawal(
+            "wd-1",
+            reason="Blurry QR",
+            note="Please re-upload",
+            processed_by="admin-bob",
+        )
+        self.assertEqual(rejected["status"], "REJECTED")
+        self.assertEqual(rejected["processedBy"], "admin-bob")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/withdrawals/wd-1/reject")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {"reason": "Blurry QR", "note": "Please re-upload", "processedBy": "admin-bob"},
+        )
+
+        # SPI gateways discovery
+        gateways = self.client.list_payout_gateways()
+        self.assertEqual(len(gateways), 2)
+        self.assertEqual(gateways[1]["gatewayId"], "MOCK_SANDBOX")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/payout-gateways")
+
+        # Approve -> Execute (MOCK_SANDBOX) -> Attach Receipt -> Export 3 CSV templates
+        approved = self.client.approve_payout_batch(
+            "pb-1",
+            approved_by="admin-second",
+            single_admin_confirm_token="CONFIRM_SINGLE_ADMIN:pb-1",
+            note="Checked finance sheet",
+        )
+        self.assertEqual(approved["status"], "APPROVED_FOR_PAYOUT")
+        self.assertEqual(approved["approvedBy"], "admin-second")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/payout-batches/pb-1/approve")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "approvedBy": "admin-second",
+                "singleAdminConfirmToken": "CONFIRM_SINGLE_ADMIN:pb-1",
+                "note": "Checked finance sheet",
+            },
+        )
+
+        executed = self.client.execute_payout_batch(
+            "pb-1",
+            gateway_id="MOCK_SANDBOX",
+            idempotency_key="IDEM-pb-1",
+            executed_by="admin-second",
+            notes="Sandbox payout run",
+        )
+        self.assertEqual(executed["status"], "PAID")
+        self.assertEqual(executed["gatewayId"], "MOCK_SANDBOX")
+        self.assertEqual(executed["gatewayTxId"], "SBX-TX-ABCDEF12345678")
+        self.assertFalse(executed["idempotentReplay"])
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/payout-batches/pb-1/execute")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "gatewayId": "MOCK_SANDBOX",
+                "idempotencyKey": "IDEM-pb-1",
+                "executedBy": "admin-second",
+                "notes": "Sandbox payout run",
+            },
+        )
+
+        receipt = self.client.attach_payout_receipt(
+            "pb-1",
+            receipt_media_id="m-receipt-99",
+            notes="Bank slip attached",
+            uploaded_by="admin-bob",
+        )
+        self.assertEqual(receipt["receiptMediaId"], "m-receipt-99")
+        self.assertEqual(receipt["receiptMediaUrl"], "/api/v1/media/m-receipt-99")
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/payout-batches/pb-1/receipt")
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {
+                "receiptMediaId": "m-receipt-99",
+                "notes": "Bank slip attached",
+                "uploadedBy": "admin-bob",
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            hr_path = Path(tmp_dir) / "campus_hr.csv"
+            hr_csv = self.client.export_payout_batch_csv("pb-1", template="CAMPUS_HR", output_path=hr_path)
+            self.assertIn("school_or_unit", hr_csv)
+            self.assertTrue(hr_path.read_bytes().startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(self.state.requests[-1]["query"], {"template": ["CAMPUS_HR"]})
+
+            ali_path = Path(tmp_dir) / "alipay_batch.csv"
+            ali_csv = self.client.export_payout_batch_csv("pb-1", template="ALIPAY_BATCH", output_path=ali_path)
+            self.assertIn("out_biz_no,payee_account", ali_csv)
+            self.assertTrue(ali_path.read_bytes().startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(self.state.requests[-1]["query"], {"template": ["ALIPAY_BATCH"]})
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ import {
   Send,
   ShieldCheck,
   Target,
+  User,
+  UserCheck,
   X,
   XCircle
 } from 'lucide-vue-next'
@@ -175,8 +177,18 @@ interface EnrichedTaskRow {
   canAppeal: boolean
   annotationCount: number
   myReward: number | null
+  creatorName: string | null
+  isOwnTask: boolean
   targetLatLng: { lat: number; lng: number }
 }
+
+const currentActorUserId = computed<string>(() => {
+  const fromStore = store.currentUser?.userId?.trim()
+  if (fromStore) return fromStore
+  const fromWorker = props.worker?.userId?.trim()
+  if (fromWorker) return fromWorker
+  return ''
+})
 
 function resolveTaskLatLng(task: LiveTaskView): { lat: number; lng: number } {
   if (isValidLatLng(task.latitude, task.longitude)) {
@@ -285,6 +297,12 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       canAppeal,
       annotationCount,
       myReward,
+      creatorName: task.creatorDisplayName?.trim() || null,
+      isOwnTask: Boolean(
+        task.creatorUserId?.trim() &&
+          currentActorUserId.value &&
+          task.creatorUserId.trim() === currentActorUserId.value
+      ),
       targetLatLng
     }
   })
@@ -918,6 +936,20 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                 <MapPin class="w-3 h-3 shrink-0" :stroke-width="1.85" />
                 {{ selectedMapRow.distanceText }}
               </span>
+              <span
+                v-if="selectedMapRow.isOwnTask"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300"
+              >
+                <UserCheck class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                {{ t('我发布的任务', 'Published by Me') }}
+              </span>
+              <span
+                v-else-if="selectedMapRow.creatorName"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
+              >
+                <User class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                {{ isEn ? `By ${selectedMapRow.creatorName}` : `由 ${selectedMapRow.creatorName} 发布` }}
+              </span>
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
@@ -1108,6 +1140,20 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               >
                 <Clock class="w-3 h-3 shrink-0" :stroke-width="1.8" />
                 {{ row.slaBadge.label }}
+              </span>
+              <span
+                v-if="row.isOwnTask"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300"
+              >
+                <UserCheck class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                {{ t('我发布的任务', 'Published by Me') }}
+              </span>
+              <span
+                v-if="row.creatorName"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
+              >
+                <User class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                {{ isEn ? `By ${row.creatorName}` : `由 ${row.creatorName} 发布` }}
               </span>
             </div>
 

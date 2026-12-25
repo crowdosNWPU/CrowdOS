@@ -37,6 +37,7 @@ import cn.crowdos.server.model.LiveTaskView;
 import cn.crowdos.server.model.ManualAssignRequest;
 import cn.crowdos.server.model.ServerEventPayload;
 import cn.crowdos.server.model.UnassignedDiagnostic;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -127,12 +128,16 @@ public class DispatchOrchestrationDelegate {
     }
 
     public DispatchResponse dispatch(DispatchRequest request) {
+        return dispatch(request, null);
+    }
+
+    public DispatchResponse dispatch(DispatchRequest request, UserAccountView actor) {
         DispatchResponse response;
         List<ServerEventPayload> events = new ArrayList<>();
 
         ctx.getLock().writeLock().lock();
         try {
-            response = dispatchLocked(request, events);
+            response = dispatchLocked(request, events, actor);
         } finally {
             ctx.getLock().writeLock().unlock();
         }
@@ -142,6 +147,13 @@ public class DispatchOrchestrationDelegate {
     }
 
     public DispatchResponse dispatchLocked(DispatchRequest request, List<ServerEventPayload> events) {
+        return dispatchLocked(request, events, null);
+    }
+
+    public DispatchResponse dispatchLocked(
+            DispatchRequest request,
+            List<ServerEventPayload> events,
+            UserAccountView actor) {
         CrowdKernel kernel = ctx.getKernel();
         Map<String, LiveTask> tasksById = ctx.getTasksById();
         Map<String, LiveParticipant> participantsById = ctx.getParticipantsById();
@@ -172,13 +184,22 @@ public class DispatchOrchestrationDelegate {
                     continue;
                 }
                 LiveTask task = ctx.requireTaskLocked(trimmed);
+                TaskOwnershipGuard.assertCanManageTask(task, actor);
                 if (!"COMPLETED".equals(task.getLiveStatus()) && !"CLOSED".equals(task.getLiveStatus())) {
                     targetTasks.add(task);
                 }
             }
         } else {
+            boolean adminOrLocal = TaskOwnershipGuard.isAdminOrLocalDemo(actor);
+            String actorUserId = actor == null ? null : actor.getUserId();
             for (LiveTask task : tasksById.values()) {
+                if (task.isDeleted()) {
+                    continue;
+                }
                 if (!LiveRuntimeContext.matchesWorkspace(task.getWorkspaceId(), workspaceFilter)) {
+                    continue;
+                }
+                if (!adminOrLocal && (actorUserId == null || !actorUserId.equals(task.getCreatorUserId()))) {
                     continue;
                 }
                 if ("READY".equals(task.getLiveStatus())
@@ -540,6 +561,13 @@ public class DispatchOrchestrationDelegate {
     }
 
     public LiveTaskView assignTaskManually(String taskId, ManualAssignRequest request) {
+        return assignTaskManually(taskId, request, null);
+    }
+
+    public LiveTaskView assignTaskManually(
+            String taskId,
+            ManualAssignRequest request,
+            UserAccountView actor) {
         if (request == null || request.getParticipantIds() == null || request.getParticipantIds().isEmpty()) {
             throw new IllegalArgumentException("participantIds must contain at least one participantId");
         }
@@ -555,6 +583,7 @@ public class DispatchOrchestrationDelegate {
         ctx.getLock().writeLock().lock();
         try {
             LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
             if ("COMPLETED".equals(task.getLiveStatus()) || "CLOSED".equals(task.getLiveStatus())) {
                 throw new IllegalStateException("Cannot manually assign workers to completed or closed task: " + task.getId());
             }
@@ -628,6 +657,9 @@ public class DispatchOrchestrationDelegate {
         try {
             List<LiveTaskView> result = new ArrayList<>();
             for (LiveTask task : ctx.getTasksById().values()) {
+                if (task.isDeleted()) {
+                    continue;
+                }
                 if (!LiveRuntimeContext.matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
                     continue;
                 }
@@ -649,6 +681,10 @@ public class DispatchOrchestrationDelegate {
     }
 
     public LiveTaskView claimTask(String taskId, WorkerClaimRequest request) {
+        return claimTask(taskId, request, null);
+    }
+
+    public LiveTaskView claimTask(String taskId, WorkerClaimRequest request, String actorUserId) {
         if (request == null || request.getParticipantId() == null || request.getParticipantId().trim().isEmpty()) {
             throw new IllegalArgumentException("participantId must not be null or blank");
         }
@@ -666,6 +702,7 @@ public class DispatchOrchestrationDelegate {
                 throw new IllegalStateException("Task is not open for self-claim: " + task.getId());
             }
             LiveParticipant worker = ctx.requireParticipantLocked(pid);
+            TaskOwnershipGuard.assertNotSelfClaim(task, worker, actorUserId);
             V16Models.WorkerTier requiredTier = V16Models.WorkerTier.fromString(
                     task.getMinWorkerTier(), V16Models.WorkerTier.TRAINEE
             );

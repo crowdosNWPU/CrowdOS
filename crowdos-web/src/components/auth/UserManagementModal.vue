@@ -39,18 +39,20 @@ const form = reactive({
   username: '',
   displayName: '',
   password: '',
-  role: 'REVIEWER'
+  role: 'MEMBER'
 })
 
 const roleOptions = computed<SelectOption[]>(() => [
+  { label: t('双边注册成员 (MEMBER)', 'Bilateral Member (MEMBER)'), value: 'MEMBER' },
   { label: t('质检审核员 (REVIEWER)', 'QC Reviewer (REVIEWER)'), value: 'REVIEWER' },
   { label: t('外业采集员 (WORKER)', 'Field Worker (WORKER)'), value: 'WORKER' },
   { label: t('系统管理员 (ADMIN)', 'Administrator (ADMIN)'), value: 'ADMIN' }
 ])
 
-const roleTagType: Record<string, 'info' | 'warning' | 'success'> = {
+const roleTagType: Record<string, 'info' | 'warning' | 'primary' | 'success'> = {
   ADMIN: 'info',
   REVIEWER: 'warning',
+  MEMBER: 'primary',
   WORKER: 'success'
 }
 
@@ -119,6 +121,25 @@ async function handleToggleEnabled(user: UserAccountView, enabled: boolean): Pro
     )
   }
 }
+
+async function handleChangeRole(user: UserAccountView, nextRole: string): Promise<void> {
+  if (!nextRole || nextRole === user.role) return
+  try {
+    const updated = await crowdosApi.updateUser(user.userId, { role: nextRole })
+    user.role = updated.role
+    message.success(
+      t(
+        `账号 ${user.username} 角色已更新为 ${updated.role}`,
+        `Account ${user.username} role updated to ${updated.role}`
+      )
+    )
+    await store.checkAuth()
+  } catch (err) {
+    message.error(
+      err instanceof Error ? err.message : t('更新角色失败', 'Failed to update role')
+    )
+  }
+}
 </script>
 
 <template>
@@ -127,8 +148,8 @@ async function handleToggleEnabled(user: UserAccountView, enabled: boolean): Pro
     preset="card"
     :title="
       t(
-        '账号与三角色权限管理（ADMIN / REVIEWER / WORKER）',
-        'Accounts & 3-Role Management (ADMIN / REVIEWER / WORKER)'
+        '账号与四角色权限管理（ADMIN / REVIEWER / MEMBER / WORKER）',
+        'Accounts & 4-Role Management (ADMIN / REVIEWER / MEMBER / WORKER)'
       )
     "
     class="max-w-2xl w-[94vw] rounded-2xl"
@@ -239,16 +260,26 @@ async function handleToggleEnabled(user: UserAccountView, enabled: boolean): Pro
               </NTag>
             </div>
           </div>
-          <label class="inline-flex items-center gap-1.5 shrink-0">
-            <span class="text-[11px] text-[var(--crowdos-text-muted)]">
-              {{ u.enabled ? t('启用', 'Active') : t('已禁用', 'Disabled') }}
-            </span>
-            <NSwitch
-              :value="u.enabled"
-              size="small"
-              @update:value="(v) => handleToggleEnabled(u, v)"
+          <div class="flex items-center gap-2.5 shrink-0">
+            <NSelect
+              :value="u.role"
+              :options="roleOptions"
+              size="tiny"
+              class="w-[158px]"
+              :consistent-menu-width="false"
+              @update:value="(r) => handleChangeRole(u, String(r))"
             />
-          </label>
+            <label class="inline-flex items-center gap-1.5 shrink-0">
+              <span class="text-[11px] text-[var(--crowdos-text-muted)]">
+                {{ u.enabled ? t('启用', 'Active') : t('已禁用', 'Disabled') }}
+              </span>
+              <NSwitch
+                :value="u.enabled"
+                size="small"
+                @update:value="(v) => handleToggleEnabled(u, v)"
+              />
+            </label>
+          </div>
         </div>
       </div>
     </div>

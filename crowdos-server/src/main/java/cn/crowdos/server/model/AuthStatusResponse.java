@@ -30,6 +30,9 @@ public class AuthStatusResponse {
     private boolean needsBootstrap;
     private String authMode = "DISABLED";
     private boolean registrationOpen = true;
+    private boolean allowMemberSelfPublish;
+    private boolean lockAuthSettings;
+    private boolean autoSandbox;
     private UserAccountView user;
 
     public AuthStatusResponse() {
@@ -100,6 +103,30 @@ public class AuthStatusResponse {
 
     public void setRegistrationOpen(boolean registrationOpen) {
         this.registrationOpen = registrationOpen;
+    }
+
+    public boolean isAllowMemberSelfPublish() {
+        return allowMemberSelfPublish;
+    }
+
+    public void setAllowMemberSelfPublish(boolean allowMemberSelfPublish) {
+        this.allowMemberSelfPublish = allowMemberSelfPublish;
+    }
+
+    public boolean isLockAuthSettings() {
+        return lockAuthSettings;
+    }
+
+    public void setLockAuthSettings(boolean lockAuthSettings) {
+        this.lockAuthSettings = lockAuthSettings;
+    }
+
+    public boolean isAutoSandbox() {
+        return autoSandbox;
+    }
+
+    public void setAutoSandbox(boolean autoSandbox) {
+        this.autoSandbox = autoSandbox;
     }
 
     public UserAccountView getUser() {

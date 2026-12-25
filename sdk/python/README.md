@@ -1,6 +1,6 @@
-# CrowdOS Python SDK (`crowdos-sdk` v1.8.0)
+# CrowdOS Python SDK (`crowdos-sdk` v1.8.3)
 
-Official **zero-dependency** Python 3.9+ SDK for the CrowdOS v1.8.0 REST API. Built strictly on the Python standard library (`urllib.request`, `json`, `dataclasses`, `typing`) with first-class support for scoped API keys (`X-CrowdOS-Api-Key`), multi-tenant workspaces (`X-CrowdOS-Workspace`), gold-standard tasks, worker qualification tiers, spatial polygon decomposition, Field-to-Dataset multi-format AI dataset exports (`STANDARD`, `YOLO`, `COCO`, `HUGGINGFACE`, `GEOPACKAGE`), 2D bounding-box annotations, worker appeals, and auditable payout batches.
+Official **zero-dependency** Python 3.9+ SDK for the CrowdOS v1.8.3 REST API. Built strictly on the Python standard library (`urllib.request`, `json`, `dataclasses`, `typing`) with first-class support for scoped API keys (`X-CrowdOS-Api-Key`), multi-tenant workspaces (`X-CrowdOS-Workspace`), gold-standard tasks, worker qualification tiers, spatial polygon decomposition, Field-to-Dataset multi-format AI dataset exports (`STANDARD`, `YOLO`, `COCO`, `HUGGINGFACE`, `GEOPACKAGE`), 2D bounding-box annotations, worker appeals, bilateral RBAC & Recycle Bin governance, global audit logs, guest auto-sandbox isolation, encrypted worker payout profiles, electronic wallets, withdrawals, and pluggable payout gateway SPI execution.
 
 ## Installation
 
@@ -29,7 +29,7 @@ print(csv_text.splitlines()[0])
 
 ## API Coverage
 
-| Method | CrowdOS v1.8.0 Endpoint |
+| Method | CrowdOS v1.8.3 Endpoint |
 | --- | --- |
 | `health()` | `GET /api/v1/system/health` |
 | `get_snapshot(workspace_id=None)` | `GET /api/v1/system/snapshot` |
@@ -39,17 +39,40 @@ print(csv_text.splitlines()[0])
 | `create_task(name, x, y, task_type="NUMERIC", **kwargs)` | `POST /api/v1/tasks` |
 | `list_tasks(workspace_id=None)` | `GET /api/v1/tasks` |
 | `get_task(task_id)` | `GET /api/v1/tasks/{taskId}` |
+| `update_task(task_id, **kwargs)` | `PUT /api/v1/tasks/{taskId}` |
+| `delete_task(task_id, force=False, reason=None)` | `DELETE /api/v1/tasks/{taskId}` |
+| `batch_task_action(action, task_ids, ...)` | `POST /api/v1/tasks/batch` |
+| `list_task_trash(workspace_id=None)` | `GET /api/v1/tasks/trash` |
+| `restore_task(task_id)` | `POST /api/v1/tasks/{taskId}/restore` |
+| `purge_task(task_id)` | `DELETE /api/v1/tasks/{taskId}/purge` |
 | `dispatch(algorithm="DefaultAlgo")` | `POST /api/v1/tasks/dispatch` |
 | `register_participant(name, x=50.0, y=50.0, abilities=None, **kwargs)` | `POST /api/v1/participants` |
+| `delete_participant(participant_id, purge_profile=False)` | `DELETE /api/v1/participants/{id}` |
 | `submit_data(task_id, participant_id, value, **kwargs)` | `POST /api/v1/tasks/{taskId}/submissions` |
 | `decompose_polygon(name, polygon, grid_rows=2, grid_cols=2, **kwargs)` | `POST /api/v1/tasks/decompose/polygon` |
 | `save_annotations(task_id, submission_id, annotations, reviewer=None)` | `PUT /api/v1/tasks/{taskId}/submissions/{submissionId}/annotations` |
 | `submit_appeal(task_id, submission_id, participant_id, reason)` | `POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal` |
 | `resolve_appeal(task_id, submission_id, decision, note="", reviewer=None, restore_credibility=True)` | `POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal/resolve` |
+| `update_auth_settings(enabled, worker_invite_code=None, allow_member_self_publish=None)` | `PUT /api/v1/auth/settings` |
+| `list_audit_logs(action=None, actor=None, limit=None, workspace_id=None)` | `GET /api/v1/audit-logs` |
+| `export_audit_logs_csv(action=None, actor=None, limit=None, workspace_id=None, output_path=None)` | `GET /api/v1/audit-logs/export.csv` |
+| `get_sandbox_status(workspace_id=None)` | `GET /api/v1/demo/sandbox-status` |
+| `create_sandbox_session(seed_demo=None, reset_existing=None, existing_workspace_id=None)` | `POST /api/v1/demo/sandbox-session` |
+| `get_payout_profile(participant_id, workspace_id=None)` | `GET /api/v1/participants/{id}/payout-profile` |
+| `update_payout_profile(participant_id, payout_method="ALIPAY", ...)` | `PUT /api/v1/participants/{id}/payout-profile` |
+| `get_worker_wallet(participant_id, workspace_id=None)` | `GET /api/v1/participants/{id}/wallet` |
+| `create_withdrawal(participant_id, amount_cny=None, note=None, workspace_id=None)` | `POST /api/v1/withdrawals` |
+| `list_withdrawals(status=None, participant_id=None, workspace_id=None)` | `GET /api/v1/withdrawals` |
+| `reject_withdrawal(request_id, reason=None, note=None, processed_by=None)` | `POST /api/v1/withdrawals/{id}/reject` |
+| `list_payout_gateways(workspace_id=None)` | `GET /api/v1/payout-gateways` |
 | `list_payout_batches(workspace_id=None)` | `GET /api/v1/payout-batches` |
-| `create_payout_batch(title, notes="", workspace_id=None, created_by=None)` | `POST /api/v1/payout-batches` |
+| `create_payout_batch(title, notes="", workspace_id=None, created_by=None, gateway_id=None, withdrawal_request_ids=None)` | `POST /api/v1/payout-batches` |
+| `approve_payout_batch(batch_id, approved_by=None, single_admin_confirm_token=None, note=None)` | `POST /api/v1/payout-batches/{batchId}/approve` |
+| `execute_payout_batch(batch_id, gateway_id=None, idempotency_key=None, ...)` | `POST /api/v1/payout-batches/{batchId}/execute` |
+| `attach_payout_receipt(batch_id, receipt_media_id, notes=None, uploaded_by=None)` | `POST /api/v1/payout-batches/{batchId}/receipt` |
 | `mark_payout_batch_paid(batch_id, paid_by=None, notes="")` | `POST /api/v1/payout-batches/{batchId}/mark-paid` |
-| `download_payout_batch_csv(batch_id, output_path=None)` | `GET /api/v1/payout-batches/{batchId}/export.csv` |
+| `export_payout_batch_csv(batch_id, template="STANDARD", output_path=None)` | `GET /api/v1/payout-batches/{batchId}/export.csv?template=...` |
+| `download_payout_batch_csv(batch_id, output_path=None, template=None)` | `GET /api/v1/payout-batches/{batchId}/export.csv` |
 | `download_dataset_zip(output_path=None, export_format="STANDARD", only_approved=False, workspace_id=None)` | `GET /api/v1/campaigns/{campaignId}/export/dataset.zip` |
 | `download_payout_csv(output_path=None, campaign_id="current")` | `GET /api/v1/campaigns/{campaignId}/export/payout.csv` |
 

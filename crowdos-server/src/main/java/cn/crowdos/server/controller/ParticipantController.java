@@ -16,14 +16,21 @@ package cn.crowdos.server.controller;
 
 import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorSummary;
+import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SensorIngestRequest;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
+import cn.crowdos.server.service.AuditLogService;
 import cn.crowdos.server.service.LiveCrowdService;
+import cn.crowdos.server.service.domain.TaskOwnershipGuard;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -47,9 +54,22 @@ import java.util.Objects;
 public class ParticipantController {
 
     private final LiveCrowdService liveCrowdService;
+    private final AuditLogService auditLogService;
+
+    @Autowired
+    public ParticipantController(
+            LiveCrowdService liveCrowdService,
+            ObjectProvider<AuditLogService> auditLogServiceProvider) {
+        this(liveCrowdService, auditLogServiceProvider == null ? null : auditLogServiceProvider.getIfAvailable());
+    }
 
     public ParticipantController(LiveCrowdService liveCrowdService) {
+        this(liveCrowdService, (AuditLogService) null);
+    }
+
+    public ParticipantController(LiveCrowdService liveCrowdService, AuditLogService auditLogService) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
+        this.auditLogService = auditLogService;
     }
 
     /**
@@ -117,8 +137,24 @@ public class ParticipantController {
     @DeleteMapping("/participants/{id}")
     public DeleteParticipantResponse deleteParticipant(
             @PathVariable("id") String id,
-            @RequestParam(value = "purgeProfile", required = false, defaultValue = "false") boolean purgeProfile) {
-        return liveCrowdService.deleteParticipant(id, purgeProfile);
+            @RequestParam(value = "purgeProfile", required = false, defaultValue = "false") boolean purgeProfile,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        TaskOwnershipGuard.assertAdmin(actor, "evict participant " + id);
+        DeleteParticipantResponse resp = liveCrowdService.deleteParticipant(id, purgeProfile);
+        if (auditLogService != null) {
+            String ws = WorkspaceRequestResolver.resolveWorkspaceId(null, httpRequest);
+            auditLogService.recordFromRequest(
+                    httpRequest,
+                    ws,
+                    "PARTICIPANT_EVICT",
+                    "PARTICIPANT",
+                    id,
+                    "Evicted participant " + id + " (purgeProfile=" + purgeProfile
+                            + ", releasedTasks=" + resp.getReleasedTaskIds().size() + ")"
+            );
+        }
+        return resp;
     }
 
     /**

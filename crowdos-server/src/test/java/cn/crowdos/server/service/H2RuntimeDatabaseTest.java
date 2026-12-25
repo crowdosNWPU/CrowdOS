@@ -25,6 +25,7 @@ import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -70,7 +71,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void snapshotDiskMediaTrajectoriesPersistReopenAndClearWithoutLocks(@TempDir Path tempDir) throws Exception {
         H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
-        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(9, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
         assertTrue(db1.getJdbcUrl().contains("AUTO_SERVER=FALSE"));
         assertFalse(db1.getJdbcUrl().contains("DB_CLOSE_DELAY"));
         assertFalse(db1.getJdbcUrl().contains("WRITE_DELAY"));
@@ -90,7 +91,7 @@ class H2RuntimeDatabaseTest {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT schema_version FROM crowdos_runtime_snapshot WHERE snapshot_key='CURRENT'")) {
             assertTrue(rs.next());
-            assertEquals(8, rs.getInt(1));
+            assertEquals(9, rs.getInt(1));
         }
 
         // 2. Media atomic disk save into ${storageDir}/media/, payload_bytes=NULL in H2, link update & load
@@ -485,7 +486,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void schemaV6TaskGroupsSchedulesAndBundlesPersistAcrossReopenAndPostgresMode(@TempDir Path tempDir) {
         RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
-        assertEquals(8, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+        assertEquals(9, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
 
         V15Models.TaskGroupRecord group = new V15Models.TaskGroupRecord();
         group.setGroupId("GRP-1");
@@ -586,7 +587,7 @@ class H2RuntimeDatabaseTest {
     @Test
     void schemaV7WorkspacesApiKeysWorkerTiersAndCampaignWorkspacePersistAcrossH2AndPostgres(@TempDir Path tempDir) {
         RuntimeStateStore h2Store = new RuntimeStateStore(tempDir, cn.crowdos.starter.CrowdOSProperties.StorageType.H2);
-        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(9, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
 
         // 1. Workspaces CRUD
         V16Models.WorkspaceRecord wsDefault = new V16Models.WorkspaceRecord();
@@ -782,12 +783,12 @@ class H2RuntimeDatabaseTest {
         ws.setUpdatedAt(3000L);
         upgraded.saveWorkspace(ws);
 
-        // Verify all 18 tables and preserved legacy rows survive immediate fresh reopen
+        // Verify all 21 tables and preserved legacy rows survive immediate fresh reopen
         try (Connection conn = DriverManager.getConnection(upgraded.getJdbcUrl(), "sa", "");
              ResultSet rs = conn.createStatement().executeQuery(
                      "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'")) {
             assertTrue(rs.next());
-            assertEquals(18, rs.getInt(1), "All 18 Schema v8 tables must persist after v4->v8 upgrade");
+            assertEquals(21, rs.getInt(1), "All 21 Schema v9 tables must persist after v4->v9 upgrade");
         }
         H2RuntimeDatabase reopened = new H2RuntimeDatabase(tempDir);
         assertTrue(reopened.findWorkspace(V16Models.DEFAULT_WORKSPACE_ID).isPresent());
@@ -893,8 +894,8 @@ class H2RuntimeDatabaseTest {
 
     @Test
     void schemaV8PayoutBatchesPersistAcrossH2ReopenMemoryAndPostgresDialect(@TempDir Path tempDir) {
-        assertEquals(8, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
-        assertEquals(8, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
+        assertEquals(9, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertEquals(9, new RuntimeStateStore.PersistedRuntimeState().getSchemaVersion());
 
         V18Models.PayoutBatchItem item1 = new V18Models.PayoutBatchItem();
         item1.setParticipantId("W-101");
@@ -1003,6 +1004,121 @@ class H2RuntimeDatabaseTest {
             assertEquals(65.5, pgLoaded.getTotalAmount(), 1e-6);
             assertTrue(pgDb.deletePayoutBatch("PAY-2026-001"));
             assertEquals(1, pgDb.listPayoutBatches().size());
+        }
+    }
+
+    @Test
+    void schemaV8UpgradesIdempotentlyToV9AuditLogsAndPayoutExtensionsSurviveReopenAndPostgres(
+            @TempDir Path tempDir) throws Exception {
+        Class.forName("org.h2.Driver");
+        String normalizedBase = tempDir.toAbsolutePath().normalize()
+                .resolve(H2RuntimeDatabase.DATABASE_BASE_NAME)
+                .toString()
+                .replace('\\', '/');
+        String jdbcUrl = "jdbc:h2:file:" + normalizedBase + ";AUTO_SERVER=FALSE;WRITE_DELAY=0";
+
+        // 1. Seed a legacy Schema v8 crowdos_payout_batches table (14 columns, no v9 columns or v9 tables)
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
+             Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE crowdos_payout_batches ("
+                    + "batch_id VARCHAR(64) PRIMARY KEY, workspace_id VARCHAR(64) NOT NULL, "
+                    + "campaign_id VARCHAR(64), title VARCHAR(255) NOT NULL, notes VARCHAR(1024), "
+                    + "status VARCHAR(32) NOT NULL, created_by VARCHAR(128), created_at BIGINT NOT NULL, "
+                    + "paid_at BIGINT, paid_by VARCHAR(128), worker_count INT NOT NULL, "
+                    + "submission_count INT NOT NULL, total_amount DOUBLE PRECISION NOT NULL, "
+                    + "items_json CLOB NOT NULL)");
+            st.execute("INSERT INTO crowdos_payout_batches VALUES ("
+                    + "'PAY-V8-LEGACY', 'ws-default', 'CMP-01', 'Legacy v1.8.2 Batch', 'pre-v9', "
+                    + "'LOCKED', 'admin', 10000, NULL, NULL, 1, 2, 55.0, '[]')");
+        }
+
+        // 2. Open Schema v9 database on top of v8 directory -> must upgrade idempotently
+        H2RuntimeDatabase db1 = new H2RuntimeDatabase(tempDir);
+        assertEquals(9, H2RuntimeDatabase.CURRENT_SCHEMA_VERSION);
+        assertNotNull(db1.getConnectionManager());
+        assertTrue(db1.findPayoutBatch("PAY-V8-LEGACY").isPresent(),
+                "Legacy v8 payout batch row must survive v8->v9 migration");
+
+        // Verify all 7 new payout_batches columns + 3 new v9 tables exist and accept writes
+        try (Connection conn = db1.getConnectionManager().openConnection();
+             Statement st = conn.createStatement()) {
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'")) {
+                assertTrue(rs.next());
+                assertEquals(21, rs.getInt(1), "Expected 21 tables after Schema v8->v9 migration");
+            }
+            st.executeUpdate("UPDATE crowdos_payout_batches SET gateway_id='MOCK_SANDBOX', "
+                    + "idempotency_key='idem-v9-001', approved_by='admin2', approved_at=12000, "
+                    + "receipt_media_id='M-REC-1', gateway_tx_id='TX-9001', failure_reason=NULL "
+                    + "WHERE batch_id='PAY-V8-LEGACY'");
+            st.executeUpdate("INSERT INTO crowdos_worker_payout_profiles "
+                    + "(participant_id, workspace_id, payout_method, account_name, account_number_enc, "
+                    + "account_masked, bank_or_school_unit, qr_media_id, updated_at) "
+                    + "VALUES ('W-901', 'ws-default', 'ALIPAY', 'Zhang San', 'ENC-CIPHER', "
+                    + "'138****5678', 'NWPU', 'M-QR-1', 13000)");
+            st.executeUpdate("INSERT INTO crowdos_withdrawal_requests "
+                    + "(request_id, workspace_id, participant_id, amount_cny, status, payout_batch_id, "
+                    + "note, created_at, processed_at, processed_by) "
+                    + "VALUES ('WD-901', 'ws-default', 'W-901', 42.5, 'PENDING', NULL, 'Campus payout', 14000, NULL, NULL)");
+        }
+
+        // 3. Persist audit logs, verify clearAll() preserves them, and reopen fresh DB handle (idempotent second run)
+        V183GovernanceModels.AuditLogRecord a1 = new V183GovernanceModels.AuditLogRecord();
+        a1.setAuditId("AUD-9001");
+        a1.setWorkspaceId("ws-default");
+        a1.setActorUserId("U-ADMIN");
+        a1.setActorUsername("admin");
+        a1.setActorRole("ADMIN");
+        a1.setAction("TASK_CREATE");
+        a1.setTargetType("TASK");
+        a1.setTargetId("T-1");
+        a1.setSummary("Created task T-1");
+        a1.setClientIp("127.0.0.1");
+        a1.setCreatedAt(15000L);
+        db1.saveAuditLog(a1);
+
+        V183GovernanceModels.AuditLogRecord a2 = new V183GovernanceModels.AuditLogRecord();
+        a2.setAuditId("AUD-9002");
+        a2.setWorkspaceId("ws-guest-12345678");
+        a2.setActorUserId("U-MEM");
+        a2.setActorUsername("alice");
+        a2.setActorRole("MEMBER");
+        a2.setAction("TASK_DELETE");
+        a2.setTargetType("TASK");
+        a2.setTargetId("T-2");
+        a2.setSummary("Soft-deleted task T-2");
+        a2.setClientIp("127.0.0.1");
+        a2.setCreatedAt(16000L);
+        db1.saveAuditLog(a2);
+
+        db1.clearAll();
+
+        H2RuntimeDatabase reopened = new H2RuntimeDatabase(tempDir);
+        assertEquals(2, reopened.listAuditLogs(null, null, null, 50).size());
+        assertEquals("AUD-9002", reopened.listAuditLogs(null, null, null, 50).get(0).getAuditId());
+        assertEquals(1, reopened.listAuditLogs("ws-default", "TASK_CREATE", "admin", 50).size());
+        assertEquals(1, reopened.deleteAuditLogsByWorkspace("ws-guest-12345678"));
+        assertEquals(1, reopened.listAuditLogs(null, null, null, 50).size());
+
+        try (Connection conn = reopened.getConnectionManager().openConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT gateway_id, idempotency_key, approved_by, receipt_media_id, gateway_tx_id "
+                             + "FROM crowdos_payout_batches WHERE batch_id='PAY-V8-LEGACY'")) {
+            assertTrue(rs.next());
+            assertEquals("MOCK_SANDBOX", rs.getString("gateway_id"));
+            assertEquals("idem-v9-001", rs.getString("idempotency_key"));
+            assertEquals("admin2", rs.getString("approved_by"));
+            assertEquals("M-REC-1", rs.getString("receipt_media_id"));
+            assertEquals("TX-9001", rs.getString("gateway_tx_id"));
+        }
+
+        // 4. PostgreSQL dialect compatibility via H2 MODE=PostgreSQL (CLOB -> TEXT)
+        String pgUrl = "jdbc:h2:mem:v183_pg_schema9_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        try (H2RuntimeDatabase pgDb = H2RuntimeDatabase.forPostgres(tempDir.resolve("pg183"), pgUrl, "sa", "")) {
+            assertTrue(pgDb.isPostgresDialect());
+            pgDb.saveAuditLog(a1);
+            assertEquals(1, pgDb.listAuditLogs("ws-default", "TASK_CREATE", null, 10).size());
         }
     }
 }

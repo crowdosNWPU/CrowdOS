@@ -212,7 +212,7 @@ class V18FieldToDatasetTest {
         assertTrue(cocoZip.containsKey("annotations/instances.json"));
         assertTrue(cocoZip.containsKey("README.txt"));
         JsonNode cocoJson = JSON.readTree(cocoZip.get("annotations/instances.json"));
-        assertEquals("1.8.2", cocoJson.path("info").path("version").asText());
+        assertEquals("1.8.3", cocoJson.path("info").path("version").asText());
         assertEquals(3, cocoJson.path("categories").size());
         assertEquals("Crack", cocoJson.path("categories").get(0).path("name").asText());
         assertEquals(2, cocoJson.path("images").size());
@@ -529,7 +529,7 @@ class V18FieldToDatasetTest {
 
         // 1. Verify OpenAPI v1.8.0 documents all new endpoints & dataset export formats
         JsonNode openApi = JSON.readTree(send("GET", base1 + "/api/v1/openapi.json", null, null).body());
-        assertEquals("1.8.2", openApi.path("info").path("version").asText());
+        assertEquals("1.8.3", openApi.path("info").path("version").asText());
         assertTrue(openApi.path("paths").has("/api/v1/tasks/{taskId}/submissions/{submissionId}/annotations"));
         assertTrue(openApi.path("paths").has("/api/v1/tasks/{taskId}/submissions/{submissionId}/appeal"));
         assertTrue(openApi.path("paths").has("/api/v1/tasks/{taskId}/submissions/{submissionId}/appeal/resolve"));

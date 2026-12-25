@@ -384,7 +384,7 @@ class V182UxAndRbacTest {
 
         // 1. Verify OpenAPI 3.0.3 documents all new v1.8.2 endpoints
         JsonNode openApi = JSON.readTree(send("GET", base + "/api/v1/openapi.json", null, null).body());
-        assertEquals("1.8.2", openApi.path("info").path("version").asText());
+        assertEquals("1.8.3", openApi.path("info").path("version").asText());
         assertTrue(openApi.path("paths").path("/api/v1/participants/{id}").has("delete"));
         assertTrue(openApi.path("paths").path("/api/v1/tasks/{taskId}").has("put"));
         assertTrue(openApi.path("paths").path("/api/v1/tasks/batch").has("post"));

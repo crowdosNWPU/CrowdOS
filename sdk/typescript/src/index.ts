@@ -16,12 +16,21 @@
 export const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 export const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
 export const DEFAULT_WORKSPACE_ID = 'ws-default'
-export const SDK_VERSION = '1.8.2'
+export const SDK_VERSION = '1.8.3'
 
+export type UserRole = 'ADMIN' | 'REVIEWER' | 'MEMBER' | 'WORKER'
 export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
 export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'
 export type AppealStatus = 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
-export type PayoutBatchStatus = 'LOCKED' | 'PAID'
+export type PayoutBatchStatus =
+  | 'LOCKED'
+  | 'APPROVED_FOR_PAYOUT'
+  | 'PROCESSING'
+  | 'PAID'
+  | 'FAILED'
+export type PayoutMethod = 'ALIPAY' | 'WECHAT_QR' | 'BANK_CAMPUS' | 'CUSTOM'
+export type WithdrawalStatus = 'PENDING' | 'BATCHED' | 'PAID' | 'REJECTED'
+export type PayoutCsvTemplate = 'STANDARD' | 'CAMPUS_HR' | 'ALIPAY_BATCH'
 export type BatchTaskActionType = 'DELETE' | 'CLOSE' | 'DISPATCH'
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
@@ -107,6 +116,11 @@ export interface LiveTask {
   annotationLabels?: string[]
   assignedParticipantIds?: string[]
   submissionCount?: number
+  creatorUserId?: string | null
+  creatorDisplayName?: string | null
+  deletedAt?: number | null
+  deletedBy?: string | null
+  deleteReason?: string | null
   [key: string]: unknown
 }
 
@@ -348,6 +362,12 @@ export interface PayoutBatchItem {
   taskIds: string[]
   submissionIds: string[]
   totalReward: number
+  payoutMethod?: PayoutMethod | string | null
+  accountName?: string | null
+  accountMasked?: string | null
+  bankOrSchoolUnit?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
 }
 
 export interface PayoutBatchRecord {
@@ -365,6 +385,15 @@ export interface PayoutBatchRecord {
   submissionCount: number
   totalAmount: number
   items: PayoutBatchItem[]
+  gatewayId?: string | null
+  idempotencyKey?: string | null
+  approvedBy?: string | null
+  approvedAt?: number | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+  gatewayTxId?: string | null
+  failureReason?: string | null
+  withdrawalRequestIds?: string[]
   [key: string]: unknown
 }
 
@@ -373,6 +402,8 @@ export interface CreatePayoutBatchPayload {
   notes?: string
   workspaceId?: string
   createdBy?: string
+  gatewayId?: string
+  withdrawalRequestIds?: string[]
 }
 
 export interface MarkPayoutBatchPaidPayload {
@@ -438,6 +469,7 @@ export interface BatchTaskActionResponse {
 export interface AuthSettingsPayload {
   enabled: boolean
   workerInviteCode?: string | null
+  allowMemberSelfPublish?: boolean
 }
 
 export interface AuthStatusResponse {
@@ -448,7 +480,252 @@ export interface AuthStatusResponse {
   needsBootstrap?: boolean
   authMode?: string
   registrationOpen?: boolean
+  allowMemberSelfPublish?: boolean
+  lockAuthSettings?: boolean
+  autoSandbox?: boolean
   user?: Record<string, unknown> | null
+}
+
+export interface DeleteTaskOptions {
+  force?: boolean
+  reason?: string
+}
+
+export interface DeleteTaskResponse {
+  taskId: string
+  deleted: boolean
+  softDeleted: boolean
+  deletedAt?: number | null
+  deletedBy?: string | null
+  deleteReason?: string | null
+}
+
+export interface PurgeTaskResponse {
+  taskId: string
+  purged: boolean
+}
+
+export interface AuditLogRecord {
+  auditId: string
+  workspaceId: string
+  actorUserId?: string | null
+  actorUsername?: string | null
+  actorRole?: UserRole | string | null
+  action: string
+  targetType?: string | null
+  targetId?: string | null
+  summary?: string | null
+  clientIp?: string | null
+  createdAt: number
+}
+
+export interface AuditLogQueryParams {
+  action?: string
+  actor?: string
+  limit?: number
+  workspaceId?: string
+}
+
+export interface SandboxStatusResponse {
+  autoSandbox: boolean
+  lockAuthSettings: boolean
+  sandboxTtlHours: number
+  activeSandboxCount: number
+  currentWorkspaceId?: string | null
+  isGuestWorkspace: boolean
+  expiresAt?: number | null
+}
+
+export interface SandboxSessionPayload {
+  seedDemo?: boolean
+  resetExisting?: boolean
+  existingWorkspaceId?: string
+}
+
+export interface SandboxSessionResponse {
+  workspaceId: string
+  name: string
+  createdAt: number
+  expiresAt: number
+  ttlHours: number
+  seeded: boolean
+  autoSandbox: boolean
+  lockAuthSettings: boolean
+  invitePath?: string | null
+  message?: string | null
+}
+
+export interface UpdatePayoutProfilePayload {
+  payoutMethod?: PayoutMethod | string
+  accountName?: string
+  accountNumber?: string
+  bankOrSchoolUnit?: string
+  qrMediaId?: string
+  workspaceId?: string
+}
+
+export interface WorkerPayoutProfileView {
+  participantId: string
+  workspaceId: string
+  payoutMethod: PayoutMethod | string
+  accountName?: string | null
+  accountMasked?: string | null
+  hasAccountNumber: boolean
+  bankOrSchoolUnit?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
+  updatedAt: number
+  configured: boolean
+}
+
+export interface WalletLedgerItem {
+  entryId?: string | null
+  type?: string | null
+  status: string
+  amountCny: number
+  taskId?: string | null
+  taskTitle?: string | null
+  submissionId?: string | null
+  payoutBatchId?: string | null
+  gatewayId?: string | null
+  gatewayTxId?: string | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+  note?: string | null
+  timestamp: number
+}
+
+export interface WithdrawalRequestView {
+  requestId: string
+  workspaceId: string
+  participantId: string
+  participantName?: string | null
+  displayName?: string | null
+  amountCny: number
+  status: WithdrawalStatus | string
+  payoutBatchId?: string | null
+  note?: string | null
+  createdAt: number
+  processedAt?: number | null
+  processedBy?: string | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+  payoutMethod?: PayoutMethod | string | null
+  accountName?: string | null
+  accountMasked?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
+}
+
+export interface WorkerWalletView {
+  participantId: string
+  workspaceId: string
+  displayName?: string | null
+  frozenPendingReviewCny: number
+  availableBalanceCny: number
+  batchedPendingPayoutCny: number
+  pendingWithdrawalCny: number
+  paidTotalCny: number
+  totalEarnedCny: number
+  payoutProfile?: WorkerPayoutProfileView | null
+  ledger: WalletLedgerItem[]
+  withdrawals: WithdrawalRequestView[]
+  generatedAt: number
+}
+
+export interface CreateWithdrawalPayload {
+  participantId: string
+  amountCny?: number
+  note?: string
+  workspaceId?: string
+}
+
+export interface ListWithdrawalsParams {
+  status?: WithdrawalStatus | string
+  participantId?: string
+  workspaceId?: string
+}
+
+export interface RejectWithdrawalPayload {
+  reason?: string
+  note?: string
+  processedBy?: string
+}
+
+export interface PayoutGatewayCapabilitiesView {
+  singleLimitCny: number
+  dailyLimitCny: number
+  requiresRbac: boolean
+  requiresDualApproval: boolean
+  supportsAsyncQuery: boolean
+  supportedMethods?: string[]
+}
+
+export interface PayoutRiskConfigView {
+  authEnabled: boolean
+  singleLimitCny: number
+  dailyLimitCny: number
+  requireDualApproval: boolean
+  todayDisbursedCny: number
+  remainingDailyLimitCny: number
+}
+
+export interface PayoutGatewayView {
+  gatewayId: string
+  displayName: string
+  liveMoney: boolean
+  configured: boolean
+  description?: string | null
+  capabilities?: PayoutGatewayCapabilitiesView | null
+  riskConfig?: PayoutRiskConfigView | null
+  singleLimitCny?: number
+  dailyLimitCny?: number
+  requiresRbac?: boolean
+  requiresDualApproval?: boolean
+  supportsAsyncCallback?: boolean
+}
+
+export interface ApprovePayoutBatchPayload {
+  approvedBy?: string
+  singleAdminConfirmToken?: string
+  confirmationCode?: string
+  note?: string
+}
+
+export interface ExecutePayoutBatchPayload {
+  gatewayId?: string
+  idempotencyKey?: string
+  executedBy?: string
+  singleAdminConfirmToken?: string
+  confirmationCode?: string
+  notes?: string
+  note?: string
+}
+
+export interface PayoutDispatchResult {
+  gatewayId?: string | null
+  idempotencyKey?: string | null
+  gatewayTxId?: string | null
+  status?: string | null
+  success?: boolean
+  message?: string | null
+  failureReason?: string | null
+  metadata?: Record<string, unknown> | null
+}
+
+export interface ExecutePayoutBatchResponse extends PayoutBatchRecord {
+  batch?: PayoutBatchRecord | null
+  dispatchResult?: PayoutDispatchResult | null
+  dispatchMessage?: string | null
+  idempotentReplay: boolean
+  statusTransitions?: string[]
+}
+
+export interface AttachPayoutReceiptPayload {
+  receiptMediaId: string
+  notes?: string
+  note?: string
+  uploadedBy?: string
 }
 
 export interface DemoSeedResponse {
@@ -937,7 +1214,9 @@ export class CrowdOSClient {
       title: payload.title,
       notes: payload.notes ?? '',
       workspaceId: effectiveWs,
-      createdBy: payload.createdBy
+      createdBy: payload.createdBy,
+      gatewayId: payload.gatewayId ? String(payload.gatewayId).trim().toUpperCase() : undefined,
+      withdrawalRequestIds: payload.withdrawalRequestIds
     })
     return this.requestJson<PayoutBatchRecord>('POST', '/api/v1/payout-batches', {
       body,
@@ -960,16 +1239,29 @@ export class CrowdOSClient {
     )
   }
 
-  public async downloadPayoutBatchCsv(batchId: string): Promise<string> {
+  public async downloadPayoutBatchCsv(
+    batchId: string,
+    template?: PayoutCsvTemplate | string
+  ): Promise<string> {
+    const normalizedTemplate = template?.trim() ? template.trim().toUpperCase() : undefined
     const response = await this.requestResponse(
       'GET',
       `/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`,
       {
+        query: normalizedTemplate ? { template: normalizedTemplate } : undefined,
         accept: 'text/csv, text/plain, */*'
       }
     )
     const text = await response.text()
     return text.startsWith('\uFEFF') ? text.slice(1) : text
+  }
+
+  public exportPayoutBatchCsv(
+    batchId: string,
+    template: PayoutCsvTemplate | string = 'STANDARD'
+  ): Promise<string> {
+    const normalized = (template || 'STANDARD').trim().toUpperCase()
+    return this.downloadPayoutBatchCsv(batchId, normalized)
   }
 
   // ------------------------------------------------------------------
@@ -1060,7 +1352,11 @@ export class CrowdOSClient {
   public updateAuthSettings(payload: AuthSettingsPayload): Promise<AuthStatusResponse> {
     const body = stripUndefined({
       enabled: Boolean(payload.enabled),
-      workerInviteCode: payload.workerInviteCode
+      workerInviteCode: payload.workerInviteCode,
+      allowMemberSelfPublish:
+        payload.allowMemberSelfPublish !== undefined
+          ? Boolean(payload.allowMemberSelfPublish)
+          : undefined
     })
     return this.requestJson<AuthStatusResponse>('PUT', '/api/v1/auth/settings', { body })
   }
@@ -1077,6 +1373,264 @@ export class CrowdOSClient {
       clearAll: payload.clearAll
     })
     return this.requestJson<DemoClearResponse>('POST', '/api/v1/demo/clear', { body })
+  }
+
+  // ------------------------------------------------------------------
+  // v1.8.3 Milestone 15: Task Recycle Bin, Global Audit Logs & Auto-Sandbox
+  // ------------------------------------------------------------------
+
+  public deleteTask(
+    taskId: string,
+    options: DeleteTaskOptions = {}
+  ): Promise<DeleteTaskResponse> {
+    const reason = options.reason?.trim() || undefined
+    return this.requestJson<DeleteTaskResponse>(
+      'DELETE',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+      {
+        query: {
+          force: Boolean(options.force),
+          reason
+        }
+      }
+    )
+  }
+
+  public listTaskTrash(workspaceId?: string): Promise<LiveTask[]> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<LiveTask[]>('GET', '/api/v1/tasks/trash', {
+      query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+      workspaceId: cleanedWs
+    })
+  }
+
+  public restoreTask(taskId: string): Promise<LiveTask> {
+    return this.requestJson<LiveTask>(
+      'POST',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/restore`,
+      { body: {} }
+    )
+  }
+
+  public purgeTask(taskId: string): Promise<PurgeTaskResponse> {
+    return this.requestJson<PurgeTaskResponse>(
+      'DELETE',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/purge`
+    )
+  }
+
+  public listAuditLogs(params: AuditLogQueryParams = {}): Promise<AuditLogRecord[]> {
+    const cleanedWs = params.workspaceId?.trim() || undefined
+    return this.requestJson<AuditLogRecord[]>('GET', '/api/v1/audit-logs', {
+      query: {
+        action: params.action?.trim() || undefined,
+        actor: params.actor?.trim() || undefined,
+        limit: params.limit,
+        workspaceId: cleanedWs
+      },
+      workspaceId: cleanedWs
+    })
+  }
+
+  public async exportAuditLogsCsv(params: AuditLogQueryParams = {}): Promise<string> {
+    const cleanedWs = params.workspaceId?.trim() || undefined
+    const response = await this.requestResponse('GET', '/api/v1/audit-logs/export.csv', {
+      query: {
+        action: params.action?.trim() || undefined,
+        actor: params.actor?.trim() || undefined,
+        limit: params.limit,
+        workspaceId: cleanedWs
+      },
+      workspaceId: cleanedWs,
+      accept: 'text/csv, text/plain, */*'
+    })
+    const text = await response.text()
+    return text.startsWith('\uFEFF') ? text.slice(1) : text
+  }
+
+  public getSandboxStatus(workspaceId?: string): Promise<SandboxStatusResponse> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<SandboxStatusResponse>('GET', '/api/v1/demo/sandbox-status', {
+      query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+      workspaceId: cleanedWs
+    })
+  }
+
+  public createSandboxSession(
+    payload: SandboxSessionPayload = {}
+  ): Promise<SandboxSessionResponse> {
+    const body = stripUndefined({
+      seedDemo: payload.seedDemo !== undefined ? Boolean(payload.seedDemo) : undefined,
+      resetExisting:
+        payload.resetExisting !== undefined ? Boolean(payload.resetExisting) : undefined,
+      existingWorkspaceId: payload.existingWorkspaceId?.trim() || undefined
+    })
+    return this.requestJson<SandboxSessionResponse>('POST', '/api/v1/demo/sandbox-session', {
+      body
+    })
+  }
+
+  // ------------------------------------------------------------------
+  // v1.8.3 Milestone 16: Payout Profiles, Worker Wallet, Withdrawals & SPI Gateways
+  // ------------------------------------------------------------------
+
+  public getPayoutProfile(
+    participantId: string,
+    workspaceId?: string
+  ): Promise<WorkerPayoutProfileView> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<WorkerPayoutProfileView>(
+      'GET',
+      `/api/v1/participants/${encodeURIComponent(participantId)}/payout-profile`,
+      {
+        query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+        workspaceId: cleanedWs
+      }
+    )
+  }
+
+  public updatePayoutProfile(
+    participantId: string,
+    payload: UpdatePayoutProfilePayload,
+    workspaceId?: string
+  ): Promise<WorkerPayoutProfileView> {
+    const cleanedWs = workspaceId?.trim() || payload.workspaceId?.trim() || undefined
+    const body = stripUndefined({
+      payoutMethod: (payload.payoutMethod ?? 'ALIPAY').toString().trim().toUpperCase(),
+      accountName: payload.accountName,
+      accountNumber: payload.accountNumber,
+      bankOrSchoolUnit: payload.bankOrSchoolUnit,
+      qrMediaId: payload.qrMediaId,
+      workspaceId: cleanedWs
+    })
+    return this.requestJson<WorkerPayoutProfileView>(
+      'PUT',
+      `/api/v1/participants/${encodeURIComponent(participantId)}/payout-profile`,
+      {
+        body,
+        query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+        workspaceId: cleanedWs
+      }
+    )
+  }
+
+  public getWorkerWallet(
+    participantId: string,
+    workspaceId?: string
+  ): Promise<WorkerWalletView> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<WorkerWalletView>(
+      'GET',
+      `/api/v1/participants/${encodeURIComponent(participantId)}/wallet`,
+      {
+        query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+        workspaceId: cleanedWs
+      }
+    )
+  }
+
+  public createWithdrawal(
+    payload: CreateWithdrawalPayload,
+    workspaceId?: string
+  ): Promise<WithdrawalRequestView> {
+    const cleanedWs = workspaceId?.trim() || payload.workspaceId?.trim() || undefined
+    const body = stripUndefined({
+      participantId: payload.participantId,
+      amountCny: payload.amountCny,
+      note: payload.note,
+      workspaceId: cleanedWs
+    })
+    return this.requestJson<WithdrawalRequestView>('POST', '/api/v1/withdrawals', {
+      body,
+      query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+      workspaceId: cleanedWs
+    })
+  }
+
+  public listWithdrawals(params: ListWithdrawalsParams = {}): Promise<WithdrawalRequestView[]> {
+    const cleanedWs = params.workspaceId?.trim() || undefined
+    return this.requestJson<WithdrawalRequestView[]>('GET', '/api/v1/withdrawals', {
+      query: {
+        status: params.status?.trim() ? params.status.trim().toUpperCase() : undefined,
+        participantId: params.participantId?.trim() || undefined,
+        workspaceId: cleanedWs
+      },
+      workspaceId: cleanedWs
+    })
+  }
+
+  public rejectWithdrawal(
+    requestId: string,
+    payload: RejectWithdrawalPayload = {}
+  ): Promise<WithdrawalRequestView> {
+    const body = stripUndefined({
+      reason: payload.reason,
+      note: payload.note,
+      processedBy: payload.processedBy
+    })
+    return this.requestJson<WithdrawalRequestView>(
+      'POST',
+      `/api/v1/withdrawals/${encodeURIComponent(requestId)}/reject`,
+      { body }
+    )
+  }
+
+  public listPayoutGateways(workspaceId?: string): Promise<PayoutGatewayView[]> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<PayoutGatewayView[]>('GET', '/api/v1/payout-gateways', {
+      query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+      workspaceId: cleanedWs
+    })
+  }
+
+  public approvePayoutBatch(
+    batchId: string,
+    payload: ApprovePayoutBatchPayload = {}
+  ): Promise<PayoutBatchRecord> {
+    const body = stripUndefined({
+      approvedBy: payload.approvedBy,
+      singleAdminConfirmToken: payload.singleAdminConfirmToken ?? payload.confirmationCode,
+      note: payload.note
+    })
+    return this.requestJson<PayoutBatchRecord>(
+      'POST',
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/approve`,
+      { body }
+    )
+  }
+
+  public executePayoutBatch(
+    batchId: string,
+    payload: ExecutePayoutBatchPayload = {}
+  ): Promise<ExecutePayoutBatchResponse> {
+    const body = stripUndefined({
+      gatewayId: payload.gatewayId ? payload.gatewayId.trim().toUpperCase() : undefined,
+      idempotencyKey: payload.idempotencyKey?.trim() || undefined,
+      executedBy: payload.executedBy,
+      singleAdminConfirmToken: payload.singleAdminConfirmToken ?? payload.confirmationCode,
+      notes: payload.notes ?? payload.note
+    })
+    return this.requestJson<ExecutePayoutBatchResponse>(
+      'POST',
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/execute`,
+      { body }
+    )
+  }
+
+  public attachPayoutReceipt(
+    batchId: string,
+    payload: AttachPayoutReceiptPayload
+  ): Promise<PayoutBatchRecord> {
+    const body = stripUndefined({
+      receiptMediaId: payload.receiptMediaId,
+      notes: payload.notes ?? payload.note,
+      uploadedBy: payload.uploadedBy
+    })
+    return this.requestJson<PayoutBatchRecord>(
+      'POST',
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/receipt`,
+      { body }
+    )
   }
 }
 

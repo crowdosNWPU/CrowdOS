@@ -19,12 +19,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Idempotent JDBC schema initializer and multi-version migrator (Schema v2 through v8) for both
+ * Idempotent JDBC schema initializer and multi-version migrator (Schema v2 through v9) for both
  * embedded H2 and PostgreSQL dialects.
  */
 public final class JdbcSchemaMigrator {
 
-    public static final int CURRENT_SCHEMA_VERSION = 8;
+    public static final int CURRENT_SCHEMA_VERSION = 9;
 
     private static final String DDL_RUNTIME_SNAPSHOT =
             "CREATE TABLE IF NOT EXISTS crowdos_runtime_snapshot ("
@@ -375,6 +375,94 @@ public final class JdbcSchemaMigrator {
             "CREATE INDEX IF NOT EXISTS idx_payout_batches_ws "
                     + "ON crowdos_payout_batches (workspace_id, created_at DESC)";
 
+    // Schema v9 (v1.8.3): M15 Global Audit Logs & M16 Worker Payout Profiles / Withdrawals / Gateway Extensions
+    private static final String DDL_AUDIT_LOGS =
+            "CREATE TABLE IF NOT EXISTS crowdos_audit_logs ("
+                    + "audit_id VARCHAR(64) PRIMARY KEY, "
+                    + "workspace_id VARCHAR(64) NOT NULL, "
+                    + "actor_user_id VARCHAR(64), "
+                    + "actor_username VARCHAR(128), "
+                    + "actor_role VARCHAR(32), "
+                    + "action VARCHAR(64) NOT NULL, "
+                    + "target_type VARCHAR(64), "
+                    + "target_id VARCHAR(128), "
+                    + "summary VARCHAR(1024) NOT NULL, "
+                    + "client_ip VARCHAR(64), "
+                    + "created_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_AUDIT_LOGS_WS_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_audit_logs_ws_time "
+                    + "ON crowdos_audit_logs (workspace_id, created_at DESC)";
+
+    private static final String DDL_AUDIT_LOGS_ACTION_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_audit_logs_action_time "
+                    + "ON crowdos_audit_logs (action, created_at DESC)";
+
+    private static final String DDL_WORKER_PAYOUT_PROFILES =
+            "CREATE TABLE IF NOT EXISTS crowdos_worker_payout_profiles ("
+                    + "participant_id VARCHAR(64) PRIMARY KEY, "
+                    + "workspace_id VARCHAR(64) NOT NULL, "
+                    + "payout_method VARCHAR(32) NOT NULL, "
+                    + "account_name VARCHAR(255), "
+                    + "account_number_enc CLOB, "
+                    + "account_masked VARCHAR(128), "
+                    + "bank_or_school_unit VARCHAR(255), "
+                    + "qr_media_id VARCHAR(64), "
+                    + "updated_at BIGINT NOT NULL"
+                    + ")";
+
+    private static final String DDL_WORKER_PAYOUT_PROFILES_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_payout_profiles_ws "
+                    + "ON crowdos_worker_payout_profiles (workspace_id, updated_at DESC)";
+
+    private static final String DDL_WITHDRAWAL_REQUESTS =
+            "CREATE TABLE IF NOT EXISTS crowdos_withdrawal_requests ("
+                    + "request_id VARCHAR(64) PRIMARY KEY, "
+                    + "workspace_id VARCHAR(64) NOT NULL, "
+                    + "participant_id VARCHAR(64) NOT NULL, "
+                    + "amount_cny DOUBLE PRECISION NOT NULL, "
+                    + "status VARCHAR(32) NOT NULL, "
+                    + "payout_batch_id VARCHAR(64), "
+                    + "note VARCHAR(1024), "
+                    + "created_at BIGINT NOT NULL, "
+                    + "processed_at BIGINT, "
+                    + "processed_by VARCHAR(128)"
+                    + ")";
+
+    private static final String DDL_WITHDRAWAL_REQUESTS_WS_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_withdrawals_ws_time "
+                    + "ON crowdos_withdrawal_requests (workspace_id, created_at DESC)";
+
+    private static final String DDL_WITHDRAWAL_REQUESTS_PART_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_withdrawals_part_time "
+                    + "ON crowdos_withdrawal_requests (participant_id, created_at DESC)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_GATEWAY_ID =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS gateway_id VARCHAR(64)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_IDEMPOTENCY_KEY =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_APPROVED_BY =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS approved_by VARCHAR(128)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_APPROVED_AT =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS approved_at BIGINT";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_RECEIPT_MEDIA_ID =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS receipt_media_id VARCHAR(64)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_GATEWAY_TX_ID =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS gateway_tx_id VARCHAR(128)";
+
+    private static final String DDL_PAYOUT_BATCHES_MIGRATE_FAILURE_REASON =
+            "ALTER TABLE crowdos_payout_batches ADD COLUMN IF NOT EXISTS failure_reason VARCHAR(1024)";
+
+    private static final String DDL_PAYOUT_BATCHES_IDEM_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_payout_batches_idem "
+                    + "ON crowdos_payout_batches (idempotency_key)";
+
     private JdbcSchemaMigrator() {
     }
 
@@ -387,7 +475,7 @@ public final class JdbcSchemaMigrator {
     }
 
     /**
-     * Initializes or idempotently migrates all 18 CrowdOS tables and indexes using
+     * Initializes or idempotently migrates all 21 CrowdOS tables and indexes (Schema v9) using
      * {@link JdbcConnectionManager#openSchemaConnection()} (which forces {@code WRITE_DELAY=0}
      * on embedded H2 file URLs so catalog chunks flush durably on connection close).
      */
@@ -442,6 +530,22 @@ public final class JdbcSchemaMigrator {
             st.execute(adaptDdl(DDL_CAMPAIGNS_MIGRATE_WORKSPACE_ID, pg));
             st.execute(adaptDdl(DDL_PAYOUT_BATCHES, pg));
             st.execute(adaptDdl(DDL_PAYOUT_BATCHES_IDX, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_GATEWAY_ID, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_IDEMPOTENCY_KEY, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_APPROVED_BY, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_APPROVED_AT, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_RECEIPT_MEDIA_ID, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_GATEWAY_TX_ID, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_MIGRATE_FAILURE_REASON, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_IDEM_IDX, pg));
+            st.execute(adaptDdl(DDL_AUDIT_LOGS, pg));
+            st.execute(adaptDdl(DDL_AUDIT_LOGS_WS_IDX, pg));
+            st.execute(adaptDdl(DDL_AUDIT_LOGS_ACTION_IDX, pg));
+            st.execute(adaptDdl(DDL_WORKER_PAYOUT_PROFILES, pg));
+            st.execute(adaptDdl(DDL_WORKER_PAYOUT_PROFILES_IDX, pg));
+            st.execute(adaptDdl(DDL_WITHDRAWAL_REQUESTS, pg));
+            st.execute(adaptDdl(DDL_WITHDRAWAL_REQUESTS_WS_IDX, pg));
+            st.execute(adaptDdl(DDL_WITHDRAWAL_REQUESTS_PART_IDX, pg));
         } catch (SQLException ex) {
             throw new IllegalStateException(
                     "Failed to initialize runtime database schema (" + connectionManager.getDialectName()

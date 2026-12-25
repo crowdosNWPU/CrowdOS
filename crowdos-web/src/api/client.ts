@@ -8,8 +8,12 @@ import type {
   AllTrajectoriesResponse,
   ApiErrorPayload,
   AppApiKeyView,
+  ApprovePayoutBatchRequest,
   ArchiveCampaignRequest,
   ArchiveCampaignResponse,
+  AttachPayoutReceiptRequest,
+  AuditLogQueryParams,
+  AuditLogRecord,
   AuthLoginResponse,
   AuthSettingsRequest,
   AuthStatusResponse,
@@ -31,6 +35,7 @@ import type {
   CreatePayoutBatchRequest,
   CreateScheduleRequest,
   CreateTaskRequest,
+  CreateWithdrawalRequest,
   CreateWorkspaceRequest,
   DatasetExportFormat,
   DatasetImportRequest,
@@ -38,6 +43,7 @@ import type {
   DatasetSummary,
   DecomposeTaskResponse,
   DeleteParticipantResponse,
+  DeleteTaskResponse,
   DemoClearRequest,
   DemoClearResponse,
   DemoSeedResponse,
@@ -45,6 +51,8 @@ import type {
   DispatchResponse,
   EvaluateTaskRequest,
   EvaluateTaskResponse,
+  ExecutePayoutBatchRequest,
+  ExecutePayoutBatchResponse,
   ExperimentAnalysisRequest,
   ExperimentAnalysisResponse,
   ExperimentRunRecord,
@@ -69,16 +77,23 @@ import type {
   ParameterSweepResponse,
   ParticipantTrajectoryResponse,
   PayoutBatchRecord,
+  PayoutCsvTemplate,
+  PayoutGatewayView,
   PolygonDecomposeRequest,
   PolylineDecomposeRequest,
   PrivacyConfigRequest,
   PrivacyConfigResponse,
   PrivacyTradeoffRequest,
   PrivacyTradeoffResponse,
+  PurgeTaskResponse,
   RegisterParticipantRequest,
+  RejectWithdrawalRequest,
   ResolveAppealRequest,
   ReusableDataCandidate,
   ReuseDataRequest,
+  SandboxSessionRequest,
+  SandboxSessionResponse,
+  SandboxStatusResponse,
   SaveAnnotationsRequest,
   SensorIngestRequest,
   SensorIngestResult,
@@ -102,6 +117,7 @@ import type {
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
+  UpdatePayoutProfileRequest,
   UpdateTaskRequest,
   UserAccountView,
   VlmConfigUpdateRequest,
@@ -109,10 +125,13 @@ import type {
   WebhookDeliveryRecord,
   WebhookUpsertRequest,
   WebhookView,
+  WithdrawalRequestView,
   WorkerAssignmentsResponse,
   WorkerClaimRequest,
+  WorkerPayoutProfileView,
   WorkerProfileResponse,
   WorkerRespondRequest,
+  WorkerWalletView,
   WorkspaceRecord
 } from '@/types/crowdos'
 
@@ -179,7 +198,15 @@ export const SSE_NAMED_EVENTS = [
   'SUBMISSION_APPEALED',
   'APPEAL_RESOLVED',
   'PAYOUT_BATCH_CREATED',
-  'PAYOUT_BATCH_PAID'
+  'PAYOUT_BATCH_APPROVED',
+  'PAYOUT_BATCH_PAID',
+  'PAYOUT_BATCH_RECEIPT_ATTACHED',
+  'TASK_RESTORED',
+  'TASK_PURGED',
+  'PAYOUT_PROFILE_UPDATED',
+  'WITHDRAWAL_CREATED',
+  'WITHDRAWAL_REJECTED',
+  'AUDIT_LOG_RECORDED'
 ] as const
 
 export class ApiError extends Error {
@@ -325,6 +352,24 @@ export function setStoredPasscode(code: string): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+export function captureWorkspaceFromUrl(): string {
+  if (typeof window === 'undefined') {
+    return ''
+  }
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const fromUrl = params.get('workspace') ?? params.get('workspaceId')
+    if (fromUrl && fromUrl.trim()) {
+      const cleaned = fromUrl.trim()
+      setActiveWorkspaceId(cleaned)
+      return cleaned
+    }
+  } catch {
+    // Ignore URL parse errors
+  }
+  return getActiveWorkspaceId()
 }
 
 export function capturePasscodeFromUrl(): string {
@@ -473,11 +518,25 @@ export const crowdosApi = {
       method: 'POST',
       body: request
     }),
-  deleteTask: (taskId: string) =>
-    apiRequest<{ taskId: string; deleted: boolean }>(
-      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+  deleteTask: (taskId: string, options?: { force?: boolean; reason?: string }) => {
+    const query = new URLSearchParams()
+    if (options?.force) query.set('force', 'true')
+    if (options?.reason && options.reason.trim()) query.set('reason', options.reason.trim())
+    const qs = query.toString()
+    return apiRequest<DeleteTaskResponse>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}${qs ? `?${qs}` : ''}`,
       { method: 'DELETE' }
-    ),
+    )
+  },
+  listTaskTrash: () => apiRequest<LiveTaskView[]>('/api/v1/tasks/trash'),
+  restoreTask: (taskId: string) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restore`, {
+      method: 'POST'
+    }),
+  purgeTask: (taskId: string) =>
+    apiRequest<PurgeTaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/purge`, {
+      method: 'DELETE'
+    }),
   dispatchTasks: (request: DispatchRequest = {}) =>
     apiRequest<DispatchResponse>('/api/v1/tasks/dispatch', {
       method: 'POST',
@@ -1150,8 +1209,16 @@ export const crowdosApi = {
       `/api/v1/payout-batches/${encodeURIComponent(batchId)}/mark-paid`,
       { method: 'POST', body: payload }
     ),
-  getPayoutBatchCsvUrl: (batchId: string) =>
-    withPasscodeQuery(`/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`),
+  getPayoutBatchCsvUrl: (batchId: string, template?: PayoutCsvTemplate) => {
+    const query = new URLSearchParams()
+    if (template) query.set('template', template)
+    const ws = getActiveWorkspaceId()
+    if (ws) query.set('workspaceId', ws)
+    const qs = query.toString()
+    return withPasscodeQuery(
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv${qs ? `?${qs}` : ''}`
+    )
+  },
 
   // v1.8.2 Participant Eviction, Online Task Edit, Batch Task Actions, Runtime RBAC & Demo Scene
   deleteParticipant: (participantId: string, purgeProfile = false) =>
@@ -1183,7 +1250,95 @@ export const crowdosApi = {
     apiRequest<DemoClearResponse>('/api/v1/demo/clear', {
       method: 'POST',
       body: payload
-    })
+    }),
+
+  // v1.8.3 Milestone 15: Global Audit Logs & Guest Auto-Sandbox
+  listAuditLogs: (params: AuditLogQueryParams = {}) => {
+    const query = new URLSearchParams()
+    if (params.action && params.action.trim()) query.set('action', params.action.trim())
+    if (params.actor && params.actor.trim()) query.set('actor', params.actor.trim())
+    if (params.limit !== undefined) query.set('limit', String(params.limit))
+    if (params.workspaceId && params.workspaceId.trim()) {
+      query.set('workspaceId', params.workspaceId.trim())
+    }
+    const qs = query.toString()
+    return apiRequest<AuditLogRecord[]>(`/api/v1/audit-logs${qs ? `?${qs}` : ''}`)
+  },
+  getAuditLogsCsvUrl: (params: AuditLogQueryParams = {}) => {
+    const query = new URLSearchParams()
+    if (params.action && params.action.trim()) query.set('action', params.action.trim())
+    if (params.actor && params.actor.trim()) query.set('actor', params.actor.trim())
+    if (params.limit !== undefined) query.set('limit', String(params.limit))
+    const ws = params.workspaceId?.trim() || getActiveWorkspaceId()
+    if (ws) query.set('workspaceId', ws)
+    const qs = query.toString()
+    return withPasscodeQuery(`/api/v1/audit-logs/export.csv${qs ? `?${qs}` : ''}`)
+  },
+  getSandboxStatus: () =>
+    apiRequest<SandboxStatusResponse>('/api/v1/demo/sandbox-status', {
+      suppressAuthCallback: true
+    }),
+  createSandboxSession: (payload: SandboxSessionRequest = {}) =>
+    apiRequest<SandboxSessionResponse>('/api/v1/demo/sandbox-session', {
+      method: 'POST',
+      body: payload,
+      suppressAuthCallback: true
+    }),
+
+  // v1.8.3 Milestone 16: Worker Payout Profile, Electronic Wallet, Withdrawals & Payout Gateway SPI
+  getPayoutProfile: (participantId: string) =>
+    apiRequest<WorkerPayoutProfileView>(
+      `/api/v1/participants/${encodeURIComponent(participantId)}/payout-profile`
+    ),
+  updatePayoutProfile: (participantId: string, payload: UpdatePayoutProfileRequest) =>
+    apiRequest<WorkerPayoutProfileView>(
+      `/api/v1/participants/${encodeURIComponent(participantId)}/payout-profile`,
+      { method: 'PUT', body: payload }
+    ),
+  getWorkerWallet: (participantId: string) =>
+    apiRequest<WorkerWalletView>(
+      `/api/v1/participants/${encodeURIComponent(participantId)}/wallet`
+    ),
+  createWithdrawal: (payload: CreateWithdrawalRequest) =>
+    apiRequest<WithdrawalRequestView>('/api/v1/withdrawals', {
+      method: 'POST',
+      body: payload
+    }),
+  listWithdrawals: (
+    params: { status?: string; participantId?: string; workspaceId?: string } = {}
+  ) => {
+    const query = new URLSearchParams()
+    if (params.status && params.status.trim()) query.set('status', params.status.trim())
+    if (params.participantId && params.participantId.trim()) {
+      query.set('participantId', params.participantId.trim())
+    }
+    if (params.workspaceId && params.workspaceId.trim()) {
+      query.set('workspaceId', params.workspaceId.trim())
+    }
+    const qs = query.toString()
+    return apiRequest<WithdrawalRequestView[]>(`/api/v1/withdrawals${qs ? `?${qs}` : ''}`)
+  },
+  rejectWithdrawal: (requestId: string, payload: RejectWithdrawalRequest = {}) =>
+    apiRequest<WithdrawalRequestView>(
+      `/api/v1/withdrawals/${encodeURIComponent(requestId)}/reject`,
+      { method: 'POST', body: payload }
+    ),
+  listPayoutGateways: () => apiRequest<PayoutGatewayView[]>('/api/v1/payout-gateways'),
+  approvePayoutBatch: (batchId: string, payload: ApprovePayoutBatchRequest = {}) =>
+    apiRequest<PayoutBatchRecord>(
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/approve`,
+      { method: 'POST', body: payload }
+    ),
+  executePayoutBatch: (batchId: string, payload: ExecutePayoutBatchRequest = {}) =>
+    apiRequest<ExecutePayoutBatchResponse>(
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/execute`,
+      { method: 'POST', body: payload }
+    ),
+  attachPayoutReceipt: (batchId: string, payload: AttachPayoutReceiptRequest) =>
+    apiRequest<PayoutBatchRecord>(
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/receipt`,
+      { method: 'POST', body: payload }
+    )
 }
 
 export interface SseClientCallbacks {

@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.8.2";
+    private static final String API_VERSION = "1.8.3";
 
     private OpenApiSpecBuilder() {
     }
@@ -84,6 +84,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Production Operations (v1.7.0)", "Spring Boot Actuator health & Prometheus business metrics, token-bucket API rate limiting (X-RateLimit-*, Retry-After), and baseline HTTP security headers"));
         tags.add(tag("Field-to-Dataset (v1.8.0)", "2D bounding-box annotations, two-stage QA & worker appeals, frozen auditable payout batches, and YOLO/COCO/HuggingFace/GeoPackage AI dataset exports"));
         tags.add(tag("UX & Global RBAC (v1.8.2)", "Participant eviction, online task editing, batch task actions, runtime RBAC settings toggle, and NWPU campus demo scene seeder/clearer"));
+        tags.add(tag("Governance, Audit & Sandbox (v1.8.3)", "Bilateral MEMBER RBAC, task ownership & anti-self-claim guard, soft-delete Recycle Bin, global AuditLog & CSV export, and guest Auto-Sandbox isolation"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
@@ -255,12 +256,51 @@ final class OpenApiSpecBuilder {
                         "400", errorResponse("Invalid task update payload"),
                         "404", errorResponse("Task not found"),
                         "409", errorResponse("Task is already settled or completed"))));
-        taskByIdItem.put("delete", operation("Tasks", "deleteTask", "Delete a live task by ID",
-                Collections.singletonList(pathParam("taskId", "Task identifier")), null,
+        taskByIdItem.put("delete", operation("Tasks", "deleteTask",
+                "Soft-delete a live task into the Recycle Bin (owner or ADMIN; rejects tasks with submissions with 409 unless ADMIN passes force=true)",
+                Arrays.asList(
+                        pathParam("taskId", "Task identifier"),
+                        queryParam("force", "ADMIN-only override to soft-delete tasks with submissions or completed status", "boolean", false),
+                        queryParam("reason", "Optional reason recorded on the soft-deleted task", "string", false)
+                ), null,
                 responses(
-                        "200", jsonResponse("Deletion acknowledgement", schemaRef("DeleteTaskResponse")),
-                        "404", errorResponse("Task not found"))));
+                        "200", jsonResponse("Soft-deletion acknowledgement", schemaRef("DeleteTaskResponse")),
+                        "403", errorResponse("Forbidden: not task owner or force requires ADMIN"),
+                        "404", errorResponse("Task not found"),
+                        "409", errorResponse("Task has submissions or completed status (TASK_HAS_SUBMISSIONS)"))));
         paths.put("/api/v1/tasks/{taskId}", taskByIdItem);
+
+        // v1.8.3 Milestone 15: Recycle Bin (Trash / Restore / Purge)
+        paths.put("/api/v1/tasks/trash", pathItem(
+                "get", operation("Governance, Audit & Sandbox (v1.8.3)", "listTaskTrash",
+                        "List soft-deleted tasks in the Recycle Bin (ADMIN sees all workspace trash; MEMBER sees only own tasks; strictly read-only)",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional workspace ID filter", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ), null,
+                        responses("200", jsonResponse("Soft-deleted task views newest first", arrayOfRef("LiveTaskView"))))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/restore", pathItem(
+                "post", operation("Governance, Audit & Sandbox (v1.8.3)", "restoreTask",
+                        "Restore a soft-deleted task from the Recycle Bin back to active state and emit TASK_RESTORED SSE",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")), null,
+                        responses(
+                                "200", jsonResponse("Restored task view", schemaRef("LiveTaskView")),
+                                "403", errorResponse("Forbidden: not task owner or ADMIN"),
+                                "404", errorResponse("Task not found"),
+                                "409", errorResponse("Task is not in recycle bin")))
+        ));
+
+        paths.put("/api/v1/tasks/{taskId}/purge", pathItem(
+                "delete", operation("Governance, Audit & Sandbox (v1.8.3)", "purgeTask",
+                        "Permanently and physically delete a task and its submissions from the Recycle Bin (ADMIN only)",
+                        Collections.singletonList(pathParam("taskId", "Task identifier")), null,
+                        responses(
+                                "200", jsonResponse("Permanent purge confirmation", schemaRef("PurgeTaskResponse")),
+                                "403", errorResponse("Forbidden: ADMIN only"),
+                                "404", errorResponse("Task not found")))
+        ));
 
         paths.put("/api/v1/tasks/batch", pathItem(
                 "post", operation("UX & Global RBAC (v1.8.2)", "batchTaskAction",
@@ -1207,22 +1247,30 @@ final class OpenApiSpecBuilder {
         ));
 
         paths.put("/api/v1/payout-batches/{batchId}/export.csv", pathItem(
-                "get", operation("Field-to-Dataset (v1.8.0)", "exportPayoutBatchCsv",
-                        "Download UTF-8 BOM CSV financial disbursement sheet for a payout batch (read-only)",
-                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                "get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "exportPayoutBatchCsv",
+                        "Download UTF-8 BOM CSV financial disbursement sheet (STANDARD, CAMPUS_HR, or ALIPAY_BATCH template) with formula-injection protection (read-only)",
+                        Arrays.asList(
+                                pathParam("batchId", "Payout batch identifier"),
+                                queryParam("template", "Financial CSV template: STANDARD (default), CAMPUS_HR, or ALIPAY_BATCH", "string", false)
+                        ),
                         null,
                         responses(
                                 "200", plainTextResponse("UTF-8 BOM CSV disbursement sheet"),
+                                "400", errorResponse("Unsupported CSV template"),
                                 "404", errorResponse("Payout batch not found")))
         ));
 
         paths.put("/api/v1/payout-batches/{batchId}/payout.csv", pathItem(
-                "get", operation("Field-to-Dataset (v1.8.0)", "exportPayoutBatchCsvAlias",
+                "get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "exportPayoutBatchCsvAlias",
                         "Alias endpoint downloading UTF-8 BOM CSV financial disbursement sheet for a payout batch (read-only)",
-                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        Arrays.asList(
+                                pathParam("batchId", "Payout batch identifier"),
+                                queryParam("template", "Financial CSV template: STANDARD (default), CAMPUS_HR, or ALIPAY_BATCH", "string", false)
+                        ),
                         null,
                         responses(
                                 "200", plainTextResponse("UTF-8 BOM CSV disbursement sheet"),
+                                "400", errorResponse("Unsupported CSV template"),
                                 "404", errorResponse("Payout batch not found")))
         ));
 
@@ -1251,6 +1299,180 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", jsonResponse("Demo clear summary and refreshed snapshot", schemaRef("DemoClearResponse")),
                                 "403", errorResponse("Forbidden for non-ADMIN roles when RBAC is enabled")))
+        ));
+
+        // v1.8.3 Milestone 15: Global Audit Logs & Guest Auto-Sandbox
+        paths.put("/api/v1/audit-logs", pathItem(
+                "get", operation("Governance, Audit & Sandbox (v1.8.3)", "listAuditLogs",
+                        "Query global governance audit logs in reverse chronological order (ADMIN only, strictly read-only)",
+                        Arrays.asList(
+                                queryParam("action", "Optional exact action filter (e.g. TASK_CREATE, TASK_DELETE, AUTH_SETTINGS_UPDATE)", "string", false),
+                                queryParam("actor", "Optional actor username or userId substring filter", "string", false),
+                                queryParam("limit", "Maximum rows to return (bounded 1..1000, default 100)", "integer", false),
+                                queryParam("workspaceId", "Optional workspace filter", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        null,
+                        responses(
+                                "200", jsonResponse("Ordered audit log entries", arrayOfRef("AuditLogRecord")),
+                                "403", errorResponse("Forbidden: ADMIN only")))
+        ));
+
+        paths.put("/api/v1/audit-logs/export.csv", pathItem(
+                "get", operation("Governance, Audit & Sandbox (v1.8.3)", "exportAuditLogsCsv",
+                        "Export filtered global audit logs as UTF-8 BOM CSV with formula-injection protection (ADMIN only, strictly read-only)",
+                        Arrays.asList(
+                                queryParam("action", "Optional exact action filter", "string", false),
+                                queryParam("actor", "Optional actor username or userId filter", "string", false),
+                                queryParam("limit", "Maximum rows to export (bounded 1..1000, default 1000)", "integer", false),
+                                queryParam("workspaceId", "Optional workspace filter", "string", false)
+                        ),
+                        null,
+                        responses(
+                                "200", plainTextResponse("UTF-8 BOM CSV audit log export"),
+                                "403", errorResponse("Forbidden: ADMIN only")))
+        ));
+
+        paths.put("/api/v1/demo/sandbox-status", pathItem(
+                "get", operation("Governance, Audit & Sandbox (v1.8.3)", "getSandboxStatus",
+                        "Inspect public Auto-Sandbox configuration, lockAuthSettings flag, and current workspace TTL status (public, strictly read-only)",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional workspace ID to inspect", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Auto-Sandbox status response", schemaRef("SandboxStatusResponse"))))
+        ));
+
+        paths.put("/api/v1/demo/sandbox-session", pathItem(
+                "post", operation("Governance, Audit & Sandbox (v1.8.3)", "createSandboxSession",
+                        "Create or reset an isolated per-visitor guest sandbox workspace (ws-guest-*) with optional demo task seeding (public)",
+                        null,
+                        jsonRequestBody(schemaRef("SandboxSessionRequest"), false),
+                        responses("200", jsonResponse("Provisioned guest sandbox session metadata", schemaRef("SandboxSessionResponse"))))
+        ));
+
+        // v1.8.3 Milestone 16: Worker Payout Profiles, Electronic Wallet, Withdrawals & Pluggable Gateway SPI
+        Map<String, Object> payoutProfileItem = new LinkedHashMap<>();
+        payoutProfileItem.put("get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "getWorkerPayoutProfile",
+                "Retrieve a worker's masked payout profile & QR media URL (worker self or ADMIN; strictly read-only, never exposes plaintext account)",
+                Arrays.asList(
+                        pathParam("id", "Participant identifier"),
+                        queryParam("workspaceId", "Optional workspace ID", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                null,
+                responses(
+                        "200", jsonResponse("Masked worker payout profile", schemaRef("WorkerPayoutProfileView")),
+                        "403", errorResponse("Forbidden: may only access own payout profile unless ADMIN"))));
+        payoutProfileItem.put("put", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "updateWorkerPayoutProfile",
+                "Encrypt (AES-256-GCM) and save a worker's payout profile & QR code attachment (worker self or ADMIN)",
+                Arrays.asList(
+                        pathParam("id", "Participant identifier"),
+                        queryParam("workspaceId", "Optional workspace ID", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                jsonRequestBody(schemaRef("UpdatePayoutProfileRequest"), true),
+                responses(
+                        "200", jsonResponse("Updated masked worker payout profile", schemaRef("WorkerPayoutProfileView")),
+                        "400", errorResponse("Invalid payout method or payload"),
+                        "403", errorResponse("Forbidden: may only update own payout profile unless ADMIN"))));
+        paths.put("/api/v1/participants/{id}/payout-profile", payoutProfileItem);
+
+        paths.put("/api/v1/participants/{id}/wallet", pathItem(
+                "get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "getWorkerWallet",
+                        "Retrieve a worker's live wallet balances (frozen, available, batched, paid), earnings ledger, and withdrawal history (strictly read-only)",
+                        Arrays.asList(
+                                pathParam("id", "Participant identifier"),
+                                queryParam("workspaceId", "Optional workspace ID", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        null,
+                        responses(
+                                "200", jsonResponse("Worker electronic wallet summary", schemaRef("WorkerWalletView")),
+                                "403", errorResponse("Forbidden: may only inspect own wallet unless ADMIN")))
+        ));
+
+        Map<String, Object> withdrawalsItem = new LinkedHashMap<>();
+        withdrawalsItem.put("get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "listWithdrawals",
+                "List worker withdrawal requests scoped by workspace/participant/status (strictly read-only)",
+                Arrays.asList(
+                        queryParam("workspaceId", "Optional workspace ID", "string", false),
+                        queryParam("participantId", "Optional participant ID filter", "string", false),
+                        queryParam("status", "Optional status filter: PENDING, BATCHED, PAID, REJECTED", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                null,
+                responses("200", jsonResponse("Ordered withdrawal request views", arrayOfRef("WithdrawalRequestView")))));
+        withdrawalsItem.put("post", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "createWithdrawal",
+                "Submit a new withdrawal/settlement request against available wallet balance (worker self or ADMIN)",
+                Arrays.asList(
+                        queryParam("workspaceId", "Optional workspace ID", "string", false),
+                        headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                ),
+                jsonRequestBody(schemaRef("CreateWithdrawalRequest"), false),
+                responses(
+                        "201", jsonResponse("Created PENDING withdrawal request", schemaRef("WithdrawalRequestView")),
+                        "400", errorResponse("Insufficient available wallet balance (INSUFFICIENT_WALLET_BALANCE)"),
+                        "403", errorResponse("Forbidden: cannot create withdrawal for another participant"))));
+        paths.put("/api/v1/withdrawals", withdrawalsItem);
+
+        paths.put("/api/v1/withdrawals/{id}/reject", pathItem(
+                "post", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "rejectWithdrawal",
+                        "Reject a PENDING withdrawal request and release reserved funds back to available balance (ADMIN)",
+                        Collections.singletonList(pathParam("id", "Withdrawal request identifier")),
+                        jsonRequestBody(schemaRef("RejectWithdrawalRequest"), false),
+                        responses(
+                                "200", jsonResponse("Updated REJECTED withdrawal request", schemaRef("WithdrawalRequestView")),
+                                "404", errorResponse("Withdrawal request not found"),
+                                "409", errorResponse("Withdrawal request is no longer PENDING")))
+        ));
+
+        paths.put("/api/v1/payout-gateways", pathItem(
+                "get", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "listPayoutGateways",
+                        "List all Java SPI discovered PayoutGatewayProvider adapters and active PayoutRiskGuard limits (strictly read-only)",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional workspace ID for daily limit quota calculation", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        null,
+                        responses("200", jsonResponse("Discovered SPI payout gateways", arrayOfRef("PayoutGatewayView"))))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/approve", pathItem(
+                "post", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "approvePayoutBatch",
+                        "Dual-approve a LOCKED payout batch (approvedBy != createdBy unless valid singleAdminConfirmToken) before gateway execution (ADMIN)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        jsonRequestBody(schemaRef("ApprovePayoutBatchRequest"), false),
+                        responses(
+                                "200", jsonResponse("Approved payout batch (APPROVED_FOR_PAYOUT)", schemaRef("PayoutBatchRecord")),
+                                "403", errorResponse("Dual approval required (DUAL_APPROVAL_REQUIRED)"),
+                                "404", errorResponse("Payout batch not found"),
+                                "409", errorResponse("Batch already PAID or PROCESSING")))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/execute", pathItem(
+                "post", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "executePayoutBatch",
+                        "Execute payout batch via SPI gateway guarded by 4-guard PayoutRiskGuard with strict idempotencyKey deduplication (ADMIN)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        jsonRequestBody(schemaRef("ExecutePayoutBatchRequest"), false),
+                        responses(
+                                "200", jsonResponse("Disbursement execution result (or idempotent replay)", schemaRef("ExecutePayoutBatchResponse")),
+                                "400", errorResponse("Single-item or daily payout limit exceeded (PAYOUT_LIMIT_EXCEEDED) or unconfigured gateway"),
+                                "403", errorResponse("Live money requires RBAC (RBAC_REQUIRED_FOR_LIVE_PAYOUT) or dual approval failed"),
+                                "404", errorResponse("Payout batch or gateway not found"),
+                                "409", errorResponse("Batch requires /approve before execution (PAYOUT_APPROVAL_REQUIRED)")))
+        ));
+
+        paths.put("/api/v1/payout-batches/{batchId}/receipt", pathItem(
+                "post", operation("Payouts, Wallet & Gateway SPI (v1.8.3)", "attachPayoutReceipt",
+                        "Attach an uploaded payment receipt screenshot (receiptMediaId) to a payout batch (ADMIN)",
+                        Collections.singletonList(pathParam("batchId", "Payout batch identifier")),
+                        jsonRequestBody(schemaRef("AttachReceiptRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated payout batch with receiptMediaUrl", schemaRef("PayoutBatchRecord")),
+                                "400", errorResponse("Missing receiptMediaId"),
+                                "404", errorResponse("Payout batch not found")))
         ));
 
         return paths;

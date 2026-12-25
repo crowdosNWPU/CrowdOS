@@ -5,14 +5,14 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 if [ -n "${CROWDOS_CLI_JAR:-}" ]; then
     JAR_PATH="$CROWDOS_CLI_JAR"
-elif [ -f "$SCRIPT_DIR/../target/crowdos-cli-1.8.2.jar" ]; then
-    JAR_PATH="$SCRIPT_DIR/../target/crowdos-cli-1.8.2.jar"
-elif [ -f "$SCRIPT_DIR/../crowdos-cli-1.8.2.jar" ]; then
-    JAR_PATH="$SCRIPT_DIR/../crowdos-cli-1.8.2.jar"
-elif [ -f "$SCRIPT_DIR/crowdos-cli-1.8.2.jar" ]; then
-    JAR_PATH="$SCRIPT_DIR/crowdos-cli-1.8.2.jar"
+elif [ -f "$SCRIPT_DIR/../target/crowdos-cli-1.8.3.jar" ]; then
+    JAR_PATH="$SCRIPT_DIR/../target/crowdos-cli-1.8.3.jar"
+elif [ -f "$SCRIPT_DIR/../crowdos-cli-1.8.3.jar" ]; then
+    JAR_PATH="$SCRIPT_DIR/../crowdos-cli-1.8.3.jar"
+elif [ -f "$SCRIPT_DIR/crowdos-cli-1.8.3.jar" ]; then
+    JAR_PATH="$SCRIPT_DIR/crowdos-cli-1.8.3.jar"
 else
-    echo "[ERROR] Could not locate crowdos-cli-1.8.2.jar." >&2
+    echo "[ERROR] Could not locate crowdos-cli-1.8.3.jar." >&2
     echo "        Build it first with: mvn -B package -pl crowdos-cli -am" >&2
     exit 1
 fi

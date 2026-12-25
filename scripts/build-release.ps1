@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 1.8.2 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.8.3 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.8.2
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.8.3
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,7 +13,7 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.8.2".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.8.3".
 
 .PARAMETER OutputDir
     Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.8".
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.8.2.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.8.3.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,11 +37,11 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.8.2 -OutputDir dist/crowdos-1.8 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.8.3 -OutputDir dist/crowdos-1.8 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.8.2",
+    [string]$Version = "1.8.3",
     [string]$OutputDir = "dist/crowdos-1.8",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.8.2.jar'
-$CliJarName = 'crowdos-cli-1.8.2.jar'
+$ServerJarName = 'crowdos-server-1.8.3.jar'
+$CliJarName = 'crowdos-cli-1.8.3.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -479,8 +479,18 @@ $ReleaseNotesLines = @(
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 1.8.2 Highlights (UI Overhaul v2, Field-to-Dataset, 15-Algo OS & VLM v2)",
+    "CrowdOS 1.8.3 Highlights (Governance RBAC, Auto-Sandbox, Worker Wallet & Payout SPI)",
     "------------------------------------------------------------------------",
+    "- Governance, Bilateral RBAC & Auto-Sandbox (v1.8.3, Schema v9): 4-role RBAC",
+    "  (ADMIN/REVIEWER/MEMBER/WORKER) with TaskOwnershipGuard (403 FORBIDDEN_NOT_OWNER),",
+    "  anti-self-claim (400 SELF_CLAIM_FORBIDDEN), submission-protected soft-delete",
+    "  Recycle Bin (409 TASK_HAS_SUBMISSIONS + restore/purge), global AuditLog +",
+    "  UTF-8 BOM CSV export, and visitor Auto-Sandbox isolation with TTL cleanup.",
+    "- Worker Wallet & Pluggable Payout Gateway SPI (v1.8.3, Schema v9): AES-256-GCM",
+    "  encrypted payout profiles + QR upload, mobile /worker wallet & withdrawals,",
+    "  3 CSV disbursement templates (STANDARD/CAMPUS_HR/ALIPAY_BATCH), receipt upload,",
+    "  and PayoutGatewayProvider SPI (MANUAL_OFFLINE/MOCK_SANDBOX/ALIPAY_SANDBOX) with",
+    "  4-layer PayoutRiskGuard (RBAC lock, single/daily limits, dual approval, idempotency).",
     "- Frontend UI/UX Overhaul (v1.8.2): Spacious airy Light-first + matched Dark",
     "  design system (unified Naive UI + Tailwind tokens, lucide-vue-next vector",
     "  icons with zero emoji clutter, spring motion transitions & gliding pill",

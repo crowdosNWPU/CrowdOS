@@ -60,7 +60,9 @@ import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.UpdateTaskRequest;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -541,5 +543,83 @@ public interface LiveCrowdService {
      */
     default V18Models.PayoutBatchRecord freezePayoutBatch(V18Models.CreatePayoutBatchRequest request) {
         throw new UnsupportedOperationException("Payout batch freezing is not supported by this implementation");
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.8.3 Milestone 15: Bilateral Ownership, Anti-Self-Claim & Recycle Bin
+    // -------------------------------------------------------------------------
+
+    default LiveTaskView createTask(CreateTaskRequest request, UserAccountView actor) {
+        return createTask(request);
+    }
+
+    default LiveTaskView updateTask(String taskId, UpdateTaskRequest request, UserAccountView actor) {
+        return updateTask(taskId, request);
+    }
+
+    default V183GovernanceModels.DeleteTaskResponse softDeleteTask(
+            String taskId, boolean force, String reason, UserAccountView actor) {
+        boolean removed = deleteTask(taskId);
+        return new V183GovernanceModels.DeleteTaskResponse(taskId, removed, removed, null, null, reason);
+    }
+
+    default List<LiveTaskView> listTrashTasks(String workspaceId, UserAccountView actor) {
+        return java.util.Collections.emptyList();
+    }
+
+    default LiveTaskView restoreTask(String taskId, UserAccountView actor) {
+        throw new UnsupportedOperationException("Task recycle bin restore is not supported by this implementation");
+    }
+
+    default V183GovernanceModels.PurgeTaskResponse purgeTask(String taskId, UserAccountView actor) {
+        throw new UnsupportedOperationException("Task permanent purge is not supported by this implementation");
+    }
+
+    default int purgeWorkspaceTasks(String workspaceId) {
+        return 0;
+    }
+
+    default BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request, UserAccountView actor) {
+        return batchTaskAction(request);
+    }
+
+    default DispatchResponse dispatch(DispatchRequest request, UserAccountView actor) {
+        return dispatch(request);
+    }
+
+    default LiveTaskView manualAssign(String taskId, ManualAssignRequest request, UserAccountView actor) {
+        return manualAssign(taskId, request);
+    }
+
+    default LiveTaskView claimTask(String taskId, WorkerClaimRequest request, String actorUserId) {
+        return claimTask(taskId, request);
+    }
+
+    default EvaluateTaskResponse evaluateTask(
+            String taskId, EvaluateTaskRequest request, UserAccountView actor) {
+        return evaluateTask(taskId, request);
+    }
+
+    default SubmissionReviewRecord reviewSubmission(
+            String taskId, String submissionId, SubmissionReviewRequest request, UserAccountView actor) {
+        return reviewSubmission(taskId, submissionId, request);
+    }
+
+    default TaskSubmission saveSubmissionAnnotations(
+            String taskId, String submissionId, V18Models.SaveAnnotationsRequest request, UserAccountView actor) {
+        return saveSubmissionAnnotations(taskId, submissionId, request);
+    }
+
+    default TaskSubmission resolveAppeal(
+            String taskId, String submissionId, V18Models.ResolveAppealRequest request, UserAccountView actor) {
+        return resolveAppeal(taskId, submissionId, request);
+    }
+
+    default LiveTaskView settleTask(String taskId, SettleTaskRequest request, UserAccountView actor) {
+        return settleTask(taskId, request);
+    }
+
+    default LiveTaskView closeTask(String taskId, CloseTaskRequest request, UserAccountView actor) {
+        return closeTask(taskId, request);
     }
 }

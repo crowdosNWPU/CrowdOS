@@ -39,7 +39,9 @@ import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.UpdateTaskRequest;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -102,11 +104,44 @@ public class TaskAndParticipantDelegate {
         try {
             List<LiveTaskView> result = new ArrayList<>(ctx.getTasksById().size());
             for (LiveTask task : ctx.getTasksById().values()) {
+                if (task.isDeleted()) {
+                    continue;
+                }
                 if (!LiveRuntimeContext.matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
                     continue;
                 }
                 result.add(ctx.toTaskViewLocked(task));
             }
+            return result;
+        } finally {
+            ctx.getLock().readLock().unlock();
+        }
+    }
+
+    public List<LiveTaskView> listTrashTasks(String workspaceId, UserAccountView actor) {
+        ctx.getLock().readLock().lock();
+        try {
+            boolean adminOrLocal = TaskOwnershipGuard.isAdminOrLocalDemo(actor);
+            String actorUserId = actor == null ? null : actor.getUserId();
+            List<LiveTaskView> result = new ArrayList<>();
+            for (LiveTask task : ctx.getTasksById().values()) {
+                if (!task.isDeleted()) {
+                    continue;
+                }
+                if (!LiveRuntimeContext.matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
+                    continue;
+                }
+                if (!adminOrLocal) {
+                    if (actorUserId == null || !actorUserId.equals(task.getCreatorUserId())) {
+                        continue;
+                    }
+                }
+                result.add(ctx.toTaskViewLocked(task));
+            }
+            result.sort((a, b) -> Long.compare(
+                    b.getDeletedAt() == null ? 0L : b.getDeletedAt().longValue(),
+                    a.getDeletedAt() == null ? 0L : a.getDeletedAt().longValue()
+            ));
             return result;
         } finally {
             ctx.getLock().readLock().unlock();
@@ -123,6 +158,10 @@ public class TaskAndParticipantDelegate {
     }
 
     public LiveTaskView createTask(CreateTaskRequest request) {
+        return createTask(request, null);
+    }
+
+    public LiveTaskView createTask(CreateTaskRequest request, UserAccountView actor) {
         if (request == null) {
             throw new IllegalArgumentException("CreateTaskRequest must not be null");
         }
@@ -290,6 +329,13 @@ public class TaskAndParticipantDelegate {
             task.setMinWorkerTier(request.getMinWorkerTier());
             task.setRequireSecondReview(request.isRequireSecondReview());
             task.setAnnotationLabels(request.getAnnotationLabels());
+            if (actor != null) {
+                task.setCreatorUserId(actor.getUserId());
+                String display = (actor.getDisplayName() != null && !actor.getDisplayName().trim().isEmpty())
+                        ? actor.getDisplayName().trim()
+                        : actor.getUsername();
+                task.setCreatorDisplayName(display);
+            }
             campaignDelegate.ensureActiveCampaignInitializedLocked();
             task.setCampaignId(ctx.getActiveCampaign().getCampaignId());
 
@@ -310,6 +356,10 @@ public class TaskAndParticipantDelegate {
             data.put("workspaceId", task.getWorkspaceId());
             data.put("goldStandard", Boolean.valueOf(task.isGoldStandard()));
             data.put("minWorkerTier", task.getMinWorkerTier());
+            if (task.getCreatorUserId() != null) {
+                data.put("creatorUserId", task.getCreatorUserId());
+                data.put("creatorDisplayName", task.getCreatorDisplayName());
+            }
             events.add(LiveRuntimeContext.buildEvent("TASK_CREATED", "Created task " + taskId + " (" + task.getTitle() + ")", data));
         } finally {
             ctx.getLock().writeLock().unlock();
@@ -323,17 +373,158 @@ public class TaskAndParticipantDelegate {
         if (taskId == null || taskId.trim().isEmpty()) {
             return false;
         }
+        try {
+            V183GovernanceModels.DeleteTaskResponse resp = softDeleteTask(taskId, true, null, null);
+            return resp != null && resp.isDeleted();
+        } catch (java.util.NoSuchElementException ignored) {
+            return false;
+        }
+    }
+
+    public V183GovernanceModels.DeleteTaskResponse softDeleteTask(
+            String taskId,
+            boolean force,
+            String reason,
+            UserAccountView actor) {
+        if (taskId == null || taskId.trim().isEmpty()) {
+            throw new java.util.NoSuchElementException("Task not found: " + taskId);
+        }
         String normalizedId = taskId.trim();
-        boolean removed;
+        V183GovernanceModels.DeleteTaskResponse response;
         List<ServerEventPayload> events = new ArrayList<>();
 
         ctx.getLock().writeLock().lock();
         try {
-            LiveTask task = ctx.getTasksById().remove(normalizedId);
-            if (task == null) {
-                return false;
+            LiveTask task = ctx.requireTaskLocked(normalizedId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
+
+            List<TaskSubmission> subs = ctx.getSubmissionsByTask().get(normalizedId);
+            boolean hasSubmissions = (subs != null && !subs.isEmpty()) || task.getSubmissionCount() > 0;
+            String st = task.getLiveStatus();
+            boolean protectedStatus = task.isSettled()
+                    || "SUBMITTED".equalsIgnoreCase(st)
+                    || "APPROVED".equalsIgnoreCase(st)
+                    || "COMPLETED".equalsIgnoreCase(st);
+
+            if (hasSubmissions || protectedStatus) {
+                if (!force) {
+                    throw new V183GovernanceModels.ApiStatusException(
+                            409,
+                            V183GovernanceModels.CODE_TASK_HAS_SUBMISSIONS,
+                            "任务 " + normalizedId + " 已有提交记录或已审核/结算，禁止默认删除，请改用关闭/归档或由管理员强制移入回收站 / Task "
+                                    + normalizedId + " has submissions or protected status; pass ?force=true as ADMIN"
+                    );
+                }
+                TaskOwnershipGuard.assertAdmin(actor, "force-delete task with submissions (" + normalizedId + ")");
             }
-            removed = true;
+
+            long now = System.currentTimeMillis();
+            String deletedBy = resolveActorLabel(actor);
+            String cleanReason = (reason == null || reason.trim().isEmpty()) ? null : reason.trim();
+
+            task.setDeletedAt(Long.valueOf(now));
+            task.setDeletedBy(deletedBy);
+            task.setDeleteReason(cleanReason);
+
+            TaskPool taskPool = ctx.getKernelTaskPool();
+            if (taskPool != null) {
+                taskPool.remove(task);
+            }
+
+            List<AssignmentEdge> remainingEdges = new ArrayList<>();
+            for (AssignmentEdge edge : ctx.getAssignments()) {
+                if (!normalizedId.equals(edge.getTaskId())) {
+                    remainingEdges.add(edge);
+                }
+            }
+            ctx.getAssignments().clear();
+            ctx.getAssignments().addAll(remainingEdges);
+
+            for (LiveParticipant participant : ctx.getParticipantsById().values()) {
+                participant.removeAssignedTaskId(normalizedId);
+            }
+
+            ctx.persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", normalizedId);
+            data.put("softDeleted", Boolean.TRUE);
+            data.put("deletedAt", Long.valueOf(now));
+            data.put("deletedBy", deletedBy);
+            data.put("deleteReason", cleanReason);
+            data.put("workspaceId", task.getWorkspaceId());
+            events.add(LiveRuntimeContext.buildEvent("TASK_DELETED", "Soft-deleted task " + normalizedId, data));
+
+            response = new V183GovernanceModels.DeleteTaskResponse(
+                    normalizedId,
+                    true,
+                    true,
+                    Long.valueOf(now),
+                    deletedBy,
+                    cleanReason
+            );
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return response;
+    }
+
+    public LiveTaskView restoreTask(String taskId, UserAccountView actor) {
+        LiveTaskView restoredView;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveTask task = ctx.requireTaskIncludingDeletedLocked(taskId);
+            if (!task.isDeleted()) {
+                throw new IllegalStateException("Task is not in recycle bin: " + task.getId());
+            }
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
+
+            task.setDeletedAt(null);
+            task.setDeletedBy(null);
+            task.setDeleteReason(null);
+
+            TaskPool taskPool = ctx.getKernelTaskPool();
+            if (taskPool != null && !taskPool.contains(task)) {
+                taskPool.add(task);
+            }
+            ctx.persistLocked();
+            restoredView = ctx.toTaskViewLocked(task);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", task.getId());
+            data.put("title", task.getTitle());
+            data.put("status", task.getLiveStatus());
+            data.put("workspaceId", task.getWorkspaceId());
+            data.put("restoredBy", resolveActorLabel(actor));
+            events.add(LiveRuntimeContext.buildEvent(
+                    "TASK_RESTORED",
+                    "Restored task " + task.getId() + " (" + task.getTitle() + ") from recycle bin",
+                    data
+            ));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return restoredView;
+    }
+
+    public V183GovernanceModels.PurgeTaskResponse purgeTask(String taskId, UserAccountView actor) {
+        TaskOwnershipGuard.assertAdmin(actor, "permanently purge task");
+        if (taskId == null || taskId.trim().isEmpty()) {
+            throw new java.util.NoSuchElementException("Task not found: " + taskId);
+        }
+        String normalizedId = taskId.trim();
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveTask task = ctx.requireTaskIncludingDeletedLocked(normalizedId);
+            ctx.getTasksById().remove(normalizedId);
 
             TaskPool taskPool = ctx.getKernelTaskPool();
             if (taskPool != null) {
@@ -359,16 +550,80 @@ public class TaskAndParticipantDelegate {
 
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("taskId", normalizedId);
-            events.add(LiveRuntimeContext.buildEvent("TASK_DELETED", "Deleted task " + normalizedId, data));
+            data.put("workspaceId", task.getWorkspaceId());
+            data.put("purgedBy", resolveActorLabel(actor));
+            events.add(LiveRuntimeContext.buildEvent(
+                    "TASK_PURGED",
+                    "Permanently purged task " + normalizedId,
+                    data
+            ));
         } finally {
             ctx.getLock().writeLock().unlock();
         }
 
         ctx.publishEvents(events);
-        return removed;
+        return new V183GovernanceModels.PurgeTaskResponse(normalizedId, true);
+    }
+
+    /**
+     * Permanently removes all tasks (both active and soft-deleted) belonging to a workspace
+     * (used by {@code AutoSandboxService} TTL cleanup and guest sandbox reset).
+     */
+    public int purgeWorkspaceTasks(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return 0;
+        }
+        String cleanWs = workspaceId.trim();
+        int removedCount = 0;
+        ctx.getLock().writeLock().lock();
+        try {
+            List<String> targetIds = new ArrayList<>();
+            for (LiveTask t : ctx.getTasksById().values()) {
+                if (cleanWs.equals(t.getWorkspaceId())) {
+                    targetIds.add(t.getId());
+                }
+            }
+            if (targetIds.isEmpty()) {
+                return 0;
+            }
+            TaskPool taskPool = ctx.getKernelTaskPool();
+            java.util.Set<String> targetSet = new java.util.LinkedHashSet<>(targetIds);
+            for (String tid : targetIds) {
+                LiveTask removed = ctx.getTasksById().remove(tid);
+                if (removed != null) {
+                    removedCount++;
+                    if (taskPool != null) {
+                        taskPool.remove(removed);
+                    }
+                    ctx.getSubmissionsByTask().remove(tid);
+                    ctx.deleteSubmissionsFromRepo(tid);
+                }
+            }
+            List<AssignmentEdge> remainingEdges = new ArrayList<>();
+            for (AssignmentEdge edge : ctx.getAssignments()) {
+                if (!targetSet.contains(edge.getTaskId())) {
+                    remainingEdges.add(edge);
+                }
+            }
+            ctx.getAssignments().clear();
+            ctx.getAssignments().addAll(remainingEdges);
+            for (LiveParticipant participant : ctx.getParticipantsById().values()) {
+                for (String tid : targetIds) {
+                    participant.removeAssignedTaskId(tid);
+                }
+            }
+            ctx.persistLocked();
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+        return removedCount;
     }
 
     public LiveTaskView updateTask(String taskId, UpdateTaskRequest request) {
+        return updateTask(taskId, request, null);
+    }
+
+    public LiveTaskView updateTask(String taskId, UpdateTaskRequest request, UserAccountView actor) {
         if (request == null) {
             throw new IllegalArgumentException("UpdateTaskRequest must not be null");
         }
@@ -378,6 +633,7 @@ public class TaskAndParticipantDelegate {
         ctx.getLock().writeLock().lock();
         try {
             LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
             if (task.isSettled() || "COMPLETED".equalsIgnoreCase(task.getLiveStatus())) {
                 throw new IllegalStateException(
                         "Cannot edit already settled or completed task: " + task.getId()
@@ -838,7 +1094,8 @@ public class TaskAndParticipantDelegate {
 
             List<String> releasedTaskIds = new ArrayList<>();
             for (LiveTask task : ctx.getTasksById().values()) {
-                if (task.isSettled()
+                if (task.isDeleted()
+                        || task.isSettled()
                         || "COMPLETED".equalsIgnoreCase(task.getLiveStatus())
                         || "CLOSED".equalsIgnoreCase(task.getLiveStatus())) {
                     continue;
@@ -959,7 +1216,7 @@ public class TaskAndParticipantDelegate {
             List<LiveTaskView> assignedTasks = new ArrayList<>();
             for (String taskId : participant.getAssignedTaskIds()) {
                 LiveTask task = ctx.getTasksById().get(taskId);
-                if (task != null) {
+                if (task != null && !task.isDeleted()) {
                     assignedTasks.add(ctx.toTaskViewLocked(task));
                 }
             }
@@ -1090,6 +1347,19 @@ public class TaskAndParticipantDelegate {
         } finally {
             ctx.getLock().readLock().unlock();
         }
+    }
+
+    private static String resolveActorLabel(UserAccountView actor) {
+        if (actor == null) {
+            return "local-operator";
+        }
+        if (actor.getUsername() != null && !actor.getUsername().trim().isEmpty()) {
+            return actor.getUsername().trim();
+        }
+        if (actor.getDisplayName() != null && !actor.getDisplayName().trim().isEmpty()) {
+            return actor.getDisplayName().trim();
+        }
+        return actor.getUserId() != null ? actor.getUserId() : "local-operator";
     }
 
     private static boolean hasCapabilityUpdate(UpdateParticipantRequest request) {

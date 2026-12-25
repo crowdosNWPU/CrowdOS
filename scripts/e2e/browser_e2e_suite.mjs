@@ -149,13 +149,15 @@ function makeSyntheticPng(width = 240, height = 180, variant = 1) {
   ]);
 }
 
-async function apiJson(method, endpoint, body) {
+async function apiJson(method, endpoint, body, token) {
+  const headers = {
+    Accept: 'application/json',
+    ...(body !== undefined ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
   const res = await fetch(`${BASE_URL}${endpoint}`, {
     method,
-    headers: {
-      Accept: 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}),
-    },
+    headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -165,10 +167,26 @@ async function apiJson(method, endpoint, body) {
   return text ? JSON.parse(text) : null;
 }
 
-async function apiRaw(method, endpoint) {
-  const res = await fetch(`${BASE_URL}${endpoint}`, { method });
+async function apiRaw(method, endpoint, options = {}) {
+  const headers = {
+    ...(options.headers || {}),
+    ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    ...(options.body !== undefined ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}),
+  };
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
+    method,
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
   const buf = Buffer.from(await res.arrayBuffer());
-  return { status: res.status, headers: res.headers, buffer: buf };
+  const text = buf.toString('utf8');
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, headers: res.headers, buffer: buf, text, json };
 }
 
 class CDPClient {
@@ -1782,6 +1800,770 @@ async function runFlow4CrowdBot(cdp, runner) {
 }
 
 // ============================================================================
+// FLOW 5: v1.8.3 Governance, Bilateral MEMBER RBAC, Recycle Bin & Audit Logs (M15)
+// ============================================================================
+async function runFlow5GovernanceRbac(cdp, runner) {
+  console.log('\n=== Flow 5: Governance, Bilateral RBAC, Recycle Bin & Audit Logs (M15) [1280x800] ===');
+  await apiJson('POST', '/api/v1/hybrid/reset');
+
+  const runTag = String(Date.now()).slice(-6);
+  let adminToken = '';
+  let rbacEnabledByTest = false;
+  let memberATask = null;
+
+  // Acquire an ADMIN JWT cleanly (bootstrap on fresh DB, login or create in open mode on reused DB)
+  const initialAuthStatus = await apiJson('GET', '/api/v1/auth/status');
+  if (initialAuthStatus?.needsBootstrap) {
+    const boot = await apiJson('POST', '/api/v1/auth/bootstrap', {
+      username: 'e2e_admin',
+      password: 'CrowdOS#2026',
+      displayName: 'E2E管理员',
+    });
+    adminToken = boot.token;
+  } else {
+    const loginAttempt = await apiRaw('POST', '/api/v1/auth/login', {
+      body: { username: 'e2e_admin', password: 'CrowdOS#2026' },
+    });
+    if (loginAttempt.status === 200 && loginAttempt.json?.token) {
+      adminToken = loginAttempt.json.token;
+    } else {
+      const adminUser = `e2e_admin_${runTag}`;
+      await apiJson('POST', '/api/v1/auth/users', {
+        username: adminUser,
+        password: 'CrowdOS#2026',
+        displayName: 'E2E管理员',
+        role: 'ADMIN',
+      });
+      const loginCreated = await apiJson('POST', '/api/v1/auth/login', {
+        username: adminUser,
+        password: 'CrowdOS#2026',
+      });
+      adminToken = loginCreated.token;
+    }
+  }
+  assert(Boolean(adminToken), 'Failed to acquire ADMIN JWT token for Flow 5');
+
+  // Pre-seed ADMIN JWT in Chrome BEFORE enabling RBAC so browser never triggers 401 localHttpErrors
+  await cdp.setViewport(1280, 800, false);
+  await cdp.goto(`${BASE_URL}/`, 'Flow5:/pre-auth', 1500);
+  await cdp.callFn(
+    `(tok) => {
+      localStorage.setItem('crowdos_jwt_token', tok);
+      return true;
+    }`,
+    [adminToken]
+  );
+  await cdp.goto(`${BASE_URL}/`, 'Flow5:/admin-session', 1800);
+
+  try {
+    await runner.runCheck('Flow 5', '5.1', 'Bilateral MEMBER A/C registration, non-owner PUT/DELETE 403 & self-claim 400', async () => {
+      const settingsRes = await apiJson(
+        'PUT',
+        '/api/v1/auth/settings',
+        { enabled: true, allowMemberSelfPublish: true },
+        adminToken
+      );
+      rbacEnabledByTest = true;
+      assert(settingsRes.enabled === true && settingsRes.allowMemberSelfPublish === true,
+        `Failed to enable bilateral RBAC: ${JSON.stringify(settingsRes)}`);
+
+      const memberA = await apiJson('POST', '/api/v1/auth/register-worker', {
+        username: `member_a_${runTag}`,
+        password: 'MemberA#2026',
+        displayName: '成员甲E2E',
+        skills: ['photo', 'gps'],
+        latitude: 34.0322,
+        longitude: 108.7651,
+      });
+      assert(memberA?.token && memberA?.user?.role === 'MEMBER',
+        `Expected MEMBER A role=MEMBER, got ${JSON.stringify(memberA?.user)}`);
+      assert(Boolean(memberA?.user?.boundParticipantId), 'MEMBER A missing boundParticipantId');
+
+      const memberC = await apiJson('POST', '/api/v1/auth/register-worker', {
+        username: `member_c_${runTag}`,
+        password: 'MemberC#2026',
+        displayName: '成员丙E2E',
+        skills: ['photo', 'gps'],
+        latitude: 34.0328,
+        longitude: 108.7654,
+      });
+      assert(memberC?.token && memberC?.user?.role === 'MEMBER',
+        `Expected MEMBER C role=MEMBER, got ${JSON.stringify(memberC?.user)}`);
+
+      // MEMBER A publishes a real GEO task
+      memberATask = await apiJson(
+        'POST',
+        '/api/v1/tasks',
+        {
+          title: '双边治理归属校验任务E2E',
+          description: '验证 MEMBER A 发布任务后，MEMBER C 无法编辑/删除，且 MEMBER A 不可自接单',
+          latitude: 34.0322,
+          longitude: 108.7651,
+          geofenceMeters: 200,
+          coordinateMode: 'GEO',
+          taskType: 'PHOTO',
+          rewardPool: 30,
+          minSubmissions: 1,
+          verificationMode: 'MANUAL_REVIEW',
+          requiredSkills: ['photo'],
+          openForClaim: true,
+        },
+        memberA.token
+      );
+      assert(memberATask?.id, 'MEMBER A failed to create task');
+      assert(memberATask.creatorUserId === memberA.user.userId,
+        `Expected creatorUserId=${memberA.user.userId}, got ${memberATask.creatorUserId}`);
+
+      // Malicious MEMBER C calling PUT must strictly receive HTTP 403
+      const putDenied = await apiRaw('PUT', `/api/v1/tasks/${encodeURIComponent(memberATask.id)}`, {
+        token: memberC.token,
+        body: { title: '恶意篡改标题' },
+      });
+      assert(putDenied.status === 403,
+        `Expected MEMBER C PUT to return HTTP 403, got ${putDenied.status}: ${putDenied.text.slice(0, 200)}`);
+
+      // Malicious MEMBER C calling DELETE must strictly receive HTTP 403
+      const delDenied = await apiRaw('DELETE', `/api/v1/tasks/${encodeURIComponent(memberATask.id)}`, {
+        token: memberC.token,
+      });
+      assert(delDenied.status === 403,
+        `Expected MEMBER C DELETE to return HTTP 403, got ${delDenied.status}: ${delDenied.text.slice(0, 200)}`);
+
+      // MEMBER A attempting to self-claim own task must strictly receive HTTP 400
+      const selfClaimDenied = await apiRaw('POST', `/api/v1/tasks/${encodeURIComponent(memberATask.id)}/claim`, {
+        token: memberA.token,
+        body: { participantId: memberA.user.boundParticipantId },
+      });
+      assert(selfClaimDenied.status === 400,
+        `Expected MEMBER A self-claim to return HTTP 400, got ${selfClaimDenied.status}: ${selfClaimDenied.text.slice(0, 200)}`);
+
+      // MEMBER C attempting to read ADMIN-only audit logs must strictly receive HTTP 403
+      const auditDenied = await apiRaw('GET', '/api/v1/audit-logs', { token: memberC.token });
+      assert(auditDenied.status === 403,
+        `Expected MEMBER C GET /api/v1/audit-logs to return HTTP 403, got ${auditDenied.status}`);
+
+      return `task=${memberATask.id}, memberC PUT=403 & DELETE=403, memberA self-claim=400, audit=403`;
+    });
+
+    await runner.runCheck('Flow 5', '5.2', 'ADMIN soft-deletes task -> visible in Recycle Bin UI -> restores cleanly', async () => {
+      assert(memberATask?.id, 'Task from step 5.1 required');
+
+      const delRes = await apiJson(
+        'DELETE',
+        `/api/v1/tasks/${encodeURIComponent(memberATask.id)}?reason=${encodeURIComponent('E2E软删除恢复验证')}`,
+        undefined,
+        adminToken
+      );
+      assert(delRes?.deleted === true && delRes?.softDeleted === true,
+        `Expected softDeleted=true, got ${JSON.stringify(delRes)}`);
+
+      const trashList = await apiJson('GET', '/api/v1/tasks/trash', undefined, adminToken);
+      assert(Array.isArray(trashList) && trashList.some((t) => t.id === memberATask.id),
+        `Soft-deleted task ${memberATask.id} missing from GET /api/v1/tasks/trash`);
+
+      const activeListAfterDel = await apiJson('GET', '/api/v1/tasks', undefined, adminToken);
+      assert(!(activeListAfterDel || []).some((t) => t.id === memberATask.id),
+        `Soft-deleted task ${memberATask.id} should be excluded from active GET /api/v1/tasks`);
+
+      // Open Recycle Bin modal in Ops UI
+      await cdp.goto(`${BASE_URL}/`, 'Flow5:/recycle-bin', 1800);
+      let openedTrash = await cdp.clickByText('回收站', 'button');
+      if (!openedTrash) {
+        const openedMenu = await cdp.clickByText('高级工具', 'button');
+        assert(Boolean(openedMenu), 'Failed to open 高级工具 dropdown for Recycle Bin');
+        await sleep(300);
+        openedTrash = await cdp.clickByText('任务回收站', '.n-dropdown-option-body, button');
+      }
+      assert(Boolean(openedTrash), 'Failed to open TaskTrashModal');
+
+      await cdp.waitFor(
+        async () => await cdp.callFn(
+          `(title) => {
+            const modals = Array.from(document.querySelectorAll('.n-modal'));
+            return modals.some((m) => {
+              const txt = m.innerText || '';
+              return txt.includes('任务回收站') && txt.includes(title);
+            });
+          }`,
+          [memberATask.title]
+        ),
+        { label: 'soft-deleted task visible in Recycle Bin UI', timeoutMs: 10000 }
+      );
+
+      // Click 一键恢复 inside TaskTrashModal
+      const restoredClick = await cdp.callFn(
+        `(title) => {
+          const modal = Array.from(document.querySelectorAll('.n-modal')).find((m) =>
+            (m.innerText || '').includes('任务回收站')
+          );
+          if (!modal) return false;
+          const cards = Array.from(modal.querySelectorAll('div')).filter((d) =>
+            (d.innerText || '').includes(title) && (d.innerText || '').includes('一键恢复')
+          );
+          cards.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+          const scope = cards[0] || modal;
+          const btn = Array.from(scope.querySelectorAll('button')).find((b) =>
+            (b.innerText || '').includes('一键恢复')
+          );
+          if (!btn) return false;
+          btn.click();
+          return true;
+        }`,
+        [memberATask.title]
+      );
+      assert(restoredClick, 'Failed to click 一键恢复 button in TaskTrashModal');
+
+      await cdp.waitFor(
+        async () => {
+          const tasks = await apiJson('GET', '/api/v1/tasks', undefined, adminToken);
+          return (tasks || []).some((t) => t.id === memberATask.id);
+        },
+        { label: 'restored task back in active list', timeoutMs: 10000 }
+      );
+      const trashAfter = await apiJson('GET', '/api/v1/tasks/trash', undefined, adminToken);
+      assert(!(trashAfter || []).some((t) => t.id === memberATask.id),
+        `Restored task ${memberATask.id} still present in Recycle Bin`);
+
+      await cdp.pressEscape();
+      const imgAudit = await cdp.auditBrokenImages('Flow5:/recycle-bin-restored');
+      assert(imgAudit.broken === 0, `Broken images in Recycle Bin check: ${imgAudit.broken}`);
+      return `soft-deleted -> visible in Recycle Bin -> restored ${memberATask.id}`;
+    });
+
+    await runner.runCheck('Flow 5', '5.3', 'Verify TASK_CREATE / TASK_DELETE / TASK_RESTORE in Audit Logs UI & API + UTF-8 BOM CSV', async () => {
+      assert(memberATask?.id, 'Task from step 5.1 required');
+
+      const logs = await apiJson('GET', '/api/v1/audit-logs?limit=100', undefined, adminToken);
+      assert(Array.isArray(logs) && logs.length >= 3, `Expected >=3 audit logs, got ${logs?.length ?? 0}`);
+      const forTask = logs.filter((l) => l.targetId === memberATask.id);
+      const actions = new Set(forTask.map((l) => String(l.action || '').toUpperCase()));
+      assert(actions.has('TASK_CREATE'), `Audit logs missing TASK_CREATE for ${memberATask.id}: ${JSON.stringify([...actions])}`);
+      assert(actions.has('TASK_DELETE'), `Audit logs missing TASK_DELETE for ${memberATask.id}: ${JSON.stringify([...actions])}`);
+      assert(actions.has('TASK_RESTORE'), `Audit logs missing TASK_RESTORE for ${memberATask.id}: ${JSON.stringify([...actions])}`);
+
+      const csvRes = await apiRaw('GET', '/api/v1/audit-logs/export.csv?limit=100', { token: adminToken });
+      assert(csvRes.status === 200, `Audit logs CSV failed with HTTP ${csvRes.status}`);
+      assert(
+        csvRes.buffer.length >= 3 &&
+          csvRes.buffer[0] === 0xef &&
+          csvRes.buffer[1] === 0xbb &&
+          csvRes.buffer[2] === 0xbf,
+        'Audit logs CSV missing UTF-8 BOM (EF BB BF)'
+      );
+      assert(csvRes.text.includes('TASK_RESTORE') && csvRes.text.includes(memberATask.id),
+        'Audit logs CSV missing TASK_RESTORE or taskId');
+
+      // Open Audit Logs UI modal via 高级工具 -> 全局操作审计日志
+      const openedMenu = await cdp.clickByText('高级工具', 'button');
+      assert(Boolean(openedMenu), 'Failed to open 高级工具 dropdown for Audit Logs');
+      await sleep(300);
+      const openedAudit = await cdp.clickByText('全局操作审计日志', '.n-dropdown-option-body, button');
+      assert(Boolean(openedAudit), 'Failed to open AuditLogModal');
+
+      await cdp.waitFor(
+        async () => await cdp.callFn(
+          `(tid) => {
+            const modal = Array.from(document.querySelectorAll('.n-modal')).find((m) =>
+              (m.innerText || '').includes('全局操作审计日志')
+            );
+            if (!modal) return false;
+            const txt = modal.innerText || '';
+            return txt.includes(tid) && (txt.includes('TASK_RESTORE') || txt.includes('恢复'));
+          }`,
+          [memberATask.id]
+        ),
+        { label: 'TASK_RESTORE entry rendered in AuditLogModal', timeoutMs: 10000 }
+      );
+
+      await cdp.pressEscape();
+      const imgAudit = await cdp.auditBrokenImages('Flow5:/audit-logs-modal');
+      assert(imgAudit.broken === 0, `Broken images in AuditLogModal: ${imgAudit.broken}`);
+      return `actions=[${[...actions].join(',')}], auditCsv=${csvRes.buffer.length}B (UTF-8 BOM), UI verified`;
+    });
+  } finally {
+    // Always restore open mode cleanly before clearing Chrome JWT so Flow 6 never sees 401
+    if (rbacEnabledByTest && adminToken) {
+      try {
+        await apiJson(
+          'PUT',
+          '/api/v1/auth/settings',
+          { enabled: false, allowMemberSelfPublish: true },
+          adminToken
+        );
+      } catch (cleanupErr) {
+        console.error('Flow 5 cleanup warning (failed to disable RBAC):', cleanupErr);
+      }
+    }
+    try {
+      await cdp.callFn(`() => { localStorage.removeItem('crowdos_jwt_token'); return true; }`);
+    } catch {
+      // Ignore storage cleanup errors
+    }
+  }
+}
+
+// ============================================================================
+// FLOW 6: v1.8.3 Worker Wallet, Payout Center, 3-Template CSV, MOCK_SANDBOX & Receipt (M16)
+// ============================================================================
+async function runFlow6PayoutWallet(cdp, runner) {
+  console.log('\n=== Flow 6: Worker Wallet, Payout Center, 3-Template CSV & MOCK_SANDBOX (M16) ===');
+  await apiJson('POST', '/api/v1/hybrid/reset');
+
+  const walletWorker = await apiJson('POST', '/api/v1/participants', {
+    name: '钱包测试员E2E',
+    kind: 'HUMAN',
+    nodeType: 'HUMAN',
+    x: 50.0,
+    y: 50.0,
+    latitude: 34.0325,
+    longitude: 108.7648,
+    skills: ['photo', 'camera', 'gps'],
+    reliability: 0.95,
+  });
+
+  const payoutTask = await apiJson('POST', '/api/v1/tasks', {
+    title: '钱包结算闭环采集任务E2E',
+    description: '验证工人收款配置 -> 完工提现 -> 财务模板导出 -> MOCK_SANDBOX 幂等打款 -> 回执闭环',
+    latitude: 34.0325,
+    longitude: 108.7648,
+    geofenceMeters: 300,
+    coordinateMode: 'GEO',
+    taskType: 'PHOTO',
+    rewardPool: 40,
+    minSubmissions: 1,
+    verificationMode: 'MANUAL_REVIEW',
+    requiredSkills: ['photo'],
+    openForClaim: true,
+  });
+
+  let createdBatch = null;
+  let sandboxTxId = '';
+  let receiptMediaId = '';
+
+  await runner.runCheck('Flow 6', '6.1', 'Worker updates payout profile + QR & views /worker Wallet tab [390x844]', async () => {
+    // Seed crowdos_worker_id on same origin before navigating to /worker so zero 404s occur
+    await cdp.callFn(
+      `(wid) => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem('crowdos_worker_id', wid);
+        return true;
+      }`,
+      [walletWorker.id]
+    );
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${BASE_URL}/worker`, 'Flow6:/worker-wallet', 2000);
+
+    const clickedWalletTab = await cdp.clickByText('我的钱包', 'button[role="tab"], nav button');
+    assert(Boolean(clickedWalletTab), 'Failed to click 我的钱包 bottom tab on /worker');
+
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const txt = document.body.innerText || '';
+        return txt.includes('可提现余额') && txt.includes('审核中冻结') && txt.includes('累计已到账') && txt.includes('收款方式与收款码');
+      }`),
+      { label: 'WorkerWalletPanel metrics & payout profile form visible', timeoutMs: 10000 }
+    );
+
+    // Fill payout profile form (holder name, account number, school/bank unit)
+    const filledProfile = await cdp.callFn(`() => {
+      const section = document.querySelector('section[aria-label="收款方式与收款码"]') || document.body;
+      const inputs = Array.from(section.querySelectorAll('input.n-input__input-el'));
+      const setVal = (el, val) => {
+        if (!el) return false;
+        el.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(el, val);
+        else el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      };
+      const nameInput = inputs.find((i) => (i.placeholder || '').includes('收款人姓名'));
+      const accInput = inputs.find((i) => (i.placeholder || '').includes('支付宝') || (i.placeholder || '').includes('银行卡'));
+      const unitInput = inputs.find((i) => (i.placeholder || '').includes('西北工业大学') || (i.placeholder || '').includes('开户行'));
+      return {
+        nameOk: setVal(nameInput, '林钱包E2E'),
+        accOk: setVal(accInput, '13800138899'),
+        unitOk: setVal(unitInput, '西北工业大学计算机学院')
+      };
+    }`);
+    assert(filledProfile.nameOk && filledProfile.accOk && filledProfile.unitOk,
+      `Failed to fill payout profile inputs: ${JSON.stringify(filledProfile)}`);
+
+    // Upload synthetic QR PNG via WorkerWalletPanel file input
+    const qrPngB64 = makeSyntheticPng(200, 200, 7).toString('base64');
+    const attachedQr = await cdp.callFn(
+      `(b64) => {
+        const section = document.querySelector('section[aria-label="收款方式与收款码"]') || document.body;
+        const input = section.querySelector('input[type="file"]');
+        if (!input) return false;
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const file = new File([bytes], 'worker_payout_qr.png', { type: 'image/png' });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }`,
+      [qrPngB64]
+    );
+    assert(attachedQr, 'Failed to attach QR code PNG in WorkerWalletPanel');
+
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => Boolean(document.querySelector('img[alt="收款码预览"]'))`),
+      { label: 'uploaded QR preview rendered in WorkerWalletPanel', timeoutMs: 10000 }
+    );
+
+    const savedClick = await cdp.clickByText('保存收款信息', 'button');
+    assert(Boolean(savedClick), 'Failed to click 保存收款信息 button');
+
+    const savedProfile = await cdp.waitFor(
+      async () => {
+        const prof = await apiJson('GET', `/api/v1/participants/${encodeURIComponent(walletWorker.id)}/payout-profile`);
+        return prof && prof.configured && prof.qrMediaId ? prof : null;
+      },
+      { label: 'encrypted payout profile saved on server', timeoutMs: 10000 }
+    );
+    assert(String(savedProfile.accountMasked || '').includes('*') && !String(savedProfile.accountMasked || '').includes('13800138899'),
+      `Expected masked account number, got ${savedProfile.accountMasked}`);
+
+    const imgAudit = await cdp.auditBrokenImages('Flow6:/worker-profile-saved');
+    assert(imgAudit.broken === 0, `Broken images on /worker wallet after profile save: ${imgAudit.broken}`);
+    return `method=${savedProfile.payoutMethod}, masked=${savedProfile.accountMasked}, qr=${savedProfile.qrMediaId}`;
+  });
+
+  await runner.runCheck('Flow 6', '6.2', 'Worker completes task -> balance reflects ¥40.00 -> submits withdrawal via Wallet UI', async () => {
+    await apiJson('POST', `/api/v1/tasks/${encodeURIComponent(payoutTask.id)}/assign-manual`, {
+      participantIds: [walletWorker.id],
+    });
+    const media = await apiJson('POST', '/api/v1/media/upload', {
+      participantId: walletWorker.id,
+      taskId: payoutTask.id,
+      fileName: 'wallet_task_photo.png',
+      contentType: 'image/png',
+      dataBase64: makeSyntheticPng(240, 180, 8).toString('base64'),
+      width: 240,
+      height: 180,
+      caption: '钱包闭环验收现场图',
+      clientGpsLat: payoutTask.latitude,
+      clientGpsLng: payoutTask.longitude,
+    });
+    const subAck = await apiJson('POST', `/api/v1/tasks/${encodeURIComponent(payoutTask.id)}/submissions`, {
+      participantId: walletWorker.id,
+      numericValue: 58.0,
+      payload: '现场拍摄清晰完整，请求审核结算',
+      mediaId: media.id,
+      mediaIds: [media.id],
+      submittedLat: payoutTask.latitude,
+      submittedLng: payoutTask.longitude,
+      autoEvaluate: false,
+    });
+    const subId = subAck?.submission?.submissionId;
+    assert(Boolean(subId), 'Failed to create submission for payoutTask');
+
+    await apiJson(
+      'POST',
+      `/api/v1/tasks/${encodeURIComponent(payoutTask.id)}/submissions/${encodeURIComponent(subId)}/review`,
+      { decision: 'APPROVE', note: '合格通过' }
+    );
+    await apiJson('POST', `/api/v1/tasks/${encodeURIComponent(payoutTask.id)}/settle`, {});
+
+    const walletReady = await cdp.waitFor(
+      async () => {
+        const w = await apiJson('GET', `/api/v1/participants/${encodeURIComponent(walletWorker.id)}/wallet`);
+        return w && Number(w.availableBalanceCny || 0) >= 39.9 ? w : null;
+      },
+      { label: 'worker wallet availableBalanceCny == 40', timeoutMs: 8000 }
+    );
+
+    // Refresh Wallet UI & submit full withdrawal
+    const clickedWalletRefresh = await cdp.clickByText('刷新', 'section[aria-label="我的钱包"] button');
+    if (!clickedWalletRefresh) {
+      await cdp.clickByText('刷新', 'button');
+    }
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => (document.body.innerText || '').includes('全部提现') && (document.body.innerText || '').includes('¥40.00')`),
+      { label: '¥40.00 available balance & 全部提现 button rendered', timeoutMs: 10000 }
+    );
+
+    const clickedMax = await cdp.clickByText('全部提现', 'button');
+    assert(Boolean(clickedMax), 'Failed to click 全部提现 button');
+    await cdp.callFn(`() => {
+      const section = document.querySelector('section[aria-label="提现与结算申请"]') || document.body;
+      const noteInput = Array.from(section.querySelectorAll('input.n-input__input-el'))
+        .find((i) => (i.placeholder || '').includes('备注'));
+      if (!noteInput) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      if (setter) setter.call(noteInput, 'E2E本周劳务结算提现');
+      else noteInput.value = 'E2E本周劳务结算提现';
+      noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+      noteInput.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }`);
+    const submittedWd = await cdp.clickByText('提交提现申请', 'button');
+    assert(Boolean(submittedWd), 'Failed to click 提交提现申请 button');
+
+    const wdRecord = await cdp.waitFor(
+      async () => {
+        const list = await apiJson('GET', `/api/v1/withdrawals?participantId=${encodeURIComponent(walletWorker.id)}`);
+        return (list || []).find((w) => String(w.status).toUpperCase() === 'PENDING' && Number(w.amountCny) >= 39.9) || null;
+      },
+      { label: 'PENDING withdrawal persisted on server', timeoutMs: 10000 }
+    );
+    return `available=¥${walletReady.availableBalanceCny.toFixed(2)}, withdrawal=${wdRecord.requestId} (¥${wdRecord.amountCny})`;
+  });
+
+  await runner.runCheck('Flow 6', '6.3', 'ADMIN opens Payout Center, freezes withdrawal, exports CAMPUS_HR & ALIPAY_BATCH UTF-8 BOM CSV', async () => {
+    await cdp.setViewport(1280, 800, false);
+    await cdp.goto(`${BASE_URL}/`, 'Flow6:/ops-payout-center', 2000);
+
+    const openedMenu = await cdp.clickByText('高级工具', 'button');
+    assert(Boolean(openedMenu), 'Failed to open 高级工具 dropdown for Payout Center');
+    await sleep(300);
+    const openedPayout = await cdp.clickByText('结算与支付中心', '.n-dropdown-option-body, button');
+    assert(Boolean(openedPayout), 'Failed to open PayoutCenterModal');
+
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const m = Array.from(document.querySelectorAll('.n-modal')).find((el) => (el.innerText || '').includes('结算与支付中心'));
+        return Boolean(m);
+      }`),
+      { label: 'PayoutCenterModal open', timeoutMs: 8000 }
+    );
+
+    // Ensure Withdrawals tab is active & freeze the pending withdrawal
+    await cdp.clickByText('提现申请处理', '.n-modal .n-tabs-tab');
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const m = Array.from(document.querySelectorAll('.n-modal')).find((el) => (el.innerText || '').includes('结算与支付中心'));
+        return Boolean(m && (m.innerText || '').includes('钱包测试员E2E') && (m.innerText || '').includes('¥40.00'));
+      }`),
+      { label: 'pending withdrawal visible in PayoutCenterModal', timeoutMs: 10000 }
+    );
+
+    const selectedAll = await cdp.clickByText('全选待处理', '.n-modal button');
+    assert(Boolean(selectedAll), 'Failed to click 全选待处理 button in PayoutCenterModal');
+    const frozeBatch = await cdp.clickByText('冻结选中提现为结算批次', '.n-modal button');
+    assert(Boolean(frozeBatch), 'Failed to click 冻结选中提现为结算批次 button');
+
+    createdBatch = await cdp.waitFor(
+      async () => {
+        const list = await apiJson('GET', '/api/v1/payout-batches');
+        return (list || []).find((b) => String(b.status).toUpperCase() === 'LOCKED' && Number(b.totalAmount) >= 39.9) || null;
+      },
+      { label: 'LOCKED payout batch created from withdrawal', timeoutMs: 10000 }
+    );
+
+    // Verify SPI gateways discovery (MANUAL_OFFLINE + MOCK_SANDBOX + ALIPAY_SANDBOX)
+    const gateways = await apiJson('GET', '/api/v1/payout-gateways');
+    const gwIds = new Set((gateways || []).map((g) => g.gatewayId));
+    assert(gwIds.has('MANUAL_OFFLINE') && gwIds.has('MOCK_SANDBOX'),
+      `Missing expected SPI gateways: ${JSON.stringify([...gwIds])}`);
+
+    // Verify CAMPUS_HR CSV export with UTF-8 BOM
+    const hrCsv = await apiRaw('GET', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}/export.csv?template=CAMPUS_HR`);
+    assert(hrCsv.status === 200, `CAMPUS_HR CSV HTTP ${hrCsv.status}`);
+    assert(
+      hrCsv.buffer.length >= 3 && hrCsv.buffer[0] === 0xef && hrCsv.buffer[1] === 0xbb && hrCsv.buffer[2] === 0xbf,
+      'CAMPUS_HR CSV missing UTF-8 BOM (EF BB BF)'
+    );
+    assert(hrCsv.text.includes('林钱包E2E') && hrCsv.text.includes('40.00') && hrCsv.text.includes('西北工业大学计算机学院'),
+      `CAMPUS_HR CSV missing expected fields: ${hrCsv.text.slice(0, 300)}`);
+
+    // Verify ALIPAY_BATCH CSV export with UTF-8 BOM
+    const alipayCsv = await apiRaw('GET', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}/export.csv?template=ALIPAY_BATCH`);
+    assert(alipayCsv.status === 200, `ALIPAY_BATCH CSV HTTP ${alipayCsv.status}`);
+    assert(
+      alipayCsv.buffer.length >= 3 && alipayCsv.buffer[0] === 0xef && alipayCsv.buffer[1] === 0xbb && alipayCsv.buffer[2] === 0xbf,
+      'ALIPAY_BATCH CSV missing UTF-8 BOM (EF BB BF)'
+    );
+    assert(alipayCsv.text.includes('out_biz_no') && alipayCsv.text.includes('林钱包E2E') && alipayCsv.text.includes('40.00'),
+      `ALIPAY_BATCH CSV missing expected fields: ${alipayCsv.text.slice(0, 300)}`);
+
+    return `batch=${createdBatch.batchId}, CAMPUS_HR=${hrCsv.buffer.length}B (BOM), ALIPAY_BATCH=${alipayCsv.buffer.length}B (BOM)`;
+  });
+
+  await runner.runCheck('Flow 6', '6.4', 'ADMIN approves & executes MOCK_SANDBOX batch (idempotent replay) + attaches receipt', async () => {
+    assert(createdBatch?.batchId, 'Batch from step 6.3 required');
+
+    // Approve batch via Dual-Approval UI modal with explicit single-admin confirmation token
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const m = Array.from(document.querySelectorAll('.n-modal')).find((el) => (el.innerText || '').includes('结算与支付中心'));
+        return Boolean(m && (m.innerText || '').includes('双人复核审批'));
+      }`),
+      { label: '双人复核审批 button visible in PayoutCenterModal', timeoutMs: 8000 }
+    );
+    const clickedApprove = await cdp.clickByText('双人复核审批', '.n-modal button');
+    assert(Boolean(clickedApprove), 'Failed to click 双人复核审批 button');
+
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => Array.from(document.querySelectorAll('.n-modal')).some((m) => (m.innerText || '').includes('结算批次双人复核审批'))`),
+      { label: 'Dual-Approval confirmation sub-modal open', timeoutMs: 8000 }
+    );
+
+    const confirmToken = `CONFIRM_SINGLE_ADMIN:${createdBatch.batchId}`;
+    const filledConfirm = await cdp.callFn(
+      `(token) => {
+        const modal = Array.from(document.querySelectorAll('.n-modal')).find((m) =>
+          (m.innerText || '').includes('结算批次双人复核审批')
+        );
+        if (!modal) return false;
+        const inputs = Array.from(modal.querySelectorAll('input.n-input__input-el'));
+        const codeInput = inputs.find((i) => (i.placeholder || '').includes('CONFIRM-PAYOUT')) || inputs[0];
+        if (!codeInput) return false;
+        codeInput.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(codeInput, token);
+        else codeInput.value = token;
+        codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+        codeInput.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }`,
+      [confirmToken]
+    );
+    assert(filledConfirm, 'Failed to fill single-admin confirmation code in dual-approval sub-modal');
+    await sleep(250);
+    const confirmedApprove = await cdp.callFn(`() => {
+      const modal = Array.from(document.querySelectorAll('.n-modal')).find((m) =>
+        (m.innerText || '').includes('结算批次双人复核审批')
+      );
+      if (!modal) return false;
+      const btn = Array.from(modal.querySelectorAll('button')).find((b) => (b.innerText || '').includes('确认审批通过'));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    }`);
+    assert(confirmedApprove, 'Failed to click 确认审批通过 button in dual-approval sub-modal');
+
+    await cdp.waitFor(
+      async () => {
+        const b = await apiJson('GET', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}`);
+        return b && String(b.status).toUpperCase() === 'APPROVED_FOR_PAYOUT';
+      },
+      { label: 'batch transitioned to APPROVED_FOR_PAYOUT', timeoutMs: 10000 }
+    );
+
+    // Execute via MOCK_SANDBOX SPI gateway and verify idempotent replay
+    const idemKey = createdBatch.idempotencyKey || `IDEM-${createdBatch.batchId}`;
+    const exec1 = await apiJson('POST', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}/execute`, {
+      gatewayId: 'MOCK_SANDBOX',
+      idempotencyKey: idemKey,
+      executedBy: 'ADMIN',
+      singleAdminConfirmToken: confirmToken,
+      notes: 'E2E MOCK_SANDBOX disbursement',
+    });
+    assert(String(exec1.status).toUpperCase() === 'PAID', `Expected status=PAID, got ${exec1.status}`);
+    assert(exec1.gatewayId === 'MOCK_SANDBOX', `Expected gatewayId=MOCK_SANDBOX, got ${exec1.gatewayId}`);
+    assert(String(exec1.gatewayTxId || '').startsWith('SBX-TX-'), `Expected SBX-TX-* txId, got ${exec1.gatewayTxId}`);
+    assert(exec1.idempotentReplay === false, 'First execution should have idempotentReplay=false');
+    sandboxTxId = exec1.gatewayTxId;
+
+    // Second execution with identical idempotencyKey MUST replay idempotently without double payout
+    const exec2 = await apiJson('POST', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}/execute`, {
+      gatewayId: 'MOCK_SANDBOX',
+      idempotencyKey: idemKey,
+      executedBy: 'ADMIN',
+      singleAdminConfirmToken: confirmToken,
+    });
+    assert(exec2.idempotentReplay === true, 'Second execution must return idempotentReplay=true');
+    assert(exec2.gatewayTxId === sandboxTxId, `Idempotent replay txId mismatch: ${exec2.gatewayTxId} vs ${sandboxTxId}`);
+    assert(String(exec2.status).toUpperCase() === 'PAID', `Idempotent replay status expected PAID, got ${exec2.status}`);
+
+    // Upload synthetic payment receipt PNG and attach to payout batch
+    const receiptMedia = await apiJson('POST', '/api/v1/media/upload', {
+      participantId: 'ADMIN',
+      taskId: createdBatch.batchId,
+      fileName: 'e2e_payout_receipt.png',
+      contentType: 'image/png',
+      dataBase64: makeSyntheticPng(260, 180, 9).toString('base64'),
+      width: 260,
+      height: 180,
+      caption: 'E2E沙箱打款回执凭证',
+    });
+    receiptMediaId = receiptMedia.id;
+    const withReceipt = await apiJson('POST', `/api/v1/payout-batches/${encodeURIComponent(createdBatch.batchId)}/receipt`, {
+      receiptMediaId,
+      uploadedBy: 'ADMIN',
+      notes: 'E2E打款回执已上传',
+    });
+    assert(withReceipt.receiptMediaId === receiptMediaId && Boolean(withReceipt.receiptMediaUrl),
+      `Receipt attachment missing on batch: ${JSON.stringify(withReceipt)}`);
+
+    // Refresh Payout Center UI to verify TX ID & receipt button render cleanly
+    await cdp.clickByText('刷新', '.n-modal button');
+    await cdp.waitFor(
+      async () => await cdp.callFn(
+        `(tx) => {
+          const m = Array.from(document.querySelectorAll('.n-modal')).find((el) => (el.innerText || '').includes('结算与支付中心'));
+          return Boolean(m && (m.innerText || '').includes(tx) && (m.innerText || '').includes('查看凭证'));
+        }`,
+        [sandboxTxId]
+      ),
+      { label: 'PAID TX ID & 查看凭证 rendered in PayoutCenterModal', timeoutMs: 10000 }
+    );
+    await cdp.pressEscape();
+    const imgAudit = await cdp.auditBrokenImages('Flow6:/ops-payout-paid');
+    assert(imgAudit.broken === 0, `Broken images in PayoutCenterModal: ${imgAudit.broken}`);
+    return `tx=${sandboxTxId}, idempotentReplay=true, receipt=${receiptMediaId}`;
+  });
+
+  await runner.runCheck('Flow 6', '6.5', 'Worker /worker Wallet reflects PAID status & payment receipt modal renders cleanly', async () => {
+    const finalWallet = await apiJson('GET', `/api/v1/participants/${encodeURIComponent(walletWorker.id)}/wallet`);
+    assert(Number(finalWallet.paidTotalCny || 0) >= 39.9,
+      `Expected paidTotalCny >= 40, got ${finalWallet.paidTotalCny}`);
+    assert(Number(finalWallet.availableBalanceCny || 0) <= 0.01,
+      `Expected availableBalanceCny == 0 after payout, got ${finalWallet.availableBalanceCny}`);
+    const paidWd = (finalWallet.withdrawals || []).find((w) => String(w.status).toUpperCase() === 'PAID');
+    assert(Boolean(paidWd && paidWd.receiptMediaUrl),
+      `Expected PAID withdrawal with receiptMediaUrl, got ${JSON.stringify(finalWallet.withdrawals)}`);
+
+    await cdp.callFn(
+      `(wid) => {
+        localStorage.setItem('crowdos_worker_id', wid);
+        return true;
+      }`,
+      [walletWorker.id]
+    );
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${BASE_URL}/worker`, 'Flow6:/worker-wallet-paid', 2000);
+    await cdp.clickByText('我的钱包', 'button[role="tab"], nav button');
+
+    await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const txt = document.body.innerText || '';
+        return txt.includes('已到账') && txt.includes('¥40.00') && txt.includes('查看打款回执');
+      }`),
+      { label: 'PAID status & 查看打款回执 visible in /worker Wallet', timeoutMs: 10000 }
+    );
+
+    const openedReceipt = await cdp.clickByText('查看打款回执', 'button');
+    assert(Boolean(openedReceipt), 'Failed to click 查看打款回执 button in WorkerWalletPanel');
+
+    const receiptImgOk = await cdp.waitFor(
+      async () => await cdp.callFn(`() => {
+        const modal = Array.from(document.querySelectorAll('.n-modal')).find((m) =>
+          (m.innerText || '').includes('打款回执凭证')
+        );
+        if (!modal) return false;
+        const img = modal.querySelector('img');
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      }`),
+      { label: 'Payment receipt image loaded inside Worker receipt modal', timeoutMs: 10000 }
+    );
+    assert(receiptImgOk, 'Payment receipt image failed to load in worker modal');
+
+    const imgAudit = await cdp.auditBrokenImages('Flow6:/worker-receipt-modal');
+    assert(imgAudit.broken === 0, `Broken images in worker receipt modal: ${imgAudit.broken}`);
+    await cdp.pressEscape();
+    return `paidTotal=¥${finalWallet.paidTotalCny.toFixed(2)}, receipt=${receiptMediaId} visible in /worker UI`;
+  });
+}
+
+// ============================================================================
 // Reporting & Main Entrypoint
 // ============================================================================
 function buildMarkdownReport(summary) {
@@ -1893,6 +2675,8 @@ async function main() {
     await runFlow2MobileWorker(cdp, runner);
     await runFlow3ResearchLab(cdp, runner);
     await runFlow4CrowdBot(cdp, runner);
+    await runFlow5GovernanceRbac(cdp, runner);
+    await runFlow6PayoutWallet(cdp, runner);
   } finally {
     cdp.close();
   }

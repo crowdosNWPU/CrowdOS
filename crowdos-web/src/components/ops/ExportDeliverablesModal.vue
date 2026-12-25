@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch, type Component } from 'vue'
+import { computed, h, reactive, ref, watch, type Component } from 'vue'
 import {
   NAlert,
   NButton,
   NCard,
   NCollapse,
   NCollapseItem,
+  NDropdown,
   NEmpty,
   NInput,
   NModal,
@@ -18,6 +19,7 @@ import {
   NTabs,
   NTag,
   useMessage,
+  type DropdownOption,
   type SelectOption
 } from 'naive-ui'
 import {
@@ -28,17 +30,20 @@ import {
   Crosshair,
   Database,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   Layers,
   Lock,
   Map as MapIcon,
   RefreshCw,
-  Users
+  Users,
+  Wallet
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
-import type { DatasetExportFormat, PayoutBatchRecord } from '@/types/crowdos'
+import type { DatasetExportFormat, PayoutBatchRecord, PayoutCsvTemplate } from '@/types/crowdos'
+import { formatPayoutMethodLabel, formatPayoutTemplateLabel, useI18n } from '@/utils/i18n'
 import { formatShortTime, getPayoutBatchStatusMeta } from './opsContext'
 
 const props = defineProps<{
@@ -49,10 +54,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
+  (e: 'open-payout-center'): void
 }>()
 
 const store = useAppStore()
 const message = useMessage()
+const { t } = useI18n()
 
 const activeTab = ref<'dataset' | 'payouts'>('dataset')
 const selectedCampaignId = ref<string>(props.initialCampaignId || 'current')
@@ -173,7 +180,26 @@ const legacyPayoutCsvHref = computed(() =>
   crowdosApi.getPayoutCsvUrl(selectedCampaignId.value || 'current')
 )
 
-const canManagePayouts = computed(() => store.currentUserRole !== 'REVIEWER')
+const canManagePayouts = computed(() => store.isAdmin)
+
+const csvTemplateOptions = computed<DropdownOption[]>(() =>
+  (['STANDARD', 'CAMPUS_HR', 'ALIPAY_BATCH'] as PayoutCsvTemplate[]).map((tpl) => ({
+    key: tpl,
+    label: formatPayoutTemplateLabel(tpl),
+    icon: () => h(FileSpreadsheet, { class: 'w-3.5 h-3.5', strokeWidth: 1.8 })
+  }))
+)
+
+function handleBatchCsvTemplateSelect(batch: PayoutBatchRecord, key: string | number): void {
+  const tpl = String(key) as PayoutCsvTemplate
+  const url = crowdosApi.getPayoutBatchCsvUrl(batch.batchId, tpl)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `crowdos-payout-${batch.batchId}-${tpl.toLowerCase()}.csv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
 
 const currentOperatorName = computed<string>(
   () => store.currentUser?.displayName || store.currentUser?.username || '管理员'
@@ -469,8 +495,31 @@ watch(
         </template>
 
         <div class="space-y-4 pt-2">
+          <!-- Launch Full M16 Payout Center CTA -->
+          <div class="p-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/8 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <Wallet class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" :stroke-width="1.9" />
+              <span class="text-[var(--crowdos-text)]">
+                {{
+                  t(
+                    '需要审批工人提现、扫码查看收款码、上传打款凭证或演练 SPI 支付网关？',
+                    'Need withdrawal approvals, worker QR codes, receipts, or SPI gateway execution?'
+                  )
+                }}
+              </span>
+            </div>
+            <NButton
+              size="tiny"
+              type="primary"
+              @click="() => { emit('update:show', false); emit('open-payout-center') }"
+            >
+              <template #icon><ExternalLink class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+              {{ t('打开完整结算与支付中心', 'Open Full Payout Center') }}
+            </NButton>
+          </div>
+
           <NAlert v-if="!canManagePayouts" type="warning" class="rounded-xl text-xs">
-            当前账号为 REVIEWER 角色，冻结结算批次、标记打款与下载财务 CSV 需 ADMIN 权限。
+            当前账号非 ADMIN 角色，冻结结算批次、标记打款与下载财务 CSV 需 ADMIN 权限。
           </NAlert>
 
           <!-- Batch KPI Summary -->
@@ -609,20 +658,24 @@ watch(
                   </div>
 
                   <NSpace :size="6" align="center" class="shrink-0">
-                    <NButton
+                    <NDropdown
                       v-if="canManagePayouts"
-                      size="tiny"
-                      type="info"
-                      secondary
-                      tag="a"
-                      :href="crowdosApi.getPayoutBatchCsvUrl(batch.batchId)"
-                      download
+                      trigger="click"
+                      placement="bottom-end"
+                      :options="csvTemplateOptions"
+                      @select="(k) => handleBatchCsvTemplateSelect(batch, k)"
                     >
-                      <template #icon><FileSpreadsheet class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
-                      导出财务 CSV
-                    </NButton>
+                      <NButton size="tiny" type="info" secondary>
+                        <template #icon><FileSpreadsheet class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                        {{ t('导出财务 CSV (3 模板)', 'Export CSV (3 Templates)') }}
+                      </NButton>
+                    </NDropdown>
                     <NPopconfirm
-                      v-if="canManagePayouts && String(batch.status).toUpperCase() === 'LOCKED'"
+                      v-if="
+                        canManagePayouts &&
+                        (String(batch.status).toUpperCase() === 'LOCKED' ||
+                          String(batch.status).toUpperCase() === 'APPROVED_FOR_PAYOUT')
+                      "
                       @positive-click="handleMarkBatchPaid(batch)"
                     >
                       <template #trigger>
@@ -660,6 +713,15 @@ watch(
                           <NTag size="tiny" :bordered="false" type="default">
                             {{ item.approvedCount }} 份通过
                           </NTag>
+                          <NTag v-if="item.payoutMethod" size="tiny" :bordered="false" type="info">
+                            {{ formatPayoutMethodLabel(item.payoutMethod) }}
+                          </NTag>
+                          <span
+                            v-if="item.accountMasked"
+                            class="text-[10.5px] crowdos-mono text-[var(--crowdos-text-muted)]"
+                          >
+                            {{ item.accountMasked }}
+                          </span>
                         </div>
                         <strong class="crowdos-mono text-amber-600 dark:text-amber-400 shrink-0">
                           ¥{{ Number(item.totalReward || 0).toFixed(2) }}

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NDropdown,
+  NPopconfirm,
   NSelect,
   NTooltip,
   useMessage,
@@ -18,6 +19,7 @@ import {
   FlaskConical,
   Globe,
   KeyRound,
+  Link2,
   LogIn,
   LogOut,
   Map as MapIcon,
@@ -27,18 +29,24 @@ import {
   PanelLeftOpen,
   Plus,
   QrCode,
+  RotateCcw,
+  ScrollText,
   Shield,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   UserCheck,
   UserCog,
-  Users
+  Users,
+  Wallet
 } from 'lucide-vue-next'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import AuthSecurityModal from '@/components/auth/AuthSecurityModal.vue'
 import UserManagementModal from '@/components/auth/UserManagementModal.vue'
+import AuditLogModal from '@/components/ops/AuditLogModal.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
+import PayoutCenterModal from '@/components/ops/PayoutCenterModal.vue'
 import WorkspaceAndApiKeysModal from '@/components/ops/WorkspaceAndApiKeysModal.vue'
 import {
   OPEN_INVITE_MODAL_KEY,
@@ -58,6 +66,9 @@ const inviteModalOpen = ref(false)
 const userMgmtOpen = ref(false)
 const authSecurityOpen = ref(false)
 const workspaceModalOpen = ref(false)
+const auditLogOpen = ref(false)
+const payoutCenterOpen = ref(false)
+const resettingSandbox = ref(false)
 const reopenSecurityAfterAuth = ref(false)
 
 const workspaceOptions = computed<SelectOption[]>(() => {
@@ -198,8 +209,51 @@ const currentRoleBadgeClass = computed<string>(() => {
   if (role === 'REVIEWER') {
     return 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
   }
+  if (role === 'MEMBER') {
+    return 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+  }
   return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
 })
+
+async function handleCopySandboxInviteLink(): Promise<void> {
+  if (typeof window === 'undefined') return
+  const ws = store.activeWorkspaceId || 'ws-default'
+  const url = `${window.location.origin}${window.location.pathname}?workspace=${encodeURIComponent(ws)}`
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+      message.success(
+        t(
+          `已复制沙盒协作邀请链接（?workspace=${ws}）`,
+          `Copied sandbox invite link (?workspace=${ws})`
+        )
+      )
+    } else {
+      message.info(url)
+    }
+  } catch {
+    message.info(url)
+  }
+}
+
+async function handleResetSandbox(): Promise<void> {
+  resettingSandbox.value = true
+  try {
+    const res = await store.resetGuestSandbox(true)
+    message.success(
+      t(
+        `已重置独立体验沙盒：${res.workspaceId}`,
+        `Sandbox reset cleanly: ${res.workspaceId}`
+      )
+    )
+  } catch (err) {
+    message.error(
+      err instanceof Error ? err.message : t('重置沙盒失败', 'Failed to reset sandbox')
+    )
+  } finally {
+    resettingSandbox.value = false
+  }
+}
 
 type AccountMenuOption = DropdownOption | DropdownDividerOption | DropdownRenderOption
 
@@ -275,12 +329,30 @@ const accountDropdownOptions = computed<AccountMenuOption[]>(() => {
     }
   ]
 
-  if (store.currentUserRole === 'ADMIN') {
-    options.push({
-      key: 'users',
-      label: t('账号与角色管理', 'Accounts & Roles'),
-      icon: () => h(UserCog, { class: 'w-4 h-4', strokeWidth: 1.85 })
-    })
+  if (store.isAdmin) {
+    options.push(
+      {
+        key: 'payout-center',
+        label:
+          store.pendingWithdrawalCount > 0
+            ? t(
+                `结算与支付中心 (${store.pendingWithdrawalCount} 待提现)`,
+                `Payout Center (${store.pendingWithdrawalCount} pending)`
+              )
+            : t('结算与支付中心', 'Payout Center'),
+        icon: () => h(Wallet, { class: 'w-4 h-4 text-emerald-600 dark:text-emerald-400', strokeWidth: 1.85 })
+      },
+      {
+        key: 'audit-logs',
+        label: t('全局操作审计日志', 'Global Audit Logs'),
+        icon: () => h(ScrollText, { class: 'w-4 h-4 text-blue-600 dark:text-blue-400', strokeWidth: 1.85 })
+      },
+      {
+        key: 'users',
+        label: t('账号与角色管理', 'Accounts & Roles'),
+        icon: () => h(UserCog, { class: 'w-4 h-4', strokeWidth: 1.85 })
+      }
+    )
   }
 
   options.push({
@@ -322,6 +394,10 @@ async function handleLogout(): Promise<void> {
 function handleAccountMenuSelect(key: string | number): void {
   if (key === 'security') {
     authSecurityOpen.value = true
+  } else if (key === 'payout-center') {
+    payoutCenterOpen.value = true
+  } else if (key === 'audit-logs') {
+    auditLogOpen.value = true
   } else if (key === 'users') {
     userMgmtOpen.value = true
   } else if (key === 'auth') {
@@ -711,7 +787,7 @@ function openCrowdBot(): void {
           </NButton>
 
           <NButton
-            v-if="isOpsRoute"
+            v-if="isOpsRoute && store.canPublishTask"
             size="small"
             type="primary"
             @click="handleQuickCreate"
@@ -761,7 +837,9 @@ function openCrowdBot(): void {
                     ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
                     : store.currentUser.role === 'REVIEWER'
                       ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : store.currentUser.role === 'MEMBER'
+                        ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400'
+                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                 "
               >
                 <ShieldCheck
@@ -894,6 +972,50 @@ function openCrowdBot(): void {
         </div>
       </header>
 
+      <!-- Clean Airy Guest Auto-Sandbox Status Banner -->
+      <div
+        v-if="store.isAutoSandbox"
+        class="px-4 sm:px-6 py-2 border-b border-sky-500/20 bg-sky-500/8 flex flex-wrap items-center justify-between gap-2 text-xs"
+      >
+        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold shrink-0">
+            <Sparkles class="w-3.5 h-3.5" :stroke-width="1.9" />
+            {{ t('独立体验沙盒', 'Guest Auto-Sandbox') }}
+          </span>
+          <span class="text-[var(--crowdos-text-muted)] truncate">
+            {{
+              t(
+                '访客独立沙盒模式 · 你的操作仅当前隔离空间可见，不会干扰他人',
+                'Isolated guest workspace — your changes stay private to this sandbox'
+              )
+            }}
+          </span>
+          <code class="px-1.5 py-0.5 rounded-md bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[11px] crowdos-mono text-[var(--crowdos-text)]">
+            {{ store.activeWorkspaceId }}
+          </code>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <NButton size="tiny" secondary type="info" @click="handleCopySandboxInviteLink">
+            <template #icon><Link2 class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+            {{ t('复制协作邀请链接', 'Copy Invite Link') }}
+          </NButton>
+          <NPopconfirm @positive-click="handleResetSandbox">
+            <template #trigger>
+              <NButton size="tiny" quaternary :loading="resettingSandbox">
+                <template #icon><RotateCcw class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+                {{ t('重置我的沙盒', 'Reset Sandbox') }}
+              </NButton>
+            </template>
+            {{
+              t(
+                '确定创建一个全新隔离沙盒并重新载入示例数据吗？',
+                'Create a fresh isolated guest sandbox with sample data?'
+              )
+            }}
+          </NPopconfirm>
+        </div>
+      </div>
+
       <!-- Mobile Quick Section Strip (< md only) -->
       <div
         v-if="isOpsRoute"
@@ -948,5 +1070,7 @@ function openCrowdBot(): void {
       @open-security="handleOpenSecurityFromUsers"
     />
     <WorkspaceAndApiKeysModal v-model:show="workspaceModalOpen" />
+    <AuditLogModal v-model:show="auditLogOpen" />
+    <PayoutCenterModal v-model:show="payoutCenterOpen" />
   </div>
 </template>

@@ -17,11 +17,12 @@ package cn.crowdos.server.model;
 import java.util.Locale;
 
 /**
- * Three-role RBAC enumeration for CrowdOS practical deployment.
+ * Four-role RBAC enumeration for CrowdOS practical and bilateral open crowdsourcing deployment.
  */
 public enum UserRole {
     ADMIN,
     REVIEWER,
+    MEMBER,
     WORKER;
 
     public static UserRole fromString(String raw, UserRole defaultRole) {
