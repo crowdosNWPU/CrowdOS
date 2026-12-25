@@ -26,7 +26,10 @@ import cn.crowdos.server.config.CrowdOSAuthProperties;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
+import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.BatchReviewModels;
+import cn.crowdos.server.model.BatchTaskActionRequest;
+import cn.crowdos.server.model.BatchTaskActionResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -35,6 +38,7 @@ import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -64,6 +68,7 @@ import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.V18Models;
@@ -92,8 +97,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
 
 /**
  * Thread-safe {@link LiveCrowdService} facade delegating domain orchestration across cohesive
@@ -316,6 +326,102 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public LiveTaskView updateTask(String taskId, UpdateTaskRequest request) {
+        return taskAndParticipantDelegate.updateTask(taskId, request);
+    }
+
+    @Override
+    public BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("BatchTaskActionRequest must not be null");
+        }
+        String rawAction = request.getAction();
+        if (rawAction == null || rawAction.trim().isEmpty()) {
+            throw new IllegalArgumentException("Batch action is required (DELETE, CLOSE, or DISPATCH)");
+        }
+        String action = rawAction.trim().toUpperCase(Locale.ROOT);
+        if (!"DELETE".equals(action) && !"CLOSE".equals(action) && !"DISPATCH".equals(action)) {
+            throw new IllegalArgumentException(
+                    "Unsupported batch task action '" + rawAction + "'. Expected DELETE, CLOSE, or DISPATCH."
+            );
+        }
+        List<String> cleanIds = LiveRuntimeContext.sanitizeIds(request.getTaskIds());
+        if (cleanIds.isEmpty()) {
+            throw new IllegalArgumentException("taskIds must contain at least one non-blank task identifier");
+        }
+
+        int requestedCount = cleanIds.size();
+        int succeededCount = 0;
+        List<String> failedTaskIds = new ArrayList<>();
+
+        if ("DELETE".equals(action)) {
+            for (String tid : cleanIds) {
+                if (deleteTask(tid)) {
+                    succeededCount++;
+                } else {
+                    failedTaskIds.add(tid);
+                }
+            }
+        } else if ("CLOSE".equals(action)) {
+            CloseTaskRequest closeReq = new CloseTaskRequest(request.getCloseReason());
+            for (String tid : cleanIds) {
+                try {
+                    closeTask(tid, closeReq);
+                    succeededCount++;
+                } catch (NoSuchElementException | IllegalStateException | IllegalArgumentException ex) {
+                    failedTaskIds.add(tid);
+                }
+            }
+        } else {
+            // DISPATCH: partition existing active tasks vs missing/terminal tasks gracefully
+            List<String> dispatchableIds = new ArrayList<>();
+            context.getLock().readLock().lock();
+            try {
+                for (String tid : cleanIds) {
+                    LiveTask t = context.getTasksById().get(tid);
+                    if (t == null
+                            || "COMPLETED".equalsIgnoreCase(t.getLiveStatus())
+                            || "CLOSED".equalsIgnoreCase(t.getLiveStatus())) {
+                        failedTaskIds.add(tid);
+                    } else {
+                        dispatchableIds.add(tid);
+                    }
+                }
+            } finally {
+                context.getLock().readLock().unlock();
+            }
+
+            if (!dispatchableIds.isEmpty()) {
+                DispatchRequest dispatchReq = new DispatchRequest();
+                dispatchReq.setTaskIds(dispatchableIds);
+                dispatchReq.setAlgorithm(request.getAlgorithm());
+                DispatchResponse dispatchResp = dispatch(dispatchReq);
+                Set<String> assignedIds = new LinkedHashSet<>();
+                if (dispatchResp != null && dispatchResp.getEdges() != null) {
+                    for (AssignmentEdge edge : dispatchResp.getEdges()) {
+                        if (edge != null && edge.getTaskId() != null) {
+                            assignedIds.add(edge.getTaskId());
+                        }
+                    }
+                }
+                for (String tid : dispatchableIds) {
+                    if (assignedIds.contains(tid)) {
+                        succeededCount++;
+                    } else {
+                        failedTaskIds.add(tid);
+                    }
+                }
+            }
+        }
+
+        String message = "Batch " + action + ": " + succeededCount + "/" + requestedCount + " succeeded";
+        if (!failedTaskIds.isEmpty()) {
+            message += " (" + failedTaskIds.size() + " failed)";
+        }
+        return new BatchTaskActionResponse(action, requestedCount, succeededCount, failedTaskIds, message);
+    }
+
+    @Override
     public List<LiveParticipantView> listParticipants() {
         return taskAndParticipantDelegate.listParticipants();
     }
@@ -333,6 +439,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     @Override
     public LiveParticipantView updateParticipant(String id, UpdateParticipantRequest request) {
         return taskAndParticipantDelegate.updateParticipant(id, request);
+    }
+
+    @Override
+    public DeleteParticipantResponse deleteParticipant(String id, boolean purgeProfile) {
+        return taskAndParticipantDelegate.deleteParticipant(id, purgeProfile);
     }
 
     @Override

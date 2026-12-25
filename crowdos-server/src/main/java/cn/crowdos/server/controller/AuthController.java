@@ -16,6 +16,7 @@ package cn.crowdos.server.controller;
 
 import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.AuthModels;
+import cn.crowdos.server.model.AuthStatusResponse;
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -116,6 +118,18 @@ public class AuthController {
             @PathVariable("userId") String userId,
             @RequestBody AuthModels.UpdateUserRequest request) {
         return authService.updateUser(userId, request);
+    }
+
+    @PutMapping("/settings")
+    public AuthStatusResponse updateSettings(
+            @RequestBody AuthModels.AuthSettingsRequest request,
+            HttpServletRequest httpRequest) {
+        if (request == null) {
+            throw new IllegalArgumentException("AuthSettingsRequest body must not be null");
+        }
+        String bearer = FieldPasscodeFilter.extractBearerToken(httpRequest);
+        String passcode = FieldPasscodeFilter.extractCandidatePasscode(httpRequest, authService.getAuthProperties());
+        return authService.updateSettings(request, bearer, passcode);
     }
 
     private static ResponseEntity<Map<String, Object>> errorBody(HttpStatus status, String message) {

@@ -25,6 +25,7 @@ import {
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { ExperimentAnalysisResponse } from '@/types/crowdos'
 import { downloadTextFile, type PaperAnalysisContext } from './researchUtils'
 
@@ -40,6 +41,7 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t } = useI18n()
 
 const language = ref<'zh' | 'en'>(props.initialLanguage ?? 'zh')
 const loading = ref(false)
@@ -51,17 +53,16 @@ const langOptions: SegmentedOption[] = [
   { value: 'en', label: 'EN' }
 ]
 
-const SOURCE_LABELS: Record<string, string> = {
-  BENCHMARK: '多算法横评 (BENCHMARK)',
-  SWEEP: '参数敏感性扫描 (SWEEP)',
-  INCENTIVE: '博弈激励 IR/IC 审计 (INCENTIVE)',
-  PRIVACY_TRADEOFF: 'Geo-DP 隐私权衡 (PRIVACY_TRADEOFF)',
-  LIVE_SNAPSHOT: '实时仿真快照 (LIVE_SNAPSHOT)'
-}
-
 const sourceBadgeLabel = computed(() => {
   const key = (result.value?.sourceType || props.context?.sourceType || 'LIVE_SNAPSHOT').toUpperCase()
-  return SOURCE_LABELS[key] ?? key
+  const map: Record<string, string> = {
+    BENCHMARK: t('多算法横评 (BENCHMARK)', 'Multi-Algorithm Benchmark'),
+    SWEEP: t('参数敏感性扫描 (SWEEP)', 'Parameter Sweep'),
+    INCENTIVE: t('博弈激励 IR/IC 审计 (INCENTIVE)', 'Incentive IR/IC Audit'),
+    PRIVACY_TRADEOFF: t('Geo-DP 隐私权衡 (PRIVACY_TRADEOFF)', 'Geo-DP Privacy Tradeoff'),
+    LIVE_SNAPSHOT: t('实时仿真快照 (LIVE_SNAPSHOT)', 'Live Snapshot')
+  }
+  return map[key] ?? key
 })
 
 const hasGroundedMetrics = computed(() => {
@@ -85,7 +86,7 @@ async function runAnalysis(targetLang?: 'zh' | 'en'): Promise<void> {
     })
     void store.refreshExperimentRuns()
   } catch (err) {
-    errorText.value = err instanceof Error ? err.message : '生成 AI 论文结论失败'
+    errorText.value = err instanceof Error ? err.message : t('生成 AI 论文结论失败', 'Failed to generate analysis')
   } finally {
     loading.value = false
   }
@@ -93,14 +94,14 @@ async function runAnalysis(targetLang?: 'zh' | 'en'): Promise<void> {
 
 async function copyText(label: string, content?: string | null): Promise<void> {
   if (!content || !content.trim()) {
-    message.warning(`暂无可复制的 ${label}`)
+    message.warning(t(`暂无可复制的 ${label}`, `No ${label} available to copy`))
     return
   }
   try {
     await navigator.clipboard.writeText(content)
-    message.success(`已复制 ${label}`)
+    message.success(t(`已复制 ${label}`, `Copied ${label}`))
   } catch {
-    message.warning('剪贴板未授权，请手动选中复制')
+    message.warning(t('剪贴板未授权，请手动选中复制', 'Clipboard unavailable; copy manually'))
   }
 }
 
@@ -108,7 +109,7 @@ function handleDownloadLatex(): void {
   const snippet = result.value?.latexDiscussionSnippet ?? ''
   const slug = (props.context?.sourceType ?? 'analysis').toLowerCase()
   if (downloadTextFile(snippet, `crowdos-${slug}-discussion-${language.value}.tex`, 'application/x-tex;charset=utf-8')) {
-    message.success('已导出 LaTeX 讨论片段 (.tex)')
+    message.success(t('已导出 LaTeX 讨论片段 (.tex)', 'Exported LaTeX discussion snippet (.tex)'))
   }
 }
 
@@ -116,7 +117,7 @@ function handleDownloadMarkdown(): void {
   const md = result.value?.markdownReport ?? ''
   const slug = (props.context?.sourceType ?? 'analysis').toLowerCase()
   if (downloadTextFile(md, `crowdos-${slug}-report-${language.value}.md`, 'text/markdown;charset=utf-8')) {
-    message.success('已导出 Markdown 实验分析报告 (.md)')
+    message.success(t('已导出 Markdown 实验分析报告 (.md)', 'Exported Markdown report (.md)'))
   }
 }
 
@@ -151,7 +152,7 @@ watch(
     <template #header>
       <div class="inline-flex items-center gap-2 text-[15px] font-semibold text-[var(--crowdos-text)]">
         <FileText class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
-        <span>{{ result?.title || props.context?.title || 'AI 论文实验结论生成' }}</span>
+        <span>{{ result?.title || props.context?.title || t('AI 论文实验结论生成', 'AI Paper Insights') }}</span>
       </div>
     </template>
 
@@ -160,7 +161,7 @@ watch(
         :model-value="language"
         :options="langOptions"
         size="sm"
-        aria-label="结论语言切换"
+        :aria-label="t('结论语言切换', 'Report language')"
         @update:model-value="(val) => { if (!loading) void runAnalysis(val as 'zh' | 'en') }"
       />
     </template>
@@ -180,17 +181,28 @@ watch(
         >
           <Sparkles v-if="result.usedLlm" class="w-3 h-3" :stroke-width="1.85" />
           <Calculator v-else class="w-3 h-3" :stroke-width="1.85" />
-          <span>{{ result.usedLlm ? 'LLM 润色 + 统计锚定' : '确定性统计引擎 · 零虚构核验' }}</span>
+          <span>
+            {{
+              result.usedLlm
+                ? t('LLM 润色 + 统计锚定', 'LLM Polish + Grounded Stats')
+                : t('确定性统计引擎 · 零虚构核验', 'Deterministic Engine · Zero Hallucination')
+            }}
+          </span>
         </span>
         <NTag size="small" type="success" :bordered="false" round>
-          仅引用已核验 @PaperReference
+          {{ t('仅引用已核验 @PaperReference', 'Verified @PaperReference Only') }}
         </NTag>
       </div>
 
       <div v-if="loading" class="py-12 flex flex-col items-center justify-center gap-3">
         <NSpin size="medium" />
         <span class="text-xs text-[var(--crowdos-text-muted)]">
-          正在基于实验数据进行统计锚定与 {{ language === 'zh' ? '中文' : 'English' }} 论文结论生成...
+          {{
+            t(
+              `正在基于实验数据进行统计锚定与 ${language === 'zh' ? '中文' : 'English'} 论文结论生成...`,
+              `Grounding metrics & generating ${language === 'zh' ? 'Chinese' : 'English'} research summary...`
+            )
+          }}
         </span>
       </div>
 
@@ -201,7 +213,7 @@ watch(
         <section class="p-4 rounded-xl border border-blue-500/30 bg-blue-500/[0.04] space-y-2">
           <h4 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300 m-0">
             <Bookmark class="w-3.5 h-3.5" :stroke-width="1.85" />
-            <span>核心摘要 (Executive Summary)</span>
+            <span>{{ t('核心摘要 (Executive Summary)', 'Executive Summary') }}</span>
           </h4>
           <p class="text-sm leading-relaxed text-[var(--crowdos-text)] m-0 whitespace-pre-wrap">
             {{ result.executiveSummary }}
@@ -212,14 +224,16 @@ watch(
         <section class="p-4 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/45 space-y-2.5">
           <h4 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)] m-0">
             <Search class="w-3.5 h-3.5" :stroke-width="1.85" />
-            <span>关键实验发现 (Key Findings)</span>
+            <span>{{ t('关键实验发现 (Key Findings)', 'Key Findings') }}</span>
           </h4>
           <ol v-if="result.keyFindings?.length" class="m-0 pl-5 space-y-1.5 text-xs sm:text-sm text-[var(--crowdos-text)]">
             <li v-for="(finding, idx) in result.keyFindings" :key="idx" class="leading-relaxed">
               {{ finding }}
             </li>
           </ol>
-          <p v-else class="text-xs text-[var(--crowdos-text-muted)] m-0">暂无结构化发现条目。</p>
+          <p v-else class="text-xs text-[var(--crowdos-text-muted)] m-0">
+            {{ t('暂无结构化发现条目。', 'No structured findings available.') }}
+          </p>
         </section>
 
         <!-- Verified Citations -->
@@ -227,10 +241,10 @@ watch(
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)] m-0">
               <BookOpen class="w-3.5 h-3.5" :stroke-width="1.85" />
-              <span>已核验参考文献 (Verified @PaperReference)</span>
+              <span>{{ t('已核验参考文献 (Verified @PaperReference)', 'Verified Citations (@PaperReference)') }}</span>
             </h4>
             <span class="text-[11px] text-emerald-600 dark:text-emerald-400">
-              严格与 BibTeX citeKey 对齐 · 零虚构引用
+              {{ t('严格与 BibTeX citeKey 对齐 · 零虚构引用', 'Aligned with BibTeX citeKey · Zero fabricated citations') }}
             </span>
           </div>
 
@@ -260,13 +274,20 @@ watch(
             class="inline-flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2"
           >
             <CheckCircle2 class="w-3.5 h-3.5 shrink-0" :stroke-width="2" />
-            <span>本次实验未涉及带 @PaperReference 标注的论文算法，已严格遵守零虚构引用规范。</span>
+            <span>
+              {{
+                t(
+                  '本次实验未涉及带 @PaperReference 标注的论文算法，已严格遵守零虚构引用规范。',
+                  'No @PaperReference paper algorithms were included in this run; zero-fabrication policy enforced.'
+                )
+              }}
+            </span>
           </div>
         </section>
 
         <!-- Grounded Metrics Audit -->
         <NCollapse v-if="hasGroundedMetrics">
-          <NCollapseItem title="统计锚点核验指标 (groundedMetrics)" name="metrics">
+          <NCollapseItem :title="t('统计锚点核验指标 (groundedMetrics)', 'Grounded Metrics Audit (groundedMetrics)')" name="metrics">
             <pre
               class="text-[11px] crowdos-mono p-3.5 rounded-xl bg-[#0d1117] text-slate-200 overflow-x-auto max-h-56 m-0 border border-[var(--crowdos-border)]"
             >{{ JSON.stringify(result.groundedMetrics, null, 2) }}</pre>
@@ -278,20 +299,20 @@ watch(
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)] m-0">
               <FileCode2 class="w-3.5 h-3.5" :stroke-width="1.85" />
-              <span>LaTeX 论文讨论片段 (Discussion Snippet)</span>
+              <span>{{ t('LaTeX 论文讨论片段 (Discussion Snippet)', 'LaTeX Discussion Snippet') }}</span>
             </h4>
             <div class="flex items-center gap-1.5">
               <NButton
                 size="tiny"
                 secondary
-                @click="copyText('LaTeX 讨论片段', result.latexDiscussionSnippet)"
+                @click="copyText(t('LaTeX 讨论片段', 'LaTeX Snippet'), result.latexDiscussionSnippet)"
               >
                 <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
-                复制 LaTeX
+                {{ t('复制 LaTeX', 'Copy LaTeX') }}
               </NButton>
               <NButton size="tiny" secondary @click="handleDownloadLatex">
                 <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
-                下载 .tex
+                {{ t('下载 .tex', 'Download .tex') }}
               </NButton>
             </div>
           </div>
@@ -305,20 +326,20 @@ watch(
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)] m-0">
               <FileText class="w-3.5 h-3.5" :stroke-width="1.85" />
-              <span>Markdown 实验分析报告</span>
+              <span>{{ t('Markdown 实验分析报告', 'Markdown Analysis Report') }}</span>
             </h4>
             <div class="flex items-center gap-1.5">
               <NButton
                 size="tiny"
                 secondary
-                @click="copyText('Markdown 实验分析报告', result.markdownReport)"
+                @click="copyText(t('Markdown 实验分析报告', 'Markdown Report'), result.markdownReport)"
               >
                 <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
-                复制 Markdown
+                {{ t('复制 Markdown', 'Copy Markdown') }}
               </NButton>
               <NButton size="tiny" type="primary" secondary @click="handleDownloadMarkdown">
                 <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
-                下载 .md
+                {{ t('下载 .md', 'Download .md') }}
               </NButton>
             </div>
           </div>
@@ -333,9 +354,9 @@ watch(
       <div class="flex flex-wrap items-center justify-between gap-2">
         <NButton size="small" type="primary" secondary :disabled="!result" @click="handleAskCrowdBot">
           <template #icon><Sparkles class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
-          让 CrowdBot 进一步解读与润色
+          {{ t('让 CrowdBot 进一步解读与润色', 'Refine Further with CrowdBot') }}
         </NButton>
-        <NButton size="small" @click="emit('update:show', false)">关闭</NButton>
+        <NButton size="small" @click="emit('update:show', false)">{{ t('关闭', 'Close') }}</NButton>
       </div>
     </template>
   </NModal>

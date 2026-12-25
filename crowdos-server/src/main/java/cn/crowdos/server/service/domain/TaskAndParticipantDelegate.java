@@ -23,9 +23,11 @@ import cn.crowdos.kernel.resource.Participant;
 import cn.crowdos.kernel.resource.Task;
 import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.kernel.sensor.SensorData;
+import cn.crowdos.kernel.system.resource.ParticipantPool;
 import cn.crowdos.kernel.system.resource.TaskPool;
 import cn.crowdos.server.model.AssignmentEdge;
 import cn.crowdos.server.model.CreateTaskRequest;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.FormTemplate;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.LiveTaskView;
@@ -36,6 +38,7 @@ import cn.crowdos.server.model.ServerEventPayload;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
@@ -365,6 +368,174 @@ public class TaskAndParticipantDelegate {
         return removed;
     }
 
+    public LiveTaskView updateTask(String taskId, UpdateTaskRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("UpdateTaskRequest must not be null");
+        }
+        LiveTaskView updatedView;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveTask task = ctx.requireTaskLocked(taskId);
+            if (task.isSettled() || "COMPLETED".equalsIgnoreCase(task.getLiveStatus())) {
+                throw new IllegalStateException(
+                        "Cannot edit already settled or completed task: " + task.getId()
+                );
+            }
+
+            // Validate all non-null fields before mutating
+            String nextTitle = null;
+            if (request.getTitle() != null) {
+                String trimmedTitle = request.getTitle().trim();
+                if (trimmedTitle.isEmpty()) {
+                    throw new IllegalArgumentException("title must not be blank");
+                }
+                nextTitle = trimmedTitle;
+            }
+            if (request.getRewardPool() != null) {
+                double rp = request.getRewardPool().doubleValue();
+                if (!Double.isFinite(rp) || rp < 0.0) {
+                    throw new IllegalArgumentException("rewardPool must be finite and >= 0");
+                }
+            }
+            if (request.getMinSubmissions() != null && request.getMinSubmissions().intValue() < 1) {
+                throw new IllegalArgumentException("minSubmissions must be >= 1");
+            }
+            Double normalizedFence = null;
+            if (request.getGeofenceMeters() != null) {
+                double fence = request.getGeofenceMeters().doubleValue();
+                if (!Double.isFinite(fence) || fence <= 0.0) {
+                    throw new IllegalArgumentException("geofenceMeters must be finite and > 0");
+                }
+                normalizedFence = Double.valueOf(GeoUtils.normalizeGeofenceMeters(request.getGeofenceMeters()));
+            }
+            VerificationMode nextMode = null;
+            if (request.getVerificationMode() != null && !request.getVerificationMode().trim().isEmpty()) {
+                nextMode = VerificationMode.fromString(request.getVerificationMode(), null);
+            }
+
+            Double targetLat = request.getLatitude();
+            Double targetLng = request.getLongitude();
+            boolean updateGeo = targetLat != null || targetLng != null;
+            if (updateGeo) {
+                Double effectiveLat = targetLat != null ? targetLat : task.getLatitude();
+                Double effectiveLng = targetLng != null ? targetLng : task.getLongitude();
+                if (!GeoUtils.isValidLatLng(effectiveLat, effectiveLng)) {
+                    throw new IllegalArgumentException("Valid latitude and longitude are required");
+                }
+                targetLat = effectiveLat;
+                targetLng = effectiveLng;
+            }
+
+            // Apply validated updates
+            if (nextTitle != null) {
+                task.setTitle(nextTitle);
+            }
+            if (request.getDescription() != null) {
+                task.setDescription(request.getDescription());
+            }
+            if (request.getRewardPool() != null) {
+                task.setRewardPool(request.getRewardPool().doubleValue());
+            }
+            if (request.getMinSubmissions() != null) {
+                task.setMinSubmissions(request.getMinSubmissions().intValue());
+            }
+            if (request.getSlaMinutes() != null) {
+                int sla = request.getSlaMinutes().intValue();
+                if (sla <= 0) {
+                    task.setSlaMinutes(null);
+                    task.setExpiresAt(null);
+                } else {
+                    task.setSlaMinutes(Integer.valueOf(sla));
+                    task.setExpiresAt(Long.valueOf(System.currentTimeMillis() + (long) sla * 60_000L));
+                }
+            }
+            if (request.getOpenForClaim() != null) {
+                task.setOpenForClaim(request.getOpenForClaim().booleanValue());
+            }
+            if (request.getRequireWatermark() != null) {
+                task.setRequireWatermark(request.getRequireWatermark().booleanValue());
+            }
+            if (request.getRequireSecondReview() != null) {
+                task.setRequireSecondReview(request.getRequireSecondReview().booleanValue());
+            }
+            if (nextMode != null) {
+                task.setVerificationMode(nextMode);
+            }
+            if (request.getMinWorkerTier() != null && !request.getMinWorkerTier().trim().isEmpty()) {
+                task.setMinWorkerTier(request.getMinWorkerTier());
+            }
+            if (request.getAnnotationLabels() != null) {
+                task.setAnnotationLabels(request.getAnnotationLabels());
+            }
+
+            double nextX = task.getX();
+            double nextY = task.getY();
+            double nextRadius = task.getRadius();
+            List<String> nextSkills = request.getRequiredSkills() != null
+                    ? request.getRequiredSkills()
+                    : task.getRequiredSkills();
+            boolean spatialOrSkillChanged = request.getRequiredSkills() != null;
+
+            if (updateGeo) {
+                double latVal = targetLat.doubleValue();
+                double lngVal = targetLng.doubleValue();
+                task.setLatitude(Double.valueOf(GeoUtils.round6(latVal)));
+                task.setLongitude(Double.valueOf(GeoUtils.round6(lngVal)));
+                task.setCoordinateMode("GEO");
+                double[] anchor = ctx.resolveGeoAnchorLocked(latVal, lngVal);
+                double[] projected = GeoUtils.projectToLogicalGrid(latVal, lngVal, anchor[0], anchor[1]);
+                nextX = projected[0];
+                nextY = projected[1];
+                if (normalizedFence == null && task.getGeofenceMeters() == null) {
+                    normalizedFence = Double.valueOf(GeoUtils.normalizeGeofenceMeters(null));
+                }
+                spatialOrSkillChanged = true;
+            }
+            if (normalizedFence != null) {
+                task.setGeofenceMeters(normalizedFence);
+                nextRadius = GeoUtils.metersToLogicalRadius(normalizedFence.doubleValue());
+                spatialOrSkillChanged = true;
+            }
+            if (spatialOrSkillChanged) {
+                task.updateSpatialAndSkillConstraints(nextX, nextY, nextRadius, nextSkills);
+                if (updateGeo) {
+                    for (String pid : task.getAssignedParticipantIds()) {
+                        LiveParticipant worker = ctx.getParticipantsById().get(pid);
+                        if (worker != null) {
+                            ctx.upsertAssignmentEdgeLocked(task, worker, null);
+                        }
+                    }
+                }
+            }
+
+            ctx.persistLocked();
+            updatedView = ctx.toTaskViewLocked(task);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("taskId", task.getId());
+            data.put("title", task.getTitle());
+            data.put("status", task.getLiveStatus());
+            data.put("x", Double.valueOf(task.getX()));
+            data.put("y", Double.valueOf(task.getY()));
+            data.put("rewardPool", Double.valueOf(task.getRewardPool()));
+            data.put("openForClaim", Boolean.valueOf(task.isOpenForClaim()));
+            data.put("verificationMode", task.getVerificationMode().name());
+            data.put("workspaceId", task.getWorkspaceId());
+            events.add(LiveRuntimeContext.buildEvent(
+                    "TASK_UPDATED",
+                    "Updated task " + task.getId() + " (" + task.getTitle() + ")",
+                    data
+            ));
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return updatedView;
+    }
+
     public List<LiveParticipantView> listParticipants() {
         ctx.getLock().readLock().lock();
         try {
@@ -629,6 +800,107 @@ public class TaskAndParticipantDelegate {
 
         ctx.publishEvents(events);
         return updatedView;
+    }
+
+    public DeleteParticipantResponse deleteParticipant(String id, boolean purgeProfile) {
+        DeleteParticipantResponse response;
+        List<ServerEventPayload> events = new ArrayList<>();
+
+        ctx.getLock().writeLock().lock();
+        try {
+            LiveParticipant participant = ctx.requireParticipantLocked(id);
+            String normalizedId = participant.getId();
+
+            ctx.getParticipantsById().remove(normalizedId);
+            ctx.getCompletedSubmissionsByParticipant().remove(normalizedId);
+
+            ParticipantPool participantPool = ctx.getKernelParticipantPool();
+            if (participantPool != null) {
+                participantPool.remove(participant);
+            }
+
+            QualityFeedbackService qualityFeedbackService = ctx.getQualityFeedbackService();
+            if (qualityFeedbackService != null) {
+                qualityFeedbackService.unregisterParticipant(normalizedId);
+            }
+
+            int removedEdgeCount = 0;
+            List<AssignmentEdge> remainingEdges = new ArrayList<>(ctx.getAssignments().size());
+            for (AssignmentEdge edge : ctx.getAssignments()) {
+                if (normalizedId.equals(edge.getParticipantId())) {
+                    removedEdgeCount++;
+                } else {
+                    remainingEdges.add(edge);
+                }
+            }
+            ctx.getAssignments().clear();
+            ctx.getAssignments().addAll(remainingEdges);
+
+            List<String> releasedTaskIds = new ArrayList<>();
+            for (LiveTask task : ctx.getTasksById().values()) {
+                if (task.isSettled()
+                        || "COMPLETED".equalsIgnoreCase(task.getLiveStatus())
+                        || "CLOSED".equalsIgnoreCase(task.getLiveStatus())) {
+                    continue;
+                }
+                List<String> currentAssignees = task.getAssignedParticipantIds();
+                boolean hadAssignee = currentAssignees.contains(normalizedId);
+                boolean hadResponse = task.getAssignmentResponses().containsKey(normalizedId);
+                if (!hadAssignee && !hadResponse) {
+                    continue;
+                }
+                List<String> remainingAssignees = new ArrayList<>(currentAssignees.size());
+                for (String assignedPid : currentAssignees) {
+                    if (!normalizedId.equals(assignedPid)) {
+                        remainingAssignees.add(assignedPid);
+                    }
+                }
+                task.setAssignedParticipantIds(remainingAssignees);
+                task.setAssignmentResponse(normalizedId, null);
+                if (remainingAssignees.isEmpty()) {
+                    task.setLiveStatus("READY");
+                    releasedTaskIds.add(task.getId());
+                }
+            }
+
+            FieldDeploymentService fieldDeploymentService = ctx.getFieldDeploymentService();
+            if (fieldDeploymentService != null) {
+                fieldDeploymentService.clearParticipantTrajectory(normalizedId);
+            }
+
+            boolean purged = false;
+            if (purgeProfile) {
+                purged = ctx.getStateStore().deleteWorkerProfile(normalizedId);
+            }
+
+            ctx.persistLocked();
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("participantId", normalizedId);
+            data.put("name", participant.getName());
+            data.put("kind", participant.getKind());
+            data.put("purgedProfile", Boolean.valueOf(purged));
+            data.put("releasedTaskIds", new ArrayList<>(releasedTaskIds));
+            data.put("removedEdgeCount", Integer.valueOf(removedEdgeCount));
+            events.add(LiveRuntimeContext.buildEvent(
+                    "PARTICIPANT_DELETED",
+                    "Evicted participant " + participant.getName() + " (" + normalizedId + ")",
+                    data
+            ));
+
+            response = new DeleteParticipantResponse(
+                    true,
+                    normalizedId,
+                    purged,
+                    releasedTaskIds,
+                    removedEdgeCount
+            );
+        } finally {
+            ctx.getLock().writeLock().unlock();
+        }
+
+        ctx.publishEvents(events);
+        return response;
     }
 
     public LiveParticipantView rechargeParticipant(String participantId, RechargeParticipantRequest request) {

@@ -20,8 +20,10 @@ import cn.crowdos.server.controller.StubServerServices.StubLiveCrowdService;
 import cn.crowdos.server.controller.StubServerServices.StubSseEventHub;
 import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.AgentChatResponse;
+import cn.crowdos.server.model.BatchTaskActionResponse;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.DatasetImportResponse;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskResponse;
 import cn.crowdos.server.model.ExperimentAnalysisResponse;
@@ -166,7 +168,9 @@ class StandaloneControllersHttpTest {
                 "GET /api/v1/tasks/open",
                 "GET /api/v1/tasks/{taskId}",
                 "POST /api/v1/tasks",
+                "PUT /api/v1/tasks/{taskId}",
                 "DELETE /api/v1/tasks/{taskId}",
+                "POST /api/v1/tasks/batch",
                 "POST /api/v1/tasks/dispatch",
                 "POST /api/v1/tasks/{taskId}/assign-manual",
                 "POST /api/v1/tasks/{taskId}/claim",
@@ -185,6 +189,7 @@ class StandaloneControllersHttpTest {
                 "GET /api/v1/participants/{id}",
                 "POST /api/v1/participants",
                 "PUT /api/v1/participants/{id}",
+                "DELETE /api/v1/participants/{id}",
                 "POST /api/v1/participants/{id}/recharge",
                 "GET /api/v1/participants/{id}/assignments",
                 "POST /api/v1/sensors/ingest",
@@ -219,7 +224,7 @@ class StandaloneControllersHttpTest {
         assertEquals(200, healthResp.status);
         SystemHealthResponse health = objectMapper.readValue(healthResp.body, SystemHealthResponse.class);
         assertEquals("UP", health.getStatus());
-        assertEquals("1.8.1", health.getVersion());
+        assertEquals("1.8.2", health.getVersion());
         assertEquals("DefaultAlgo", health.getActiveAlgorithm());
         assertEquals(11, health.getRegisteredAlgorithmCount());
         assertEquals(4, health.getTotalTasks());
@@ -272,7 +277,7 @@ class StandaloneControllersHttpTest {
         JsonNode root = objectMapper.readTree(resp.body);
         assertEquals("3.0.3", root.path("openapi").asText());
         assertFalse(root.path("info").path("title").asText().isEmpty());
-        assertEquals("1.8.1", root.path("info").path("version").asText());
+        assertEquals("1.8.2", root.path("info").path("version").asText());
         assertTrue(root.path("components").path("schemas").has("ErrorResponse"));
         assertTrue(root.path("components").path("schemas").has("LiveTaskView"));
         assertTrue(root.path("components").path("schemas").has("LiveParticipantView"));
@@ -286,12 +291,16 @@ class StandaloneControllersHttpTest {
         expectedOperations.put("/api/v1/events/stream", Collections.singletonList("get"));
         expectedOperations.put("/api/v1/openapi.json", Collections.singletonList("get"));
         expectedOperations.put("/api/v1/tasks", Arrays.asList("get", "post"));
-        expectedOperations.put("/api/v1/tasks/{taskId}", Arrays.asList("get", "delete"));
+        expectedOperations.put("/api/v1/tasks/{taskId}", Arrays.asList("get", "put", "delete"));
+        expectedOperations.put("/api/v1/tasks/batch", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/tasks/dispatch", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/tasks/{taskId}/evaluate", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/tasks/{taskId}/submissions", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/participants", Arrays.asList("get", "post"));
-        expectedOperations.put("/api/v1/participants/{id}", Arrays.asList("get", "put"));
+        expectedOperations.put("/api/v1/participants/{id}", Arrays.asList("get", "put", "delete"));
+        expectedOperations.put("/api/v1/auth/settings", Collections.singletonList("put"));
+        expectedOperations.put("/api/v1/demo/seed", Collections.singletonList("post"));
+        expectedOperations.put("/api/v1/demo/clear", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/participants/{id}/recharge", Collections.singletonList("post"));
         expectedOperations.put("/api/v1/participants/{id}/assignments", Collections.singletonList("get"));
         expectedOperations.put("/api/v1/sensors/ingest", Collections.singletonList("post"));
@@ -383,6 +392,51 @@ class StandaloneControllersHttpTest {
         // DELETE /api/v1/tasks/missing -> 404 via NoSuchElementException
         HttpResult deleteMissing = request("DELETE", "/api/v1/tasks/missing", null, null);
         assertErrorJson(deleteMissing, 404, "Not Found", "missing");
+
+        // PUT /api/v1/tasks/{taskId} -> 200 updated task
+        HttpResult updateTaskResp = request(
+                "PUT",
+                "/api/v1/tasks/task-42",
+                "{\"title\":\"Edited Title\",\"rewardPool\":150.0,\"slaMinutes\":60,\"openForClaim\":false}",
+                null
+        );
+        assertEquals(200, updateTaskResp.status);
+        LiveTaskView updatedTask = objectMapper.readValue(updateTaskResp.body, LiveTaskView.class);
+        assertEquals("Edited Title", updatedTask.getTitle());
+        assertEquals(150.0, updatedTask.getRewardPool(), 1e-6);
+        assertEquals("task-42", liveService.lastUpdatedTaskId);
+
+        // PUT /api/v1/tasks/settled -> 409 Conflict
+        HttpResult updateSettled = request("PUT", "/api/v1/tasks/settled", "{\"title\":\"Blocked\"}", null);
+        assertErrorJson(updateSettled, 409, "Conflict", "settled");
+
+        // POST /api/v1/tasks/batch -> 200 partial success summary
+        HttpResult batchResp = request(
+                "POST",
+                "/api/v1/tasks/batch",
+                "{\"action\":\"CLOSE\",\"taskIds\":[\"task-1\",\"missing\"],\"closeReason\":\"Batch done\"}",
+                null
+        );
+        assertEquals(200, batchResp.status);
+        BatchTaskActionResponse batchBody = objectMapper.readValue(batchResp.body, BatchTaskActionResponse.class);
+        assertEquals("CLOSE", batchBody.getAction());
+        assertEquals(2, batchBody.getRequestedCount());
+        assertEquals(1, batchBody.getSucceededCount());
+        assertEquals(Collections.singletonList("missing"), batchBody.getFailedTaskIds());
+
+        // DELETE /api/v1/participants/{id}?purgeProfile=true -> 200 DeleteParticipantResponse
+        HttpResult delPartResp = request("DELETE", "/api/v1/participants/w-1?purgeProfile=true", null, null);
+        assertEquals(200, delPartResp.status);
+        DeleteParticipantResponse delPartBody = objectMapper.readValue(delPartResp.body, DeleteParticipantResponse.class);
+        assertTrue(delPartBody.isDeleted());
+        assertEquals("w-1", delPartBody.getParticipantId());
+        assertTrue(delPartBody.isPurgedProfile());
+        assertEquals("w-1", liveService.lastDeletedParticipantId);
+        assertTrue(liveService.lastDeletePurgeProfile);
+
+        // DELETE /api/v1/participants/missing -> 404
+        HttpResult delMissingPart = request("DELETE", "/api/v1/participants/missing", null, null);
+        assertErrorJson(delMissingPart, 404, "Not Found", "missing");
 
         // POST /api/v1/tasks/dispatch (omitted body -> defaults to empty DispatchRequest)
         HttpResult dispatchDefaultResp = request("POST", "/api/v1/tasks/dispatch", null, null);

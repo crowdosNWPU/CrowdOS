@@ -38,6 +38,8 @@ import {
   Route,
   Scissors,
   SlidersHorizontal,
+  Sparkles,
+  Trash2,
   Upload,
   Users,
   Wallet,
@@ -56,6 +58,7 @@ import ManualAssignModal from '@/components/ops/ManualAssignModal.vue'
 import PhotoLightboxModal from '@/components/ops/PhotoLightboxModal.vue'
 import SubmissionReviewPanel from '@/components/ops/SubmissionReviewPanel.vue'
 import TaskCreateAndDispatchPanel from '@/components/ops/TaskCreateAndDispatchPanel.vue'
+import TaskEditModal from '@/components/ops/TaskEditModal.vue'
 import VlmConfigModal from '@/components/ops/VlmConfigModal.vue'
 import WebhookManagerModal from '@/components/ops/WebhookManagerModal.vue'
 import WorkerProfilesPanel from '@/components/ops/WorkerProfilesPanel.vue'
@@ -77,9 +80,11 @@ import type {
   SpatialHeatmapResponse,
   TaskBundleRecord
 } from '@/types/crowdos'
+import { useI18n } from '@/utils/i18n'
 
 const store = useAppStore()
 const message = useMessage()
+const { t } = useI18n()
 const shellOpenInvite = inject(OPEN_INVITE_MODAL_KEY, null)
 
 const showEdges = ref(true)
@@ -88,8 +93,15 @@ const includeSimulatedOnMap = ref(false)
 const selectedMapPoint = ref<{ x: number; y: number; lat: number; lng: number } | null>(null)
 const selectedTaskId = ref<string | null>(null)
 const focusReviewTaskId = ref<string | null>(null)
+const createDrawerOpen = ref(false)
 const createExpandedTrigger = ref(0)
 const dispatchingQuick = ref(false)
+const seedingDemo = ref(false)
+const clearingDemo = ref(false)
+const clearDemoConfirmOpen = ref(false)
+
+const editTaskModalOpen = ref(false)
+const editingTask = ref<LiveTaskView | null>(null)
 
 const bulkImportOpen = ref(false)
 const exportModalOpen = ref(false)
@@ -145,104 +157,117 @@ function renderMenuIcon(icon: Component) {
 const advancedToolOptions = computed<DropdownOption[]>(() => [
   {
     type: 'group',
-    label: '时空拆单与路线',
+    label: t('时空拆单与路线', 'Spatial Decomposition'),
     key: 'grp-spatial',
     children: [
-      { label: '区域/路线拆单', key: 'decompose', icon: renderMenuIcon(Scissors) },
-      { label: '地图框选多边形', key: 'draw-polygon', icon: renderMenuIcon(Pentagon) },
-      { label: '地图绘制路线', key: 'draw-polyline', icon: renderMenuIcon(Route) },
-      { label: '顺路打包/复用', key: 'bundles', icon: renderMenuIcon(Package) }
+      { label: t('区域/路线拆单', 'Area / Route Decompose'), key: 'decompose', icon: renderMenuIcon(Scissors) },
+      { label: t('地图框选多边形', 'Draw Polygon Area'), key: 'draw-polygon', icon: renderMenuIcon(Pentagon) },
+      { label: t('地图绘制路线', 'Draw Patrol Route'), key: 'draw-polyline', icon: renderMenuIcon(Route) },
+      { label: t('顺路打包/复用', 'Bundles & Data Reuse'), key: 'bundles', icon: renderMenuIcon(Package) }
     ]
   },
   {
     type: 'group',
-    label: '监控与空间分析',
+    label: t('监控与空间分析', 'Monitoring & Spatial'),
     key: 'grp-monitor',
     children: [
       {
-        label: showHeatmap.value ? '空间热力插值（已开启）' : '空间热力插值',
+        label: showHeatmap.value
+          ? t('空间热力插值（已开启）', 'IDW Heatmap (Active)')
+          : t('空间热力插值', 'Spatial IDW Heatmap'),
         key: 'heatmap',
         icon: renderMenuIcon(Flame)
       },
-      { label: 'SLA 巡检', key: 'sla-sweep', icon: renderMenuIcon(Clock) }
+      { label: t('SLA 巡检', 'SLA Watchdog Sweep'), key: 'sla-sweep', icon: renderMenuIcon(Clock) }
     ]
   },
   {
     type: 'group',
-    label: '数据与集成配置',
+    label: t('数据与集成配置', 'Data & Integrations'),
     key: 'grp-data',
     children: [
-      { label: '批量导入点位', key: 'bulk-import', icon: renderMenuIcon(Upload) },
+      { label: t('批量导入点位', 'Bulk Import POIs'), key: 'bulk-import', icon: renderMenuIcon(Upload) },
       {
-        label: `采集表单库 (${store.formTemplates.length})`,
+        label: `${t('采集表单库', 'Form Templates')} (${store.formTemplates.length})`,
         key: 'form-templates',
         icon: renderMenuIcon(ClipboardList)
       },
-      { label: '导出数据集/结算单', key: 'export', icon: renderMenuIcon(Download) },
-      { label: 'AI 视觉预审', key: 'vlm', icon: renderMenuIcon(Eye) },
-      { label: 'Webhook 推送', key: 'webhooks', icon: renderMenuIcon(Bell) }
+      { label: t('导出数据集/结算单', 'Export Datasets & Payouts'), key: 'export', icon: renderMenuIcon(Download) },
+      { label: t('AI 视觉预审', 'AI Vision Pre-Review'), key: 'vlm', icon: renderMenuIcon(Eye) },
+      { label: t('Webhook 推送', 'Webhooks'), key: 'webhooks', icon: renderMenuIcon(Bell) }
+    ]
+  },
+  {
+    type: 'group',
+    label: t('演示与数据维护', 'Demo & Cleanup'),
+    key: 'grp-demo',
+    children: [
+      { label: t('载入示例场景', 'Load Demo Scene'), key: 'seed-demo', icon: renderMenuIcon(Sparkles) },
+      { label: t('清空演示/测试数据', 'Clear Demo / Test Data'), key: 'clear-demo', icon: renderMenuIcon(Trash2) }
     ]
   }
 ])
 
-const heatmapMetricOptions: SelectOption[] = [
-  { label: '默认数值读数 (numeric)', value: 'numeric' },
-  { label: '环境噪声 (noise_db)', value: 'noise_db' },
-  { label: 'PM2.5 浓度 (pm25)', value: 'pm25' },
-  { label: '环境温度 (temperature)', value: 'temperature' },
-  { label: '光照强度 (lux)', value: 'lux' }
-]
+const heatmapMetricOptions = computed<SelectOption[]>(() => [
+  { label: t('默认数值读数 (numeric)', 'Default Numeric (numeric)'), value: 'numeric' },
+  { label: t('环境噪声 (noise_db)', 'Ambient Noise (noise_db)'), value: 'noise_db' },
+  { label: t('PM2.5 浓度 (pm25)', 'PM2.5 Level (pm25)'), value: 'pm25' },
+  { label: t('环境温度 (temperature)', 'Temperature (temperature)'), value: 'temperature' },
+  { label: t('光照强度 (lux)', 'Illuminance (lux)'), value: 'lux' }
+])
 
-const heatmapGridOptions: SelectOption[] = [
-  { label: '8×8 网格', value: 8 },
-  { label: '12×12 网格', value: 12 },
-  { label: '16×16 网格', value: 16 },
-  { label: '20×20 网格', value: 20 }
-]
+const heatmapGridOptions = computed<SelectOption[]>(() => [
+  { label: t('8×8 网格', '8×8 Grid'), value: 8 },
+  { label: t('12×12 网格', '12×12 Grid'), value: 12 },
+  { label: t('16×16 网格', '16×16 Grid'), value: 16 },
+  { label: t('20×20 网格', '20×20 Grid'), value: 20 }
+])
 
-const QUICK_EXPORT_CARDS: Array<{
-  format: DatasetExportFormat
-  title: string
-  badge: string
-  desc: string
-  icon: Component
-}> = [
+const QUICK_EXPORT_CARDS = computed<
+  Array<{
+    format: DatasetExportFormat
+    title: string
+    badge: string
+    desc: string
+    icon: Component
+  }>
+>(() => [
   {
     format: 'YOLO',
-    title: 'YOLO 检测包',
+    title: t('YOLO 检测包', 'YOLO Detection'),
     badge: 'YOLOv8 / v11',
-    desc: 'images/ + labels/*.txt + data.yaml，解压即训',
+    desc: t('images/ + labels/*.txt + data.yaml，解压即训', 'images/ + labels/*.txt + data.yaml, ready to train'),
     icon: Crosshair
   },
   {
     format: 'COCO',
-    title: 'COCO 1.0 JSON',
+    title: t('COCO 1.0 JSON', 'COCO 1.0 JSON'),
     badge: 'Detectron2 / MMDet',
-    desc: '像素级 bbox 与 categories 实例标注包',
+    desc: t('像素级 bbox 与 categories 实例标注包', 'Pixel bboxes & categories JSON package'),
     icon: Boxes
   },
   {
     format: 'HUGGINGFACE',
     title: 'Hugging Face',
     badge: 'imagefolder',
-    desc: 'train/metadata.jsonl，datasets 一行载入',
+    desc: t('train/metadata.jsonl，datasets 一行载入', 'train/metadata.jsonl for one-line datasets load'),
     icon: Layers
   },
   {
     format: 'GEOPACKAGE',
     title: 'GeoPackage GIS',
     badge: 'WGS84 GeoJSON',
-    desc: '含 2D 标注与影像索引，QGIS / GeoPandas 直导',
+    desc: t('含 2D 标注与影像索引，QGIS / GeoPandas 直导', 'GeoJSON + media index for QGIS / GeoPandas'),
     icon: MapIcon
   },
   {
     format: 'STANDARD',
-    title: 'Standard 全量包',
+    title: t('Standard 全量包', 'Standard Full Bundle'),
     badge: 'Manifest + CSV',
-    desc: 'manifest.jsonl + submissions.csv + 原图对账包',
+    desc: t('manifest.jsonl + submissions.csv + 原图对账包', 'manifest.jsonl + submissions.csv + raw images'),
     icon: Database
   }
-]
+])
 
 const mapParticipants = computed(() =>
   includeSimulatedOnMap.value
@@ -259,19 +284,19 @@ const mapTrajectories = computed(() => {
 })
 
 const pendingTaskCount = computed<number>(
-  () => store.tasks.filter((t) => isPendingTaskStatus(t.status)).length
+  () => store.tasks.filter((tk) => isPendingTaskStatus(tk.status)).length
 )
 
 const inProgressTaskCount = computed<number>(
-  () => store.tasks.filter((t) => t.status === 'IN_PROGRESS').length
+  () => store.tasks.filter((tk) => tk.status === 'IN_PROGRESS').length
 )
 
 const totalPendingReviews = computed<number>(() =>
-  store.tasks.reduce((sum, t) => sum + countTaskPendingReviews(t), 0)
+  store.tasks.reduce((sum, tk) => sum + countTaskPendingReviews(tk), 0)
 )
 
 const totalPendingAppeals = computed<number>(() =>
-  store.tasks.reduce((sum, t) => sum + countTaskPendingAppeals(t), 0)
+  store.tasks.reduce((sum, tk) => sum + countTaskPendingAppeals(tk), 0)
 )
 
 const totalReviewBadgeCount = computed<number>(
@@ -280,8 +305,8 @@ const totalReviewBadgeCount = computed<number>(
 
 const totalPaidRewards = computed<number>(() => {
   let sum = 0
-  for (const t of store.tasks) {
-    for (const v of Object.values(t.rewardAllocations ?? {})) {
+  for (const tk of store.tasks) {
+    for (const v of Object.values(tk.rewardAllocations ?? {})) {
       sum += Number(v) || 0
     }
   }
@@ -290,8 +315,8 @@ const totalPaidRewards = computed<number>(() => {
 
 const totalAnnotatedBoxes = computed<number>(() => {
   let boxes = 0
-  for (const t of store.tasks) {
-    for (const s of t.submissions ?? []) {
+  for (const tk of store.tasks) {
+    for (const s of tk.submissions ?? []) {
       if (Array.isArray(s.annotations)) boxes += s.annotations.length
     }
   }
@@ -299,7 +324,7 @@ const totalAnnotatedBoxes = computed<number>(() => {
 })
 
 const assignableTasks = computed<LiveTaskView[]>(() =>
-  store.tasks.filter((t) => !isClosedOrCompletedStatus(t.status))
+  store.tasks.filter((tk) => !isClosedOrCompletedStatus(tk.status))
 )
 
 function openInvite(): void {
@@ -312,12 +337,62 @@ function openInvite(): void {
 
 function openCreateTask(): void {
   store.setActiveOpsSection('tasks')
+  createDrawerOpen.value = true
   createExpandedTrigger.value += 1
+}
+
+function handleOpenEditTask(task: LiveTaskView): void {
+  editingTask.value = task
+  editTaskModalOpen.value = true
 }
 
 function openExportWithFormat(fmt: DatasetExportFormat = 'YOLO'): void {
   exportInitialFormat.value = fmt
   exportModalOpen.value = true
+}
+
+async function handleSeedDemoScene(): Promise<void> {
+  seedingDemo.value = true
+  try {
+    const res = await store.seedDemoScene()
+    message.success(
+      t(
+        `示例场景已载入：${res.workerCount} 位真人、${res.taskCount} 个任务、${res.submissionCount} 份带标注提交`,
+        `Demo scene loaded: ${res.workerCount} workers, ${res.taskCount} tasks, ${res.submissionCount} submissions`
+      )
+    )
+    void refreshBundlesOverlay()
+    mapRef.value?.fitAllPoints()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : t('载入示例场景失败', 'Failed to load demo scene'))
+  } finally {
+    seedingDemo.value = false
+  }
+}
+
+async function handleClearDemoData(): Promise<void> {
+  clearingDemo.value = true
+  try {
+    const res = await store.clearDemoData({ clearAll: true })
+    clearDemoConfirmOpen.value = false
+    selectedTaskId.value = null
+    message.success(
+      t(
+        `已清空演示/测试数据：移除 ${res.removedTasks} 个任务、${res.removedParticipants} 个节点`,
+        `Cleared demo data: ${res.removedTasks} tasks & ${res.removedParticipants} workers removed`
+      )
+    )
+    void refreshBundlesOverlay()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : t('清空数据失败', 'Failed to clear demo data'))
+  } finally {
+    clearingDemo.value = false
+  }
+}
+
+function handleAfterDemoSeeded(): void {
+  void refreshBundlesOverlay()
+  mapRef.value?.fitAllPoints()
 }
 
 function handleAdvancedToolSelect(key: string | number): void {
@@ -355,6 +430,12 @@ function handleAdvancedToolSelect(key: string | number): void {
     case 'webhooks':
       webhookModalOpen.value = true
       break
+    case 'seed-demo':
+      void handleSeedDemoScene()
+      break
+    case 'clear-demo':
+      clearDemoConfirmOpen.value = true
+      break
   }
 }
 
@@ -363,12 +444,12 @@ function handleMapPick(pos: { x: number; y: number; lat: number; lng: number }):
   if (store.activeOpsSection !== 'tasks') {
     store.setActiveOpsSection('tasks')
   }
-  createExpandedTrigger.value += 1
 }
 
 function handleTemplateSelectedFromDrawer(templateId: string): void {
   pickedFormTemplateId.value = templateId
   store.setActiveOpsSection('tasks')
+  createDrawerOpen.value = true
   createExpandedTrigger.value += 1
 }
 
@@ -390,7 +471,7 @@ function handleOpenReview(taskId: string): void {
 
 function handleQuickAssignForWorker(participantId: string): void {
   if (assignableTasks.value.length === 0) {
-    message.warning('当前没有待派单或进行中的实景任务，请先发布任务')
+    message.warning(t('当前没有待派单或进行中的实景任务，请先发布任务', 'No active tasks available — publish a task first'))
     openCreateTask()
     return
   }
@@ -422,14 +503,24 @@ async function handleRibbonQuickDispatch(): Promise<void> {
     const res = await store.dispatchTasks({ algorithm: store.activeAlgorithm })
     const diagCount = res.unassignedDiagnostics?.length ?? 0
     if (res.dispatchedTaskCount > 0 && diagCount === 0) {
-      message.success(`自动派单成功：派出 ${res.dispatchedTaskCount} 个实景任务`)
+      message.success(
+        t(
+          `自动派单成功：派出 ${res.dispatchedTaskCount} 个实景任务`,
+          `Auto-dispatched ${res.dispatchedTaskCount} field task(s)`
+        )
+      )
     } else if (diagCount > 0) {
-      message.warning(`有 ${diagCount} 个任务暂未自动派出，请查看右侧「派单诊断」卡片`)
+      message.warning(
+        t(
+          `有 ${diagCount} 个任务暂未自动派出，请查看右侧「派单诊断」卡片`,
+          `${diagCount} task(s) unassigned — check Dispatch Diagnostics`
+        )
+      )
     } else {
-      message.info('当前暂无待派单任务')
+      message.info(t('当前暂无待派单任务', 'No pending tasks to dispatch'))
     }
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '自动派单失败')
+    message.error(err instanceof Error ? err.message : t('自动派单失败', 'Auto-dispatch failed'))
   } finally {
     dispatchingQuick.value = false
   }
@@ -456,8 +547,8 @@ function handleStartMapDraw(mode: 'polygon' | 'polyline'): void {
       : polylineWaypoints.value.map((v) => ({ ...v }))
   message.info(
     mode === 'polygon'
-      ? '已进入多边形选区模式：点击地图依次放置至少 3 个顶点，然后点击顶部「完成拆单」'
-      : '已进入巡检路线模式：点击地图依次放置至少 2 个路径点，然后点击顶部「完成拆单」'
+      ? t('已进入多边形选区模式：点击地图依次放置至少 3 个顶点，然后点击顶部「完成拆单」', 'Polygon mode: click map to place at least 3 vertices, then click Decompose')
+      : t('已进入巡检路线模式：点击地图依次放置至少 2 个路径点，然后点击顶部「完成拆单」', 'Route mode: click map to place at least 2 waypoints, then click Decompose')
   )
 }
 
@@ -503,14 +594,17 @@ async function fetchSpatialHeatmap(): Promise<void> {
     })
     heatmapData.value = res
     if (!res.cells || res.cells.length === 0 || res.sampleCount === 0) {
-      message.warning('当前指标暂无带经纬度的数值/传感器样本，IDW 空间热力图层为空')
+      message.warning(t('当前指标暂无带经纬度的数值/传感器样本，IDW 空间热力图层为空', 'No geo-tagged numeric samples for this metric'))
     } else {
       message.success(
-        `IDW 空间热力插值已更新：${res.sampleCount} 个样本 → ${res.cells.length} 个网格（均值 ${res.meanValue.toFixed(2)}）`
+        t(
+          `IDW 空间热力插值已更新：${res.sampleCount} 个样本 → ${res.cells.length} 个网格（均值 ${res.meanValue.toFixed(2)}）`,
+          `IDW heatmap updated: ${res.sampleCount} samples -> ${res.cells.length} cells (mean ${res.meanValue.toFixed(2)})`
+        )
       )
     }
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '空间 IDW 热力插值计算失败')
+    message.error(err instanceof Error ? err.message : t('空间 IDW 热力插值计算失败', 'Spatial IDW heatmap failed'))
   } finally {
     loadingHeatmap.value = false
   }
@@ -532,13 +626,21 @@ async function handleRunSlaSweep(): Promise<void> {
     await store.refreshSnapshot()
     if (res.interruptedCount > 0) {
       message.warning(
-        `SLA 巡检完成：检查 ${res.checkedTasks} 个任务，中断超时 ${res.interruptedCount} 个，已自动重派 ${res.redispatchedCount} 个`
+        t(
+          `SLA 巡检完成：检查 ${res.checkedTasks} 个任务，中断超时 ${res.interruptedCount} 个，已自动重派 ${res.redispatchedCount} 个`,
+          `SLA sweep: checked ${res.checkedTasks}, timed out ${res.interruptedCount}, reassigned ${res.redispatchedCount}`
+        )
       )
     } else {
-      message.success(`SLA 巡检完成：共检查 ${res.checkedTasks} 个活跃任务，当前均在 SLA 时限内`)
+      message.success(
+        t(
+          `SLA 巡检完成：共检查 ${res.checkedTasks} 个活跃任务，当前均在 SLA 时限内`,
+          `SLA sweep: all ${res.checkedTasks} active tasks within SLA`
+        )
+      )
     }
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '执行 SLA 巡检失败')
+    message.error(err instanceof Error ? err.message : t('执行 SLA 巡检失败', 'SLA sweep failed'))
   } finally {
     sweepingSla.value = false
   }
@@ -551,6 +653,7 @@ function triggerArchiveNewCampaign(): void {
 watch(
   () => store.createTaskDrawerTrigger,
   () => {
+    createDrawerOpen.value = true
     createExpandedTrigger.value += 1
   }
 )
@@ -586,11 +689,11 @@ watch(
 <template>
   <div class="space-y-5">
     <NAlert v-if="store.lastError" type="warning" closable class="rounded-2xl">
-      后端实时同步提示：{{ store.lastError }}
+      {{ t('后端实时同步提示：', 'Live Sync Notice: ') }}{{ store.lastError }}
     </NAlert>
 
     <Transition name="crowdos-view" mode="out-in">
-      <!-- SECTION 1: Fulcrum Map-First Dispatch Workbench -->
+      <!-- SECTION 1: Fulcrum Map-First Equal-Height Dispatch Workbench -->
       <div v-if="store.activeOpsSection === 'tasks'" key="tasks" class="space-y-5">
         <!-- Spacious 4-Card KPI Strip -->
         <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
@@ -605,12 +708,12 @@ watch(
                   <MapPin class="w-4 h-4" :stroke-width="1.85" />
                 </div>
                 <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
-                  活跃采集任务
+                  {{ t('活跃采集任务', 'Active Field Tasks') }}
                 </span>
               </div>
               <NButton size="tiny" secondary type="primary" class="shrink-0" @click.stop="openCreateTask">
                 <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
-                发单
+                {{ t('发单', 'New') }}
               </NButton>
             </div>
             <div class="flex items-baseline justify-between gap-2 pl-1">
@@ -618,7 +721,7 @@ watch(
                 {{ store.activeTaskCount }}
               </span>
               <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
-                待派 {{ pendingTaskCount }} 单
+                {{ t(`待派 ${pendingTaskCount} 单`, `${pendingTaskCount} pending`) }}
               </span>
             </div>
           </div>
@@ -634,7 +737,7 @@ watch(
                   <Users class="w-4 h-4" :stroke-width="1.85" />
                 </div>
                 <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
-                  在线真人采集员
+                  {{ t('在线真人采集员', 'Online Field Workers') }}
                 </span>
               </div>
               <NButton
@@ -645,7 +748,7 @@ watch(
                 @click.stop="handleRibbonQuickDispatch"
               >
                 <template #icon><Zap class="w-3.5 h-3.5" :stroke-width="1.9" /></template>
-                一键派单
+                {{ t('一键派单', 'Dispatch') }}
               </NButton>
             </div>
             <div class="flex items-baseline justify-between gap-2 pl-1">
@@ -653,7 +756,7 @@ watch(
                 {{ store.humanWorkerCount }}
               </span>
               <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
-                采集中 {{ inProgressTaskCount }} 单
+                {{ t(`采集中 ${inProgressTaskCount} 单`, `${inProgressTaskCount} in progress`) }}
               </span>
             </div>
           </div>
@@ -677,7 +780,7 @@ watch(
                   <CheckSquare class="w-4 h-4" :stroke-width="1.85" />
                 </div>
                 <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
-                  待审核 / 申诉队列
+                  {{ t('待审核 / 申诉队列', 'Review & Appeal Queue') }}
                 </span>
               </div>
               <NButton
@@ -687,7 +790,7 @@ watch(
                 class="shrink-0"
                 @click.stop="store.setActiveOpsSection('review')"
               >
-                {{ totalReviewBadgeCount > 0 ? '去审核' : '质检台' }}
+                {{ totalReviewBadgeCount > 0 ? t('去审核', 'Review') : t('质检台', 'Studio') }}
               </NButton>
             </div>
             <div class="flex items-baseline justify-between gap-2 pl-1">
@@ -695,7 +798,7 @@ watch(
                 {{ totalReviewBadgeCount }}
               </span>
               <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
-                待审 {{ totalPendingReviews }} · 申诉 {{ totalPendingAppeals }}
+                {{ t(`待审 ${totalPendingReviews} · 申诉 ${totalPendingAppeals}`, `QA ${totalPendingReviews} · Appeals ${totalPendingAppeals}`) }}
               </span>
             </div>
           </div>
@@ -711,12 +814,12 @@ watch(
                   <Wallet class="w-4 h-4" :stroke-width="1.85" />
                 </div>
                 <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
-                  已发奖励 / 交付物
+                  {{ t('已发奖励 / 交付物', 'Rewards / Deliverables') }}
                 </span>
               </div>
               <NButton size="tiny" secondary class="shrink-0" @click.stop="openExportWithFormat('YOLO')">
                 <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
-                导出
+                {{ t('导出', 'Export') }}
               </NButton>
             </div>
             <div class="flex items-baseline justify-between gap-2 pl-1">
@@ -724,22 +827,22 @@ watch(
                 ¥{{ totalPaidRewards.toFixed(1) }}
               </span>
               <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
-                {{ totalAnnotatedBoxes }} 个标注框
+                {{ t(`${totalAnnotatedBoxes} 个标注框`, `${totalAnnotatedBoxes} bboxes`) }}
               </span>
             </div>
           </div>
         </div>
 
-        <!-- Main Map-First 8/4 Split -->
-        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <!-- Main Equal-Height 8/4 Split [Map | Pure Task List] -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           <!-- Left 8 cols: Fulcrum Interactive Global Map -->
-          <section class="xl:col-span-8 crowdos-surface-card p-4 sm:p-5 space-y-3.5">
+          <section class="xl:col-span-8 xl:h-[670px] crowdos-surface-card p-4 sm:p-5 flex flex-col gap-3.5 min-h-0">
             <!-- Sleek Single Header Bar -->
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="shrink-0 flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-2.5">
                 <Globe class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
                 <h2 class="text-[15px] font-semibold text-[var(--crowdos-text)] m-0">
-                  全球实景采集地图
+                  {{ t('全球实景采集地图', 'Global Field Sensing Map') }}
                 </h2>
                 <NTag size="tiny" round :bordered="false" class="crowdos-mono">
                   WGS84
@@ -748,14 +851,14 @@ watch(
 
               <div class="flex flex-wrap items-center gap-3">
                 <NSpace align="center" :size="10">
-                  <NCheckbox v-model:checked="showEdges" size="small">派单连线</NCheckbox>
-                  <NCheckbox v-model:checked="showTrajectories" size="small">轨迹</NCheckbox>
+                  <NCheckbox v-model:checked="showEdges" size="small">{{ t('派单连线', 'Edges') }}</NCheckbox>
+                  <NCheckbox v-model:checked="showTrajectories" size="small">{{ t('轨迹', 'Trails') }}</NCheckbox>
                   <NCheckbox
                     v-if="store.virtualWorkerCount > 0"
                     v-model:checked="includeSimulatedOnMap"
                     size="small"
                   >
-                    模拟节点 ({{ store.virtualWorkerCount }})
+                    {{ t('模拟节点', 'Virtual') }} ({{ store.virtualWorkerCount }})
                   </NCheckbox>
                 </NSpace>
 
@@ -769,12 +872,12 @@ watch(
                     size="small"
                     :type="mapDrawMode !== 'none' || showHeatmap ? 'primary' : 'default'"
                     secondary
-                    :loading="sweepingSla || loadingHeatmap"
+                    :loading="sweepingSla || loadingHeatmap || seedingDemo || clearingDemo"
                   >
                     <template #icon>
                       <SlidersHorizontal class="w-3.5 h-3.5" :stroke-width="1.8" />
                     </template>
-                    高级工具
+                    {{ t('高级工具', 'Advanced Tools') }}
                     <ChevronDown class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
                   </NButton>
                 </NDropdown>
@@ -784,12 +887,12 @@ watch(
             <!-- Compact IDW Spatial Heatmap Controls when Active -->
             <div
               v-if="showHeatmap"
-              class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--crowdos-surface-muted)] border border-amber-500/35 text-xs"
+              class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--crowdos-surface-muted)] border border-amber-500/35 text-xs"
             >
               <div class="flex flex-wrap items-center gap-2.5">
                 <span class="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
                   <Flame class="w-3.5 h-3.5" :stroke-width="1.85" />
-                  TRO 空间 IDW 插值
+                  {{ t('TRO 空间 IDW 插值', 'TRO Spatial IDW') }}
                 </span>
                 <NSelect
                   v-model:value="heatmapMetric"
@@ -815,9 +918,9 @@ watch(
                   @click="fetchSpatialHeatmap"
                 >
                   <template #icon><RefreshCw class="w-3 h-3" :stroke-width="1.8" /></template>
-                  重新插值
+                  {{ t('重新插值', 'Recompute') }}
                 </NButton>
-                <NButton size="tiny" quaternary @click="showHeatmap = false">隐藏</NButton>
+                <NButton size="tiny" quaternary @click="showHeatmap = false">{{ t('隐藏', 'Hide') }}</NButton>
               </NSpace>
             </div>
 
@@ -836,7 +939,7 @@ watch(
               :selected-geo-point="selectedMapPoint ? { lat: selectedMapPoint.lat, lng: selectedMapPoint.lng } : null"
               :show-edges="showEdges"
               :show-trajectories="showTrajectories"
-              height="590px"
+              fill-height
               @update:base-map="store.setBaseMap"
               @pick="handleMapPick"
               @select-task="handleMapSelectTask"
@@ -845,32 +948,39 @@ watch(
             />
           </section>
 
-          <!-- Right 4 cols: Task Creation & Dispatch Panel -->
-          <section class="xl:col-span-4 crowdos-surface-card p-4 sm:p-5 space-y-3.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <ClipboardList class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
-                <h2 class="text-[15px] font-semibold text-[var(--crowdos-text)] m-0">
-                  任务列表与派单
+          <!-- Right 4 cols: Pure Equal-Height Task List & Dispatch Panel -->
+          <section class="xl:col-span-4 xl:h-[670px] crowdos-surface-card p-4 sm:p-5 flex flex-col gap-3 min-h-0">
+            <div class="shrink-0 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <ClipboardList class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+                <h2 class="text-[15px] font-semibold text-[var(--crowdos-text)] m-0 truncate">
+                  {{ t('任务列表与派单', 'Task List & Dispatch') }}
                 </h2>
+                <NTag size="tiny" round :bordered="false" class="crowdos-mono shrink-0">
+                  {{ store.tasks.length }} {{ t('项', 'items') }}
+                </NTag>
               </div>
-              <NTag size="tiny" round :bordered="false" class="crowdos-mono">
-                {{ store.tasks.length }} 项
-              </NTag>
+              <NButton size="tiny" type="primary" class="shrink-0" @click="openCreateTask">
+                <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+                {{ t('发布任务', 'New Task') }}
+              </NButton>
             </div>
 
             <TaskCreateAndDispatchPanel
+              v-model:create-drawer-open="createDrawerOpen"
               :selected-map-point="selectedMapPoint"
               :selected-task-id="selectedTaskId"
               :create-expanded-trigger="createExpandedTrigger"
               :selected-form-template-id="pickedFormTemplateId"
               @open-manual-assign="handleOpenManualAssign"
+              @open-edit-task="handleOpenEditTask"
               @open-review="handleOpenReview"
               @open-invite="openInvite"
               @open-bulk-import="bulkImportOpen = true"
               @open-form-templates="formDrawerOpen = true"
               @open-data-reuse="(tid) => openBundlesAndReuse('reuse', tid)"
               @select-task="(id) => (selectedTaskId = id)"
+              @demo-seeded="handleAfterDemoSeeded"
             />
           </section>
         </div>
@@ -902,21 +1012,21 @@ watch(
             <div class="flex items-center gap-2">
               <Package class="w-5 h-5 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
               <h2 class="text-base font-semibold text-[var(--crowdos-text)] m-0">
-                Field-to-Dataset 数据集交付、劳务结算与场次归档
+                {{ t('Field-to-Dataset 数据集交付、劳务结算与场次归档', 'Field-to-Dataset Deliverables, Payouts & Campaign Archive') }}
               </h2>
             </div>
             <p class="m-0 text-xs text-[var(--crowdos-text-muted)]">
-              一键导出 5 种标准 AI 训练与 GIS 数据集，冻结防重复财务结算批次，或安全归档当前场次开启新一轮外业采集。
+              {{ t('一键导出 5 种标准 AI 训练与 GIS 数据集，冻结防重复财务结算批次，或安全归档当前场次开启新一轮外业采集。', 'Export 5 standard AI & GIS datasets, freeze deduplicated payout batches, or safely archive campaigns.') }}
             </p>
           </div>
           <NSpace :size="10">
             <NButton size="small" secondary type="primary" @click="openExportWithFormat('YOLO')">
               <template #icon><Download class="w-4 h-4" :stroke-width="1.8" /></template>
-              导出数据集 / 结算批次
+              {{ t('导出数据集 / 结算批次', 'Export / Payouts') }}
             </NButton>
             <NButton size="small" type="primary" @click="triggerArchiveNewCampaign">
               <template #icon><Archive class="w-4 h-4" :stroke-width="1.8" /></template>
-              归档当前场次
+              {{ t('归档当前场次', 'Archive Campaign') }}
             </NButton>
           </NSpace>
         </div>
@@ -956,6 +1066,11 @@ watch(
     </Transition>
 
     <!-- Shared Modals & Drawers -->
+    <TaskEditModal
+      v-model:show="editTaskModalOpen"
+      :task="editingTask"
+    />
+
     <ManualAssignModal
       v-model:show="manualAssignOpen"
       :task="manualAssignTask"
@@ -998,16 +1113,45 @@ watch(
       @data-reused="() => void refreshBundlesOverlay()"
     />
 
+    <!-- Confirm Clear Demo / Test Data Modal (triggered from 高级工具 dropdown) -->
+    <NModal
+      v-model:show="clearDemoConfirmOpen"
+      preset="card"
+      :title="t('清空演示 / 测试数据', 'Clear Demo / Test Data')"
+      class="max-w-md w-[92vw] rounded-2xl"
+      :segmented="{ content: true, footer: 'soft' }"
+    >
+      <div class="space-y-2.5 text-xs text-[var(--crowdos-text-muted)] leading-relaxed">
+        <p class="m-0 text-[var(--crowdos-text)] font-medium">
+          {{ t('确定要一键清空当前场次的全部活跃任务、演示工人与轨迹数据吗？', 'Clear all active tasks, demo workers, and live trajectories in this session?') }}
+        </p>
+        <p class="m-0">
+          {{ t('已归档的历史场次、持久化采集表单模板与跨场次结算历史不会被删除。', 'Archived campaigns, form templates, and historical payout records will be preserved.') }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <NButton size="small" quaternary @click="clearDemoConfirmOpen = false">
+            {{ t('取消', 'Cancel') }}
+          </NButton>
+          <NButton size="small" type="error" :loading="clearingDemo" @click="handleClearDemoData">
+            <template #icon><Trash2 class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+            {{ t('确认清空', 'Confirm Clear') }}
+          </NButton>
+        </div>
+      </template>
+    </NModal>
+
     <!-- Pick Task for Quick Worker Assign Shortcut -->
     <NModal
       v-model:show="pickTaskForWorkerOpen"
       preset="card"
-      :title="`为 ${pickTaskTargetWorkerId ? resolveWorkerDisplayName(pickTaskTargetWorkerId, store.participants, store.workerProfiles) : '采集员'} 选择任务`"
+      :title="`${t('为', 'Select task for')} ${pickTaskTargetWorkerId ? resolveWorkerDisplayName(pickTaskTargetWorkerId, store.participants, store.workerProfiles) : t('采集员', 'worker')} ${t('选择任务', '')}`"
       class="max-w-md w-[92vw] rounded-2xl"
     >
       <NEmpty
         v-if="assignableTasks.length === 0"
-        description="暂无可指派的实景任务"
+        :description="t('暂无可指派的实景任务', 'No assignable tasks available')"
         class="py-4"
       />
       <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -1020,7 +1164,7 @@ watch(
           <div class="min-w-0">
             <div class="text-xs font-semibold text-[var(--crowdos-text)] truncate">{{ task.title }}</div>
             <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
-              {{ task.id }} · 奖励池 ¥{{ task.rewardPool }}
+              {{ task.id }} · {{ t('奖励池', 'Pool') }} ¥{{ task.rewardPool }}
             </div>
           </div>
           <NTag size="tiny" :type="getTaskStatusMeta(task.status).type" round>

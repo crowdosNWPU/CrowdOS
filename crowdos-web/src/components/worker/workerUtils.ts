@@ -1,6 +1,12 @@
 import { withPasscodeQuery } from '@/api/client'
 import type { OfflineSubmissionDraft } from '@/utils/offlineQueue'
 import {
+  SKILL_CATALOG,
+  formatSkillLabel,
+  useI18n,
+  type LocaleCode
+} from '@/utils/i18n'
+import {
   NWPU_CAMPUSES,
   type CampusKey,
   type LiveParticipantView,
@@ -11,6 +17,19 @@ import {
   type TaskSubmission,
   type WorkerTier
 } from '@/types/crowdos'
+
+const { locale: activeLocale } = useI18n()
+
+function resolveLocale(override?: LocaleCode): LocaleCode {
+  return override ?? activeLocale.value
+}
+
+export interface ExternalNavTarget {
+  title: string
+  lat: number
+  lng: number
+  distanceText?: string | null
+}
 
 export type WorkerOfflineSubmissionDraft = OfflineSubmissionDraft & {
   sensorReadings?: Record<string, unknown> | null
@@ -27,6 +46,7 @@ export const PHOTO_CEILING_BYTES = 480 * 1024
 
 export type SkillIconKey =
   | 'camera'
+  | 'video'
   | 'gps'
   | 'noise'
   | 'air'
@@ -37,18 +57,29 @@ export type SkillIconKey =
 export interface SkillCatalogItem {
   key: string
   label: string
+  en: string
+  bilingual: string
   iconKey: SkillIconKey
 }
 
-export const WORKER_SKILL_CATALOG: SkillCatalogItem[] = [
-  { key: 'photo', label: '拍照', iconKey: 'camera' },
-  { key: 'gps', label: '定位', iconKey: 'gps' },
-  { key: 'noise', label: '噪音', iconKey: 'noise' },
-  { key: 'air', label: '空气', iconKey: 'air' },
-  { key: 'traffic', label: '交通', iconKey: 'traffic' },
-  { key: 'temperature', label: '温度', iconKey: 'temperature' },
-  { key: 'wifi', label: '信号', iconKey: 'wifi' }
-]
+const SKILL_KEY_TO_ICON: Record<string, SkillIconKey> = {
+  photo: 'camera',
+  camera: 'video',
+  gps: 'gps',
+  noise: 'noise',
+  air: 'air',
+  traffic: 'traffic',
+  temperature: 'temperature',
+  wifi: 'wifi'
+}
+
+export const WORKER_SKILL_CATALOG: SkillCatalogItem[] = SKILL_CATALOG.map((meta) => ({
+  key: meta.key,
+  label: meta.zh,
+  en: meta.en,
+  bilingual: meta.bilingual,
+  iconKey: SKILL_KEY_TO_ICON[meta.key.toLowerCase()] ?? 'camera'
+}))
 
 export const CATEGORY_QUICK_LABELS = ['正常', '安静', '拥堵', '嘈杂', '晴朗', '异常'] as const
 
@@ -99,16 +130,43 @@ export interface BadgeMeta {
   type: NaiveTagType
 }
 
-export function getSkillDisplay(key: string): string {
-  const norm = key.trim().toLowerCase()
-  const found = WORKER_SKILL_CATALOG.find((item) => item.key === norm)
-  return found ? `${found.key} ${found.label}` : key
+export function getSkillDisplay(key: string, locale?: LocaleCode): string {
+  return formatSkillLabel(key, resolveLocale(locale))
 }
 
-export function getSkillShortDisplay(key: string): string {
-  const norm = key.trim().toLowerCase()
-  const found = WORKER_SKILL_CATALOG.find((item) => item.key === norm)
-  return found ? `${found.key} ${found.label}` : key
+export function getSkillShortDisplay(key: string, locale?: LocaleCode): string {
+  return formatSkillLabel(key, resolveLocale(locale))
+}
+
+/**
+ * Builds a clean, XSS-safe Premise / Meituan-style reward pill pin for Leaflet divIcon markers.
+ */
+export function buildTaskMapPinHtml(
+  rewardPool: number | null | undefined,
+  opts: {
+    bgColor: string
+    ringColor: string
+    selected: boolean
+    badgeDotColor?: string
+  }
+): string {
+  const safeReward = Number.isFinite(Number(rewardPool)) ? Math.round(Number(rewardPool)) : 0
+  const scale = opts.selected ? 'transform:scale(1.16);' : ''
+  const shadow = opts.selected
+    ? `box-shadow:0 0 0 5px ${opts.ringColor},0 8px 20px rgba(15,23,42,0.32);`
+    : 'box-shadow:0 4px 12px rgba(15,23,42,0.24);'
+  const border = opts.selected ? 'border:2.5px solid #ffffff;' : 'border:2px solid #ffffff;'
+  const dot = opts.badgeDotColor
+    ? `<span style="width:6px;height:6px;border-radius:999px;background:${opts.badgeDotColor};display:inline-block;margin-right:4px;flex-shrink:0;"></span>`
+    : ''
+  return `
+    <div style="display:inline-flex;flex-direction:column;align-items:center;${scale}transition:transform 180ms cubic-bezier(0.22,1,0.36,1);">
+      <div style="display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:999px;background:${opts.bgColor};color:#ffffff;font-weight:700;font-size:12px;line-height:1.1;white-space:nowrap;font-family:'JetBrains Mono',ui-monospace,monospace;${border}${shadow}">
+        ${dot}¥${safeReward}
+      </div>
+      <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${opts.bgColor};margin-top:-1px;filter:drop-shadow(0 2px 2px rgba(15,23,42,0.22));"></div>
+    </div>
+  `
 }
 
 export function normalizeNodeType(raw?: string | null): NodeType {
@@ -235,15 +293,16 @@ export function campusCoordsToGps(
   }
 }
 
-export function getVerificationModeBadge(mode?: string | null): BadgeMeta {
+export function getVerificationModeBadge(mode?: string | null, locale?: LocaleCode): BadgeMeta {
+  const isEn = resolveLocale(locale) === 'en'
   const m = String(mode || 'TRO_CONSENSUS').toUpperCase()
   if (m === 'MANUAL_REVIEW') {
-    return { label: '人工审核', type: 'primary' }
+    return { label: isEn ? 'Manual Review' : '人工审核', type: 'primary' }
   }
   if (m === 'AUTO_RULE') {
-    return { label: '规则自动', type: 'success' }
+    return { label: isEn ? 'Auto Rule' : '规则自动', type: 'success' }
   }
-  return { label: '群体真值', type: 'info' }
+  return { label: isEn ? 'Consensus' : '群体真值', type: 'info' }
 }
 
 export function getMyLatestSubmissionForTask(
@@ -284,40 +343,42 @@ export function getMyAssignmentResponse(task: LiveTaskView, workerId: string): s
 export function getWorkerTaskStatusBadge(
   task: LiveTaskView,
   workerId: string,
-  latestSub: TaskSubmission | null
+  latestSub: TaskSubmission | null,
+  locale?: LocaleCode
 ): BadgeMeta {
+  const isEn = resolveLocale(locale) === 'en'
   const status = String(task.status || '').toUpperCase()
   if (status === 'CLOSED') {
-    return { label: '已关闭', type: 'default' }
+    return { label: isEn ? 'Closed' : '已关闭', type: 'default' }
   }
   if (task.settled || status === 'COMPLETED') {
-    return { label: '已结单', type: 'success' }
+    return { label: isEn ? 'Settled' : '已结单', type: 'success' }
   }
   const resp = getMyAssignmentResponse(task, workerId)
   if (resp === 'ASSIGNED') {
-    return { label: '待确认', type: 'warning' }
+    return { label: isEn ? 'Pending Accept' : '待确认', type: 'warning' }
   }
   const reviewStatus = latestSub?.reviewStatus ? String(latestSub.reviewStatus).toUpperCase() : ''
   const appealStatus = latestSub?.appealStatus ? String(latestSub.appealStatus).toUpperCase() : ''
   if (reviewStatus === 'REJECTED') {
     if (appealStatus === 'PENDING') {
-      return { label: '申诉中', type: 'warning' }
+      return { label: isEn ? 'Appealing' : '申诉中', type: 'warning' }
     }
-    return { label: '已驳回', type: 'error' }
+    return { label: isEn ? 'Rejected' : '已驳回', type: 'error' }
   }
   if (reviewStatus === 'PENDING_SECOND_REVIEW') {
-    return { label: '待二审', type: 'info' }
+    return { label: isEn ? '2nd Review' : '待二审', type: 'info' }
   }
   if (reviewStatus === 'PENDING_REVIEW') {
-    return { label: '待审核', type: 'info' }
+    return { label: isEn ? 'In Review' : '待审核', type: 'info' }
   }
   if (reviewStatus === 'APPROVED' || reviewStatus === 'AUTO_ACCEPTED') {
     if (appealStatus === 'UPHELD') {
-      return { label: '申诉通过', type: 'success' }
+      return { label: isEn ? 'Appeal Upheld' : '申诉通过', type: 'success' }
     }
-    return { label: '已通过', type: 'success' }
+    return { label: isEn ? 'Approved' : '已通过', type: 'success' }
   }
-  return { label: '已接单', type: 'primary' }
+  return { label: isEn ? 'Accepted' : '已接单', type: 'primary' }
 }
 
 export function safeMediaUrl(rawUrl?: string | null, fallbackId?: string | null): string {
@@ -372,19 +433,30 @@ export function formatCompassBearing(deg: number): string {
   return `北偏西 ${360 - d}°`
 }
 
-export function getTaskGroupTypeBadge(groupType?: string | null): BadgeMeta | null {
+export function getTaskGroupTypeBadge(groupType?: string | null, locale?: LocaleCode): BadgeMeta | null {
+  const isEn = resolveLocale(locale) === 'en'
   const g = String(groupType || '').trim().toUpperCase()
-  if (g === 'POLYGON_AREA') return { label: '区域拆单', type: 'info' }
-  if (g === 'POLYLINE_ROUTE') return { label: '沿线巡检', type: 'primary' }
-  if (g === 'SCHEDULED') return { label: '周期巡检', type: 'warning' }
+  if (g === 'POLYGON_AREA') return { label: isEn ? 'Area Grid' : '区域拆单', type: 'info' }
+  if (g === 'POLYLINE_ROUTE') return { label: isEn ? 'Route Split' : '沿线巡检', type: 'primary' }
+  if (g === 'SCHEDULED') return { label: isEn ? 'Scheduled' : '周期巡检', type: 'warning' }
   return null
 }
 
-function formatDurationCompact(ms: number): string {
+function formatDurationCompact(ms: number, isEn = false): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000))
   const hours = Math.floor(totalSec / 3600)
   const mins = Math.floor((totalSec % 3600) / 60)
   const secs = totalSec % 60
+  if (isEn) {
+    if (hours >= 24) {
+      const days = Math.floor(hours / 24)
+      const remH = hours % 24
+      return remH > 0 ? `${days}d ${remH}h` : `${days}d`
+    }
+    if (hours > 0) return `${hours}h ${mins}m`
+    if (mins > 0) return `${mins}m${secs > 0 && mins < 5 ? ` ${secs}s` : ''}`
+    return `${secs}s`
+  }
   if (hours >= 24) {
     const days = Math.floor(hours / 24)
     const remH = hours % 24
@@ -398,20 +470,37 @@ function formatDurationCompact(ms: number): string {
 export function formatSlaCountdown(
   expiresAt: number | null | undefined,
   nowMs: number,
-  isFinished = false
+  isFinished = false,
+  locale?: LocaleCode
 ): BadgeMeta | null {
   if (expiresAt == null || !Number.isFinite(expiresAt) || expiresAt <= 0) return null
+  const isEn = resolveLocale(locale) === 'en'
   if (isFinished) {
     return { label: `SLA ${formatTimeShort(expiresAt)}`, type: 'default' }
   }
   const diffMs = expiresAt - nowMs
   if (diffMs <= 0) {
-    return { label: `SLA 超时 ${formatDurationCompact(-diffMs)}`, type: 'error' }
+    return {
+      label: isEn
+        ? `SLA Overdue ${formatDurationCompact(-diffMs, true)}`
+        : `SLA 超时 ${formatDurationCompact(-diffMs, false)}`,
+      type: 'error'
+    }
   }
   if (diffMs <= 10 * 60_000) {
-    return { label: `SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'warning' }
+    return {
+      label: isEn
+        ? `SLA ${formatDurationCompact(diffMs, true)} left`
+        : `SLA 剩 ${formatDurationCompact(diffMs, false)}`,
+      type: 'warning'
+    }
   }
-  return { label: `SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'info' }
+  return {
+    label: isEn
+      ? `SLA ${formatDurationCompact(diffMs, true)} left`
+      : `SLA 剩 ${formatDurationCompact(diffMs, false)}`,
+    type: 'info'
+  }
 }
 
 function estimateBase64Bytes(base64Str: string): number {
@@ -802,45 +891,55 @@ export function meetsWorkerTier(
   return workerTierRank(workerTier) >= workerTierRank(minTier)
 }
 
-export function getWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta {
+export function getWorkerTierBadge(tier?: WorkerTier | string | null, locale?: LocaleCode): BadgeMeta {
+  const isEn = resolveLocale(locale) === 'en'
   const norm = normalizeWorkerTier(tier)
   if (norm === 'EXPERT') {
-    return { label: '专家', type: 'warning' }
+    return { label: isEn ? 'Expert' : '专家', type: 'warning' }
   }
   if (norm === 'VERIFIED') {
-    return { label: '认证', type: 'success' }
+    return { label: isEn ? 'Verified' : '认证', type: 'success' }
   }
-  return { label: '新手', type: 'default' }
+  return { label: isEn ? 'Trainee' : '新手', type: 'default' }
 }
 
-export function getMinWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta | null {
+export function getMinWorkerTierBadge(
+  tier?: WorkerTier | string | null,
+  locale?: LocaleCode
+): BadgeMeta | null {
+  const isEn = resolveLocale(locale) === 'en'
   const norm = normalizeWorkerTier(tier)
   if (norm === 'EXPERT') {
-    return { label: '仅限专家', type: 'warning' }
+    return { label: isEn ? 'Expert Only' : '仅限专家', type: 'warning' }
   }
   if (norm === 'VERIFIED') {
-    return { label: '认证以上', type: 'info' }
+    return { label: isEn ? 'Verified+' : '认证以上', type: 'info' }
   }
   return null
 }
 
 export function getTierProgressMeta(
   tier?: WorkerTier | string | null,
-  credibility = 60
+  credibility = 60,
+  locale?: LocaleCode
 ): { pct: number; hint: string } {
+  const isEn = resolveLocale(locale) === 'en'
   const norm = normalizeWorkerTier(tier)
   const clamped = Math.max(0, Math.min(100, Math.round(credibility)))
   if (norm === 'EXPERT') {
-    return { pct: 100, hint: '已解锁全部高阶专家任务' }
+    return {
+      pct: 100,
+      hint: isEn ? 'All expert tasks unlocked' : '已解锁全部高阶专家任务'
+    }
   }
   if (norm === 'VERIFIED') {
     return {
       pct: Math.max(66, Math.min(96, Math.round(60 + (clamped / 100) * 35))),
-      hint: '保持高准确度可晋升专家等级'
+      hint: isEn ? 'Keep high accuracy to reach Expert' : '保持高准确度可晋升专家等级'
     }
   }
   return {
     pct: Math.max(24, Math.min(62, Math.round(20 + (clamped / 100) * 40))),
-    hint: '通过质检与高分提交可晋升认证等级'
+    hint: isEn ? 'Pass QC checks to reach Verified' : '通过质检与高分提交可晋升认证等级'
   }
 }

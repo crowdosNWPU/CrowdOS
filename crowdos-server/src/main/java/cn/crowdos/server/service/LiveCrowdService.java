@@ -21,6 +21,8 @@ import cn.crowdos.server.model.ActiveAlgorithmResponse;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.BatchReviewModels;
+import cn.crowdos.server.model.BatchTaskActionRequest;
+import cn.crowdos.server.model.BatchTaskActionResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -29,6 +31,7 @@ import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -56,6 +59,7 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
@@ -134,6 +138,23 @@ public interface LiveCrowdService {
     boolean deleteTask(String taskId);
 
     /**
+     * Online-edits mutable fields of an active non-settled task.
+     *
+     * @param taskId  task identifier
+     * @param request partial task update payload
+     * @return updated task view
+     */
+    LiveTaskView updateTask(String taskId, UpdateTaskRequest request);
+
+    /**
+     * Executes a batch {@code DELETE}, {@code CLOSE}, or {@code DISPATCH} operation across task IDs.
+     *
+     * @param request batch action payload
+     * @return summary of succeeded and failed task IDs
+     */
+    BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request);
+
+    /**
      * Returns the currently active scheduling algorithm and its paper metadata.
      *
      * @return active algorithm response
@@ -198,6 +219,16 @@ public interface LiveCrowdService {
      * @return updated participant view
      */
     LiveParticipantView updateParticipant(String id, UpdateParticipantRequest request);
+
+    /**
+     * Evicts a participant from the active runtime pool, releases unassigned active tasks back to
+     * {@code READY}, clears live trajectories, and optionally purges their persistent worker profile.
+     *
+     * @param id           participant identifier
+     * @param purgeProfile whether to also delete the persistent cross-campaign worker profile
+     * @return eviction summary response
+     */
+    DeleteParticipantResponse deleteParticipant(String id, boolean purgeProfile);
 
     /**
      * Retrieves assigned tasks and recent submissions for a specific worker.

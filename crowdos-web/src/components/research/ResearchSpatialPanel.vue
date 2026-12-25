@@ -14,6 +14,8 @@ import {
 import {
   Compass,
   Download,
+  Globe,
+  LocateFixed,
   Map as MapIcon,
   Microscope,
   Save,
@@ -22,13 +24,16 @@ import {
   TrendingUp,
   X
 } from 'lucide-vue-next'
-import CampusMap from '@/components/CampusMap.vue'
+import CampusMap, {
+  type CampusMapRegionBounds,
+  type MapViewBoundsSnapshot
+} from '@/components/CampusMap.vue'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import {
   NWPU_LANDMARKS,
-  type CampusKey,
   type EvaluateTaskResponse,
   type LiveParticipantView,
   type LiveTaskView,
@@ -39,8 +44,10 @@ import {
   buildCompactPayload,
   downloadTextFile,
   RESEARCH_NODE_META,
+  RESEARCH_REGION_PRESETS,
   sanitizeSvg,
-  type PaperAnalysisContext
+  type PaperAnalysisContext,
+  type ResearchRegionPresetKey
 } from './researchUtils'
 
 const props = defineProps<{
@@ -57,6 +64,13 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t, isEn } = useI18n()
+
+// Ref to CampusMap instance for reading live Leaflet viewport bounds
+const campusMapRef = ref<{
+  getCurrentViewBounds: () => MapViewBoundsSnapshot | null
+  fitToConfiguredRegion: (animate?: boolean) => void
+} | null>(null)
 
 // Spatial view & layer toggles
 const viewMode = ref<'map' | 'canvas2d'>('map')
@@ -69,15 +83,154 @@ const layers = reactive({
   sensingRange: false
 })
 
-const viewModeOptions: SegmentedOption[] = [
-  { value: 'map', label: '西工大实景地图', icon: MapIcon },
-  { value: 'canvas2d', label: '科研 2D 矢量图', icon: Compass }
-]
+// Global Region Selector state
+const regionPreset = ref<ResearchRegionPresetKey>('auto')
+const fallbackCityKey = ref<Exclude<ResearchRegionPresetKey, 'auto' | 'custom'>>('changan')
+const customRegion = reactive({
+  centerLat: 34.034,
+  centerLng: 108.766,
+  spanKm: 2.0
+})
 
-const tradeoffViewOptions: SegmentedOption[] = [
-  { value: 'interactive', label: '交互曲线' },
-  { value: 'pubsvg', label: '出版级原图' }
-]
+const viewModeOptions = computed<SegmentedOption[]>(() => [
+  { value: 'map', label: t('实景地理地图', 'Real-World Map'), icon: MapIcon },
+  { value: 'canvas2d', label: t('科研 2D 矢量图', '2D Vector Canvas'), icon: Compass }
+])
+
+const tradeoffViewOptions = computed<SegmentedOption[]>(() => [
+  { value: 'interactive', label: t('交互曲线', 'Interactive') },
+  { value: 'pubsvg', label: t('出版级原图', 'Publication SVG') }
+])
+
+const regionPresetOptions = computed<SelectOption[]>(() => [
+  {
+    label: t('自动适配数据集坐标 (全球 WGS84)', 'Auto-Fit Dataset (Global WGS84)'),
+    value: 'auto'
+  },
+  {
+    label: isEn.value ? RESEARCH_REGION_PRESETS.changan.labelEn : RESEARCH_REGION_PRESETS.changan.labelZh,
+    value: 'changan'
+  },
+  {
+    label: isEn.value ? RESEARCH_REGION_PRESETS.youyi.labelEn : RESEARCH_REGION_PRESETS.youyi.labelZh,
+    value: 'youyi'
+  },
+  {
+    label: isEn.value ? RESEARCH_REGION_PRESETS.beijing.labelEn : RESEARCH_REGION_PRESETS.beijing.labelZh,
+    value: 'beijing'
+  },
+  {
+    label: isEn.value ? RESEARCH_REGION_PRESETS.nyc.labelEn : RESEARCH_REGION_PRESETS.nyc.labelZh,
+    value: 'nyc'
+  },
+  {
+    label: isEn.value ? RESEARCH_REGION_PRESETS.tokyo.labelEn : RESEARCH_REGION_PRESETS.tokyo.labelZh,
+    value: 'tokyo'
+  },
+  {
+    label: t('自定义经纬度区域...', 'Custom Lat/Lng Region...'),
+    value: 'custom'
+  }
+])
+
+function buildCustomBounds(): CampusMapRegionBounds {
+  const lat = Math.max(-85, Math.min(85, Number(customRegion.centerLat) || 0))
+  const lng = Math.max(-180, Math.min(180, Number(customRegion.centerLng) || 0))
+  const spanKm = Math.max(0.5, Math.min(50, Number(customRegion.spanKm) || 2))
+  const halfLatDeg = spanKm / 2 / 111.32
+  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180))
+  const halfLngDeg = spanKm / 2 / (111.32 * cosLat)
+
+  return {
+    label: t(
+      `自定义 (${lat.toFixed(3)}, ${lng.toFixed(3)}) · ${spanKm.toFixed(1)}km`,
+      `Custom (${lat.toFixed(3)}, ${lng.toFixed(3)}) · ${spanKm.toFixed(1)}km`
+    ),
+    latMin: Math.max(-85, lat - halfLatDeg),
+    latMax: Math.min(85, lat + halfLatDeg),
+    lngMin: Math.max(-180, lng - halfLngDeg),
+    lngMax: Math.min(180, lng + halfLngDeg),
+    showNwpuLandmarks: false,
+    autoGeo: false
+  }
+}
+
+const activeRegionBounds = computed<CampusMapRegionBounds>(() => {
+  const key = regionPreset.value
+  if (key === 'custom') {
+    return buildCustomBounds()
+  }
+  if (key === 'auto') {
+    const fb = RESEARCH_REGION_PRESETS[fallbackCityKey.value] ?? RESEARCH_REGION_PRESETS.changan
+    return {
+      label: isEn.value
+        ? `Auto Global WGS84 (${fb.shortEn})`
+        : `自动全球 WGS84 (${fb.shortZh})`,
+      latMin: fb.latMin,
+      latMax: fb.latMax,
+      lngMin: fb.lngMin,
+      lngMax: fb.lngMax,
+      zoom: fb.zoom,
+      showNwpuLandmarks: false,
+      autoGeo: true
+    }
+  }
+  const preset = RESEARCH_REGION_PRESETS[key]
+  return {
+    label: isEn.value ? preset.shortEn : preset.shortZh,
+    latMin: preset.latMin,
+    latMax: preset.latMax,
+    lngMin: preset.lngMin,
+    lngMax: preset.lngMax,
+    zoom: preset.zoom,
+    showNwpuLandmarks: preset.showNwpuLandmarks,
+    autoGeo: false
+  }
+})
+
+const showNwpuCanvasLandmarks = computed(
+  () => regionPreset.value === 'changan' || regionPreset.value === 'youyi'
+)
+
+const dense2dTasks = computed(() => store.tasks.length > 5)
+
+function handleRegionChange(val: ResearchRegionPresetKey): void {
+  if (val === 'custom') {
+    const snap = campusMapRef.value?.getCurrentViewBounds()
+    if (snap) {
+      customRegion.centerLat = snap.centerLat
+      customRegion.centerLng = snap.centerLng
+      customRegion.spanKm = snap.spanKm
+    }
+  } else if (val !== 'auto') {
+    fallbackCityKey.value = val
+    if (val === 'changan' || val === 'youyi') {
+      store.setCampus(val)
+    }
+  }
+  regionPreset.value = val
+}
+
+function handleUseCurrentMapView(): void {
+  if (viewMode.value !== 'map') {
+    message.info(t('请先切换至「实景地理地图」读取当前视野', 'Switch to Real-World Map to capture current view'))
+    return
+  }
+  const snap = campusMapRef.value?.getCurrentViewBounds()
+  if (!snap) {
+    message.warning(t('地图尚未就绪，请稍后重试', 'Map is not ready yet'))
+    return
+  }
+  customRegion.centerLat = snap.centerLat
+  customRegion.centerLng = snap.centerLng
+  customRegion.spanKm = snap.spanKm
+  message.success(
+    t(
+      `已套用当前地图视野：(${snap.centerLat.toFixed(4)}, ${snap.centerLng.toFixed(4)}) · 跨度 ${snap.spanKm.toFixed(1)} km`,
+      `Applied current map view: (${snap.centerLat.toFixed(4)}, ${snap.centerLng.toFixed(4)}) · ${snap.spanKm.toFixed(1)} km`
+    )
+  )
+}
 
 // Geo-DP privacy state
 const privacyForm = reactive({
@@ -103,16 +256,11 @@ watch(
   { immediate: true }
 )
 
-const campusOptions: SelectOption[] = [
-  { label: '长安校区 (NWPU)', value: 'changan' },
-  { label: '友谊校区 (NWPU)', value: 'youyi' }
-]
-
-const privacyViewOptions: SelectOption[] = [
-  { label: '真实 + 扰动对比', value: 'both' },
-  { label: '仅扰动位置视图', value: 'perturbed' },
-  { label: '仅真实位置视图', value: 'true' }
-]
+const privacyViewOptions = computed<SelectOption[]>(() => [
+  { label: t('真实 + 扰动对比', 'True + Perturbed'), value: 'both' },
+  { label: t('仅扰动位置视图', 'Perturbed Only'), value: 'perturbed' },
+  { label: t('仅真实位置视图', 'True Only'), value: 'true' }
+])
 
 const expectedPerturbation = computed(() => {
   const eps = Math.max(0.05, privacyForm.epsilon || 0.5)
@@ -157,7 +305,7 @@ const mapParticipants = computed<LiveParticipantView[]>(() => {
 
 const taskMap = computed(() => {
   const map = new Map<string, LiveTaskView>()
-  for (const t of store.tasks) map.set(t.id, t)
+  for (const tk of store.tasks) map.set(tk.id, tk)
   return map
 })
 
@@ -177,7 +325,7 @@ const selectedTaskObj = computed(() => {
 // 2D SVG Canvas coordinate projection (0..100 -> 680x400 with padding)
 const SVG_W = 680
 const SVG_H = 400
-const SVG_PAD = 32
+const SVG_PAD = 34
 function sx(x: number): number {
   return SVG_PAD + (Math.max(0, Math.min(100, x)) / 100) * (SVG_W - SVG_PAD * 2)
 }
@@ -213,11 +361,14 @@ async function handleSavePrivacy(): Promise<void> {
     await store.refreshSnapshot()
     message.success(
       updated.enabled
-        ? `Geo-DP 已开启 (ε=${updated.epsilon.toFixed(2)}, 理论 E[r]=${updated.expectedPerturbationDistance.toFixed(2)}, 实测 Δd̄=${updated.meanPerturbationDistance.toFixed(2)})`
-        : 'Geo-DP 位置隐私扰动已关闭'
+        ? t(
+            `Geo-DP 已开启 (ε=${updated.epsilon.toFixed(2)}, 理论 E[r]=${updated.expectedPerturbationDistance.toFixed(2)}, 实测 Δd̄=${updated.meanPerturbationDistance.toFixed(2)})`,
+            `Geo-DP enabled (ε=${updated.epsilon.toFixed(2)}, E[r]=${updated.expectedPerturbationDistance.toFixed(2)}, Δd̄=${updated.meanPerturbationDistance.toFixed(2)})`
+          )
+        : t('Geo-DP 位置隐私扰动已关闭', 'Geo-DP location privacy disabled')
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '保存 Geo-DP 配置失败')
+    message.error(err instanceof Error ? err.message : t('保存 Geo-DP 配置失败', 'Failed to save Geo-DP config'))
   } finally {
     savingPrivacy.value = false
   }
@@ -234,9 +385,9 @@ async function handleRunPrivacyTradeoff(): Promise<void> {
       seedsPerPoint: 2
     })
     void store.refreshExperimentRuns()
-    message.success('Geo-DP 隐私-效用权衡曲线计算完成')
+    message.success(t('Geo-DP 隐私-效用权衡曲线计算完成', 'Geo-DP privacy-utility tradeoff computed'))
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '运行隐私-效用曲线失败')
+    message.error(err instanceof Error ? err.message : t('运行隐私-效用曲线失败', 'Failed to run privacy tradeoff'))
   } finally {
     runningTradeoff.value = false
   }
@@ -245,7 +396,7 @@ async function handleRunPrivacyTradeoff(): Promise<void> {
 function handleDownloadTradeoffSvg(): void {
   const svg = tradeoffResult.value?.svg ?? ''
   if (downloadTextFile(svg, `crowdos-geodp-tradeoff-${store.activeAlgorithm}.svg`, 'image/svg+xml;charset=utf-8')) {
-    message.success('已下载 Geo-DP 隐私-效用曲线 SVG')
+    message.success(t('已下载 Geo-DP 隐私-效用曲线 SVG', 'Downloaded Geo-DP tradeoff SVG'))
   }
 }
 
@@ -314,24 +465,27 @@ const tradeoffGeometry = computed(() => {
 
 <template>
   <section class="crowdos-surface-card p-5 space-y-4">
-    <!-- Top Spatial Toolbar: View Switch + Campus + Node Telemetry + Layer Toggles -->
+    <!-- Top Spatial Toolbar: View Switch + Global Region Selector + Node Telemetry + Layer Toggles -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2.5">
         <GlidingSegmented
           :model-value="viewMode"
           :options="viewModeOptions"
           size="sm"
-          aria-label="空间视图模式切换"
+          :aria-label="t('空间视图模式切换', 'Spatial view switcher')"
           @update:model-value="(val) => (viewMode = val as 'map' | 'canvas2d')"
         />
 
-        <NSelect
-          :value="store.campus"
-          :options="campusOptions"
-          size="small"
-          class="w-40"
-          @update:value="(val: CampusKey) => store.setCampus(val)"
-        />
+        <div class="inline-flex items-center gap-1.5">
+          <Globe class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)] shrink-0" :stroke-width="1.8" />
+          <NSelect
+            :value="regionPreset"
+            :options="regionPresetOptions"
+            size="small"
+            class="w-60 sm:w-64"
+            @update:value="(val: ResearchRegionPresetKey) => handleRegionChange(val)"
+          />
+        </div>
 
         <div
           class="inline-flex items-center gap-3 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
@@ -349,20 +503,88 @@ const tradeoffGeometry = computed(() => {
             <span>VEHICLE <strong class="text-[var(--crowdos-text)]">{{ nodeBreakdown.vehicle }}</strong></span>
           </span>
           <span class="w-px h-3 bg-[var(--crowdos-border)]" />
-          <span>连线 <strong class="text-[var(--crowdos-text)]">{{ store.assignments.length }}</strong></span>
+          <span>{{ t('连线', 'Edges') }} <strong class="text-[var(--crowdos-text)]">{{ store.assignments.length }}</strong></span>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
-        <NCheckbox v-model:checked="layers.radius">覆盖圈</NCheckbox>
-        <NCheckbox v-model:checked="layers.edges">派单连线</NCheckbox>
-        <NCheckbox v-model:checked="layers.trajectories">轨迹线</NCheckbox>
-        <NCheckbox v-model:checked="layers.geoDp">Geo-DP 扰动</NCheckbox>
+        <NCheckbox v-model:checked="layers.radius">{{ t('覆盖圈', 'Coverage') }}</NCheckbox>
+        <NCheckbox v-model:checked="layers.edges">{{ t('派单连线', 'Edges') }}</NCheckbox>
+        <NCheckbox v-model:checked="layers.trajectories">{{ t('轨迹线', 'Trajectories') }}</NCheckbox>
+        <NCheckbox v-model:checked="layers.geoDp">{{ t('Geo-DP 扰动', 'Geo-DP') }}</NCheckbox>
         <template v-if="viewMode === 'canvas2d'">
-          <NCheckbox v-model:checked="layers.dag">DAG 依赖</NCheckbox>
-          <NCheckbox v-model:checked="layers.sensingRange">感知圈</NCheckbox>
+          <NCheckbox v-model:checked="layers.dag">{{ t('DAG 依赖', 'DAG') }}</NCheckbox>
+          <NCheckbox v-model:checked="layers.sensingRange">{{ t('感知圈', 'Sensing') }}</NCheckbox>
         </template>
       </div>
+    </div>
+
+    <!-- Compact Inline Custom Region Bar (when regionPreset === 'custom') -->
+    <div
+      v-if="regionPreset === 'custom'"
+      class="px-3.5 py-2.5 rounded-xl border border-blue-500/30 bg-blue-500/[0.04] flex flex-wrap items-center justify-between gap-3"
+    >
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <span class="font-semibold text-[var(--crowdos-accent)] inline-flex items-center gap-1.5">
+          <Globe class="w-3.5 h-3.5" :stroke-width="1.85" />
+          {{ t('自定义投影区域 (WGS84)', 'Custom Projection Region (WGS84)') }}
+        </span>
+
+        <label class="inline-flex items-center gap-1.5 text-[var(--crowdos-text-muted)]">
+          <span>{{ t('中心纬度', 'Center Lat') }}</span>
+          <NInputNumber
+            v-model:value="customRegion.centerLat"
+            size="tiny"
+            :min="-85"
+            :max="85"
+            :step="0.01"
+            :precision="4"
+            :show-button="false"
+            class="w-24 crowdos-mono"
+          />
+        </label>
+
+        <label class="inline-flex items-center gap-1.5 text-[var(--crowdos-text-muted)]">
+          <span>{{ t('中心经度', 'Center Lng') }}</span>
+          <NInputNumber
+            v-model:value="customRegion.centerLng"
+            size="tiny"
+            :min="-180"
+            :max="180"
+            :step="0.01"
+            :precision="4"
+            :show-button="false"
+            class="w-28 crowdos-mono"
+          />
+        </label>
+
+        <label class="inline-flex items-center gap-1.5 text-[var(--crowdos-text-muted)]">
+          <span>{{ t('区域跨度 (km)', 'Span (km)') }}</span>
+          <NInputNumber
+            v-model:value="customRegion.spanKm"
+            size="tiny"
+            :min="0.5"
+            :max="50"
+            :step="0.5"
+            :precision="1"
+            :show-button="false"
+            class="w-20 crowdos-mono"
+          />
+        </label>
+      </div>
+
+      <NButton
+        size="tiny"
+        type="primary"
+        secondary
+        :disabled="viewMode !== 'map'"
+        @click="handleUseCurrentMapView"
+      >
+        <template #icon>
+          <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.85" />
+        </template>
+        {{ t('使用当前地图视野', 'Use Current Map View') }}
+      </NButton>
     </div>
 
     <!-- Single-Row Frosted/Subtle Geo-DP Epsilon Control Strip -->
@@ -403,16 +625,16 @@ const tradeoffGeometry = computed(() => {
         <div class="flex flex-wrap items-center gap-2 text-[11px] crowdos-mono">
           <span
             class="px-2 py-0.5 rounded-md bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
-            title="平面拉普拉斯机制理论平均扰动距离 E[r] = 2 / ε"
+            :title="t('平面拉普拉斯机制理论平均扰动距离 E[r] = 2 / ε', 'Theoretical planar Laplace mean perturbation E[r] = 2 / ε')"
           >
             E[r]=2/ε = <strong class="text-[var(--crowdos-text)]">{{ expectedPerturbation.toFixed(2) }}</strong>
           </span>
           <span
             v-if="store.privacyConfig?.enabled"
             class="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300"
-            title="当前所有在线节点实测平均位置扰动距离"
+            :title="t('当前所有在线节点实测平均位置扰动距离', 'Measured mean perturbation distance across online nodes')"
           >
-            实测 Δd̄ = <strong>{{ store.privacyConfig.meanPerturbationDistance.toFixed(2) }}</strong>
+            {{ t('实测', 'Measured') }} Δd̄ = <strong>{{ store.privacyConfig.meanPerturbationDistance.toFixed(2) }}</strong>
           </span>
         </div>
       </div>
@@ -433,7 +655,7 @@ const tradeoffGeometry = computed(() => {
           <template #icon>
             <Save class="w-3 h-3" :stroke-width="1.85" />
           </template>
-          保存 Geo-DP 配置
+          {{ t('保存 Geo-DP 配置', 'Save Geo-DP') }}
         </NButton>
         <NButton
           size="tiny"
@@ -444,15 +666,17 @@ const tradeoffGeometry = computed(() => {
           <template #icon>
             <TrendingUp class="w-3 h-3" :stroke-width="1.85" />
           </template>
-          隐私-效用权衡曲线
+          {{ t('隐私-效用权衡曲线', 'Privacy Tradeoff') }}
         </NButton>
       </div>
     </div>
 
-    <!-- Spatial Stage: Kepler.gl CampusMap OR Crisp 2D Research Vector Canvas -->
+    <!-- Spatial Stage: Globalized Geographic Map OR Crisp 2D Research Vector Canvas -->
     <CampusMap
       v-if="viewMode === 'map'"
+      ref="campusMapRef"
       :campus="store.campus"
+      :region-bounds="activeRegionBounds"
       :tasks="store.tasks"
       :participants="mapParticipants"
       :assignments="store.assignments"
@@ -474,7 +698,7 @@ const tradeoffGeometry = computed(() => {
         :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
         class="w-full h-[400px] block select-none"
         role="img"
-        aria-label="CrowdOS 2D 科研空间坐标视图"
+        :aria-label="t('CrowdOS 2D 科研空间坐标视图', 'CrowdOS 2D Research Coordinate Grid')"
       >
         <defs>
           <marker id="dagArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
@@ -482,8 +706,17 @@ const tradeoffGeometry = computed(() => {
           </marker>
         </defs>
 
-        <!-- Scientific Dark Slate Coordinate Grid -->
+        <!-- Scientific Dark Slate Coordinate Grid (0-100) -->
         <rect x="0" y="0" :width="SVG_W" :height="SVG_H" fill="#0d1117" />
+        <rect
+          :x="SVG_PAD"
+          :y="SVG_PAD"
+          :width="SVG_W - SVG_PAD * 2"
+          :height="SVG_H - SVG_PAD * 2"
+          fill="none"
+          stroke="rgba(148,163,184,0.22)"
+          stroke-width="1"
+        />
         <g stroke="rgba(148,163,184,0.12)" stroke-width="1">
           <line
             v-for="tick in [0, 20, 40, 60, 80, 100]"
@@ -502,18 +735,37 @@ const tradeoffGeometry = computed(() => {
             :y2="sy(tick)"
           />
         </g>
+        <!-- Crisp Axis Tick Marks -->
+        <g stroke="rgba(148,163,184,0.45)" stroke-width="1">
+          <line
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
+            :key="`xtk-${tick}`"
+            :x1="sx(tick)"
+            :y1="SVG_H - SVG_PAD"
+            :x2="sx(tick)"
+            :y2="SVG_H - SVG_PAD + 4"
+          />
+          <line
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
+            :key="`ytk-${tick}`"
+            :x1="SVG_PAD - 4"
+            :y1="sy(tick)"
+            :x2="SVG_PAD"
+            :y2="sy(tick)"
+          />
+        </g>
         <g fill="#64748b" font-size="10" class="crowdos-mono">
           <text
-            v-for="tick in [0, 25, 50, 75, 100]"
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
             :key="`lx-${tick}`"
             :x="sx(tick)"
-            :y="SVG_H - 12"
+            :y="SVG_H - 15"
             text-anchor="middle"
           >
             {{ tick }}
           </text>
           <text
-            v-for="tick in [0, 25, 50, 75, 100]"
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
             :key="`ly-${tick}`"
             :x="SVG_PAD - 8"
             :y="sy(tick) + 3"
@@ -521,14 +773,24 @@ const tradeoffGeometry = computed(() => {
           >
             {{ tick }}
           </text>
+          <text
+            v-if="!showNwpuCanvasLandmarks"
+            :x="SVG_W - SVG_PAD"
+            :y="SVG_PAD - 10"
+            text-anchor="end"
+            font-size="9.5"
+            fill="#64748b"
+          >
+            {{ t('学术仿真坐标网格 (0–100)', 'Academic Coordinate Grid (0–100)') }}
+          </text>
         </g>
 
-        <!-- NWPU Landmarks -->
-        <g opacity="0.65">
+        <!-- NWPU Landmarks: ONLY rendered when regionPreset is 'changan' or 'youyi' -->
+        <g v-if="showNwpuCanvasLandmarks" opacity="0.65">
           <g v-for="lm in NWPU_LANDMARKS" :key="lm.name">
             <circle :cx="sx(lm.x)" :cy="sy(lm.y)" r="2.2" fill="#94a3b8" />
             <text :x="sx(lm.x) + 5" :y="sy(lm.y) + 3" fill="#94a3b8" font-size="9.5">
-              {{ lm.name }}
+              {{ isEn ? lm.en : lm.name }}
             </text>
           </g>
         </g>
@@ -584,7 +846,7 @@ const tradeoffGeometry = computed(() => {
           </template>
         </g>
 
-        <!-- Tasks (Ultra-airy Kepler.gl coverage circles) -->
+        <!-- Tasks (Softened coverage circles when dense so scenes remain razor-sharp) -->
         <g>
           <g
             v-for="task in store.tasks"
@@ -598,10 +860,10 @@ const tradeoffGeometry = computed(() => {
               :cy="sy(task.y)"
               :r="Math.max(8, sr(task.radius || 15))"
               :fill="taskColor(task.status)"
-              fill-opacity="0.06"
+              :fill-opacity="dense2dTasks ? 0.015 : 0.05"
               :stroke="taskColor(task.status)"
-              stroke-opacity="0.45"
-              stroke-width="1.2"
+              :stroke-opacity="dense2dTasks ? 0.22 : 0.42"
+              :stroke-width="dense2dTasks ? 1.0 : 1.2"
               stroke-dasharray="4 4"
             />
             <circle
@@ -613,7 +875,7 @@ const tradeoffGeometry = computed(() => {
               :stroke-width="props.selectedTaskId === task.id ? 2.4 : 1.6"
             />
             <title>
-              {{ task.title }} ({{ task.id }}) · {{ task.status }} · 提交 {{ task.submissionCount }}/{{ task.minSubmissions }}
+              {{ task.title }} ({{ task.id }}) · {{ task.status }} · {{ t('提交', 'Sub') }} {{ task.submissionCount }}/{{ task.minSubmissions }}
             </title>
           </g>
         </g>
@@ -697,7 +959,7 @@ const tradeoffGeometry = computed(() => {
               />
             </template>
             <title>
-              {{ worker.name }} ({{ worker.nodeType }}) · 电量 {{ Math.round(worker.batteryLevel) }}% · 位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
+              {{ worker.name }} ({{ worker.nodeType }}) · {{ t('电量', 'Battery') }} {{ Math.round(worker.batteryLevel) }}% · ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
             </title>
           </g>
         </g>
@@ -706,16 +968,16 @@ const tradeoffGeometry = computed(() => {
 
     <!-- Clean Minimal Spatial Legend -->
     <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-[var(--crowdos-text-muted)]">
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />待派单任务</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-600 inline-block" />采集中</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />已完成</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20 inline-block" />行人 HUMAN</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-500/20 inline-block" />无人机 UAV</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-amber-500/20 inline-block" />车载 VEHICLE</span>
-      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" />恶意节点</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />{{ t('待派单任务', 'Ready Task') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-600 inline-block" />{{ t('采集中', 'In Progress') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />{{ t('已完成', 'Completed') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20 inline-block" />{{ t('行人 HUMAN', 'HUMAN') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-500/20 inline-block" />{{ t('无人机 UAV', 'UAV') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-amber-500/20 inline-block" />{{ t('车载 VEHICLE', 'VEHICLE') }}</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" />{{ t('恶意节点', 'Malicious') }}</span>
       <span class="inline-flex items-center gap-1.5">
         <i class="w-4 border-t-2 border-dashed border-cyan-500 inline-block" />
-        Geo-DP 扰动向量
+        {{ t('Geo-DP 扰动向量', 'Geo-DP Vector') }}
       </span>
     </div>
 
@@ -728,24 +990,24 @@ const tradeoffGeometry = computed(() => {
         <div class="flex flex-wrap items-center gap-2">
           <Microscope class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" :stroke-width="1.8" />
           <strong class="text-xs font-semibold text-[var(--crowdos-text)]">
-            TRO 真值发现试算结果 · {{ selectedTaskObj?.title || props.troPreview.taskId }}
+            {{ t('TRO 真值发现试算结果', 'TRO Truth Discovery Preview') }} · {{ selectedTaskObj?.title || props.troPreview.taskId }}
           </strong>
           <NTag size="tiny" type="info" :bordered="false">{{ props.troPreview.method }}</NTag>
           <NTag v-if="props.troPreview.previewOnly" size="tiny" type="warning" :bordered="false">
-            仅试算预览 · 未结单发奖
+            {{ t('仅试算预览 · 未结单发奖', 'Preview Only · Not Settled') }}
           </NTag>
         </div>
         <NButton size="tiny" quaternary @click="emit('clear-tro-preview')">
           <template #icon>
             <X class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          收起
+          {{ t('收起', 'Dismiss') }}
         </NButton>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
-          <div class="text-[11px] text-[var(--crowdos-text-muted)]">聚合真值</div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('聚合真值', 'Aggregated Truth') }}</div>
           <div class="text-sm font-semibold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
             {{
               props.troPreview.qualityReport.aggregatedNumericTruth != null
@@ -755,7 +1017,7 @@ const tradeoffGeometry = computed(() => {
           </div>
         </div>
         <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
-          <div class="text-[11px] text-[var(--crowdos-text-muted)]">基准真值 / 误差</div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('基准真值 / 误差', 'Ground Truth / Error') }}</div>
           <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
             <template
               v-if="
@@ -773,14 +1035,14 @@ const tradeoffGeometry = computed(() => {
           </div>
         </div>
         <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
-          <div class="text-[11px] text-[var(--crowdos-text-muted)]">置信度 / 样本量</div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('置信度 / 样本量', 'Confidence / Samples') }}</div>
           <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
             {{ (props.troPreview.qualityReport.confidence * 100).toFixed(1) }}% ·
-            {{ props.troPreview.qualityReport.submissionCount }} 份
+            {{ props.troPreview.qualityReport.submissionCount }}
           </div>
         </div>
         <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
-          <div class="text-[11px] text-[var(--crowdos-text-muted)]">检出异常/造假节点</div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('检出异常/造假节点', 'Detected Anomalies') }}</div>
           <div
             class="text-sm font-semibold crowdos-mono mt-0.5"
             :class="
@@ -792,7 +1054,7 @@ const tradeoffGeometry = computed(() => {
             {{
               props.troPreview.qualityReport.anomalyParticipantIds.length > 0
                 ? props.troPreview.qualityReport.anomalyParticipantIds.join(', ')
-                : '0 (无异常)'
+                : t('0 (无异常)', '0 (None)')
             }}
           </div>
         </div>
@@ -809,13 +1071,18 @@ const tradeoffGeometry = computed(() => {
           <TrendingUp class="w-4 h-4 text-[var(--crowdos-accent)] mt-0.5 shrink-0" :stroke-width="1.8" />
           <div>
             <div class="text-xs font-semibold text-[var(--crowdos-text)]">
-              Geo-DP 隐私-效用权衡曲线 · {{ tradeoffResult.algorithm }}
+              {{ t('Geo-DP 隐私-效用权衡曲线', 'Geo-DP Privacy-Utility Tradeoff') }} · {{ tradeoffResult.algorithm }}
               <span class="crowdos-mono font-normal text-[var(--crowdos-text-muted)]">
-                ({{ tradeoffResult.preset }}, {{ tradeoffResult.seedsPerPoint }} 种子/点)
+                ({{ tradeoffResult.preset }}, {{ tradeoffResult.seedsPerPoint }} {{ t('种子/点', 'seeds/pt') }})
               </span>
             </div>
             <div class="text-[11px] text-[var(--crowdos-text-muted)] mt-0.5">
-              横轴隐私预算 ε（越大隐私越弱、扰动越小）· 左轴完成率 (%) · 右轴平均偏移 Δd̄ 与路程增幅 (%)
+              {{
+                t(
+                  '横轴隐私预算 ε（越大隐私越弱、扰动越小）· 左轴完成率 (%) · 右轴平均偏移 Δd̄ 与路程增幅 (%)',
+                  'X: Privacy budget ε · Left Y: Completion (%) · Right Y: Perturbation Δd̄ & Travel Overhead (%)'
+                )
+              }}
             </div>
           </div>
         </div>
@@ -825,20 +1092,20 @@ const tradeoffGeometry = computed(() => {
             :model-value="tradeoffChartView"
             :options="tradeoffViewOptions"
             size="sm"
-            aria-label="权衡曲线视图切换"
+            :aria-label="t('权衡曲线视图切换', 'Tradeoff chart view')"
             @update:model-value="(val) => (tradeoffChartView = val as 'interactive' | 'pubsvg')"
           />
           <NButton size="tiny" secondary @click="handleDownloadTradeoffSvg">
             <template #icon>
               <Download class="w-3 h-3" :stroke-width="1.8" />
             </template>
-            下载 SVG
+            {{ t('下载 SVG', 'Download SVG') }}
           </NButton>
           <NButton size="tiny" type="primary" secondary @click="handleAnalyzeTradeoff">
             <template #icon>
               <Sparkles class="w-3 h-3" :stroke-width="1.8" />
             </template>
-            AI 解读实验结论
+            {{ t('AI 解读实验结论', 'AI Paper Insights') }}
           </NButton>
           <NButton size="tiny" quaternary @click="tradeoffResult = null">
             <template #icon>
@@ -859,20 +1126,20 @@ const tradeoffGeometry = computed(() => {
         >
           <strong>ε = {{ tradeoffPoints[hoveredTradeoffIdx].epsilon.toFixed(2) }}</strong>
           <span class="text-emerald-600 dark:text-emerald-400">
-            完成率 {{ (tradeoffPoints[hoveredTradeoffIdx].completionRate * 100).toFixed(1) }}%
+            {{ t('完成率', 'Comp') }} {{ (tradeoffPoints[hoveredTradeoffIdx].completionRate * 100).toFixed(1) }}%
           </span>
           <span class="text-cyan-600 dark:text-cyan-400">
             Δd̄ = {{ tradeoffPoints[hoveredTradeoffIdx].meanPerturbationDistance.toFixed(2) }}
           </span>
           <span class="text-amber-600 dark:text-amber-400">
-            路程增幅 {{ (tradeoffPoints[hoveredTradeoffIdx].travelOverheadRatio * 100).toFixed(1) }}%
+            {{ t('路程增幅', 'Overhead') }} {{ (tradeoffPoints[hoveredTradeoffIdx].travelOverheadRatio * 100).toFixed(1) }}%
           </span>
         </div>
         <svg
           :viewBox="`0 0 ${TD_W} ${TD_H}`"
           class="w-full h-auto block"
           role="img"
-          aria-label="Geo-DP 隐私-效用权衡曲线"
+          :aria-label="t('Geo-DP 隐私-效用权衡曲线', 'Geo-DP Privacy-Utility Tradeoff Curve')"
         >
           <g stroke="rgba(148,163,184,0.22)" stroke-width="1">
             <line
@@ -971,11 +1238,11 @@ const tradeoffGeometry = computed(() => {
 
           <g font-size="10.5">
             <rect :x="TD_PAD_L" y="6" width="12" height="3" rx="1.5" fill="#009E73" />
-            <text :x="TD_PAD_L + 16" y="11" fill="#009E73">完成率 (%)</text>
-            <rect :x="TD_PAD_L + 110" y="6" width="12" height="3" rx="1.5" fill="#0072B2" />
-            <text :x="TD_PAD_L + 126" y="11" fill="#0072B2">实测平均扰动 Δd̄</text>
-            <rect :x="TD_PAD_L + 250" y="6" width="12" height="3" rx="1.5" fill="#E69F00" />
-            <text :x="TD_PAD_L + 266" y="11" fill="#E69F00">路程开销增幅 (%)</text>
+            <text :x="TD_PAD_L + 16" y="11" fill="#009E73">{{ t('完成率 (%)', 'Completion (%)') }}</text>
+            <rect :x="TD_PAD_L + 115" y="6" width="12" height="3" rx="1.5" fill="#0072B2" />
+            <text :x="TD_PAD_L + 131" y="11" fill="#0072B2">{{ t('实测平均扰动 Δd̄', 'Mean Perturb Δd̄') }}</text>
+            <rect :x="TD_PAD_L + 260" y="6" width="12" height="3" rx="1.5" fill="#E69F00" />
+            <text :x="TD_PAD_L + 276" y="11" fill="#E69F00">{{ t('路程开销增幅 (%)', 'Travel Overhead (%)') }}</text>
           </g>
         </svg>
       </div>
@@ -992,11 +1259,11 @@ const tradeoffGeometry = computed(() => {
           <thead>
             <tr class="border-b border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]">
               <th class="py-2.5 px-3 text-left font-medium">ε</th>
-              <th class="py-2.5 px-3 text-right font-medium">理论 E[r]</th>
-              <th class="py-2.5 px-3 text-right font-medium">实测平均偏移</th>
-              <th class="py-2.5 px-3 text-right font-medium">完成率</th>
-              <th class="py-2.5 px-3 text-right font-medium">总路程</th>
-              <th class="py-2.5 px-3 text-right font-medium">路程增幅</th>
+              <th class="py-2.5 px-3 text-right font-medium">{{ t('理论 E[r]', 'Theory E[r]') }}</th>
+              <th class="py-2.5 px-3 text-right font-medium">{{ t('实测平均偏移', 'Measured Δd̄') }}</th>
+              <th class="py-2.5 px-3 text-right font-medium">{{ t('完成率', 'Completion') }}</th>
+              <th class="py-2.5 px-3 text-right font-medium">{{ t('总路程', 'Total Dist') }}</th>
+              <th class="py-2.5 px-3 text-right font-medium">{{ t('路程增幅', 'Overhead') }}</th>
             </tr>
           </thead>
           <tbody class="crowdos-mono">

@@ -213,8 +213,8 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
         if ("GET".equals(method) && "/api/v1/auth/me".equals(path)) {
             return true;
         }
-        if (path.startsWith("/api/v1/auth/users")) {
-            return false; // Admin-only user management
+        if (path.startsWith("/api/v1/auth/users") || path.startsWith("/api/v1/auth/settings")) {
+            return false; // Admin-only user management and runtime RBAC settings
         }
 
         if (role == UserRole.REVIEWER) {
@@ -279,10 +279,12 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return true;
         }
         if ("OPERATOR".equals(role)) {
-            return !path.startsWith("/api/v1/auth/users");
+            return !path.startsWith("/api/v1/auth/users") && !path.startsWith("/api/v1/auth/settings");
         }
         if ("READONLY".equals(role)) {
-            return "GET".equals(method) && !path.startsWith("/api/v1/auth/users");
+            return "GET".equals(method)
+                    && !path.startsWith("/api/v1/auth/users")
+                    && !path.startsWith("/api/v1/auth/settings");
         }
         if ("REVIEWER".equals(role)) {
             return isRoleAuthorized(UserRole.REVIEWER, method, path);

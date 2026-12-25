@@ -26,11 +26,13 @@ import {
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { ExperimentRunRecord } from '@/types/crowdos'
 import { formatTimestamp } from './researchUtils'
 
 const store = useAppStore()
 const message = useMessage()
+const { t } = useI18n()
 
 type HistoryFilterKind =
   | 'ALL'
@@ -40,14 +42,14 @@ type HistoryFilterKind =
   | 'PRIVACY_TRADEOFF'
   | 'INCENTIVE_AUDIT'
 
-const KIND_FILTERS: Array<{ key: HistoryFilterKind; label: string; icon: Component }> = [
-  { key: 'ALL', label: '全部留档', icon: Layers },
+const kindFilters = computed<Array<{ key: HistoryFilterKind; label: string; icon: Component }>>(() => [
+  { key: 'ALL', label: t('全部留档', 'All Runs'), icon: Layers },
   { key: 'BENCHMARK', label: 'BENCHMARK', icon: BarChart3 },
   { key: 'SWEEP', label: 'SWEEP', icon: TrendingUp },
   { key: 'REAL_DATASET', label: 'REAL_DATASET', icon: Database },
   { key: 'PRIVACY_TRADEOFF', label: 'PRIVACY_TRADEOFF', icon: Shield },
   { key: 'INCENTIVE_AUDIT', label: 'INCENTIVE_AUDIT', icon: Scale }
-]
+])
 
 const loading = ref(false)
 const activeKind = ref<HistoryFilterKind>('ALL')
@@ -126,21 +128,21 @@ function extractSummaryChips(run: ExperimentRunRecord): Array<{ label: string; v
   const obj = resolveSummaryObject(run)
   const chips: Array<{ label: string; value: string }> = []
   const priorityKeys: Array<[string, string]> = [
-    ['scenarioName', '场景'],
-    ['scenarioSource', '基准场景'],
-    ['preset', '预设'],
-    ['datasetId', '数据集'],
-    ['format', '格式'],
-    ['parameter', '扫描维'],
-    ['algorithm', '算法'],
-    ['bestAlgorithm', '最优算法'],
-    ['algorithmCount', '算法数'],
-    ['pointCount', '扫描点'],
-    ['seedsPerPoint', '种子/点'],
-    ['budgetLimit', '预算¥'],
-    ['bidderCount', '投标人'],
-    ['participantCount', '节点数'],
-    ['taskCount', '任务数'],
+    ['scenarioName', t('场景', 'Scenario')],
+    ['scenarioSource', t('基准场景', 'Source')],
+    ['preset', t('预设', 'Preset')],
+    ['datasetId', t('数据集', 'Dataset')],
+    ['format', t('格式', 'Format')],
+    ['parameter', t('扫描维', 'Dim')],
+    ['algorithm', t('算法', 'Algo')],
+    ['bestAlgorithm', t('最优算法', 'Best')],
+    ['algorithmCount', t('算法数', 'Algos')],
+    ['pointCount', t('扫描点', 'Points')],
+    ['seedsPerPoint', t('种子/点', 'Seeds/Pt')],
+    ['budgetLimit', t('预算¥', 'Budget¥')],
+    ['bidderCount', t('投标人', 'Bidders')],
+    ['participantCount', t('节点数', 'Nodes')],
+    ['taskCount', t('任务数', 'Tasks')],
     ['epsilon', 'ε']
   ]
   for (const [k, label] of priorityKeys) {
@@ -174,7 +176,7 @@ async function fetchHistory(): Promise<void> {
     const list = await crowdosApi.listExperimentRuns({ limit: 100 })
     store.experimentRuns = list ?? []
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '加载实验历史留档失败')
+    message.error(err instanceof Error ? err.message : t('加载实验历史留档失败', 'Failed to load experiment history'))
   } finally {
     loading.value = false
   }
@@ -195,9 +197,9 @@ async function copyRunJson(run: ExperimentRunRecord): Promise<void> {
   )
   try {
     await navigator.clipboard.writeText(payload)
-    message.success(`已复制实验 ${run.runId} JSON 摘要`)
+    message.success(t(`已复制实验 ${run.runId} JSON 摘要`, `Copied JSON summary for ${run.runId}`))
   } catch {
-    message.warning('剪贴板未授权')
+    message.warning(t('剪贴板未授权', 'Clipboard unavailable'))
   }
 }
 
@@ -233,13 +235,18 @@ onMounted(() => {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              持久化科研实验历史留档
+              {{ t('持久化科研实验历史留档', 'Persisted Experiment History') }}
               <span class="ml-1.5 text-xs font-normal crowdos-mono text-[var(--crowdos-text-muted)]">
                 H2 · crowdos_experiment_runs
               </span>
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              跨场次永久留存多算法横评、参数扫描、真实数据集导入、Geo-DP 权衡与博弈审计结果，支持随时回看与唤醒 CrowdBot 解读
+              {{
+                t(
+                  '跨场次永久留存多算法横评、参数扫描、真实数据集导入、Geo-DP 权衡与博弈审计结果，支持随时回看与唤醒 CrowdBot 解读',
+                  'Cross-campaign persistence for benchmarks, sweeps, dataset imports, Geo-DP tradeoffs, and incentive audits'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -249,7 +256,7 @@ onMounted(() => {
             v-model:value="searchQuery"
             size="small"
             clearable
-            placeholder="搜索标题 / RunID / 场次..."
+            :placeholder="t('搜索标题 / RunID / 场次...', 'Search title / RunID / campaign...')"
             class="w-56"
           >
             <template #prefix>
@@ -258,7 +265,7 @@ onMounted(() => {
           </NInput>
           <NButton size="small" secondary :loading="loading" @click="fetchHistory">
             <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
-            刷新留档
+            {{ t('刷新留档', 'Refresh') }}
           </NButton>
         </div>
       </div>
@@ -266,7 +273,7 @@ onMounted(() => {
       <!-- Restrained Bordered Kind Filter Pills -->
       <div class="flex flex-wrap gap-2">
         <button
-          v-for="f in KIND_FILTERS"
+          v-for="f in kindFilters"
           :key="f.key"
           type="button"
           class="px-2.5 py-1.5 rounded-lg text-xs border transition-colors inline-flex items-center gap-1.5 cursor-pointer"
@@ -290,7 +297,12 @@ onMounted(() => {
 
     <section v-else-if="filteredRuns.length === 0" class="crowdos-surface-card p-10">
       <NEmpty
-        description="暂无匹配的实验历史记录。运行一次多算法横评、参数扫描、Geo-DP 权衡或博弈审计后将自动持久化归档。"
+        :description="
+          t(
+            '暂无匹配的实验历史记录。运行一次多算法横评、参数扫描、Geo-DP 权衡或博弈审计后将自动持久化归档。',
+            'No matching experiment runs yet. Run a benchmark, parameter sweep, Geo-DP tradeoff, or incentive audit to archive results.'
+          )
+        "
       />
     </section>
 
@@ -309,7 +321,7 @@ onMounted(() => {
               <strong class="text-sm font-semibold text-[var(--crowdos-text)]">{{ run.title }}</strong>
               <code class="text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">{{ run.runId }}</code>
               <NTag v-if="run.campaignId" size="tiny" :bordered="false" class="crowdos-mono">
-                场次 {{ run.campaignId }}
+                {{ t('场次', 'Campaign') }} {{ run.campaignId }}
               </NTag>
             </div>
             <div class="inline-flex items-center gap-1.5 text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
@@ -324,15 +336,15 @@ onMounted(() => {
                 <ChevronDown v-if="expandedIds.includes(run.runId)" class="w-3.5 h-3.5" :stroke-width="1.8" />
                 <ChevronRight v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
               </template>
-              {{ expandedIds.includes(run.runId) ? '收起 JSON' : '展开指标详情' }}
+              {{ expandedIds.includes(run.runId) ? t('收起 JSON', 'Hide JSON') : t('展开指标详情', 'Inspect JSON') }}
             </NButton>
             <NButton size="tiny" quaternary @click="copyRunJson(run)">
               <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
-              复制 JSON
+              {{ t('复制 JSON', 'Copy JSON') }}
             </NButton>
             <NButton size="tiny" type="primary" secondary @click="askCrowdBotAboutRun(run)">
               <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
-              让 CrowdBot 解读该实验
+              {{ t('让 CrowdBot 解读该实验', 'Ask CrowdBot') }}
             </NButton>
           </div>
         </div>

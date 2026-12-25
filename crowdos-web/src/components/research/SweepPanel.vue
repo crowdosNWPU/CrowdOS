@@ -19,11 +19,13 @@ import {
   Image as ImageIcon,
   Play,
   SlidersHorizontal,
-  Sparkles
+  Sparkles,
+  Table2
 } from 'lucide-vue-next'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { DatasetSummary, ParameterSweepResponse } from '@/types/crowdos'
 import {
   BENCHMARK_METRIC_KEYS,
@@ -54,6 +56,7 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t, isEn } = useI18n()
 
 const running = ref(false)
 const result = ref<ParameterSweepResponse | null>(null)
@@ -62,10 +65,10 @@ const chartView = ref<'interactive' | 'pubsvg'>('interactive')
 const hiddenAlgos = ref<string[]>([])
 const hoveredColIdx = ref<number | null>(null)
 
-const chartViewOptions: SegmentedOption[] = [
-  { value: 'interactive', label: '交互多折线图' },
-  { value: 'pubsvg', label: '出版级原图 SVG' }
-]
+const chartViewOptions = computed<SegmentedOption[]>(() => [
+  { value: 'interactive', label: t('交互多折线图', 'Interactive Multi-Line') },
+  { value: 'pubsvg', label: t('出版级原图 SVG', 'Publication SVG') }
+])
 
 const form = reactive({
   parameter: 'PARTICIPANT_COUNT',
@@ -95,19 +98,21 @@ watch(
   { immediate: true }
 )
 
-const dimensionOptions: SelectOption[] = SWEEP_DIMENSIONS.map((d) => ({
-  label: d.label,
-  value: d.value
-}))
+const dimensionOptions = computed<SelectOption[]>(() =>
+  SWEEP_DIMENSIONS.map((d) => ({
+    label: isEn.value ? d.labelEn : d.label,
+    value: d.value
+  }))
+)
 
-const seedsPerPointOptions: SelectOption[] = [
-  { label: '1 种子/点（快速）', value: 1 },
-  { label: '2 种子/点（均衡）', value: 2 },
-  { label: '3 种子/点（推荐）', value: 3 },
-  { label: '5 种子/点（论文级）', value: 5 }
-]
+const seedsPerPointOptions = computed<SelectOption[]>(() => [
+  { label: t('1 种子/点（快速）', '1 seed/pt (Fast)'), value: 1 },
+  { label: t('2 种子/点（均衡）', '2 seeds/pt (Balanced)'), value: 2 },
+  { label: t('3 种子/点（推荐）', '3 seeds/pt (Recommended)'), value: 3 },
+  { label: t('5 种子/点（论文级）', '5 seeds/pt (Paper-Grade)'), value: 5 }
+])
 
-const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets))
+const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets, isEn.value))
 
 const activeDimensionMeta = computed(() => {
   return SWEEP_DIMENSIONS.find((d) => d.value === form.parameter) ?? SWEEP_DIMENSIONS[0]
@@ -134,6 +139,14 @@ const availableMetrics = computed<ResearchMetricKey[]>(() => {
 })
 
 const showStd = computed(() => (parsedReport.value?.seeds.length ?? 0) > 1)
+
+function metricLabel(m: ResearchMetricKey): string {
+  return isEn.value ? METRIC_META[m].labelEn : METRIC_META[m].label
+}
+
+function metricShortLabel(m: ResearchMetricKey): string {
+  return isEn.value ? METRIC_META[m].shortLabelEn : METRIC_META[m].shortLabel
+}
 
 // Inline Multi-Series SVG Line Chart geometry (Okabe-Ito publication palette)
 const SVG_W = 720
@@ -307,11 +320,11 @@ function isColBest(colIdx: number, algo: string): boolean {
 async function handleRunSweep(): Promise<void> {
   const vals = parsedValues.value
   if (vals.length < 2) {
-    message.warning('请输入至少 2 个扫描取值点（用逗号分隔）')
+    message.warning(t('请输入至少 2 个扫描取值点（用逗号分隔）', 'Enter at least 2 sweep values (comma-separated)'))
     return
   }
   if (selectedAlgos.value.length === 0) {
-    message.warning('请至少选择 1 个对比算法')
+    message.warning(t('请至少选择 1 个对比算法', 'Select at least 1 algorithm'))
     return
   }
 
@@ -336,10 +349,13 @@ async function handleRunSweep(): Promise<void> {
     hiddenAlgos.value = []
     void store.refreshExperimentRuns()
     message.success(
-      `参数敏感性扫描完成：${activeDimensionMeta.value.aliasLabel} × ${vals.length} 梯度 × ${selectedAlgos.value.length} 算法`
+      t(
+        `参数敏感性扫描完成：${activeDimensionMeta.value.aliasLabel} × ${vals.length} 梯度 × ${selectedAlgos.value.length} 算法`,
+        `Sweep done: ${activeDimensionMeta.value.aliasLabelEn} × ${vals.length} steps × ${selectedAlgos.value.length} algos`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '运行参数扫描失败')
+    message.error(err instanceof Error ? err.message : t('运行参数扫描失败', 'Parameter sweep failed'))
   } finally {
     running.value = false
   }
@@ -347,22 +363,22 @@ async function handleRunSweep(): Promise<void> {
 
 async function copyText(label: string, text?: string | null): Promise<void> {
   if (!text || !text.trim()) {
-    message.warning(`暂无可复制的 ${label}`)
+    message.warning(t(`暂无可复制的 ${label}`, `No ${label} available to copy`))
     return
   }
   try {
     await navigator.clipboard.writeText(text)
-    message.success(`已复制 ${label}`)
+    message.success(t(`已复制 ${label}`, `Copied ${label}`))
   } catch {
-    message.warning('剪贴板未授权，请改用下载导出')
+    message.warning(t('剪贴板未授权，请改用下载导出', 'Clipboard unavailable; use download instead'))
   }
 }
 
 function handleDownload(content: string | undefined, filename: string, mime: string, label: string): void {
   if (content && downloadTextFile(content, filename, mime)) {
-    message.success(`已导出 ${label}`)
+    message.success(t(`已导出 ${label}`, `Exported ${label}`))
   } else {
-    message.warning(`暂无可导出的 ${label}`)
+    message.warning(t(`暂无可导出的 ${label}`, `No ${label} available to export`))
   }
 }
 
@@ -392,10 +408,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              多维参数敏感性扫描 (7 维变量 × 多算法误差棒曲线)
+              {{ t('多维参数敏感性扫描 (7 维变量 × 多算法误差棒曲线)', 'Multi-Dimensional Parameter Sweep (7 Variables × Multi-Seed Curves)') }}
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              系统考察工人数、任务数、造假比例、履约可靠度、预算倍率、时间片及 Geo-DP 隐私预算 ε 对各算法的影响规律
+              {{
+                t(
+                  '系统考察工人数、任务数、造假比例、履约可靠度、预算倍率、时间片及 Geo-DP 隐私预算 ε 对各算法的影响规律',
+                  'Analyze algorithm sensitivity across workers, tasks, malicious ratio, reliability, budget scale, time slots & Geo-DP ε'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -408,7 +429,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <template #icon>
             <Play class="w-3.5 h-3.5" :stroke-width="1.85" />
           </template>
-          运行参数扫描 ({{ parsedValues.length }} 点)
+          {{ t(`运行参数扫描 (${parsedValues.length} 点)`, `Run Sweep (${parsedValues.length} pts)`) }}
         </NButton>
       </div>
 
@@ -416,7 +437,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5">
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            扫描维度 (SweepParameter)
+            {{ t('扫描维度 (SweepParameter)', 'Sweep Dimension (SweepParameter)') }}
           </label>
           <NSelect
             :value="form.parameter"
@@ -428,22 +449,22 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
 
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            扫描取值序列 (逗号分隔)
+            {{ t('扫描取值序列 (逗号分隔)', 'Sweep Values (comma-separated)') }}
           </label>
           <NInput
             v-model:value="form.valuesText"
             size="small"
             class="crowdos-mono"
-            placeholder="例如：10, 20, 30, 40"
+            :placeholder="t('例如：10, 20, 30, 40', 'e.g. 10, 20, 30, 40')"
           />
           <div class="text-[11px] text-[var(--crowdos-text-muted)] mt-1">
-            {{ activeDimensionMeta.hint }}
+            {{ isEn ? activeDimensionMeta.hintEn : activeDimensionMeta.hint }}
           </div>
         </div>
 
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            基础场景 / 真实数据集
+            {{ t('基础场景 / 真实数据集', 'Base Scenario / Real Dataset') }}
           </label>
           <NSelect
             v-model:value="form.source"
@@ -455,21 +476,21 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
 
         <div class="md:col-span-3">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            每点随机种子数
+            {{ t('每点随机种子数', 'Seeds per Point') }}
           </label>
           <NSelect v-model:value="form.seedsPerPoint" :options="seedsPerPointOptions" size="small" />
         </div>
 
         <div class="md:col-span-3">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            起始随机种子
+            {{ t('起始随机种子', 'Start Seed') }}
           </label>
           <NInputNumber v-model:value="form.seed" size="small" class="crowdos-mono" :min="1" />
         </div>
 
         <div class="md:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            基准时间片
+            {{ t('基准时间片', 'Base Slots') }}
           </label>
           <NInputNumber
             v-model:value="form.timeSlots"
@@ -482,9 +503,9 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         </div>
 
         <div class="md:col-span-4 flex flex-wrap items-center gap-4 text-xs pt-5">
-          <NCheckbox v-model:checked="form.useCurrentCanvas">用当前画布</NCheckbox>
-          <NCheckbox v-model:checked="form.enableReliability">含爽约</NCheckbox>
-          <NCheckbox v-model:checked="form.enableNoise">含噪声/MAE</NCheckbox>
+          <NCheckbox v-model:checked="form.useCurrentCanvas">{{ t('用当前画布', 'Current canvas') }}</NCheckbox>
+          <NCheckbox v-model:checked="form.enableReliability">{{ t('含爽约', 'Dropouts') }}</NCheckbox>
+          <NCheckbox v-model:checked="form.enableNoise">{{ t('含噪声/MAE', 'Noise/MAE') }}</NCheckbox>
         </div>
       </div>
 
@@ -492,9 +513,9 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="pt-3.5 border-t border-[var(--crowdos-border)] space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-medium text-[var(--crowdos-text)]">
-            选择曲线对比算法
+            {{ t('选择曲线对比算法', 'Algorithms to Plot') }}
             <span class="ml-1.5 crowdos-mono text-[var(--crowdos-text-muted)] font-normal">
-              (推荐 4–6 个 · 已选 {{ selectedAlgos.length }})
+              ({{ t(`推荐 4–6 个 · 已选 ${selectedAlgos.length}`, `4–6 rec · ${selectedAlgos.length} selected`) }})
             </span>
           </span>
           <div class="flex items-center gap-3 text-xs">
@@ -503,28 +524,28 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
               class="text-[var(--crowdos-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
               @click="selectDefaultAlgos"
             >
-              默认 5 算法
+              {{ t('默认 5 算法', 'Default 5') }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] cursor-pointer bg-transparent border-0 p-0"
               @click="selectPaperAlgos"
             >
-              仅顶刊论文
+              {{ t('仅顶刊论文', 'Papers Only') }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] cursor-pointer bg-transparent border-0 p-0"
               @click="selectAllAlgos"
             >
-              全选
+              {{ t('全选', 'All') }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer bg-transparent border-0 p-0"
               @click="selectedAlgos = []"
             >
-              清空
+              {{ t('清空', 'Clear') }}
             </button>
           </div>
         </div>
@@ -567,7 +588,12 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
     <!-- Empty State -->
     <section v-if="!result || !parsedReport" class="crowdos-surface-card p-10">
       <NEmpty
-        description="选择扫描维度、取值序列与对比算法后点击「运行参数扫描」，自动绘制多曲线误差棒折线图"
+        :description="
+          t(
+            '选择扫描维度、取值序列与对比算法后点击「运行参数扫描」，自动绘制多曲线误差棒折线图',
+            'Select a sweep dimension, value steps, and algorithms, then click Run Sweep to plot multi-seed error-bar curves'
+          )
+        "
       />
     </section>
 
@@ -577,18 +603,22 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--crowdos-border)]">
         <div>
           <div class="text-[15px] font-semibold text-[var(--crowdos-text)]">
-            {{ parsedReport.parameterLabel }} 敏感性扫描 · {{ parsedReport.scenarioSource }}
+            {{ parsedReport.parameterLabel }} {{ t('敏感性扫描', 'Sensitivity Sweep') }} · {{ parsedReport.scenarioSource }}
           </div>
           <div class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono mt-0.5">
-            {{ parsedReport.points.length }} 梯度点 × {{ Math.max(1, parsedReport.seeds.length) }} 种子/点 ×
-            {{ parsedReport.algorithms.length }} 算法
+            {{ parsedReport.points.length }} {{ t('梯度点', 'steps') }} × {{ Math.max(1, parsedReport.seeds.length) }} {{ t('种子/点', 'seeds/pt') }} ×
+            {{ parsedReport.algorithms.length }} {{ t('算法', 'algos') }}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5">
-          <NButton size="tiny" secondary @click="copyText('Markdown 表格', result.markdown)">
+          <NButton size="tiny" secondary @click="copyText(t('Markdown 表格', 'Markdown Table'), result.markdown)">
             <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
-            Markdown
+            {{ t('复制 Markdown 表格', 'Copy Markdown') }}
+          </NButton>
+          <NButton size="tiny" secondary @click="copyText('CSV', result.csv)">
+            <template #icon><Table2 class="w-3 h-3" :stroke-width="1.8" /></template>
+            {{ t('复制 CSV', 'Copy CSV') }}
           </NButton>
           <NButton
             size="tiny"
@@ -596,15 +626,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             @click="handleDownload(result.csv, `crowdos-sweep-${parsedReport.parameter}.csv`, 'text/csv;charset=utf-8', 'CSV')"
           >
             <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
-            CSV
+            .csv
           </NButton>
           <NButton
             size="tiny"
             secondary
-            @click="copyText('LaTeX 三线表', crowdosApi.exportLatex(result, activeMetric))"
+            @click="copyText(t('LaTeX 三线表', 'LaTeX Table'), crowdosApi.exportLatex(result, activeMetric))"
           >
             <template #icon><FileCode2 class="w-3 h-3" :stroke-width="1.8" /></template>
-            复制 LaTeX
+            {{ t('复制 LaTeX', 'Copy LaTeX') }}
           </NButton>
           <NButton
             size="tiny"
@@ -614,21 +644,21 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
             .tex
           </NButton>
-          <NButton size="tiny" secondary @click="copyText('BibTeX 引用', crowdosApi.exportBibtex(result))">
+          <NButton size="tiny" secondary @click="copyText(t('BibTeX 引用', 'BibTeX'), crowdosApi.exportBibtex(result))">
             <template #icon><BookOpen class="w-3 h-3" :stroke-width="1.8" /></template>
-            复制 BibTeX
+            {{ t('复制 BibTeX', 'Copy BibTeX') }}
           </NButton>
           <NButton
             size="tiny"
             secondary
-            @click="handleDownload(crowdosApi.exportSvg(result, activeMetric), `crowdos-sweep-${parsedReport.parameter}-${activeMetric}.svg`, 'image/svg+xml;charset=utf-8', 'SVG 折线图')"
+            @click="handleDownload(crowdosApi.exportSvg(result, activeMetric), `crowdos-sweep-${parsedReport.parameter}-${activeMetric}.svg`, 'image/svg+xml;charset=utf-8', t('SVG 折线图', 'SVG Chart'))"
           >
             <template #icon><ImageIcon class="w-3 h-3" :stroke-width="1.8" /></template>
-            下载 SVG
+            {{ t('下载 SVG', 'Download SVG') }}
           </NButton>
           <NButton size="tiny" type="primary" secondary @click="triggerPaperAnalysis('zh')">
             <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
-            AI 解读实验结论
+            {{ t('AI 解读实验结论', 'AI Paper Insights') }}
           </NButton>
           <NButton size="tiny" secondary @click="triggerPaperAnalysis('en')">
             EN
@@ -651,7 +681,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             "
             @click="activeMetric = m"
           >
-            {{ METRIC_META[m].shortLabel }}
+            {{ metricShortLabel(m) }}
           </button>
         </div>
 
@@ -659,7 +689,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           :model-value="chartView"
           :options="chartViewOptions"
           size="sm"
-          aria-label="参数扫描图表切换"
+          :aria-label="t('参数扫描图表切换', 'Sweep chart view')"
           @update:model-value="(val) => (chartView = val as 'interactive' | 'pubsvg')"
         />
       </div>
@@ -687,12 +717,17 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             v-if="hoveredColIdx !== null && lineChart.xTicks[hoveredColIdx]"
             class="text-[11px] crowdos-mono text-[var(--crowdos-accent)]"
           >
-            悬停点 {{ parsedReport.parameterLabel }} = {{ lineChart.xTicks[hoveredColIdx].label }}
+            {{ t('悬停点', 'Hover') }} {{ parsedReport.parameterLabel }} = {{ lineChart.xTicks[hoveredColIdx].label }}
           </div>
         </div>
 
         <div v-if="lineChart.empty" class="py-10 text-center text-xs text-[var(--crowdos-text-muted)]">
-          当前指标「{{ METRIC_META[activeMetric].label }}」暂无数值数据（例如未勾选“含噪声/MAE”时无真值误差）。
+          {{
+            t(
+              `当前指标「${metricLabel(activeMetric)}」暂无数值数据（例如未勾选“含噪声/MAE”时无真值误差）。`,
+              `No numeric values for "${metricLabel(activeMetric)}" (e.g., enable Noise/MAE for truth error).`
+            )
+          }}
         </div>
 
         <svg
@@ -700,7 +735,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
           class="w-full h-auto block"
           role="img"
-          :aria-label="`参数敏感性折线图 - ${METRIC_META[activeMetric].label}`"
+          :aria-label="t(`参数敏感性折线图 - ${metricLabel(activeMetric)}`, `Parameter Sweep Chart - ${metricLabel(activeMetric)}`)"
         >
           <!-- Horizontal Grid & Y ticks -->
           <g v-for="f in [0, 0.25, 0.5, 0.75, 1]" :key="`gy-${f}`">
@@ -814,7 +849,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         <table class="w-full text-xs border-collapse">
           <thead>
             <tr class="border-b border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 text-[var(--crowdos-text-muted)]">
-              <th class="py-2.5 px-3 text-left font-medium">算法名称</th>
+              <th class="py-2.5 px-3 text-left font-medium">{{ t('算法名称', 'Algorithm') }}</th>
               <th
                 v-for="(pt, idx) in parsedReport.points"
                 :key="`col-${idx}`"
@@ -850,14 +885,17 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 v-for="(_, colIdx) in parsedReport.points"
                 :key="`cell-${algo}-${colIdx}`"
                 class="py-2.5 px-3 text-right crowdos-mono whitespace-nowrap"
-                :class="[
-                  isColBest(colIdx, algo)
-                    ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-                    : 'text-[var(--crowdos-text)]',
-                  hoveredColIdx === colIdx ? 'bg-blue-500/5' : ''
-                ]"
+                :class="hoveredColIdx === colIdx ? 'bg-blue-500/5' : ''"
               >
-                {{ formatMetricValue(cellStat(colIdx, algo), activeMetric, showStd) }}
+                <span
+                  v-if="isColBest(colIdx, algo)"
+                  class="inline-flex items-center justify-end px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-semibold"
+                >
+                  {{ formatMetricValue(cellStat(colIdx, algo), activeMetric, showStd) }}
+                </span>
+                <span v-else class="text-[var(--crowdos-text)]">
+                  {{ formatMetricValue(cellStat(colIdx, algo), activeMetric, showStd) }}
+                </span>
               </td>
             </tr>
           </tbody>

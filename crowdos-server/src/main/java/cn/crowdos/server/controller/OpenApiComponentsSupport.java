@@ -844,6 +844,66 @@ final class OpenApiComponentsSupport {
                 prop("notes", "string")
         ));
 
+        // v1.8.2 UX & Global RBAC Schemas
+        schemas.put("DeleteParticipantResponse", objectWithProps(
+                prop("deleted", "boolean"),
+                prop("participantId", "string"),
+                prop("purgedProfile", "boolean"),
+                propArray("releasedTaskIds", "string"),
+                prop("removedEdgeCount", "integer")
+        ));
+        schemas.put("UpdateTaskRequest", objectWithProps(
+                prop("title", "string"),
+                prop("description", "string"),
+                prop("rewardPool", "number"),
+                prop("geofenceMeters", "number"),
+                prop("minSubmissions", "integer"),
+                prop("slaMinutes", "integer"),
+                prop("openForClaim", "boolean"),
+                prop("requireWatermark", "boolean"),
+                prop("requireSecondReview", "boolean"),
+                prop("verificationMode", "string"),
+                prop("minWorkerTier", "string"),
+                propArray("requiredSkills", "string"),
+                propArray("annotationLabels", "string"),
+                prop("latitude", "number"),
+                prop("longitude", "number")
+        ));
+        schemas.put("BatchTaskActionRequest", objectWithProps(
+                prop("action", "string"),
+                propArray("taskIds", "string"),
+                prop("algorithm", "string"),
+                prop("closeReason", "string")
+        ));
+        schemas.put("BatchTaskActionResponse", objectWithProps(
+                prop("action", "string"),
+                prop("requestedCount", "integer"),
+                prop("succeededCount", "integer"),
+                propArray("failedTaskIds", "string"),
+                prop("message", "string")
+        ));
+        schemas.put("AuthSettingsRequest", objectWithProps(
+                prop("enabled", "boolean"),
+                prop("workerInviteCode", "string")
+        ));
+        schemas.put("DemoSeedResponse", objectWithProps(
+                prop("workerCount", "integer"),
+                prop("taskCount", "integer"),
+                prop("submissionCount", "integer"),
+                prop("message", "string"),
+                propRef("snapshot", "SystemSnapshotResponse")
+        ));
+        schemas.put("DemoClearRequest", objectWithProps(
+                prop("clearVirtualOnly", "boolean"),
+                prop("clearAll", "boolean")
+        ));
+        schemas.put("DemoClearResponse", objectWithProps(
+                prop("removedParticipants", "integer"),
+                prop("removedTasks", "integer"),
+                prop("message", "string"),
+                propRef("snapshot", "SystemSnapshotResponse")
+        ));
+
         Map<String, Object> securitySchemes = new LinkedHashMap<>();
         Map<String, Object> apiKeyAuth = new LinkedHashMap<>();
         apiKeyAuth.put("type", "apiKey");

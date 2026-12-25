@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Zero-dependency HTTP client for CrowdOS v1.8.1 REST APIs.
+"""Zero-dependency HTTP client for CrowdOS v1.8.2 REST APIs.
 
 Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
 `json`, `dataclasses`, `typing`, `pathlib`).
@@ -229,7 +229,7 @@ class CrowdOSError(Exception):
 
 
 class CrowdOSClient:
-    """Official zero-dependency Python client for CrowdOS v1.8.1.
+    """Official zero-dependency Python client for CrowdOS v1.8.2.
 
     Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
     ``X-CrowdOS-Workspace`` headers to every request.
@@ -274,7 +274,7 @@ class CrowdOSClient:
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Accept": accept,
-            "User-Agent": "crowdos-python-sdk/1.8.1",
+            "User-Agent": "crowdos-python-sdk/1.8.2",
         }
         if has_json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -800,3 +800,88 @@ class CrowdOSClient:
         )
         _write_bytes_if_requested(raw, output_path)
         return raw.decode("utf-8-sig", errors="replace")
+
+    # ------------------------------------------------------------------
+    # v1.8.2 Participant Eviction, Online Task Edit, Batch Actions,
+    # Runtime RBAC Toggle & Built-in Demo Scene Lifecycle
+    # ------------------------------------------------------------------
+
+    def delete_participant(
+        self,
+        participant_id: str,
+        purge_profile: bool = False,
+    ) -> Dict[str, Any]:
+        """Evict a participant from the active runtime pool
+        (``DELETE /api/v1/participants/{id}?purgeProfile=false``).
+        """
+        encoded = urllib.parse.quote(str(participant_id), safe="")
+        return self._request_json(
+            "DELETE",
+            f"/api/v1/participants/{encoded}",
+            query={"purgeProfile": bool(purge_profile)},
+        )
+
+    def update_task(
+        self,
+        task_id: str,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Online-edit mutable fields of an active non-settled task
+        (``PUT /api/v1/tasks/{id}``).
+        """
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        payload = _map_kwargs(kwargs, _TASK_FIELD_ALIASES)
+        return self._request_json("PUT", f"/api/v1/tasks/{encoded}", payload=payload)
+
+    def batch_task_action(
+        self,
+        action: str,
+        task_ids: Sequence[str],
+        algorithm: Optional[str] = None,
+        close_reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Execute batch ``DELETE``, ``CLOSE``, or ``DISPATCH`` across task IDs
+        (``POST /api/v1/tasks/batch``).
+        """
+        payload: Dict[str, Any] = {
+            "action": str(action).strip().upper(),
+            "taskIds": list(task_ids),
+        }
+        if algorithm is not None:
+            payload["algorithm"] = algorithm
+        if close_reason is not None:
+            payload["closeReason"] = close_reason
+        return self._request_json("POST", "/api/v1/tasks/batch", payload=payload)
+
+    def update_auth_settings(
+        self,
+        enabled: bool,
+        worker_invite_code: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Toggle runtime RBAC enforcement and optional worker invite code
+        (``PUT /api/v1/auth/settings``).
+        """
+        payload: Dict[str, Any] = {"enabled": bool(enabled)}
+        if worker_invite_code is not None:
+            payload["workerInviteCode"] = worker_invite_code
+        return self._request_json("PUT", "/api/v1/auth/settings", payload=payload)
+
+    def seed_demo_scene(self) -> Dict[str, Any]:
+        """Seed the built-in NWPU Chang'an Campus demo scene
+        (``POST /api/v1/demo/seed``).
+        """
+        return self._request_json("POST", "/api/v1/demo/seed", payload={})
+
+    def clear_demo_data(
+        self,
+        clear_virtual_only: bool = False,
+        clear_all: bool = True,
+    ) -> Dict[str, Any]:
+        """Clear virtual-only participants or all active scene data
+        (``POST /api/v1/demo/clear``).
+        """
+        payload: Dict[str, Any] = {
+            "clearVirtualOnly": bool(clear_virtual_only),
+            "clearAll": False if clear_virtual_only else bool(clear_all),
+        }
+        return self._request_json("POST", "/api/v1/demo/clear", payload=payload)

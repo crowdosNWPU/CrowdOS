@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and assembles a clean local release bundle for CrowdOS 1.8.1 on Linux / macOS.
+# Builds and assembles a clean local release bundle for CrowdOS 1.8.2 on Linux / macOS.
 # Requires JDK 17+, Maven 3.9+, and Node.js 20 LTS (for crowdos-web Vue 3 build).
 # POSIX Bash 3.2+ compatible (strict LF-only, UTF-8 no-BOM).
 
@@ -8,22 +8,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.8.1"
+VERSION="1.8.2"
 OUTPUT_DIR="dist/crowdos-1.8"
 SKIP_TESTS=0
 SKIP_FRONTEND=0
 NO_CLEAN_CLI=0
 OFFLINE=0
 
-SERVER_JAR_NAME="crowdos-server-1.8.1.jar"
-CLI_JAR_NAME="crowdos-cli-1.8.1.jar"
+SERVER_JAR_NAME="crowdos-server-1.8.2.jar"
+CLI_JAR_NAME="crowdos-cli-1.8.2.jar"
 
 usage() {
     cat <<'EOF'
 Usage: build-release.sh [options]
 
 Options:
-  --version <ver>    Release version label (default: 1.8.1)
+  --version <ver>    Release version label (default: 1.8.2)
   --output <dir>     Output directory, relative to repo root or absolute (default: dist/crowdos-1.8)
   --skip-tests       Pass -DskipTests to Maven
   --skip-frontend    Skip building crowdos-web (reuse existing crowdos-server/src/main/resources/static/)
@@ -33,7 +33,7 @@ Options:
 
 Examples:
   ./scripts/build-release.sh --skip-tests
-  ./scripts/build-release.sh --version 1.8.1 --output dist/crowdos-1.8 --no-clean-cli --offline
+  ./scripts/build-release.sh --version 1.8.2 --output dist/crowdos-1.8 --no-clean-cli --offline
 EOF
 }
 
@@ -355,9 +355,9 @@ Bundle Contents
 - docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md
 - README.md / README_zh.md / LICENSE / SHA256SUMS.txt
 
-CrowdOS 1.8.1 Highlights (UI Overhaul v2, Field-to-Dataset, 15-Algo OS & VLM v2)
+CrowdOS 1.8.2 Highlights (UI Overhaul v2, Field-to-Dataset, 15-Algo OS & VLM v2)
 ------------------------------------------------------------------------
-- Frontend UI/UX Overhaul (v1.8.1): Spacious airy Light-first + matched Dark
+- Frontend UI/UX Overhaul (v1.8.2): Spacious airy Light-first + matched Dark
   design system (unified Naive UI + Tailwind tokens, lucide-vue-next vector
   icons with zero emoji clutter, spring motion transitions & gliding pill
   controls); Fulcrum-style collapsible sidebar + Map-First dispatch with

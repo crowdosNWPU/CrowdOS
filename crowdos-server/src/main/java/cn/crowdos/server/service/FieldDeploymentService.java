@@ -145,6 +145,15 @@ public interface FieldDeploymentService {
     void clearAllFieldData();
 
     /**
+     * Clears in-memory and persisted live trajectory records for a single evicted participant.
+     *
+     * @param participantId participant identifier
+     */
+    default void clearParticipantTrajectory(String participantId) {
+        // Optional hook for implementations maintaining live trajectories
+    }
+
+    /**
      * Restores media metadata and trajectory histories from persisted state on server startup.
      *
      * @param mediaItems   persisted media metadata list

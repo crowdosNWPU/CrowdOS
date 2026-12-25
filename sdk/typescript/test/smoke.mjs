@@ -116,9 +116,9 @@ async function run() {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/system/health') {
-        sendJson(200, { status: 'UP', version: '1.8.1', totalTasks: 1 })
+        sendJson(200, { status: 'UP', version: '1.8.2', totalTasks: 1 })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/snapshot') {
-        sendJson(200, { health: { status: 'UP', version: '1.8.1' }, tasks: [], participants: [] })
+        sendJson(200, { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/media-storage') {
         sendJson(200, { storageType: 'S3', endpoint: 'http://minio:9000', bucket: 'crowdos-media', healthy: true })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/workspaces') {
@@ -234,6 +234,47 @@ async function run() {
           'Content-Length': SAMPLE_PAYOUT_BATCH_CSV.length
         })
         res.end(SAMPLE_PAYOUT_BATCH_CSV)
+      } else if (req.method === 'DELETE' && url.pathname === '/api/v1/participants/p-1') {
+        sendJson(200, {
+          deleted: true,
+          participantId: 'p-1',
+          purgedProfile: url.searchParams.get('purgeProfile') === 'true',
+          releasedTaskIds: ['t-200'],
+          removedEdgeCount: 1
+        })
+      } else if (req.method === 'PUT' && url.pathname === '/api/v1/tasks/t-200') {
+        sendJson(200, { id: 't-200', status: 'READY', x: 10, y: 20, taskType: 'PHOTO', ...body })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/tasks/batch') {
+        sendJson(200, {
+          action: body?.action ?? 'CLOSE',
+          requestedCount: (body?.taskIds ?? []).length,
+          succeededCount: 1,
+          failedTaskIds: ['t-missing'],
+          message: 'Batch completed'
+        })
+      } else if (req.method === 'PUT' && url.pathname === '/api/v1/auth/settings') {
+        sendJson(200, {
+          enabled: Boolean(body?.enabled),
+          authenticated: true,
+          headerName: 'X-CrowdOS-Passcode',
+          queryParamName: 'passcode',
+          authMode: body?.enabled ? 'RBAC_JWT' : 'DISABLED'
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/demo/seed') {
+        sendJson(200, {
+          workerCount: 2,
+          taskCount: 2,
+          submissionCount: 1,
+          message: 'Seeded demo scene',
+          snapshot: { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] }
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/demo/clear') {
+        sendJson(200, {
+          removedParticipants: body?.clearVirtualOnly ? 2 : 4,
+          removedTasks: body?.clearVirtualOnly ? 0 : 2,
+          message: 'Cleared demo data',
+          snapshot: { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] }
+        })
       } else {
         sendJson(404, { status: 404, error: 'Not Found', message: `Not found: ${url.pathname}` })
       }
@@ -251,7 +292,7 @@ async function run() {
 
     // 1. Health, snapshot & storage status + auth/workspace headers
     const health = await client.health()
-    assert.equal(health.version, '1.8.1')
+    assert.equal(health.version, '1.8.2')
     assert.equal(recorded.at(-1).apiKey, 'crdos_live_ts_key')
     assert.equal(recorded.at(-1).workspace, 'ws-field')
 
@@ -323,7 +364,7 @@ async function run() {
     assert.equal(poly.group.groupId, 'grp-9')
     assert.equal(recorded.at(-1).body.vertices.length, 3)
 
-    // 5. Binary dataset ZIP (0-arg backwards compat + v1.8.1 YOLO/workspace params) & payout CSV
+    // 5. Binary dataset ZIP (0-arg backwards compat + v1.8.2 YOLO/workspace params) & payout CSV
     const defaultZip = await client.downloadDatasetZip()
     assert.ok(defaultZip instanceof Uint8Array)
     assert.deepEqual(Buffer.from(defaultZip), SAMPLE_ZIP)
@@ -347,7 +388,7 @@ async function run() {
     assert.ok(csv.startsWith('participantId,displayName,totalReward'))
     assert.ok(csv.includes('p-1,Alice,15.00'))
 
-    // 6. v1.8.1 2D annotations, worker appeals & payout batches
+    // 6. v1.8.2 2D annotations, worker appeals & payout batches
     const annotated = await client.saveAnnotations(
       't-200',
       'sub-1',
@@ -428,7 +469,66 @@ async function run() {
       notes: 'Payroll transfer completed'
     })
 
-    // 7. CrowdOSApiError on 404 & 401
+    // 7. v1.8.2 Participant Eviction, Online Task Edit, Batch Actions, Runtime RBAC & Demo Lifecycle
+    const evicted = await client.deleteParticipant('p-1', true)
+    assert.equal(evicted.deleted, true)
+    assert.equal(evicted.participantId, 'p-1')
+    assert.equal(evicted.purgedProfile, true)
+    assert.deepEqual(evicted.releasedTaskIds, ['t-200'])
+    assert.equal(recorded.at(-1).method, 'DELETE')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/participants/p-1')
+    assert.equal(recorded.at(-1).searchParams.purgeProfile, 'true')
+
+    const edited = await client.updateTask('t-200', {
+      title: 'Updated Task Title',
+      reward: 55,
+      slaMinutes: 45,
+      openForClaim: false,
+      requireSecondReview: true,
+      requiredAbilities: ['photo', 'gps']
+    })
+    assert.equal(edited.title, 'Updated Task Title')
+    assert.equal(recorded.at(-1).method, 'PUT')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200')
+    assert.equal(recorded.at(-1).body.rewardPool, 55)
+    assert.deepEqual(recorded.at(-1).body.requiredSkills, ['photo', 'gps'])
+
+    const batchRes = await client.batchTaskAction({
+      action: 'CLOSE',
+      taskIds: ['t-200', 't-missing'],
+      closeReason: 'Shift ended'
+    })
+    assert.equal(batchRes.action, 'CLOSE')
+    assert.equal(batchRes.succeededCount, 1)
+    assert.deepEqual(batchRes.failedTaskIds, ['t-missing'])
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/batch')
+
+    const authSettings = await client.updateAuthSettings({
+      enabled: true,
+      workerInviteCode: 'NWPU2026'
+    })
+    assert.equal(authSettings.enabled, true)
+    assert.equal(recorded.at(-1).method, 'PUT')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/auth/settings')
+    assert.deepEqual(recorded.at(-1).body, { enabled: true, workerInviteCode: 'NWPU2026' })
+
+    const seeded = await client.seedDemoScene()
+    assert.equal(seeded.workerCount, 2)
+    assert.equal(seeded.taskCount, 2)
+    assert.equal(seeded.submissionCount, 1)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/demo/seed')
+
+    const clearedVirtual = await client.clearDemoData({ clearVirtualOnly: true })
+    assert.equal(clearedVirtual.removedParticipants, 2)
+    assert.equal(clearedVirtual.removedTasks, 0)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/demo/clear')
+    assert.deepEqual(recorded.at(-1).body, { clearVirtualOnly: true })
+
+    const clearedAll = await client.clearDemoData()
+    assert.equal(clearedAll.removedParticipants, 4)
+    assert.equal(clearedAll.removedTasks, 2)
+
+    // 8. CrowdOSApiError on 404 & 401
     await assert.rejects(
       () => client.getTask('does-not-exist'),
       (err) => {
@@ -450,7 +550,7 @@ async function run() {
       }
     )
 
-    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 21 endpoints, v1.8.1 exports/annotations/appeals/payout-batches, headers, binary ZIP, CSV & error handling verified)')
+    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 27 endpoints including v1.8.2 eviction/edit/batch/rbac/demo, headers, binary ZIP, CSV & error handling verified)')
   } finally {
     if (server) {
       await new Promise((resolve) => server.close(resolve))

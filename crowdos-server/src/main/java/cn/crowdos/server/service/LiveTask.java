@@ -60,17 +60,17 @@ public class LiveTask extends SimpleTask {
     private static final long ONE_YEAR_MILLIS = 365L * ONE_DAY_MILLIS;
 
     private final String id;
-    private final String title;
-    private final String description;
-    private final Coordinate location;
-    private final double radius;
+    private String title;
+    private String description;
+    private Coordinate location;
+    private double radius;
     private final String taskType;
-    private final List<String> requiredSkills;
+    private List<String> requiredSkills;
     private final Double minReliability;
     private final Double maxBudget;
-    private final double rewardPool;
+    private double rewardPool;
     private final List<String> dependencyTaskIds;
-    private final int minSubmissions;
+    private int minSubmissions;
     private final Double trueValue;
     private final long createdAt;
     private final List<String> allowedNodeTypes;
@@ -429,8 +429,19 @@ public class LiveTask extends SimpleTask {
         return title;
     }
 
+    public void setTitle(String title) {
+        if (title == null || title.trim().isEmpty()) {
+            throw new IllegalArgumentException("Task title must not be blank");
+        }
+        this.title = title.trim();
+    }
+
     public String getDescription() {
         return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description == null ? "" : description.trim();
     }
 
     public Coordinate getLocation() {
@@ -447,6 +458,45 @@ public class LiveTask extends SimpleTask {
 
     public double getRadius() {
         return radius;
+    }
+
+    /**
+     * Atomically updates spatial coordinates, logical radius, and required skills on this task
+     * while keeping the underlying kernel {@link POIConstraint} and {@link SkillSetConstraint}
+     * synchronized in place.
+     */
+    public void updateSpatialAndSkillConstraints(
+            double x,
+            double y,
+            double radius,
+            List<String> requiredSkills) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            throw new IllegalArgumentException("Task coordinates must be finite");
+        }
+        if (!Double.isFinite(radius) || radius <= 0.0) {
+            throw new IllegalArgumentException("Task radius must be finite and > 0");
+        }
+        Coordinate nextCoord = new Coordinate(x, y);
+        List<String> cleanSkills = Collections.unmodifiableList(sanitizeStrings(requiredSkills));
+        this.location = nextCoord;
+        this.radius = radius;
+        this.requiredSkills = cleanSkills;
+
+        if (this.constraints != null) {
+            List<Constraint> updated = new ArrayList<>(this.constraints.size() + 1);
+            updated.add(new POIConstraint(nextCoord, radius));
+            for (Constraint c : this.constraints) {
+                if (c instanceof POIConstraint || c instanceof SkillSetConstraint) {
+                    continue;
+                }
+                updated.add(c);
+            }
+            if (!cleanSkills.isEmpty()) {
+                updated.add(new SkillSetConstraint(cleanSkills));
+            }
+            this.constraints.clear();
+            this.constraints.addAll(updated);
+        }
     }
 
     public String getTaskType() {
@@ -485,12 +535,26 @@ public class LiveTask extends SimpleTask {
         return rewardPool;
     }
 
+    public void setRewardPool(double rewardPool) {
+        if (!Double.isFinite(rewardPool) || rewardPool < 0.0) {
+            throw new IllegalArgumentException("rewardPool must be finite and >= 0");
+        }
+        this.rewardPool = rewardPool;
+    }
+
     public List<String> getDependencyTaskIds() {
         return dependencyTaskIds;
     }
 
     public int getMinSubmissions() {
         return minSubmissions;
+    }
+
+    public void setMinSubmissions(int minSubmissions) {
+        if (minSubmissions < 1) {
+            throw new IllegalArgumentException("minSubmissions must be >= 1");
+        }
+        this.minSubmissions = minSubmissions;
     }
 
     public Double getTrueValue() {

@@ -73,7 +73,7 @@ const router = createRouter({
 
 router.afterEach((to) => {
   const section = to.meta.title ? `${to.meta.title} · ` : ''
-  document.title = `${section}CrowdOS v1.8.1 — 开源物理世界众包采集与群智感知平台`
+  document.title = `${section}CrowdOS v1.8.2 — 开源物理世界众包采集与群智感知平台`
 })
 
 export default router

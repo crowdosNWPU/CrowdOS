@@ -492,6 +492,23 @@ public class CoreStateMediaRepository {
         return grouped;
     }
 
+    public int deleteParticipantTrajectory(String participantId) {
+        String cleanPid = JdbcHelper.trimToMax(participantId, 64);
+        if (cleanPid == null) {
+            return 0;
+        }
+        try (Connection conn = connectionManager.openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM crowdos_trajectories WHERE participant_id = ?")) {
+            ps.setString(1, cleanPid);
+            return ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException(
+                    "Failed to delete trajectories for participant in H2: " + ex.getMessage(), ex
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Reset / Cleanup (Preserves Permanent Campaign Archives)
     // -------------------------------------------------------------------------

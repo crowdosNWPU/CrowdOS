@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { computed, provide, ref } from 'vue'
+import { computed, h, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
+  NDropdown,
   NSelect,
   NTooltip,
   useMessage,
+  type DropdownDividerOption,
+  type DropdownOption,
+  type DropdownRenderOption,
   type SelectOption
 } from 'naive-ui'
 import {
   CheckSquare,
+  ChevronDown,
   FlaskConical,
+  Globe,
   KeyRound,
   LogIn,
   LogOut,
@@ -21,12 +27,16 @@ import {
   PanelLeftOpen,
   Plus,
   QrCode,
+  Shield,
+  ShieldCheck,
   Smartphone,
   Sun,
   UserCheck,
+  UserCog,
   Users
 } from 'lucide-vue-next'
 import AuthModal from '@/components/auth/AuthModal.vue'
+import AuthSecurityModal from '@/components/auth/AuthSecurityModal.vue'
 import UserManagementModal from '@/components/auth/UserManagementModal.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
 import WorkspaceAndApiKeysModal from '@/components/ops/WorkspaceAndApiKeysModal.vue'
@@ -36,19 +46,23 @@ import {
   countTaskPendingReviews
 } from '@/components/ops/opsContext'
 import { useAppStore, type OpsSectionKey } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 
 const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
 const message = useMessage()
+const { locale, t, toggleLocale } = useI18n()
 
 const inviteModalOpen = ref(false)
 const userMgmtOpen = ref(false)
+const authSecurityOpen = ref(false)
 const workspaceModalOpen = ref(false)
+const reopenSecurityAfterAuth = ref(false)
 
 const workspaceOptions = computed<SelectOption[]>(() => {
   if (store.workspaces.length === 0) {
-    return [{ label: '默认空间', value: 'ws-default' }]
+    return [{ label: t('默认空间', 'Default Space'), value: 'ws-default' }]
   }
   return store.workspaces.map((ws) => ({
     label: ws.name,
@@ -61,9 +75,16 @@ async function handleWorkspaceChange(workspaceId: string): Promise<void> {
   try {
     await store.switchWorkspace(workspaceId)
     const matched = store.workspaces.find((w) => w.workspaceId === workspaceId)
-    message.success(`已切换工作空间：${matched?.name ?? workspaceId}`)
+    message.success(
+      t(
+        `已切换工作空间：${matched?.name ?? workspaceId}`,
+        `Switched workspace: ${matched?.name ?? workspaceId}`
+      )
+    )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '切换工作空间失败')
+    message.error(
+      err instanceof Error ? err.message : t('切换工作空间失败', 'Failed to switch workspace')
+    )
   }
 }
 
@@ -77,11 +98,11 @@ const isOpsRoute = computed<boolean>(() => route.path === '/' || route.path === 
 const isResearchRoute = computed<boolean>(() => route.path === '/research')
 
 const totalPendingReviews = computed<number>(() =>
-  store.tasks.reduce((sum, t) => sum + countTaskPendingReviews(t), 0)
+  store.tasks.reduce((sum, task) => sum + countTaskPendingReviews(task), 0)
 )
 
 const totalPendingAppeals = computed<number>(() =>
-  store.tasks.reduce((sum, t) => sum + countTaskPendingAppeals(t), 0)
+  store.tasks.reduce((sum, task) => sum + countTaskPendingAppeals(task), 0)
 )
 
 const reviewAttentionCount = computed<number>(
@@ -91,21 +112,21 @@ const reviewAttentionCount = computed<number>(
 const opsNavItems = computed(() => [
   {
     key: 'tasks' as OpsSectionKey,
-    label: '地图调度台',
+    label: t('地图调度台', 'Dispatch Map'),
     tabAlias: '任务发布与派单',
     icon: MapIcon,
     badge: 0
   },
   {
     key: 'review' as OpsSectionKey,
-    label: '质检与标注台',
+    label: t('质检与标注台', 'QC & Labeling'),
     tabAlias: '人工审核与结单',
     icon: CheckSquare,
     badge: reviewAttentionCount.value
   },
   {
     key: 'workers' as OpsSectionKey,
-    label: '采集员与榜单',
+    label: t('采集员与榜单', 'Workers & Board'),
     tabAlias: '真人档案与榜单',
     icon: Users,
     badge: 0,
@@ -113,7 +134,7 @@ const opsNavItems = computed(() => [
   },
   {
     key: 'archive' as OpsSectionKey,
-    label: '数据集与归档',
+    label: t('数据集与归档', 'Datasets & Archive'),
     tabAlias: '场次历史归档',
     icon: Package,
     badge: 0
@@ -121,16 +142,19 @@ const opsNavItems = computed(() => [
 ])
 
 const currentPageTitle = computed<string>(() => {
-  if (isResearchRoute.value) return '科研实验平台'
+  if (isResearchRoute.value) return t('科研实验平台', 'Research Lab')
   const matched = opsNavItems.value.find((i) => i.key === store.activeOpsSection)
-  return matched ? matched.label : '地图调度台'
+  return matched ? matched.label : t('地图调度台', 'Dispatch Map')
 })
 
 const sseStatusMeta = computed(() => {
   if (store.sseState === 'connected') {
     return {
-      text: `${store.humanWorkerCount} 真人在线 · 实时同步`,
-      shortText: '实时同步',
+      text: t(
+        `${store.humanWorkerCount} 真人在线 · 实时同步`,
+        `${store.humanWorkerCount} Live · Synced`
+      ),
+      shortText: t('实时同步', 'Synced'),
       pillClass:
         'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
       dotClass: 'bg-emerald-500 sse-pulse'
@@ -138,19 +162,205 @@ const sseStatusMeta = computed(() => {
   }
   if (store.sseState === 'connecting') {
     return {
-      text: '实时通道连接中',
-      shortText: '连接中',
+      text: t('实时通道连接中', 'Syncing stream...'),
+      shortText: t('连接中', 'Connecting'),
       pillClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
       dotClass: 'bg-amber-500 sse-pulse'
     }
   }
   return {
-    text: '连接已断开 · 重连中',
-    shortText: '重连中',
+    text: t('连接已断开 · 重连中', 'Disconnected · Retrying'),
+    shortText: t('重连中', 'Retrying'),
     pillClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20',
     dotClass: 'bg-rose-500'
   }
 })
+
+// Unified Account & Security Dropdown Logic
+const hasLogoutSession = computed<boolean>(() =>
+  Boolean(
+    store.currentUser ||
+      store.hasStoredJwt ||
+      store.hasStoredPasscode ||
+      (store.authStatus.enabled && store.authStatus.authenticated)
+  )
+)
+
+const isLockedOutGuest = computed<boolean>(
+  () => !store.currentUser && store.authStatus.enabled && !store.authStatus.authenticated
+)
+
+const currentRoleBadgeClass = computed<string>(() => {
+  const role = store.currentUser?.role
+  if (role === 'ADMIN') {
+    return 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+  }
+  if (role === 'REVIEWER') {
+    return 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+  }
+  return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+})
+
+type AccountMenuOption = DropdownOption | DropdownDividerOption | DropdownRenderOption
+
+const accountDropdownOptions = computed<AccountMenuOption[]>(() => {
+  const options: AccountMenuOption[] = [
+    {
+      key: 'account-header',
+      type: 'render',
+      render: () =>
+        h(
+          'div',
+          {
+            class: 'px-3 py-2 min-w-[216px] select-none'
+          },
+          [
+            h('div', { class: 'flex items-center justify-between gap-2' }, [
+              h(
+                'span',
+                { class: 'text-xs font-semibold text-[var(--crowdos-text)] truncate' },
+                store.currentUser
+                  ? store.currentUser.displayName
+                  : store.authStatus.enabled
+                    ? t('口令已解锁会话', 'Passcode Session')
+                    : t('开放演示模式', 'Open Demo Mode')
+              ),
+              h(
+                'span',
+                {
+                  class: [
+                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold',
+                    store.authStatus.enabled
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
+                  ]
+                },
+                [
+                  h('span', {
+                    class: [
+                      'w-1.5 h-1.5 rounded-full',
+                      store.authStatus.enabled ? 'bg-emerald-500' : 'bg-amber-500'
+                    ]
+                  }),
+                  store.authStatus.enabled
+                    ? t('RBAC 已保护', 'RBAC Active')
+                    : t('未开启拦截', 'Open Mode')
+                ]
+              )
+            ]),
+            h(
+              'div',
+              { class: 'text-[11px] text-[var(--crowdos-text-muted)] mt-0.5 crowdos-mono truncate' },
+              store.currentUser
+                ? `@${store.currentUser.username} · ${store.currentUser.role}`
+                : t('未登录账号 · 点击下方登录或配置权限', 'Not signed in · Sign in or configure RBAC')
+            )
+          ]
+        )
+    },
+    {
+      key: 'd-top',
+      type: 'divider'
+    },
+    {
+      key: 'security',
+      label: t('安全与权限模式 (RBAC)', 'Security & RBAC Mode'),
+      icon: () =>
+        h(store.authStatus.enabled ? ShieldCheck : Shield, {
+          class: store.authStatus.enabled
+            ? 'w-4 h-4 text-emerald-600 dark:text-emerald-400'
+            : 'w-4 h-4 text-amber-600 dark:text-amber-400',
+          strokeWidth: 1.85
+        })
+    }
+  ]
+
+  if (store.currentUserRole === 'ADMIN') {
+    options.push({
+      key: 'users',
+      label: t('账号与角色管理', 'Accounts & Roles'),
+      icon: () => h(UserCog, { class: 'w-4 h-4', strokeWidth: 1.85 })
+    })
+  }
+
+  options.push({
+    key: 'auth',
+    label: store.currentUser
+      ? t('切换账号 / 登录', 'Switch Account / Sign In')
+      : t('登录 / 创建管理员', 'Sign In / Create Admin'),
+    icon: () => h(LogIn, { class: 'w-4 h-4', strokeWidth: 1.85 })
+  })
+
+  if (hasLogoutSession.value) {
+    options.push(
+      {
+        key: 'd-logout',
+        type: 'divider'
+      },
+      {
+        key: 'logout',
+        label: t('退出登录', 'Sign Out'),
+        icon: () => h(LogOut, { class: 'w-4 h-4 text-rose-500', strokeWidth: 1.85 }),
+        props: {
+          class: 'text-rose-600 dark:text-rose-400'
+        }
+      }
+    )
+  }
+
+  return options
+})
+
+async function handleLogout(): Promise<void> {
+  await store.logoutAccount()
+  if (!store.authStatus.enabled) {
+    await store.bootstrap(true)
+  }
+  message.success(t('已退出当前账号', 'Signed out successfully'))
+}
+
+function handleAccountMenuSelect(key: string | number): void {
+  if (key === 'security') {
+    authSecurityOpen.value = true
+  } else if (key === 'users') {
+    userMgmtOpen.value = true
+  } else if (key === 'auth') {
+    reopenSecurityAfterAuth.value = false
+    store.authModalVisible = true
+  } else if (key === 'logout') {
+    void handleLogout()
+  }
+}
+
+function handleOpenAuthFromSecurity(): void {
+  authSecurityOpen.value = false
+  reopenSecurityAfterAuth.value = true
+  store.authModalVisible = true
+}
+
+function handleOpenUsersFromSecurity(): void {
+  authSecurityOpen.value = false
+  userMgmtOpen.value = true
+}
+
+function handleOpenSecurityFromUsers(): void {
+  userMgmtOpen.value = false
+  authSecurityOpen.value = true
+}
+
+function handleAuthModalAuthenticated(): void {
+  if (reopenSecurityAfterAuth.value) {
+    reopenSecurityAfterAuth.value = false
+    authSecurityOpen.value = true
+  }
+}
+
+function handleAuthModalShowChange(visible: boolean): void {
+  store.authModalVisible = visible
+  if (!visible) {
+    reopenSecurityAfterAuth.value = false
+  }
+}
 
 function selectOpsSection(section: OpsSectionKey): void {
   store.setActiveOpsSection(section)
@@ -231,8 +441,8 @@ function openCrowdBot(): void {
           <button
             v-if="!store.sidebarCollapsed"
             type="button"
-            title="收起侧边栏"
-            aria-label="收起侧边栏"
+            :title="t('收起侧边栏', 'Collapse sidebar')"
+            :aria-label="t('收起侧边栏', 'Collapse sidebar')"
             class="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] hover:bg-[var(--crowdos-surface-muted)] border-0 bg-transparent cursor-pointer transition-colors shrink-0"
             @click="store.toggleSidebar"
           >
@@ -244,8 +454,8 @@ function openCrowdBot(): void {
         <div v-if="store.sidebarCollapsed" class="flex justify-center">
           <button
             type="button"
-            title="展开侧边栏"
-            aria-label="展开侧边栏"
+            :title="t('展开侧边栏', 'Expand sidebar')"
+            :aria-label="t('展开侧边栏', 'Expand sidebar')"
             class="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] hover:bg-[var(--crowdos-surface-muted)] border-0 bg-transparent cursor-pointer transition-colors"
             @click="store.toggleSidebar"
           >
@@ -254,12 +464,12 @@ function openCrowdBot(): void {
         </div>
 
         <!-- Navigation Group 1: Field Ops -->
-        <nav class="space-y-1" aria-label="实景采集运营导航">
+        <nav class="space-y-1" :aria-label="t('实景采集运营导航', 'Field Operations Navigation')">
           <div
             v-if="!store.sidebarCollapsed"
             class="px-3 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[var(--crowdos-text-muted)]"
           >
-            实景采集运营
+            {{ t('实景采集运营', 'Field Operations') }}
           </div>
 
           <NTooltip
@@ -304,12 +514,12 @@ function openCrowdBot(): void {
         </nav>
 
         <!-- Navigation Group 2: Mobile & Research -->
-        <nav class="space-y-1" aria-label="多端与科研导航">
+        <nav class="space-y-1" :aria-label="t('多端与科研导航', 'Mobile & Research Navigation')">
           <div
             v-if="!store.sidebarCollapsed"
             class="px-3 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[var(--crowdos-text-muted)]"
           >
-            多端与科研
+            {{ t('多端与科研', 'Mobile & Research') }}
           </div>
 
           <NTooltip placement="right" :disabled="!store.sidebarCollapsed">
@@ -321,10 +531,12 @@ function openCrowdBot(): void {
                 @click="go('/worker')"
               >
                 <Smartphone class="w-[18px] h-[18px] shrink-0" :stroke-width="1.8" />
-                <span v-if="!store.sidebarCollapsed" class="flex-1 truncate">手机工人端</span>
+                <span v-if="!store.sidebarCollapsed" class="flex-1 truncate">
+                  {{ t('手机工人端', 'Mobile Worker') }}
+                </span>
               </button>
             </template>
-            手机工人端 (/worker)
+            {{ t('手机工人端 (/worker)', 'Mobile Worker (/worker)') }}
           </NTooltip>
 
           <NTooltip
@@ -345,10 +557,12 @@ function openCrowdBot(): void {
                 @click="go('/research')"
               >
                 <FlaskConical class="w-[18px] h-[18px] shrink-0" :stroke-width="1.8" />
-                <span v-if="!store.sidebarCollapsed" class="flex-1 truncate">科研实验平台</span>
+                <span v-if="!store.sidebarCollapsed" class="flex-1 truncate">
+                  {{ t('科研实验平台', 'Research Lab') }}
+                </span>
               </button>
             </template>
-            科研实验平台 (/research)
+            {{ t('科研实验平台 (/research)', 'Research Lab (/research)') }}
           </NTooltip>
         </nav>
       </div>
@@ -379,12 +593,12 @@ function openCrowdBot(): void {
                   Ask CrowdBot
                 </div>
                 <div class="text-[11px] text-[var(--crowdos-text-muted)] truncate mt-0.5">
-                  大白话派单 · 截图问答
+                  {{ t('大白话派单 · 截图问答', 'AI Dispatch · Visual Q&A') }}
                 </div>
               </div>
             </button>
           </template>
-          打开 CrowdBot 智能导游
+          {{ t('打开 CrowdBot 智能导游', 'Open CrowdBot Copilot') }}
         </NTooltip>
       </div>
     </aside>
@@ -423,7 +637,7 @@ function openCrowdBot(): void {
               :consistent-menu-width="false"
               size="small"
               class="w-[132px] lg:w-[152px]"
-              aria-label="切换工作空间"
+              :aria-label="t('切换工作空间', 'Switch workspace')"
               @update:value="handleWorkspaceChange"
             />
             <NTooltip trigger="hover">
@@ -431,38 +645,50 @@ function openCrowdBot(): void {
                 <NButton
                   size="small"
                   quaternary
-                  aria-label="工作空间 / API Keys"
+                  :aria-label="t('工作空间 / API Keys', 'Workspaces / API Keys')"
                   @click="workspaceModalOpen = true"
                 >
                   <template #icon>
                     <KeyRound class="w-4 h-4" :stroke-width="1.8" />
                   </template>
-                  <span class="hidden xl:inline text-xs">工作空间 / API Keys</span>
+                  <span class="hidden xl:inline text-xs">
+                    {{ t('工作空间 / API Keys', 'Workspaces / API Keys') }}
+                  </span>
                 </NButton>
               </template>
-              管理多租户工作空间与 Open API Keys
+              {{ t('管理多租户工作空间与 Open API Keys', 'Manage workspaces & Open API Keys') }}
             </NTooltip>
           </div>
         </div>
 
-        <!-- Right: Quiet SSE Status + QR Invite + Primary Create CTA + Theme -->
-        <div class="flex items-center gap-2 shrink-0">
+        <!-- Right: Quiet SSE Status + QR Invite + Primary Create CTA + Unified Account Menu + Locale + Theme -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <NTooltip trigger="hover">
             <template #trigger>
               <div
-                class="hidden xl:inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border cursor-default"
+                class="hidden xl:inline-flex items-center gap-2 px-2.5 2xl:px-3 py-1 rounded-full text-xs font-medium border cursor-default"
                 :class="sseStatusMeta.pillClass"
               >
                 <span class="w-1.5 h-1.5 rounded-full" :class="sseStatusMeta.dotClass" />
-                <span class="crowdos-mono">{{ sseStatusMeta.text }}</span>
+                <span class="hidden 2xl:inline crowdos-mono">{{ sseStatusMeta.text }}</span>
               </div>
             </template>
             <div class="text-xs space-y-0.5">
-              <div>服务状态：{{ store.health?.status ?? '检测中' }}（{{ store.versionTag }}）</div>
-              <div>当前工作空间：{{ store.activeWorkspaceId }}</div>
-              <div>持久化存储：{{ store.health?.storageType ?? 'H2' }}</div>
-              <div>在线真人 / 任务：{{ store.humanWorkerCount }} 人 / {{ store.tasks.length }} 项</div>
-              <div>活跃场次：{{ store.activeCampaign?.name ?? '默认场次' }}</div>
+              <div>
+                {{ t('服务状态：', 'Server:') }} {{ store.health?.status ?? t('检测中', 'Checking') }} ({{
+                  store.versionTag
+                }})
+              </div>
+              <div>{{ t('当前工作空间：', 'Workspace:') }} {{ store.activeWorkspaceId }}</div>
+              <div>{{ t('持久化存储：', 'Storage:') }} {{ store.health?.storageType ?? 'H2' }}</div>
+              <div>
+                {{ t('在线真人 / 任务：', 'Workers / Tasks:') }} {{ store.humanWorkerCount }} /
+                {{ store.tasks.length }}
+              </div>
+              <div>
+                {{ t('活跃场次：', 'Active Campaign:') }}
+                {{ store.activeCampaign?.name ?? t('默认场次', 'Default Campaign') }}
+              </div>
             </div>
           </NTooltip>
 
@@ -481,7 +707,7 @@ function openCrowdBot(): void {
             <template #icon>
               <QrCode class="w-4 h-4" :stroke-width="1.8" />
             </template>
-            <span class="hidden sm:inline">扫码邀人</span>
+            <span class="hidden sm:inline">{{ t('扫码邀人', 'Invite QR') }}</span>
           </NButton>
 
           <NButton
@@ -493,54 +719,151 @@ function openCrowdBot(): void {
             <template #icon>
               <Plus class="w-4 h-4" :stroke-width="2.1" />
             </template>
-            <span>发布任务</span>
+            <span>{{ t('发布任务', 'New Task') }}</span>
           </NButton>
 
-          <!-- Optional RBAC Account Controls -->
+          <!-- Unified Account & RBAC Security Menu -->
           <NButton
-            v-if="store.currentUserRole === 'ADMIN' && store.authStatus.enabled"
-            size="small"
-            quaternary
-            title="账号管理"
-            @click="userMgmtOpen = true"
-          >
-            <template #icon>
-              <UserCheck class="w-4 h-4" :stroke-width="1.8" />
-            </template>
-          </NButton>
-
-          <NButton
-            v-if="store.currentUser"
-            size="small"
-            quaternary
-            @click="store.authModalVisible = true"
-          >
-            <span class="text-xs font-medium">{{ store.currentUser.displayName }}</span>
-          </NButton>
-          <NButton
-            v-else-if="store.authStatus.enabled"
+            v-if="isLockedOutGuest"
             size="small"
             type="warning"
             secondary
             @click="store.authModalVisible = true"
           >
             <template #icon>
-              <LogIn class="w-4 h-4" :stroke-width="1.8" />
+              <LogIn class="w-4 h-4" :stroke-width="1.85" />
             </template>
-            登录
+            {{ t('登录', 'Sign In') }}
           </NButton>
 
-          <NButton
-            v-if="store.authStatus.enabled && store.authStatus.authenticated"
-            size="small"
-            quaternary
-            title="退出登录"
-            @click="store.logoutAccount()"
+          <NDropdown
+            v-else
+            trigger="click"
+            placement="bottom-end"
+            :options="accountDropdownOptions"
+            @select="handleAccountMenuSelect"
           >
-            <template #icon>
-              <LogOut class="w-4 h-4" :stroke-width="1.8" />
+            <!-- Logged-in Account Chip -->
+            <button
+              v-if="store.currentUser"
+              type="button"
+              :title="
+                store.authStatus.enabled
+                  ? t('三角色 RBAC 保护已开启 · 点击管理账号与权限', 'RBAC active · Click for account & security')
+                  : t('开放演示模式 · 点击开启 RBAC 或管理账号', 'Open demo mode · Click to enable RBAC or manage accounts')
+              "
+              class="inline-flex items-center gap-2 h-8 pl-2 pr-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/75 hover:bg-[var(--crowdos-surface-muted)] hover:border-[var(--crowdos-border-strong)] cursor-pointer transition-all duration-150 focus:outline-none"
+            >
+              <span
+                class="relative w-5 h-5 rounded-lg flex items-center justify-center shrink-0"
+                :class="
+                  store.currentUser.role === 'ADMIN'
+                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                    : store.currentUser.role === 'REVIEWER'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                "
+              >
+                <ShieldCheck
+                  v-if="store.currentUser.role === 'ADMIN'"
+                  class="w-3.5 h-3.5"
+                  :stroke-width="2"
+                />
+                <UserCheck v-else class="w-3.5 h-3.5" :stroke-width="2" />
+                <span
+                  class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[var(--crowdos-surface)]"
+                  :class="store.authStatus.enabled ? 'bg-emerald-500' : 'bg-amber-500'"
+                />
+              </span>
+              <span class="text-xs font-medium text-[var(--crowdos-text)] max-w-[92px] truncate">
+                {{ store.currentUser.displayName }}
+              </span>
+              <span
+                class="hidden lg:inline-flex px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-wide crowdos-mono"
+                :class="currentRoleBadgeClass"
+              >
+                {{ store.currentUser.role }}
+              </span>
+              <ChevronDown
+                class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)] shrink-0"
+                :stroke-width="1.9"
+              />
+            </button>
+
+            <!-- Open Demo Mode (Not Signed In) or Passcode Session Pill -->
+            <button
+              v-else
+              type="button"
+              :title="
+                store.authStatus.enabled
+                  ? t('已通过外场口令解锁 · 点击管理权限与账号', 'Unlocked via passcode · Click for security menu')
+                  : t('开放演示模式 · 点击登录管理员或开启 RBAC', 'Open demo mode · Sign in or configure RBAC')
+              "
+              class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/70 hover:bg-[var(--crowdos-surface-muted)] hover:border-[var(--crowdos-border-strong)] cursor-pointer transition-all duration-150 focus:outline-none text-xs font-medium text-[var(--crowdos-text)]"
+            >
+              <span
+                class="w-2 h-2 rounded-full shrink-0"
+                :class="store.authStatus.enabled ? 'bg-emerald-500' : 'bg-amber-500'"
+              />
+              <ShieldCheck
+                v-if="store.authStatus.enabled"
+                class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                :stroke-width="1.9"
+              />
+              <Shield
+                v-else
+                class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                :stroke-width="1.9"
+              />
+              <span class="hidden md:inline whitespace-nowrap">
+                {{
+                  store.authStatus.enabled
+                    ? t('RBAC · 口令会话', 'RBAC · Passcode')
+                    : t('开放模式 · 登录/权限', 'Open Mode · Auth')
+                }}
+              </span>
+              <ChevronDown
+                class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)] shrink-0"
+                :stroke-width="1.9"
+              />
+            </button>
+          </NDropdown>
+
+          <!-- Compact 中 / EN Language Switcher -->
+          <NTooltip trigger="hover">
+            <template #trigger>
+              <button
+                type="button"
+                :aria-label="t('切换语言为英文', 'Switch language to Chinese')"
+                class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-[var(--crowdos-border)] bg-transparent hover:bg-[var(--crowdos-surface-muted)] cursor-pointer transition-colors focus:outline-none"
+                @click="toggleLocale"
+              >
+                <Globe class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)]" :stroke-width="1.85" />
+                <span class="text-[11.5px] font-semibold tracking-tight leading-none">
+                  <span
+                    :class="
+                      locale === 'zh'
+                        ? 'text-[var(--crowdos-accent)]'
+                        : 'text-[var(--crowdos-text-muted)]'
+                    "
+                  >
+                    中
+                  </span>
+                  <span class="mx-0.5 text-[var(--crowdos-text-muted)] opacity-45">/</span>
+                  <span
+                    :class="
+                      locale === 'en'
+                        ? 'text-[var(--crowdos-accent)]'
+                        : 'text-[var(--crowdos-text-muted)]'
+                    "
+                  >
+                    EN
+                  </span>
+                </span>
+              </button>
             </template>
-          </NButton>
+            {{ locale === 'zh' ? 'Switch to English (EN)' : '切换至简体中文 (中)' }}
+          </NTooltip>
 
           <!-- Silky Light / Dark Toggle -->
           <NTooltip trigger="hover">
@@ -549,7 +872,11 @@ function openCrowdBot(): void {
                 size="small"
                 quaternary
                 circle
-                :aria-label="store.theme === 'dark' ? '切换至清爽浅色模式' : '切换至深邃炭黑模式'"
+                :aria-label="
+                  store.theme === 'dark'
+                    ? t('切换至清爽浅色模式', 'Switch to Light Mode')
+                    : t('切换至深邃炭黑模式', 'Switch to Dark Mode')
+                "
                 @click="store.toggleTheme"
               >
                 <template #icon>
@@ -558,7 +885,11 @@ function openCrowdBot(): void {
                 </template>
               </NButton>
             </template>
-            {{ store.theme === 'dark' ? '切换至清爽浅色模式' : '切换至深邃炭黑模式' }}
+            {{
+              store.theme === 'dark'
+                ? t('切换至清爽浅色模式', 'Switch to Light Mode')
+                : t('切换至深邃炭黑模式', 'Switch to Dark Mode')
+            }}
           </NTooltip>
         </div>
       </header>
@@ -588,7 +919,7 @@ function openCrowdBot(): void {
           class="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap border-0 bg-transparent text-[var(--crowdos-text-muted)] cursor-pointer"
           @click="go('/research')"
         >
-          科研台
+          {{ t('科研台', 'Research') }}
         </button>
       </div>
 
@@ -602,8 +933,20 @@ function openCrowdBot(): void {
 
     <!-- Shared Global Modals -->
     <InviteWorkerModal v-model:show="inviteModalOpen" />
-    <AuthModal v-model:show="store.authModalVisible" />
-    <UserManagementModal v-model:show="userMgmtOpen" />
+    <AuthModal
+      :show="store.authModalVisible"
+      @update:show="handleAuthModalShowChange"
+      @authenticated="handleAuthModalAuthenticated"
+    />
+    <AuthSecurityModal
+      v-model:show="authSecurityOpen"
+      @open-auth="handleOpenAuthFromSecurity"
+      @open-users="handleOpenUsersFromSecurity"
+    />
+    <UserManagementModal
+      v-model:show="userMgmtOpen"
+      @open-security="handleOpenSecurityFromUsers"
+    />
     <WorkspaceAndApiKeysModal v-model:show="workspaceModalOpen" />
   </div>
 </template>

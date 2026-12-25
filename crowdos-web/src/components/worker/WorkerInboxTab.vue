@@ -36,6 +36,7 @@ import {
   Zap
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
+import { useI18n } from '@/utils/i18n'
 import type {
   LiveParticipantView,
   LiveTaskView,
@@ -73,6 +74,7 @@ const emit = defineEmits<{
 }>()
 
 const message = useMessage()
+const { t } = useI18n()
 
 type FeedIconKey =
   | 'bell'
@@ -447,13 +449,15 @@ async function querySensorStats(): Promise<void> {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Bell class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
-        <h2 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">审核与收益消息</h2>
+        <h2 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">
+          {{ t('审核与收益消息', 'Reviews & Earnings') }}
+        </h2>
       </div>
       <NButton size="small" secondary :loading="loading" @click="emit('refresh')">
         <template #icon>
           <RefreshCw class="w-3.5 h-3.5" :stroke-width="1.85" />
         </template>
-        刷新
+        {{ t('刷新', 'Refresh') }}
       </NButton>
     </div>
 
@@ -461,7 +465,12 @@ async function querySensorStats(): Promise<void> {
     <section class="crowdos-surface-card p-4 space-y-3">
       <NEmpty
         v-if="feedItems.length === 0"
-        description="暂无审核或收益动态，派单、审核或结单发奖后会实时推送到这里"
+        :description="
+          t(
+            '暂无审核或收益动态，派单、审核或结单发奖后会实时推送到这里',
+            'No review or payout updates yet. Live notifications will appear here.'
+          )
+        "
         class="py-6"
       />
       <div v-else class="space-y-2.5">
@@ -535,7 +544,9 @@ async function querySensorStats(): Promise<void> {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <FileText class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
-          <h3 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">提交历史</h3>
+          <h3 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">
+            {{ t('提交历史', 'Submission History') }}
+          </h3>
         </div>
         <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
           {{ recentSubmissions.length }} 条
@@ -660,7 +671,9 @@ async function querySensorStats(): Promise<void> {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Camera class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
-          <h3 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">现场相册</h3>
+          <h3 class="text-sm font-semibold text-[var(--crowdos-text)] m-0">
+            {{ t('现场相册', 'Field Photo Gallery') }}
+          </h3>
         </div>
         <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
           {{ workerMedia.length }} 张
@@ -707,7 +720,7 @@ async function querySensorStats(): Promise<void> {
           <template #header>
             <div class="flex items-center gap-2 text-xs font-semibold text-[var(--crowdos-text)]">
               <SlidersHorizontal class="w-3.5 h-3.5 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
-              <span>进阶工具：设备传感器数据流上报</span>
+              <span>{{ t('进阶工具：设备传感器数据流上报', 'Advanced: Device Sensor Stream') }}</span>
             </div>
           </template>
 

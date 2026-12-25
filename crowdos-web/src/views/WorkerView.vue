@@ -44,6 +44,7 @@ import {
   removeOfflineSubmission,
   updateOfflineSubmission
 } from '@/utils/offlineQueue'
+import { useI18n } from '@/utils/i18n'
 import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import MyTasksTab from '@/components/worker/MyTasksTab.vue'
@@ -78,6 +79,7 @@ type WorkerTabKey = 'my-tasks' | 'open-hall' | 'inbox'
 const store = useAppStore()
 const router = useRouter()
 const message = useMessage()
+const { locale, isEn, t, toggleLocale } = useI18n()
 
 // Auth / Passcode Unlock State
 const passcodeInput = ref('')
@@ -228,12 +230,12 @@ const needsPasscodeScreen = computed(
 
 const sseBadgeMeta = computed(() => {
   if (store.sseState === 'connected') {
-    return { label: '实时在线', dotClass: 'bg-emerald-500 sse-pulse' }
+    return { label: t('实时在线', 'Live'), dotClass: 'bg-emerald-500 sse-pulse' }
   }
   if (store.sseState === 'connecting') {
-    return { label: '连接中', dotClass: 'bg-amber-400 sse-pulse' }
+    return { label: t('连接中', 'Connecting'), dotClass: 'bg-amber-400 sse-pulse' }
   }
-  return { label: '重连中', dotClass: 'bg-rose-500' }
+  return { label: t('重连中', 'Reconnecting'), dotClass: 'bg-rose-500' }
 })
 
 const persistentProfile = computed<WorkerProfileResponse | null>(() => {
@@ -249,7 +251,7 @@ const persistentProfile = computed<WorkerProfileResponse | null>(() => {
 
 const headerTierBadge = computed(() =>
   profile.value
-    ? getWorkerTierBadge(profile.value.workerTier ?? persistentProfile.value?.workerTier)
+    ? getWorkerTierBadge(profile.value.workerTier ?? persistentProfile.value?.workerTier, locale.value)
     : null
 )
 
@@ -396,6 +398,42 @@ async function handlePasscodeUnlock(): Promise<void> {
   }
 }
 
+/* ================= Graceful Admin Eviction Handling ================= */
+function handleAdminEviction(): void {
+  if (!workerId.value && !profile.value) return
+  stopGpsTracking(true)
+  workerId.value = null
+  profile.value = null
+  assignedTasks.value = []
+  recentSubmissions.value = []
+  workerMedia.value = []
+  trajectoryPoints.value = []
+  trajectoryTotalPoints.value = 0
+  currentLatLng.value = null
+  gpsAnchorRef.current = null
+  submitSheetVisible.value = false
+  submitSheetTask.value = null
+  submitSheetRejectedReason.value = null
+  highlightedTaskId.value = null
+  activeTab.value = 'my-tasks'
+  rejoinBannerText.value = ''
+  if (cachedDraft.value) {
+    cachedDraft.value = { ...cachedDraft.value, id: undefined }
+    saveCachedWorkerDraft(cachedDraft.value)
+  }
+  try {
+    localStorage.removeItem(WORKER_ID_STORAGE_KEY)
+  } catch {
+    // Ignore storage removal errors
+  }
+  const evictionText = t(
+    '你的采集终端已被管理员移出当前场次，如需继续采集请重新加入',
+    'Your mobile terminal was removed from this campaign by an administrator. Please rejoin to continue.'
+  )
+  inlineNotice.value = { type: 'warning', text: evictionText }
+  message.warning(evictionText, { duration: 6000 })
+}
+
 /* ================= Worker Data Refresh ================= */
 async function refreshMyTasks(silent = true): Promise<void> {
   if (!workerId.value) return
@@ -421,25 +459,9 @@ async function refreshMyTasks(silent = true): Promise<void> {
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
-      stopGpsTracking(true)
-      const prevName = cachedDraft.value?.name
-      workerId.value = null
-      profile.value = null
-      assignedTasks.value = []
-      recentSubmissions.value = []
-      workerMedia.value = []
-      trajectoryPoints.value = []
-      trajectoryTotalPoints.value = 0
-      try {
-        localStorage.removeItem(WORKER_ID_STORAGE_KEY)
-      } catch {
-        // Ignore
-      }
-      rejoinBannerText.value = prevName
-        ? `服务端已开启新场次或已重置，已保留「${prevName}」的技能与位置配置，点击下方「确认上线」即可一键恢复。`
-        : '原采集身份已过期或服务端已开启新场次，请重新确认上线。'
+      handleAdminEviction()
     } else if (!silent) {
-      message.error(err instanceof Error ? err.message : '拉取我的任务失败')
+      message.error(err instanceof Error ? err.message : t('拉取我的任务失败', 'Failed to load tasks'))
     }
   } finally {
     loadingTasks.value = false
@@ -588,6 +610,7 @@ async function handleSaveProfile(payload: {
       workerId.value = created.id
       profile.value = created
       rejoinBannerText.value = ''
+      inlineNotice.value = null
       gpsAnchorRef.current = null
       const nextDraft: CachedWorkerDraft = { id: created.id, ...payload }
       cachedDraft.value = nextDraft
@@ -601,6 +624,10 @@ async function handleSaveProfile(payload: {
     }
     await Promise.all([refreshAllWorkerData(true), store.refreshSnapshot()])
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      handleAdminEviction()
+      return
+    }
     message.error(err instanceof Error ? err.message : '保存身份失败')
   } finally {
     submittingProfile.value = false
@@ -614,6 +641,10 @@ async function handleToggleStatus(status: 'AVAILABLE' | 'BUSY'): Promise<void> {
     await store.refreshSnapshot()
     message.info(status === 'AVAILABLE' ? '已切换为接单中' : '已暂停接单')
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      handleAdminEviction()
+      return
+    }
     message.error(err instanceof Error ? err.message : '切换状态失败')
   }
 }
@@ -625,6 +656,10 @@ async function handleRecharge(): Promise<void> {
     profile.value = await crowdosApi.rechargeParticipant(workerId.value, 100)
     message.success(`电量已充满 (${Math.round(profile.value.batteryLevel)}%)`)
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      handleAdminEviction()
+      return
+    }
     message.error(err instanceof Error ? err.message : '充电失败')
   } finally {
     recharging.value = false
@@ -666,20 +701,28 @@ async function postTrajectoryPoint(req: {
   source: 'GPS' | 'SIMULATED'
 }): Promise<number | null> {
   if (!workerId.value) return null
-  const res = await crowdosApi.recordTrajectory(workerId.value, {
-    ...req,
-    updateLocation: true
-  })
-  if (res.point) {
-    trajectoryPoints.value = [...trajectoryPoints.value, res.point].slice(-200)
-    trajectoryTotalPoints.value = res.totalPoints ?? trajectoryPoints.value.length
+  try {
+    const res = await crowdosApi.recordTrajectory(workerId.value, {
+      ...req,
+      updateLocation: true
+    })
+    if (res.point) {
+      trajectoryPoints.value = [...trajectoryPoints.value, res.point].slice(-200)
+      trajectoryTotalPoints.value = res.totalPoints ?? trajectoryPoints.value.length
+    }
+    if (res.participant) {
+      profile.value = res.participant
+      onboardingRef.value?.syncExternalCoords(res.participant.x, res.participant.y)
+    }
+    await store.refreshTrajectories()
+    return res.totalPoints
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      handleAdminEviction()
+      return null
+    }
+    throw err
   }
-  if (res.participant) {
-    profile.value = res.participant
-    onboardingRef.value?.syncExternalCoords(res.participant.x, res.participant.y)
-  }
-  await store.refreshTrajectories()
-  return res.totalPoints
 }
 
 function handleLocateGps(): void {
@@ -813,7 +856,8 @@ function handleToggleGpsWatch(): void {
               : undefined,
           source: 'GPS'
         })
-        gpsStatusText.value = `实时追踪中 · (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)}) · 已录 ${total ?? trajectoryPoints.value.length} 点`
+        if (total === null) return
+        gpsStatusText.value = `实时追踪中 · (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)}) · 已录 ${total} 点`
       } catch (err) {
         gpsStatusText.value = `轨迹上报异常：${err instanceof Error ? err.message : '网络错误'}`
       } finally {
@@ -872,9 +916,10 @@ async function handleSimulateWalk(): Promise<void> {
       speed: Number((1.2 + Math.random() * 0.6).toFixed(2)),
       source: 'SIMULATED'
     })
+    if (total === null) return
     const aimName = NWPU_LANDMARKS[simWalkTargetIdx.value % NWPU_LANDMARKS.length].name
-    gpsStatusText.value = `模拟漫步朝向${aimName} (${nx.toFixed(1)}, ${ny.toFixed(1)}) · 累计 ${total ?? trajectoryPoints.value.length} 点`
-    message.success(`已记录漫步轨迹点 #${total ?? trajectoryPoints.value.length}（朝向${aimName}）`)
+    gpsStatusText.value = `模拟漫步朝向${aimName} (${nx.toFixed(1)}, ${ny.toFixed(1)}) · 累计 ${total} 点`
+    message.success(`已记录漫步轨迹点 #${total}（朝向${aimName}）`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '模拟漫步上报失败')
   } finally {
@@ -984,6 +1029,17 @@ watch(
     for (const ev of events.slice(0, 10)) {
       if (!ev.eventId || seenEventIds.has(ev.eventId)) continue
       seenEventIds.add(ev.eventId)
+
+      if (ev.type === 'PARTICIPANT_DELETED') {
+        const deletedIdRaw =
+          extractEventField(ev.data, 'participantId') ?? extractEventField(ev.data, 'id')
+        const deletedId = typeof deletedIdRaw === 'string' ? deletedIdRaw.trim() : ''
+        if (workerId.value && deletedId && deletedId === workerId.value) {
+          handleAdminEviction()
+          shouldRefresh = false
+        }
+        continue
+      }
 
       if (
         ev.type === 'TASK_CREATED' ||
@@ -1185,7 +1241,7 @@ onBeforeUnmount(() => {
   <div class="max-w-lg mx-auto min-h-screen flex flex-col bg-[var(--crowdos-bg)] text-[var(--crowdos-text)]">
     <!-- Sticky 56px Single-Row Frosted-Glass Native Mobile Top Bar -->
     <header
-      class="sticky top-0 z-30 h-14 px-4 flex items-center justify-between gap-2 crowdos-glass border-x-0 border-t-0 rounded-none"
+      class="sticky top-0 z-30 h-14 px-3.5 flex items-center justify-between gap-2 crowdos-glass border-x-0 border-t-0 rounded-none"
     >
       <!-- Left: Crisp Circular Avatar + Nickname / Brand + Tier Pill + Live SSE Dot -->
       <button
@@ -1210,7 +1266,7 @@ onBeforeUnmount(() => {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="text-[15px] font-semibold text-[var(--crowdos-text)] truncate leading-tight">
-              {{ profile ? profile.name : 'CrowdOS 采集端' }}
+              {{ profile ? profile.name : t('CrowdOS 采集端', 'CrowdOS Field') }}
             </span>
             <NTag
               v-if="headerTierBadge"
@@ -1230,27 +1286,47 @@ onBeforeUnmount(() => {
         </div>
       </button>
 
-      <!-- Right: Auth + Theme Toggle + PC Console -->
+      <!-- Right: Auth + Language Toggle + Theme Toggle + PC Console -->
       <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           class="relative h-9 px-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-xs font-medium text-[var(--crowdos-text)] inline-flex items-center gap-1.5 cursor-pointer hover:border-blue-500/40 transition-colors"
-          :title="store.currentUser ? `已绑定：${store.currentUser.displayName}` : '账号登录 / 绑定'"
-          :aria-label="store.currentUser ? `已绑定账号 ${store.currentUser.displayName}` : '账号绑定'"
+          :title="
+            store.currentUser
+              ? t(`已绑定：${store.currentUser.displayName}`, `Bound: ${store.currentUser.displayName}`)
+              : t('账号登录 / 绑定', 'Sign In / Bind Account')
+          "
+          :aria-label="
+            store.currentUser
+              ? t(`已绑定账号 ${store.currentUser.displayName}`, `Bound account ${store.currentUser.displayName}`)
+              : t('账号绑定', 'Bind Account')
+          "
           @click="workerAuthModalOpen = true"
         >
           <User v-if="store.currentUser" class="w-4 h-4 text-emerald-500 shrink-0" :stroke-width="1.85" />
           <KeyRound v-else class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
-          <span class="max-w-[64px] truncate hidden min-[370px]:inline">
-            {{ store.currentUser ? store.currentUser.displayName : '账号' }}
+          <span class="max-w-[58px] truncate hidden min-[400px]:inline">
+            {{ store.currentUser ? store.currentUser.displayName : t('账号', 'Account') }}
           </span>
         </button>
 
         <button
           type="button"
+          class="h-9 px-2 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[11px] font-semibold crowdos-mono text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] hover:border-blue-500/40 inline-flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
+          :title="isEn ? '切换为中文' : 'Switch to English'"
+          :aria-label="isEn ? '切换为中文' : 'Switch to English'"
+          @click="toggleLocale()"
+        >
+          <span :class="!isEn ? 'text-[var(--crowdos-accent)] font-bold' : 'opacity-65'">中</span>
+          <span class="opacity-40">/</span>
+          <span :class="isEn ? 'text-[var(--crowdos-accent)] font-bold' : 'opacity-65'">EN</span>
+        </button>
+
+        <button
+          type="button"
           class="w-9 h-9 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
-          :title="store.theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
-          :aria-label="store.theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
+          :title="store.theme === 'dark' ? t('切换浅色模式', 'Light Mode') : t('切换深色模式', 'Dark Mode')"
+          :aria-label="store.theme === 'dark' ? t('切换浅色模式', 'Light Mode') : t('切换深色模式', 'Dark Mode')"
           @click="store.toggleTheme()"
         >
           <Sun v-if="store.theme === 'dark'" class="w-4 h-4" :stroke-width="1.85" />
@@ -1260,8 +1336,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="w-9 h-9 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
-          title="切换至 PC 控制台"
-          aria-label="切换至 PC 控制台"
+          :title="t('切换至 PC 控制台', 'Switch to PC Ops Console')"
+          :aria-label="t('切换至 PC 控制台', 'Switch to PC Ops Console')"
           @click="router.push('/')"
         >
           <Monitor class="w-4 h-4" :stroke-width="1.85" />
@@ -1286,9 +1362,16 @@ onBeforeUnmount(() => {
           <KeyRound class="w-7 h-7" :stroke-width="1.75" />
         </div>
         <div class="space-y-1.5">
-          <h1 class="text-lg font-bold text-[var(--crowdos-text)] m-0">外场实采访问口令验证</h1>
+          <h1 class="text-lg font-bold text-[var(--crowdos-text)] m-0">
+            {{ t('外场实采访问口令验证', 'Field Access Passcode') }}
+          </h1>
           <p class="text-xs text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
-            请输入现场管理员提供的访问口令，或扫描大屏带口令二维码解锁采集端。
+            {{
+              t(
+                '请输入现场管理员提供的访问口令，或扫描大屏带口令二维码解锁采集端。',
+                'Enter the field passcode provided by the admin or scan the QR code to unlock.'
+              )
+            }}
           </p>
         </div>
 
@@ -1302,7 +1385,7 @@ onBeforeUnmount(() => {
             type="password"
             size="large"
             show-password-on="click"
-            placeholder="请输入外场访问口令"
+            :placeholder="t('请输入外场访问口令', 'Enter field access passcode')"
             @keyup.enter="handlePasscodeUnlock"
           />
           <NButton
@@ -1315,7 +1398,7 @@ onBeforeUnmount(() => {
             <template #icon>
               <Unlock class="w-4 h-4" :stroke-width="1.85" />
             </template>
-            验证并进入采集端
+            {{ t('验证并进入采集端', 'Verify & Enter') }}
           </NButton>
         </div>
       </section>
@@ -1339,8 +1422,14 @@ onBeforeUnmount(() => {
               <div class="font-semibold leading-snug">
                 {{
                   !isOnline
-                    ? '离线外业模式：拍照与表单将自动保存至本机 IndexedDB，有网自动续传'
-                    : `离线草稿箱中有 ${offlineDrafts.length} 份待同步提交`
+                    ? t(
+                        '离线外业模式：拍照与表单将自动保存至本机 IndexedDB，有网自动续传',
+                        'Offline Field Mode: Photos & forms are saved to IndexedDB and auto-sync when online'
+                      )
+                    : t(
+                        `离线草稿箱中有 ${offlineDrafts.length} 份待同步提交`,
+                        `${offlineDrafts.length} offline submission(s) waiting to sync`
+                      )
                 }}
               </div>
             </div>
@@ -1353,7 +1442,7 @@ onBeforeUnmount(() => {
               :loading="syncingOffline"
               @click="flushOfflineQueue(false)"
             >
-              立即同步 ({{ offlineDrafts.length }})
+              {{ t('立即同步', 'Sync Now') }} ({{ offlineDrafts.length }})
             </NButton>
           </div>
 
@@ -1487,7 +1576,7 @@ onBeforeUnmount(() => {
       class="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--crowdos-border)] crowdos-glass border-x-0 border-b-0 rounded-none"
       style="padding-bottom: env(safe-area-inset-bottom, 0px)"
       role="tablist"
-      aria-label="采集端底部导航"
+      :aria-label="t('采集端底部导航', 'Worker Navigation')"
     >
       <div class="max-w-lg mx-auto h-16 grid grid-cols-3 px-2">
         <button
@@ -1514,7 +1603,7 @@ onBeforeUnmount(() => {
               {{ myActionBadgeCount > 99 ? '99+' : myActionBadgeCount }}
             </span>
           </span>
-          <span class="text-[11px] leading-none">我的任务</span>
+          <span class="text-[11px] leading-none">{{ t('我的任务', 'My Tasks') }}</span>
         </button>
 
         <button
@@ -1541,7 +1630,7 @@ onBeforeUnmount(() => {
               {{ openTasks.length > 99 ? '99+' : openTasks.length }}
             </span>
           </span>
-          <span class="text-[11px] leading-none">公开大厅</span>
+          <span class="text-[11px] leading-none">{{ t('公开大厅', 'Open Hall') }}</span>
         </button>
 
         <button
@@ -1568,7 +1657,7 @@ onBeforeUnmount(() => {
               {{ unreadInboxCount > 99 ? '99+' : unreadInboxCount }}
             </span>
           </span>
-          <span class="text-[11px] leading-none">审核消息</span>
+          <span class="text-[11px] leading-none">{{ t('审核消息', 'Inbox') }}</span>
         </button>
       </div>
     </nav>
@@ -1602,7 +1691,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2 min-w-0">
           <Camera class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
           <span class="text-sm font-semibold truncate">
-            {{ lightboxMedia?.caption || '现场照片预览' }}
+            {{ lightboxMedia?.caption || t('现场照片预览', 'Field Photo Preview') }}
           </span>
         </div>
       </template>

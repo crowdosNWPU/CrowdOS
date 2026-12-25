@@ -32,6 +32,7 @@ import {
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type {
   AlgorithmEntry,
   DatasetSummary,
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t, isEn } = useI18n()
 
 // Scenario & spawn state
 const selectedPreset = ref<string>('HETERO_COLLAB')
@@ -91,24 +93,20 @@ const importForm = reactive({
   clearExisting: true
 })
 
-const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets))
+const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets, isEn.value))
 
-const paperAlgorithmCount = computed(
-  () => store.algorithms.filter((a) => a.hasPaperReference).length || 8
-)
+const spawnNodeOptions = computed<SelectOption[]>(() => [
+  { label: t('混合平台 (MIXED)', 'Mixed Fleet (MIXED)'), value: 'MIXED' },
+  { label: t('行人终端 (HUMAN)', 'Human Carrier (HUMAN)'), value: 'HUMAN' },
+  { label: t('无人机 (UAV)', 'Drone (UAV)'), value: 'UAV' },
+  { label: t('车载节点 (VEHICLE)', 'Vehicle (VEHICLE)'), value: 'VEHICLE' }
+])
 
-const spawnNodeOptions: SelectOption[] = [
-  { label: '混合平台 (MIXED)', value: 'MIXED' },
-  { label: '行人终端 (HUMAN)', value: 'HUMAN' },
-  { label: '无人机 (UAV)', value: 'UAV' },
-  { label: '车载节点 (VEHICLE)', value: 'VEHICLE' }
-]
-
-const datasetFormatOptions: SelectOption[] = [
-  { label: 'GeoLife GPS 轨迹 (.plt / .csv)', value: 'GEOLIFE' },
-  { label: 'Foursquare / Gowalla 签到 (.tsv / .csv)', value: 'FOURSQUARE' },
-  { label: 'Urban Taxi 出租车轨迹 (.csv / .json)', value: 'TAXI' }
-]
+const datasetFormatOptions = computed<SelectOption[]>(() => [
+  { label: t('GeoLife GPS 轨迹 (.plt / .csv)', 'GeoLife GPS Traces (.plt / .csv)'), value: 'GEOLIFE' },
+  { label: t('Foursquare / Gowalla 签到 (.tsv / .csv)', 'Foursquare / Gowalla Check-ins (.tsv / .csv)'), value: 'FOURSQUARE' },
+  { label: t('Urban Taxi 出租车轨迹 (.csv / .json)', 'Urban Taxi Traces (.csv / .json)'), value: 'TAXI' }
+])
 
 const algorithmSelectOptions = computed<SelectGroupOption[]>(() => {
   const paperAlgos = store.algorithms.filter((a) => a.hasPaperReference)
@@ -119,7 +117,10 @@ const algorithmSelectOptions = computed<SelectGroupOption[]>(() => {
   if (paperAlgos.length > 0) {
     groups.push({
       type: 'group',
-      label: `西工大核验顶刊/顶会论文算法 (${paperAlgos.length})`,
+      label: t(
+        `核验顶刊/顶会论文算法 (${paperAlgos.length})`,
+        `Verified Paper Algorithms (${paperAlgos.length})`
+      ),
       key: 'paper',
       children: paperAlgos.map((a) => ({
         label: `${a.name} · ${formatShortVenue(a.venue, a.year)}`,
@@ -130,7 +131,10 @@ const algorithmSelectOptions = computed<SelectGroupOption[]>(() => {
   if (builtInBaselines.length > 0) {
     groups.push({
       type: 'group',
-      label: `经典内置基线算法 (${builtInBaselines.length})`,
+      label: t(
+        `经典内置基线算法 (${builtInBaselines.length})`,
+        `Built-In Baselines (${builtInBaselines.length})`
+      ),
       key: 'builtin',
       children: builtInBaselines.map((a) => ({
         label: `${a.name} (${a.category || 'Baseline'})`,
@@ -141,7 +145,10 @@ const algorithmSelectOptions = computed<SelectGroupOption[]>(() => {
   if (spiExtensions.length > 0) {
     groups.push({
       type: 'group',
-      label: `异构协同与博弈激励 SPI 扩展 (${spiExtensions.length})`,
+      label: t(
+        `异构协同与博弈激励 SPI 扩展 (${spiExtensions.length})`,
+        `Hetero & Incentive SPI Extensions (${spiExtensions.length})`
+      ),
       key: 'spi',
       children: spiExtensions.map((a) => ({
         label: `${a.name} (${a.category || 'SPI'})`,
@@ -158,11 +165,14 @@ const currentAlgoMeta = computed<AlgorithmEntry | null>(() => {
 
 const selectedPresetHint = computed(() => {
   const found = SYNTHETIC_PRESETS.find((p) => p.value === selectedPreset.value)
-  return found?.description ?? '加载内置真实轨迹示范样本到仿真地图'
+  if (!found) {
+    return t('加载内置真实轨迹示范样本到仿真地图', 'Load built-in real-world trace sample onto the map')
+  }
+  return isEn.value ? found.descriptionEn : found.description
 })
 
 const tasksWithSubmissionsCount = computed(
-  () => store.tasks.filter((t) => t.submissionCount > 0).length
+  () => store.tasks.filter((tk) => tk.submissionCount > 0).length
 )
 
 async function handleLoadPreset(): Promise<void> {
@@ -178,10 +188,13 @@ async function handleLoadPreset(): Promise<void> {
       clearExisting: true
     })
     message.success(
-      `已加载场景 ${presetKey} (Seed=${scenarioSeed.value})：${store.tasks.length} 个任务 · ${store.participants.length} 个节点`
+      t(
+        `已加载场景 ${presetKey} (Seed=${scenarioSeed.value})：${store.tasks.length} 个任务 · ${store.participants.length} 个节点`,
+        `Loaded ${presetKey} (Seed=${scenarioSeed.value}): ${store.tasks.length} tasks · ${store.participants.length} nodes`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '加载预设场景失败')
+    message.error(err instanceof Error ? err.message : t('加载预设场景失败', 'Failed to load preset'))
   } finally {
     loadingPreset.value = false
   }
@@ -199,9 +212,14 @@ async function handleSpawnVirtual(): Promise<void> {
     })
     await store.refreshSnapshot()
     await store.refreshPrivacy()
-    message.success(`已注入 ${spawned.length} 个虚拟节点 (${spawnNodeType.value})`)
+    message.success(
+      t(
+        `已注入 ${spawned.length} 个虚拟节点 (${spawnNodeType.value})`,
+        `Spawned ${spawned.length} virtual nodes (${spawnNodeType.value})`
+      )
+    )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '生成虚拟节点失败')
+    message.error(err instanceof Error ? err.message : t('生成虚拟节点失败', 'Failed to spawn virtual nodes'))
   } finally {
     spawningWorkers.value = false
   }
@@ -212,9 +230,14 @@ async function handleResetSandbox(): Promise<void> {
   resetting.value = true
   try {
     await store.resetSystem()
-    message.info('科研仿真画布已清空（历史归档与实验留档不受影响）')
+    message.info(
+      t(
+        '科研仿真画布已清空（历史归档与实验留档不受影响）',
+        'Simulation canvas cleared (archived campaigns & experiment history preserved)'
+      )
+    )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '清空画布失败')
+    message.error(err instanceof Error ? err.message : t('清空画布失败', 'Failed to clear canvas'))
   } finally {
     resetting.value = false
   }
@@ -223,15 +246,17 @@ async function handleResetSandbox(): Promise<void> {
 async function handleSelectAlgorithm(algoName: string): Promise<void> {
   try {
     await store.selectAlgorithm(algoName)
-    message.success(`已切换调度算法：${algoName}`)
+    message.success(t(`已切换调度算法：${algoName}`, `Switched algorithm: ${algoName}`))
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '切换算法失败')
+    message.error(err instanceof Error ? err.message : t('切换算法失败', 'Failed to switch algorithm'))
   }
 }
 
 async function handleDispatch(): Promise<void> {
   if (store.tasks.length === 0 || store.participants.length === 0) {
-    message.warning('当前仿真画布缺少任务或节点，请先加载预设场景')
+    message.warning(
+      t('当前仿真画布缺少任务或节点，请先加载预设场景', 'Canvas lacks tasks or nodes; load a preset first')
+    )
     return
   }
   dispatching.value = true
@@ -242,13 +267,19 @@ async function handleDispatch(): Promise<void> {
     })
     const overhead =
       res.travelOverheadRatio != null && Number.isFinite(res.travelOverheadRatio)
-        ? ` · Geo-DP 路程增幅 ${(res.travelOverheadRatio * 100).toFixed(1)}%`
+        ? t(
+            ` · Geo-DP 路程增幅 ${(res.travelOverheadRatio * 100).toFixed(1)}%`,
+            ` · Geo-DP overhead ${(res.travelOverheadRatio * 100).toFixed(1)}%`
+          )
         : ''
     message.success(
-      `[${res.algorithm}] 派单完成：匹配 ${res.dispatchedTaskCount} 个任务 · ${res.totalAssignedWorkers} 人次 · 总距离 ${res.totalTravelDistance.toFixed(1)}${overhead}`
+      t(
+        `[${res.algorithm}] 派单完成：匹配 ${res.dispatchedTaskCount} 个任务 · ${res.totalAssignedWorkers} 人次 · 总距离 ${res.totalTravelDistance.toFixed(1)}${overhead}`,
+        `[${res.algorithm}] Dispatched ${res.dispatchedTaskCount} tasks · ${res.totalAssignedWorkers} assignments · Dist ${res.totalTravelDistance.toFixed(1)}${overhead}`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '一键派单失败')
+    message.error(err instanceof Error ? err.message : t('一键派单失败', 'Dispatch failed'))
   } finally {
     dispatching.value = false
   }
@@ -256,7 +287,7 @@ async function handleDispatch(): Promise<void> {
 
 async function handleStepOnce(): Promise<boolean> {
   if (store.tasks.length === 0) {
-    message.warning('当前无仿真任务，请先加载预设场景')
+    message.warning(t('当前无仿真任务，请先加载预设场景', 'No simulation tasks; load a preset first'))
     return false
   }
   stepping.value = true
@@ -267,11 +298,14 @@ async function handleStepOnce(): Promise<boolean> {
       evaluationMethod: 'truth-discovery'
     })
     message.success(
-      `第 ${res.stepNumber} 轮推进完成：移动 ${res.movedWorkers} 人 · 新上报 ${res.newSubmissions} 份 · 爽约 ${res.dropouts} 次 · TRO 质检 ${res.evaluatedTasks} 项`
+      t(
+        `第 ${res.stepNumber} 轮推进完成：移动 ${res.movedWorkers} 人 · 新上报 ${res.newSubmissions} 份 · 爽约 ${res.dropouts} 次 · TRO 质检 ${res.evaluatedTasks} 项`,
+        `Step #${res.stepNumber}: ${res.movedWorkers} moved · ${res.newSubmissions} reports · ${res.dropouts} dropouts · ${res.evaluatedTasks} TRO checks`
+      )
     )
     return true
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '模拟推进失败')
+    message.error(err instanceof Error ? err.message : t('模拟推进失败', 'Simulation step failed'))
     return false
   } finally {
     stepping.value = false
@@ -294,9 +328,14 @@ async function runAutoStepLoop(): Promise<void> {
     return
   }
   autoStepRounds.value += 1
-  const remaining = store.tasks.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CLOSED').length
+  const remaining = store.tasks.filter((tk) => tk.status !== 'COMPLETED' && tk.status !== 'CLOSED').length
   if (remaining === 0) {
-    message.info(`连续仿真已自动结束（全部任务已完成，共推进 ${autoStepRounds.value} 轮）`)
+    message.info(
+      t(
+        `连续仿真已自动结束（全部任务已完成，共推进 ${autoStepRounds.value} 轮）`,
+        `Auto-run finished (all tasks completed in ${autoStepRounds.value} steps)`
+      )
+    )
     stopAutoStep()
     return
   }
@@ -308,11 +347,16 @@ async function runAutoStepLoop(): Promise<void> {
 function toggleAutoStep(): void {
   if (autoStepping.value) {
     stopAutoStep()
-    message.info(`已停止连续仿真（共推进 ${autoStepRounds.value} 轮）`)
+    message.info(
+      t(
+        `已停止连续仿真（共推进 ${autoStepRounds.value} 轮）`,
+        `Auto-run stopped (${autoStepRounds.value} steps)`
+      )
+    )
     return
   }
   if (store.tasks.length === 0) {
-    message.warning('当前画布为空，请先加载场景再开启连续仿真')
+    message.warning(t('当前画布为空，请先加载场景再开启连续仿真', 'Canvas is empty; load a preset first'))
     return
   }
   autoStepping.value = true
@@ -321,13 +365,18 @@ function toggleAutoStep(): void {
 }
 
 async function handleTroPreview(): Promise<void> {
-  const candidates = store.tasks.filter((t) => t.submissionCount > 0)
+  const candidates = store.tasks.filter((tk) => tk.submissionCount > 0)
   if (candidates.length === 0) {
-    message.warning('暂无已收到上报数据的任务，请先执行「一键派单」与「模拟上报 1 轮」')
+    message.warning(
+      t(
+        '暂无已收到上报数据的任务，请先执行「一键派单」与「模拟上报 1 轮」',
+        'No tasks have submissions yet; run Dispatch and Step 1x first'
+      )
+    )
     return
   }
   const target =
-    (props.selectedTaskId ? candidates.find((t) => t.id === props.selectedTaskId) : null) ??
+    (props.selectedTaskId ? candidates.find((tk) => tk.id === props.selectedTaskId) : null) ??
     candidates[0]
 
   evaluatingTro.value = true
@@ -344,10 +393,13 @@ async function handleTroPreview(): Promise<void> {
         ? qr.aggregatedNumericTruth.toFixed(2)
         : qr.aggregatedCategoryTruth ?? 'N/A'
     message.success(
-      `TRO 真值试算完成 [${target.title}]：聚合真值 ${truthText} · 置信度 ${(qr.confidence * 100).toFixed(1)}% · 检出异常 ${qr.anomalyParticipantIds.length} 人（仅预览不关单）`
+      t(
+        `TRO 真值试算完成 [${target.title}]：聚合真值 ${truthText} · 置信度 ${(qr.confidence * 100).toFixed(1)}% · 检出异常 ${qr.anomalyParticipantIds.length} 人（仅预览不关单）`,
+        `TRO preview [${target.title}]: truth ${truthText} · conf ${(qr.confidence * 100).toFixed(1)}% · ${qr.anomalyParticipantIds.length} anomalies (preview only)`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : 'TRO 真值试算失败')
+    message.error(err instanceof Error ? err.message : t('TRO 真值试算失败', 'TRO preview failed'))
   } finally {
     evaluatingTro.value = false
   }
@@ -434,11 +486,14 @@ async function handleQuickImportSample(sampleId: string): Promise<void> {
       clearExisting: importForm.clearExisting
     })
     await Promise.all([store.refreshSnapshot(), store.refreshPrivacy(), store.refreshExperimentRuns()])
-    importBanner.value = `已加载真实样本 ${res.datasetId} (${res.format})：${store.participants.length} 节点 · ${store.tasks.length} 任务`
+    importBanner.value = t(
+      `已加载真实样本 ${res.datasetId} (${res.format})：${store.participants.length} 节点 · ${store.tasks.length} 任务`,
+      `Loaded real sample ${res.datasetId} (${res.format}): ${store.participants.length} nodes · ${store.tasks.length} tasks`
+    )
     message.success(importBanner.value)
     emit('dataset-imported')
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '加载真实样本失败')
+    message.error(err instanceof Error ? err.message : t('加载真实样本失败', 'Failed to load sample dataset'))
   } finally {
     importingDataset.value = false
   }
@@ -446,7 +501,9 @@ async function handleQuickImportSample(sampleId: string): Promise<void> {
 
 async function handleImportCustomDataset(): Promise<void> {
   if (!importForm.rawContent.trim()) {
-    message.warning('请先选择本地数据文件或粘贴原始轨迹/签到文本')
+    message.warning(
+      t('请先选择本地数据文件或粘贴原始轨迹/签到文本', 'Select a local file or paste raw trace/check-in text first')
+    )
     return
   }
   importingDataset.value = true
@@ -466,11 +523,14 @@ async function handleImportCustomDataset(): Promise<void> {
       clearExisting: importForm.clearExisting
     })
     await Promise.all([store.refreshSnapshot(), store.refreshPrivacy(), store.refreshExperimentRuns()])
-    importBanner.value = `导入成功：${res.datasetId} (${res.format}) 已载入仿真地图（${store.participants.length} 节点 · ${store.tasks.length} 任务）`
+    importBanner.value = t(
+      `导入成功：${res.datasetId} (${res.format}) 已载入仿真地图（${store.participants.length} 节点 · ${store.tasks.length} 任务）`,
+      `Imported ${res.datasetId} (${res.format}) onto map (${store.participants.length} nodes · ${store.tasks.length} tasks)`
+    )
     message.success(importBanner.value)
     emit('dataset-imported')
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '导入自定义真实数据集失败')
+    message.error(err instanceof Error ? err.message : t('导入自定义真实数据集失败', 'Custom dataset import failed'))
   } finally {
     importingDataset.value = false
   }
@@ -483,7 +543,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="crowdos-surface-card p-5 space-y-4">
-    <!-- Row 1: Academic Header & Subtle Monochrome Status Strip -->
+    <!-- Row 1: Clean Timeless Academic Header & Subtle Monochrome Status Strip -->
     <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[var(--crowdos-border)]">
       <div class="flex items-center gap-3 flex-wrap">
         <div
@@ -492,18 +552,16 @@ onBeforeUnmount(() => {
           <FlaskConical class="w-[18px] h-[18px]" :stroke-width="1.8" />
         </div>
         <div class="space-y-0.5">
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <h1 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              科研实验与仿真沙盒平台
-            </h1>
-            <span
-              class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
-            >
-              {{ store.algorithms.length || 15 }} 算法 · {{ paperAlgorithmCount }} 篇核验顶刊论文
-            </span>
-          </div>
+          <h1 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+            {{ t('科研实验与仿真沙盒平台', 'Research Lab & Simulation Sandbox') }}
+          </h1>
           <p class="text-xs text-[var(--crowdos-text-muted)] m-0">
-            确定性可复现仿真沙盒 · 与实景采集工作台数据隔离
+            {{
+              t(
+                '确定性可复现仿真沙盒 · 与实景采集工作台数据隔离',
+                'Deterministic reproducible sandbox · Isolated from Field Operations'
+              )
+            }}
           </p>
         </div>
       </div>
@@ -512,15 +570,17 @@ onBeforeUnmount(() => {
         <span
           class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
         >
-          <span>任务</span>
+          <span>{{ t('任务', 'Tasks') }}</span>
           <strong class="text-[var(--crowdos-text)]">{{ store.activeTaskCount }}/{{ store.tasks.length }}</strong>
         </span>
         <span
           class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
         >
-          <span>节点</span>
+          <span>{{ t('节点', 'Nodes') }}</span>
           <strong class="text-[var(--crowdos-text)]">{{ store.participants.length }}</strong>
-          <span class="opacity-75">(虚{{ store.virtualWorkerCount }}/真{{ store.humanWorkerCount }})</span>
+          <span class="opacity-75">
+            ({{ t(`虚${store.virtualWorkerCount}/真${store.humanWorkerCount}`, `V${store.virtualWorkerCount}/H${store.humanWorkerCount}`) }})
+          </span>
         </span>
         <NButton
           size="small"
@@ -531,7 +591,7 @@ onBeforeUnmount(() => {
           <template #icon>
             <Upload class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          <span>导入真实数据集</span>
+          <span>{{ t('导入真实数据集', 'Import Real Dataset') }}</span>
           <ChevronUp v-if="importerExpanded" class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
           <ChevronDown v-else class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
         </NButton>
@@ -562,16 +622,20 @@ onBeforeUnmount(() => {
         </NInputNumber>
         <NPopover trigger="click" placement="bottom">
           <template #trigger>
-            <NButton size="small" quaternary title="自定义任务数与节点数规模">
+            <NButton
+              size="small"
+              quaternary
+              :title="t('自定义任务数与节点数规模', 'Customize task and node counts')"
+            >
               <template #icon>
                 <SlidersHorizontal class="w-3.5 h-3.5" :stroke-width="1.8" />
               </template>
-              规模
+              {{ t('规模', 'Scale') }}
             </NButton>
           </template>
           <div class="space-y-2.5 w-56 p-1">
             <div class="text-xs font-semibold text-[var(--crowdos-text)]">
-              自定义场景规模（留空使用预设默认）
+              {{ t('自定义场景规模（留空使用预设默认）', 'Custom Scale (blank = preset default)') }}
             </div>
             <NInputNumber
               v-model:value="customTaskCount"
@@ -579,9 +643,9 @@ onBeforeUnmount(() => {
               clearable
               :min="2"
               :max="200"
-              placeholder="任务数 (默认)"
+              :placeholder="t('任务数 (默认)', 'Tasks (default)')"
             >
-              <template #prefix>任务:</template>
+              <template #prefix>{{ t('任务:', 'Tasks:') }}</template>
             </NInputNumber>
             <NInputNumber
               v-model:value="customParticipantCount"
@@ -589,9 +653,9 @@ onBeforeUnmount(() => {
               clearable
               :min="2"
               :max="200"
-              placeholder="节点数 (默认)"
+              :placeholder="t('节点数 (默认)', 'Nodes (default)')"
             >
-              <template #prefix>节点:</template>
+              <template #prefix>{{ t('节点:', 'Nodes:') }}</template>
             </NInputNumber>
           </div>
         </NPopover>
@@ -680,7 +744,7 @@ onBeforeUnmount(() => {
           <template #icon>
             <Zap class="w-3.5 h-3.5" :stroke-width="1.85" />
           </template>
-          一键派单
+          {{ t('一键派单', 'Dispatch') }}
         </NButton>
 
         <NButton
@@ -692,7 +756,7 @@ onBeforeUnmount(() => {
           <template #icon>
             <Layers class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          加载场景
+          {{ t('加载场景', 'Load Preset') }}
         </NButton>
 
         <NButton
@@ -704,7 +768,7 @@ onBeforeUnmount(() => {
           <template #icon>
             <Play class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          模拟上报 1 轮
+          {{ t('模拟上报 1 轮', 'Step 1x') }}
         </NButton>
 
         <NButton
@@ -717,7 +781,11 @@ onBeforeUnmount(() => {
             <Pause v-if="autoStepping" class="w-3.5 h-3.5" :stroke-width="1.8" />
             <FastForward v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          {{ autoStepping ? `停止连续跑 (#${autoStepRounds})` : '连续跑' }}
+          {{
+            autoStepping
+              ? t(`停止连续跑 (#${autoStepRounds})`, `Stop (#${autoStepRounds})`)
+              : t('连续跑', 'Auto Run')
+          }}
         </NButton>
 
         <NButton
@@ -726,15 +794,18 @@ onBeforeUnmount(() => {
           :loading="evaluatingTro"
           :title="
             tasksWithSubmissionsCount > 0
-              ? `可试算 ${tasksWithSubmissionsCount} 个已有上报的任务（仅预览不结单）`
-              : '需先模拟上报数据后试算 TRO 真值'
+              ? t(
+                  `可试算 ${tasksWithSubmissionsCount} 个已有上报的任务（仅预览不结单）`,
+                  `${tasksWithSubmissionsCount} tasks ready for TRO preview`
+                )
+              : t('需先模拟上报数据后试算 TRO 真值', 'Run a simulation step before TRO preview')
           "
           @click="handleTroPreview"
         >
           <template #icon>
             <Microscope class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          试算 TRO 真值
+          {{ t('试算 TRO 真值', 'TRO Preview') }}
         </NButton>
 
         <span class="hidden xl:inline-block w-px h-5 bg-[var(--crowdos-border)] mx-0.5" />
@@ -755,20 +826,20 @@ onBeforeUnmount(() => {
           <template #icon>
             <Plus class="w-3.5 h-3.5" :stroke-width="1.85" />
           </template>
-          +5 虚拟节点
+          {{ t('+5 虚拟节点', '+5 Virtual') }}
         </NButton>
 
         <NButton
           size="small"
           quaternary
           :loading="resetting"
-          title="仅清空仿真画布，不删除历史归档与实验记录"
+          :title="t('仅清空仿真画布，不删除历史归档与实验记录', 'Clears canvas only; preserves history')"
           @click="handleResetSandbox"
         >
           <template #icon>
             <Trash2 class="w-3.5 h-3.5" :stroke-width="1.8" />
           </template>
-          清空
+          {{ t('清空', 'Clear') }}
         </NButton>
       </div>
     </div>
@@ -783,10 +854,20 @@ onBeforeUnmount(() => {
           <Database class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
           <div>
             <div class="text-xs font-semibold text-[var(--crowdos-text)]">
-              真实公开数据集导入器 (GeoLife / Foursquare / Urban Taxi / CSV-JSON)
+              {{
+                t(
+                  '真实公开数据集导入器 (GeoLife / Foursquare / Urban Taxi / CSV-JSON)',
+                  'Real-World Dataset Importer (GeoLife / Foursquare / Urban Taxi / CSV-JSON)'
+                )
+              }}
             </div>
             <p class="text-[11px] text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              一键加载内置公开样本，或上传/粘贴本地 .plt / .tsv / .csv / .json 轨迹与签到文本映射至仿真地图
+              {{
+                t(
+                  '一键加载内置公开样本，或上传/粘贴本地 .plt / .tsv / .csv / .json 轨迹与签到文本映射至仿真地图',
+                  'Load built-in public samples in 1 click, or upload/paste local .plt / .tsv / .csv / .json trace data'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -799,7 +880,7 @@ onBeforeUnmount(() => {
             :loading="importingDataset"
             @click="handleQuickImportSample(ds.id)"
           >
-            {{ ds.name }} ({{ ds.participantCount }}人/{{ ds.taskCount }}任务)
+            {{ ds.name }} ({{ ds.participantCount }}/{{ ds.taskCount }})
           </NButton>
         </div>
       </div>
@@ -807,23 +888,23 @@ onBeforeUnmount(() => {
       <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
-            数据集格式
+            {{ t('数据集格式', 'Dataset Format') }}
           </label>
           <NSelect v-model:value="importForm.format" :options="datasetFormatOptions" size="small" />
         </div>
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
-            自定义场景名（可选）
+            {{ t('自定义场景名（可选）', 'Custom Scenario Name (Optional)') }}
           </label>
           <NInput
             v-model:value="importForm.scenarioName"
             size="small"
-            placeholder="例如：beijing-haidian-exp"
+            :placeholder="t('例如：beijing-haidian-exp', 'e.g. beijing-haidian-exp')"
           />
         </div>
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
-            本地文件上传 (.plt / .tsv / .csv / .json)
+            {{ t('本地文件上传 (.plt / .tsv / .csv / .json)', 'Upload Local File (.plt / .tsv / .csv / .json)') }}
           </label>
           <input
             type="file"
@@ -843,28 +924,35 @@ onBeforeUnmount(() => {
             :rows="3"
             size="small"
             class="crowdos-mono"
-            placeholder="粘贴 GeoLife (.plt)、Foursquare (.tsv)、Urban Taxi (.csv) 原始文本，或 JSON 轨迹数组 [{ id, lat, lng, timestamp }]..."
+            :placeholder="
+              t(
+                '粘贴 GeoLife (.plt)、Foursquare (.tsv)、Urban Taxi (.csv) 原始文本，或 JSON 轨迹数组 [{ id, lat, lng, timestamp }]...',
+                'Paste GeoLife (.plt), Foursquare (.tsv), Urban Taxi (.csv), or JSON traces [{ id, lat, lng, timestamp }]...'
+              )
+            "
           />
         </div>
 
         <div class="md:col-span-12 flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2">
             <NInputNumber v-model:value="importForm.maxParticipants" size="small" class="w-32 crowdos-mono" :min="2" :max="200">
-              <template #prefix>工人≤</template>
+              <template #prefix>{{ t('工人≤', 'Workers≤') }}</template>
             </NInputNumber>
             <NInputNumber v-model:value="importForm.maxTasks" size="small" class="w-32 crowdos-mono" :min="2" :max="200">
-              <template #prefix>任务≤</template>
+              <template #prefix>{{ t('任务≤', 'Tasks≤') }}</template>
             </NInputNumber>
             <NInputNumber v-model:value="importForm.timeSlots" size="small" class="w-28 crowdos-mono" :min="1" :max="10">
-              <template #prefix>时段</template>
+              <template #prefix>{{ t('时段', 'Slots') }}</template>
             </NInputNumber>
             <NInputNumber v-model:value="importForm.taskRadius" size="small" class="w-28 crowdos-mono" :min="5" :max="80">
-              <template #prefix>半径</template>
+              <template #prefix>{{ t('半径', 'Radius') }}</template>
             </NInputNumber>
             <NInputNumber v-model:value="importForm.seed" size="small" class="w-28 crowdos-mono" :min="1">
               <template #prefix>Seed</template>
             </NInputNumber>
-            <NCheckbox v-model:checked="importForm.clearExisting">覆盖当前画布</NCheckbox>
+            <NCheckbox v-model:checked="importForm.clearExisting">
+              {{ t('覆盖当前画布', 'Replace canvas') }}
+            </NCheckbox>
           </div>
 
           <div class="flex items-center gap-2">
@@ -879,7 +967,7 @@ onBeforeUnmount(() => {
                 }
               "
             >
-              清空文本
+              {{ t('清空文本', 'Clear Text') }}
             </NButton>
             <NButton
               size="small"
@@ -890,7 +978,7 @@ onBeforeUnmount(() => {
               <template #icon>
                 <Upload class="w-3.5 h-3.5" :stroke-width="1.8" />
               </template>
-              解析并导入到地图
+              {{ t('解析并导入到地图', 'Parse & Load to Map') }}
             </NButton>
           </div>
         </div>

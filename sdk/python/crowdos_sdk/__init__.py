@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Official zero-dependency Python SDK for CrowdOS v1.8.1."""
+"""Official zero-dependency Python SDK for CrowdOS v1.8.2."""
 
 from .client import (
     DATASET_EXPORT_FORMATS,
@@ -32,4 +32,4 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "1.8.1"
+__version__ = "1.8.2"
