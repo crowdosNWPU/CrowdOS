@@ -91,7 +91,7 @@ export function getReviewStatusMeta(
   status?: SubmissionReviewStatus | string | null
 ): { label: string; type: 'warning' | 'success' | 'error' | 'info' } {
   if (status === 'PENDING_SECOND_REVIEW') {
-    return { label: '🔍 一审通过 · 待复核', type: 'info' }
+    return { label: '一审通过 · 待复核', type: 'info' }
   }
   if (status === 'APPROVED') return { label: '已通过', type: 'success' }
   if (status === 'REJECTED') return { label: '已驳回', type: 'error' }
@@ -104,13 +104,13 @@ export function getAppealStatusMeta(
 ): { label: string; shortLabel: string; type: 'warning' | 'success' | 'error' | 'default' } | null {
   const norm = String(status || '').trim().toUpperCase()
   if (norm === 'PENDING') {
-    return { label: '⏳ 申诉待裁决', shortLabel: '申诉待裁', type: 'warning' }
+    return { label: '申诉待裁决', shortLabel: '申诉待裁', type: 'warning' }
   }
   if (norm === 'UPHELD') {
-    return { label: '✅ 申诉成功 · 已改判通过', shortLabel: '申诉已支持', type: 'success' }
+    return { label: '申诉成功 · 已改判通过', shortLabel: '申诉已支持', type: 'success' }
   }
   if (norm === 'DENIED') {
-    return { label: '❌ 申诉未通过 · 维持驳回', shortLabel: '维持驳回', type: 'error' }
+    return { label: '申诉未通过 · 维持驳回', shortLabel: '维持驳回', type: 'error' }
   }
   return null
 }
@@ -120,9 +120,9 @@ export function getPayoutBatchStatusMeta(
 ): { label: string; type: 'warning' | 'success' } {
   const norm = String(status || '').trim().toUpperCase()
   if (norm === 'PAID') {
-    return { label: '✅ 已打款 PAID', type: 'success' }
+    return { label: '已打款 PAID', type: 'success' }
   }
-  return { label: '🔒 已锁定 LOCKED', type: 'warning' }
+  return { label: '已锁定 LOCKED', type: 'warning' }
 }
 
 export function getAssignmentResponseMeta(
@@ -217,15 +217,15 @@ export function getTaskGroupTypeMeta(
 ): { label: string; icon: string; type: 'info' | 'warning' | 'success' | 'default' } | null {
   if (!groupType || groupType === 'SINGLE') return null
   if (groupType === 'POLYGON_AREA') {
-    return { label: '区域拆单', icon: '📐', type: 'info' }
+    return { label: '区域拆单', icon: '', type: 'info' }
   }
   if (groupType === 'POLYLINE_ROUTE') {
-    return { label: '路线拆单', icon: '🛣️', type: 'warning' }
+    return { label: '路线拆单', icon: '', type: 'warning' }
   }
   if (groupType === 'SCHEDULED') {
-    return { label: '周期巡检', icon: '🔁', type: 'success' }
+    return { label: '周期巡检', icon: '', type: 'success' }
   }
-  return { label: groupType, icon: '🗂️', type: 'default' }
+  return { label: groupType, icon: '', type: 'default' }
 }
 
 export function normalizeCoveragePercent(group: Pick<TaskGroupRecord, 'coverageRate' | 'completedTasks' | 'totalTasks'>): number {
@@ -256,14 +256,14 @@ export function formatSlaBadge(
   if (typeof task.expiresAt === 'number' && Number.isFinite(task.expiresAt) && task.expiresAt > 0) {
     if (closed) {
       return task.slaMinutes
-        ? { label: `⏱️ SLA ${task.slaMinutes}m`, type: 'default', expired: false }
+        ? { label: `SLA ${task.slaMinutes}m`, type: 'default', expired: false }
         : null
     }
     const diffMs = task.expiresAt - nowMs
     if (diffMs <= 0) {
       const overMin = Math.max(1, Math.floor(Math.abs(diffMs) / 60_000))
       return {
-        label: overMin >= 60 ? `⏱️ 已超SLA ${Math.floor(overMin / 60)}h` : `⏱️ 已超SLA ${overMin}m`,
+        label: overMin >= 60 ? `已超SLA ${Math.floor(overMin / 60)}h` : `已超SLA ${overMin}m`,
         type: 'error',
         expired: true
       }
@@ -271,7 +271,7 @@ export function formatSlaBadge(
     const remainMin = Math.ceil(diffMs / 60_000)
     if (remainMin < 60) {
       return {
-        label: `⏱️ 剩 ${remainMin}m`,
+        label: `剩 ${remainMin}m`,
         type: remainMin <= 10 ? 'warning' : 'info',
         expired: false
       }
@@ -279,14 +279,14 @@ export function formatSlaBadge(
     const hours = Math.floor(remainMin / 60)
     const mins = remainMin % 60
     return {
-      label: mins > 0 ? `⏱️ 剩 ${hours}h${mins}m` : `⏱️ 剩 ${hours}h`,
+      label: mins > 0 ? `剩 ${hours}h${mins}m` : `剩 ${hours}h`,
       type: 'info',
       expired: false
     }
   }
   if (typeof task.slaMinutes === 'number' && task.slaMinutes > 0) {
     return {
-      label: `⏱️ SLA ${task.slaMinutes}m`,
+      label: `SLA ${task.slaMinutes}m`,
       type: closed ? 'default' : 'info',
       expired: false
     }
@@ -318,23 +318,23 @@ export function getWorkerTierMeta(tier?: WorkerTier | string | null): {
   if (norm === 'EXPERT') {
     return {
       tier: 'EXPERT',
-      label: '⭐ 专家 EXPERT',
-      shortLabel: '⭐ 专家',
+      label: '专家 EXPERT',
+      shortLabel: '专家',
       type: 'warning'
     }
   }
   if (norm === 'VERIFIED') {
     return {
       tier: 'VERIFIED',
-      label: '✅ 认证 VERIFIED',
-      shortLabel: '✅ 认证',
+      label: '认证 VERIFIED',
+      shortLabel: '认证',
       type: 'success'
     }
   }
   return {
     tier: 'TRAINEE',
-    label: '🌱 新手 TRAINEE',
-    shortLabel: '🌱 新手',
+    label: '新手 TRAINEE',
+    shortLabel: '新手',
     type: 'default'
   }
 }
@@ -345,10 +345,10 @@ export function getMinWorkerTierBadge(tier?: WorkerTier | string | null): {
 } | null {
   const norm = normalizeWorkerTier(tier)
   if (norm === 'EXPERT') {
-    return { label: '⭐ 仅限专家', type: 'warning' }
+    return { label: '仅限专家', type: 'warning' }
   }
   if (norm === 'VERIFIED') {
-    return { label: '✅ 认证以上', type: 'info' }
+    return { label: '认证以上', type: 'info' }
   }
   return null
 }

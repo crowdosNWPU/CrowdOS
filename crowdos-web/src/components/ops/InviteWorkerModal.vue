@@ -12,6 +12,7 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import { Copy, Lock, RefreshCw, Smartphone } from 'lucide-vue-next'
 import { crowdosApi, getStoredPasscode, withPasscodeQuery } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 
@@ -34,7 +35,7 @@ const refreshingNet = ref(false)
 const lanOptions = computed<SelectOption[]>(() => {
   const addrs = store.networkInfo?.lanAddresses ?? []
   const opts: SelectOption[] = addrs.map((item) => ({
-    label: `${item.recommended ? '⭐ 推荐 · ' : ''}${item.ip} (${item.displayName || item.interfaceName})`,
+    label: `${item.recommended ? '[推荐] ' : ''}${item.ip} (${item.displayName || item.interfaceName})`,
     value: item.workerUrl
   }))
   if (opts.length === 0 && store.networkInfo?.recommendedWorkerUrl) {
@@ -66,7 +67,6 @@ const effectiveJoinUrl = computed<string>(() => {
 })
 
 const qrSvgSrc = computed<string>(() => crowdosApi.getQrSvgUrl(effectiveJoinUrl.value))
-
 const storedPasscode = computed<string>(() => getStoredPasscode())
 
 watch(
@@ -127,19 +127,19 @@ async function copyText(text: string, label: string): Promise<void> {
   <NModal
     :show="props.show"
     preset="card"
-    title="📷 扫码邀请真人采集员加入"
-    class="max-w-lg w-[94vw]"
+    title="扫码邀请真人采集员加入"
+    class="max-w-lg w-[94vw] rounded-2xl"
     :segmented="{ content: true, footer: 'soft' }"
     @update:show="(v) => emit('update:show', v)"
   >
     <div class="space-y-4">
-      <div class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-        请确保手机与当前电脑处于同一 Wi-Fi 或校园局域网，使用微信、相机或手机浏览器扫描下方二维码即可免安装打开 <strong>📱 工人采集端</strong> 并上线接单。
+      <div class="text-xs text-[var(--crowdos-text-muted)] leading-relaxed">
+        请确保手机与当前电脑处于同一 Wi-Fi 或校园局域网，使用微信、相机或手机浏览器扫描下方二维码即可免安装打开 <strong class="text-[var(--crowdos-text)]">手机工人端</strong> 并上线接单。
       </div>
 
       <!-- Offline QR Code Card -->
-      <div class="flex flex-col items-center justify-center py-4 px-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-gradient-to-b from-sky-50/80 to-white dark:from-slate-800/70 dark:to-slate-900/70">
-        <div class="p-3 rounded-2xl bg-white shadow-md border border-slate-100">
+      <div class="flex flex-col items-center justify-center py-5 px-4 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]">
+        <div class="p-3 rounded-2xl bg-white shadow-sm border border-slate-100">
           <img
             v-if="!qrLoadFailed"
             :src="qrSvgSrc"
@@ -155,8 +155,8 @@ async function copyText(text: string, label: string): Promise<void> {
             <NButton size="tiny" secondary @click="qrLoadFailed = false">重试加载</NButton>
           </div>
         </div>
-        <div class="mt-3 flex items-center gap-2 flex-wrap justify-center">
-          <NTag size="small" round type="info" :bordered="false">
+        <div class="mt-3.5 flex items-center gap-2 flex-wrap justify-center">
+          <NTag size="small" round type="info" :bordered="false" class="crowdos-mono">
             局域网地址 {{ store.networkInfo?.primaryIp || '本机' }}:{{ store.networkInfo?.port ?? 8080 }}
           </NTag>
           <NTag
@@ -166,17 +166,21 @@ async function copyText(text: string, label: string): Promise<void> {
             type="success"
             :bordered="false"
           >
-            🔒 HTTPS 已启用（支持真机 GPS）
+            <span class="inline-flex items-center gap-1">
+              <Lock class="w-3 h-3" :stroke-width="1.85" />
+              HTTPS 已启用（支持真机 GPS）
+            </span>
           </NTag>
         </div>
       </div>
 
-      <!-- Interface selector -->
-      <div class="space-y-2">
-        <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+      <!-- Interface Selector -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-[var(--crowdos-text-muted)]">
           <span>选择局域网网卡入口</span>
           <NButton size="tiny" quaternary :loading="refreshingNet" @click="handleRefreshNetwork">
-            ↻ 刷新网卡
+            <template #icon><RefreshCw class="w-3 h-3" :stroke-width="1.8" /></template>
+            刷新网卡
           </NButton>
         </div>
         <NSelect
@@ -189,7 +193,7 @@ async function copyText(text: string, label: string): Promise<void> {
 
       <!-- Copyable URL -->
       <div class="space-y-1.5">
-        <div class="text-xs text-slate-500 dark:text-slate-400">手机端直达链接</div>
+        <div class="text-xs text-[var(--crowdos-text-muted)]">手机端直达链接</div>
         <div class="flex items-center gap-2">
           <NInput :value="effectiveJoinUrl" readonly size="small" class="crowdos-mono" />
           <NButton
@@ -197,7 +201,8 @@ async function copyText(text: string, label: string): Promise<void> {
             type="primary"
             @click="copyText(effectiveJoinUrl, '手机端加入链接')"
           >
-            📋 复制
+            <template #icon><Copy class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+            复制
           </NButton>
         </div>
       </div>
@@ -214,7 +219,7 @@ async function copyText(text: string, label: string): Promise<void> {
             <span>外场口令保护已开启，是否在扫码链接中自动附带口令？</span>
             <NSwitch v-model:value="includePasscodeInQr" size="small" />
           </div>
-          <div v-if="storedPasscode" class="flex items-center justify-between gap-2 pt-1 border-t border-sky-500/20">
+          <div v-if="storedPasscode" class="flex items-center justify-between gap-2 pt-1.5 border-t border-blue-500/20">
             <span>当前会话口令：<code class="crowdos-mono font-semibold">{{ storedPasscode }}</code></span>
             <NButton size="tiny" secondary @click="copyText(storedPasscode, '外场访问口令')">
               复制口令
@@ -234,7 +239,8 @@ async function copyText(text: string, label: string): Promise<void> {
           target="_blank"
           rel="noopener"
         >
-          📱 新标签页预览工人端
+          <template #icon><Smartphone class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+          新标签页预览工人端
         </NButton>
         <NButton size="small" type="primary" @click="emit('update:show', false)">
           完成

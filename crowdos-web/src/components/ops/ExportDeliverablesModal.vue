@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, type Component } from 'vue'
 import {
   NAlert,
   NButton,
@@ -20,6 +20,22 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  Boxes,
+  Check,
+  Code2,
+  Copy,
+  Crosshair,
+  Database,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  Lock,
+  Map as MapIcon,
+  RefreshCw,
+  Users
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { DatasetExportFormat, PayoutBatchRecord } from '@/types/crowdos'
@@ -28,6 +44,7 @@ import { formatShortTime, getPayoutBatchStatusMeta } from './opsContext'
 const props = defineProps<{
   show: boolean
   initialCampaignId?: string | null
+  initialFormat?: DatasetExportFormat | null
 }>()
 
 const emit = defineEmits<{
@@ -39,7 +56,7 @@ const message = useMessage()
 
 const activeTab = ref<'dataset' | 'payouts'>('dataset')
 const selectedCampaignId = ref<string>(props.initialCampaignId || 'current')
-const selectedFormat = ref<DatasetExportFormat>('YOLO')
+const selectedFormat = ref<DatasetExportFormat>(props.initialFormat || 'YOLO')
 const onlyApproved = ref<boolean>(true)
 
 const loadingBatches = ref(false)
@@ -52,7 +69,7 @@ const batchForm = reactive({
 
 interface FormatCardMeta {
   format: DatasetExportFormat
-  icon: string
+  icon: Component
   badge: string
   badgeType: 'info' | 'success' | 'warning' | 'primary'
   title: string
@@ -63,7 +80,7 @@ interface FormatCardMeta {
 const FORMAT_CARDS: FormatCardMeta[] = [
   {
     format: 'STANDARD',
-    icon: '🗂️',
+    icon: Database,
     badge: '全量归档',
     badgeType: 'info',
     title: 'STANDARD · 标准全量交付包',
@@ -72,7 +89,7 @@ const FORMAT_CARDS: FormatCardMeta[] = [
   },
   {
     format: 'YOLO',
-    icon: '🎯',
+    icon: Crosshair,
     badge: 'Ultralytics Ready',
     badgeType: 'success',
     title: 'YOLO · YOLOv8 / v11 目标检测包',
@@ -81,7 +98,7 @@ const FORMAT_CARDS: FormatCardMeta[] = [
   },
   {
     format: 'COCO',
-    icon: '🧩',
+    icon: Boxes,
     badge: 'COCO 1.0 JSON',
     badgeType: 'primary',
     title: 'COCO · COCO 1.0 实例标注包',
@@ -90,7 +107,7 @@ const FORMAT_CARDS: FormatCardMeta[] = [
   },
   {
     format: 'HUGGINGFACE',
-    icon: '🤗',
+    icon: Layers,
     badge: 'imagefolder',
     badgeType: 'warning',
     title: 'HUGGINGFACE · Hugging Face imagefolder',
@@ -99,7 +116,7 @@ const FORMAT_CARDS: FormatCardMeta[] = [
   },
   {
     format: 'GEOPACKAGE',
-    icon: '🗺️',
+    icon: MapIcon,
     badge: 'WGS84 GIS',
     badgeType: 'info',
     title: 'GEOPACKAGE · GIS 空间交付包',
@@ -165,15 +182,15 @@ const currentOperatorName = computed<string>(
 const pythonSnippetTitle = computed<string>(() => {
   switch (selectedFormat.value) {
     case 'YOLO':
-      return '🐍 YOLOv8 / v11 一键训练示例 (Ultralytics)'
+      return 'YOLOv8 / v11 一键训练示例 (Ultralytics)'
     case 'HUGGINGFACE':
-      return '🐍 Hugging Face Datasets 一行加载示例'
+      return 'Hugging Face Datasets 一行加载示例'
     case 'COCO':
-      return '🐍 COCO 1.0 PyTorch / pycocotools 加载示例'
+      return 'COCO 1.0 PyTorch / pycocotools 加载示例'
     case 'GEOPACKAGE':
-      return '🐍 GeoPandas / QGIS 空间读取示例'
+      return 'GeoPandas / QGIS 空间读取示例'
     default:
-      return '🐍 Pandas 读取标准交付清单示例'
+      return 'Pandas 读取标准交付清单示例'
   }
 })
 
@@ -268,7 +285,7 @@ async function handleCreatePayoutBatch(): Promise<void> {
     batchForm.notes = ''
     await Promise.all([store.refreshPayoutBatches(), store.refreshSnapshot()])
     message.success(
-      `🔒 已冻结新结算批次「${created.title}」：锁定 ${created.submissionCount} 份提交，共 ¥${Number(created.totalAmount || 0).toFixed(2)}`
+      `已冻结新结算批次「${created.title}」：锁定 ${created.submissionCount} 份提交，共 ¥${Number(created.totalAmount || 0).toFixed(2)}`
     )
   } catch (err) {
     message.error(
@@ -286,7 +303,7 @@ async function handleMarkBatchPaid(batch: PayoutBatchRecord): Promise<void> {
       paidBy: currentOperatorName.value
     })
     await Promise.all([store.refreshPayoutBatches(), store.refreshSnapshot()])
-    message.success(`✅ 批次「${batch.title}」已标记为已打款 (PAID)`)
+    message.success(`批次「${batch.title}」已标记为已打款 (PAID)`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '标记已打款失败')
   } finally {
@@ -302,11 +319,21 @@ watch(
 )
 
 watch(
+  () => props.initialFormat,
+  (fmt) => {
+    if (fmt) selectedFormat.value = fmt
+  }
+)
+
+watch(
   [() => props.show, activeTab],
   ([visible, tab]) => {
     if (visible && tab === 'payouts') {
       void refreshBatches()
     } else if (visible) {
+      if (props.initialFormat) {
+        selectedFormat.value = props.initialFormat
+      }
       void store.refreshPayoutBatches()
     }
   }
@@ -317,21 +344,21 @@ watch(
   <NModal
     :show="props.show"
     preset="card"
-    title="📦 Field-to-Dataset AI 数据集导出 & 劳务结算批次管理"
+    title="Field-to-Dataset AI 数据集导出 & 劳务结算批次管理"
     class="max-w-3xl w-[95vw] rounded-2xl"
     @update:show="(v) => emit('update:show', v)"
   >
     <NTabs v-model:value="activeTab" type="line" animated size="small">
       <!-- Tab 1: 5-Format AI Dataset Export -->
-      <NTabPane name="dataset" tab="📦 AI 数据集导出 (Field-to-Dataset)">
-        <div class="space-y-3.5 pt-1">
+      <NTabPane name="dataset" tab="AI 数据集导出 (Field-to-Dataset)">
+        <div class="space-y-4 pt-2">
           <!-- Campaign & Live Stats Bar -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-end justify-between gap-3">
             <div class="flex-1 min-w-[220px]">
-              <div class="text-xs text-slate-500 mb-1">导出场次 / 工作区</div>
+              <div class="text-xs text-[var(--crowdos-text-muted)] mb-1">导出场次 / 工作区</div>
               <NSelect v-model:value="selectedCampaignId" :options="campaignOptions" size="small" />
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 pt-4">
+            <div class="flex flex-wrap items-center gap-1.5">
               <NTag size="small" type="info" :bordered="false" class="crowdos-mono">
                 工作区 {{ store.activeWorkspaceId }}
               </NTag>
@@ -339,42 +366,42 @@ watch(
                 已通过 {{ workspaceDatasetSummary.approvedSubmissions }}/{{ workspaceDatasetSummary.totalSubmissions }} 份
               </NTag>
               <NTag size="small" type="warning" :bordered="false">
-                🎯 {{ workspaceDatasetSummary.totalBoxes }} 个 2D 框
+                {{ workspaceDatasetSummary.totalBoxes }} 个 2D 框
               </NTag>
             </div>
           </div>
 
           <!-- 5-Format Visual Selector Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               v-for="card in FORMAT_CARDS"
               :key="card.format"
               type="button"
-              class="text-left p-3 rounded-xl border transition-all space-y-1.5"
+              class="text-left p-3.5 rounded-2xl border transition-all space-y-2 cursor-pointer"
               :class="
                 selectedFormat === card.format
-                  ? 'border-sky-500 bg-sky-50/80 dark:bg-sky-950/40 ring-1 ring-sky-500/40 shadow-sm'
-                  : 'border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/40 hover:border-sky-400/70'
+                  ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)] shadow-sm'
+                  : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] hover:border-blue-500/40'
               "
               @click="selectedFormat = card.format"
             >
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-                  <span>{{ card.icon }}</span>
+                <div class="flex items-center gap-2 font-semibold text-xs sm:text-sm text-[var(--crowdos-text)]">
+                  <component :is="card.icon" class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
                   <span>{{ card.title }}</span>
                 </div>
                 <NTag size="tiny" :type="card.badgeType" round :bordered="false">
                   {{ card.badge }}
                 </NTag>
               </div>
-              <p class="m-0 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              <p class="m-0 text-[11px] text-[var(--crowdos-text-muted)] leading-relaxed">
                 {{ card.subtitle }}
               </p>
               <div class="flex flex-wrap gap-1 pt-0.5">
                 <code
                   v-for="f in card.files"
                   :key="f"
-                  class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300 crowdos-mono"
+                  class="px-1.5 py-0.5 rounded-md bg-[var(--crowdos-surface-muted)] text-[10px] text-[var(--crowdos-text-muted)] crowdos-mono"
                 >
                   {{ f }}
                 </code>
@@ -383,13 +410,13 @@ watch(
           </div>
 
           <!-- Filter Toggle + 1-Click Download Bar -->
-          <NCard size="small" class="rounded-xl border border-sky-500/30 bg-sky-500/5">
+          <NCard size="small" class="rounded-2xl border border-blue-500/25 bg-[var(--crowdos-accent-soft)]">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <label class="inline-flex items-center gap-2 text-xs cursor-pointer">
+              <label class="inline-flex items-center gap-2 text-xs cursor-pointer text-[var(--crowdos-text)]">
                 <NSwitch v-model:value="onlyApproved" size="small" />
                 <span>
                   <strong>仅导出已通过审核 (onlyApproved)</strong>
-                  <span class="text-slate-500 dark:text-slate-400 ml-1">
+                  <span class="text-[var(--crowdos-text-muted)] ml-1">
                     — 过滤待审/已驳回数据，保障模型训练质量
                   </span>
                 </span>
@@ -401,22 +428,25 @@ watch(
                 :href="datasetZipHref"
                 download
               >
-                ⬇ 下载 {{ selectedFormat }} 数据集 (.zip)
+                <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+                下载 {{ selectedFormat }} 数据集 (.zip)
               </NButton>
             </div>
           </NCard>
 
           <!-- Live Quick Python Snippet Preview -->
-          <div
-            class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 text-slate-100 p-3 space-y-2"
-          >
+          <div class="rounded-2xl border border-[var(--crowdos-border)] bg-slate-950 text-slate-100 p-3.5 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-sky-300">{{ pythonSnippetTitle }}</span>
+              <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300">
+                <Code2 class="w-3.5 h-3.5" :stroke-width="1.85" />
+                {{ pythonSnippetTitle }}
+              </span>
               <NButton size="tiny" secondary type="info" @click="copyPythonSnippet">
-                📋 复制代码
+                <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
+                复制代码
               </NButton>
             </div>
-            <pre class="m-0 text-[11px] leading-relaxed crowdos-mono overflow-x-auto text-emerald-200 whitespace-pre-wrap">{{ pythonSnippet }}</pre>
+            <pre class="m-0 text-[11px] leading-relaxed crowdos-mono overflow-x-auto text-emerald-300 whitespace-pre-wrap">{{ pythonSnippet }}</pre>
           </div>
         </div>
       </NTabPane>
@@ -425,7 +455,7 @@ watch(
       <NTabPane name="payouts">
         <template #tab>
           <span class="inline-flex items-center gap-1.5">
-            <span>💰 结算批次冻结 (Payout Batches)</span>
+            <span>结算批次冻结 (Payout Batches)</span>
             <NTag
               v-if="store.payoutBatches.length > 0"
               size="tiny"
@@ -438,45 +468,46 @@ watch(
           </span>
         </template>
 
-        <div class="space-y-3.5 pt-1">
+        <div class="space-y-4 pt-2">
           <NAlert v-if="!canManagePayouts" type="warning" class="rounded-xl text-xs">
             当前账号为 REVIEWER 角色，冻结结算批次、标记打款与下载财务 CSV 需 ADMIN 权限。
           </NAlert>
 
           <!-- Batch KPI Summary -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-            <div class="p-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40">
-              <div class="text-[11px] text-amber-700 dark:text-amber-300">🔒 待打款批次</div>
-              <div class="text-base font-bold crowdos-mono text-amber-600 dark:text-amber-300">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+            <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+              <div class="text-[11px] text-amber-700 dark:text-amber-300">待打款批次</div>
+              <div class="text-base font-bold crowdos-mono text-amber-600 dark:text-amber-300 mt-0.5">
                 {{ payoutSummary.lockedCount }}
               </div>
             </div>
-            <div class="p-2 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/30">
-              <div class="text-[11px] text-amber-700 dark:text-amber-300">待打款总额</div>
-              <div class="text-base font-bold crowdos-mono text-amber-600 dark:text-amber-300">
+            <div class="p-3 rounded-xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)]">
+              <div class="text-[11px] text-[var(--crowdos-text-muted)]">待打款总额</div>
+              <div class="text-base font-bold crowdos-mono text-amber-600 dark:text-amber-400 mt-0.5">
                 ¥{{ payoutSummary.totalLockedAmount.toFixed(2) }}
               </div>
             </div>
-            <div class="p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/40">
-              <div class="text-[11px] text-emerald-700 dark:text-emerald-300">✅ 已打款批次</div>
-              <div class="text-base font-bold crowdos-mono text-emerald-600 dark:text-emerald-300">
+            <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+              <div class="text-[11px] text-emerald-700 dark:text-emerald-300">已打款批次</div>
+              <div class="text-base font-bold crowdos-mono text-emerald-600 dark:text-emerald-300 mt-0.5">
                 {{ payoutSummary.paidCount }}
               </div>
             </div>
-            <div class="p-2 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/30">
-              <div class="text-[11px] text-emerald-700 dark:text-emerald-300">累计已打款</div>
-              <div class="text-base font-bold crowdos-mono text-emerald-600 dark:text-emerald-300">
+            <div class="p-3 rounded-xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)]">
+              <div class="text-[11px] text-[var(--crowdos-text-muted)]">累计已打款</div>
+              <div class="text-base font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
                 ¥{{ payoutSummary.totalPaidAmount.toFixed(2) }}
               </div>
             </div>
           </div>
 
           <!-- Inline Create / Freeze Payout Batch Form -->
-          <NCard size="small" class="rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+          <NCard size="small" class="rounded-2xl border border-emerald-500/30 bg-emerald-500/5">
             <div class="space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <strong class="text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-                  🔒 冻结当前未结算奖励为不可变财务批次（防重复发奖）
+                <strong class="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[var(--crowdos-text)]">
+                  <Lock class="w-4 h-4 text-emerald-600 dark:text-emerald-400" :stroke-width="1.8" />
+                  冻结当前未结算奖励为不可变财务批次（防重复发奖）
                 </strong>
                 <NTag size="tiny" type="info" :bordered="false" class="crowdos-mono">
                   工作区 {{ store.activeWorkspaceId }}
@@ -497,12 +528,13 @@ watch(
                 />
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="text-[11px] text-[var(--crowdos-text-muted)]">
                   自动锁定本工作区内尚未归入任何批次的已审核通过提交，杜绝跨期重复结算。
                 </span>
                 <NSpace :size="6">
                   <NButton size="small" quaternary :loading="loadingBatches" @click="refreshBatches">
-                    ↻ 刷新批次
+                    <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                    刷新批次
                   </NButton>
                   <NButton
                     size="small"
@@ -511,7 +543,8 @@ watch(
                     :loading="creatingBatch"
                     @click="handleCreatePayoutBatch"
                   >
-                    🔒 冻结当前未结算奖励为新批次
+                    <template #icon><Lock class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                    冻结当前未结算奖励为新批次
                   </NButton>
                 </NSpace>
               </div>
@@ -530,12 +563,12 @@ watch(
               <div
                 v-for="batch in store.payoutBatches"
                 :key="batch.batchId"
-                class="p-3 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/45 space-y-2"
+                class="p-3.5 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] space-y-2"
               >
                 <div class="flex items-start justify-between gap-2 flex-wrap">
-                  <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <strong class="text-sm text-slate-900 dark:text-slate-100">
+                      <strong class="text-sm text-[var(--crowdos-text)]">
                         {{ batch.title }}
                       </strong>
                       <NTag
@@ -545,17 +578,23 @@ watch(
                       >
                         {{ getPayoutBatchStatusMeta(batch.status).label }}
                       </NTag>
-                      <span class="text-[11px] text-slate-400 crowdos-mono">
+                      <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
                         {{ batch.batchId }}
                       </span>
                     </div>
-                    <div class="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5 crowdos-mono">
-                      <span>👥 {{ batch.workerCount }} 人</span>
-                      <span>📄 {{ batch.submissionCount }} 份提交</span>
+                    <div class="text-xs text-[var(--crowdos-text-muted)] flex flex-wrap gap-x-3 gap-y-0.5 crowdos-mono">
+                      <span class="inline-flex items-center gap-1">
+                        <Users class="w-3 h-3" :stroke-width="1.8" />
+                        {{ batch.workerCount }} 人
+                      </span>
+                      <span class="inline-flex items-center gap-1">
+                        <FileText class="w-3 h-3" :stroke-width="1.8" />
+                        {{ batch.submissionCount }} 份提交
+                      </span>
                       <span class="font-bold text-amber-600 dark:text-amber-400">
                         ¥{{ Number(batch.totalAmount || 0).toFixed(2) }}
                       </span>
-                      <span class="text-[11px] text-slate-400">
+                      <span class="text-[11px]">
                         创建于 {{ formatShortTime(batch.createdAt) }}
                         <template v-if="batch.createdBy"> · {{ batch.createdBy }}</template>
                       </span>
@@ -564,7 +603,7 @@ watch(
                         <template v-if="batch.paidBy"> · {{ batch.paidBy }}</template>
                       </span>
                     </div>
-                    <div v-if="batch.notes" class="text-[11px] text-slate-500 dark:text-slate-400">
+                    <div v-if="batch.notes" class="text-[11px] text-[var(--crowdos-text-muted)]">
                       备注：{{ batch.notes }}
                     </div>
                   </div>
@@ -579,7 +618,8 @@ watch(
                       :href="crowdosApi.getPayoutBatchCsvUrl(batch.batchId)"
                       download
                     >
-                      📥 导出财务 CSV
+                      <template #icon><FileSpreadsheet class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                      导出财务 CSV
                     </NButton>
                     <NPopconfirm
                       v-if="canManagePayouts && String(batch.status).toUpperCase() === 'LOCKED'"
@@ -591,7 +631,8 @@ watch(
                           type="success"
                           :loading="payingBatchId === batch.batchId"
                         >
-                          ✅ 标记已打款
+                          <template #icon><Check class="w-3.5 h-3.5" :stroke-width="2" /></template>
+                          标记已打款
                         </NButton>
                       </template>
                       确认已向 {{ batch.workerCount }} 位采集员完成打款（合计 ¥{{ Number(batch.totalAmount || 0).toFixed(2) }}）并归档该批次吗？
@@ -605,15 +646,15 @@ watch(
                     :title="`查看采集员打款明细 (${batch.items.length} 人)`"
                     :name="batch.batchId"
                   >
-                    <div class="space-y-1">
+                    <div class="space-y-1.5">
                       <div
                         v-for="item in batch.items"
                         :key="item.participantId"
-                        class="flex items-center justify-between gap-2 text-xs px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60"
+                        class="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-xl bg-[var(--crowdos-surface-muted)]"
                       >
                         <div class="flex items-center gap-1.5 min-w-0">
-                          <strong class="truncate">{{ item.displayName || item.participantId }}</strong>
-                          <span class="text-[10px] text-slate-400 crowdos-mono">
+                          <strong class="truncate text-[var(--crowdos-text)]">{{ item.displayName || item.participantId }}</strong>
+                          <span class="text-[10px] text-[var(--crowdos-text-muted)] crowdos-mono">
                             ({{ item.participantId }})
                           </span>
                           <NTag size="tiny" :bordered="false" type="default">
@@ -634,7 +675,7 @@ watch(
           <!-- Legacy Instant Campaign Payout CSV Fallback Link -->
           <div
             v-if="canManagePayouts"
-            class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 text-xs text-slate-500 dark:text-slate-400"
+            class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--crowdos-border)] text-xs text-[var(--crowdos-text-muted)]"
           >
             <span>如需导出当前场次的非锁定实时汇总草稿表：</span>
             <NButton
@@ -645,7 +686,8 @@ watch(
               :href="legacyPayoutCsvHref"
               download
             >
-              ⬇ 下载实时汇总 payout.csv
+              <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+              下载实时汇总 payout.csv
             </NButton>
           </div>
         </div>

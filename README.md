@@ -10,7 +10,7 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 1.8
+# CrowdOS 1.8.1
 
 **CrowdOS** is an open-source, self-hosted **AI-native physical-world crowdsourcing, Field-to-Dataset factory, and Mobile Crowdsensing (MCS) platform** developed by the **CrowdOS Group at Northwestern Polytechnical University (NWPU)** and hosted under the **OpenAtom Foundation**.
 
@@ -25,22 +25,22 @@ Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/images/ops-console-v18.png"><img src="docs/images/ops-console-v18.png" alt="CrowdOS v1.8.0 Live Field Ops Console" width="100%" /></a><br />
-      <b>Live Field Ops Console (<code>/</code>)</b> — Global WGS84 map, TRAF/IRM dispatch, two-stage QA &amp; floating 3D <code>CrowdBot</code>
+      <a href="docs/images/ops-console-v18.png"><img src="docs/images/ops-console-v18.png" alt="CrowdOS v1.8.1 Live Field Ops Console" width="100%" /></a><br />
+      <b>Live Field Ops Console (<code>/</code>)</b> — Airy Fulcrum map-first layout, collapsible left sidebar, WGS84 geofencing &amp; docked <code>Ask CrowdBot</code>
     </td>
     <td width="50%" align="center">
-      <a href="docs/images/field-to-dataset-v18.png"><img src="docs/images/field-to-dataset-v18.png" alt="CrowdOS v1.8.0 Field-to-Dataset 5-Format AI Export" width="100%" /></a><br />
-      <b>Field-to-Dataset Exporter &amp; Payout Batches</b> — 1-click <code>STANDARD / YOLO / COCO / HUGGINGFACE / GEOPACKAGE</code> &amp; Python snippets
+      <a href="docs/images/field-to-dataset-v18.png"><img src="docs/images/field-to-dataset-v18.png" alt="CrowdOS v1.8.1 Scale AI 3-Panel Review and Inline 2D BBox Studio" width="100%" /></a><br />
+      <b>Review &amp; Inline 2D BBox Studio (<code>/</code>)</b> — Scale AI 3-panel triage with inline HTML5 Canvas bounding boxes, VLM pre-review &amp; <code>A/R/J/K</code> hotkeys
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/images/research-15algos-v18.png"><img src="docs/images/research-15algos-v18.png" alt="CrowdOS v1.8.0 15-Algorithm Research Workbench" width="100%" /></a><br />
-      <b>15-Algorithm / 8-Paper Research Workbench (<code>/research</code>)</b> — Multi-seed benchmarks, 7-dim sweeps, Geo-DP &amp; LaTeX/BibTeX/SVG
+      <a href="docs/images/research-15algos-v18.png"><img src="docs/images/research-15algos-v18.png" alt="CrowdOS v1.8.1 15-Algorithm Research Workbench" width="100%" /></a><br />
+      <b>15-Algorithm / 8-Paper Research Workbench (<code>/research</code>)</b> — W&amp;B + Kepler.gl crisp Geo-DP vectors, multi-seed benchmarks, 7-dim sweeps &amp; LaTeX/SVG
     </td>
     <td width="50%" align="center">
-      <a href="docs/images/worker-mobile-v18.png"><img src="docs/images/worker-mobile-v18.png" alt="CrowdOS v1.8.0 Mobile Worker PWA" width="52%" /></a><br />
-      <b>Mobile Worker PWA H5 (<code>/worker</code>)</b> — Offline IndexedDB queue, multimodal capture, route bundles &amp; rejection appeals
+      <a href="docs/images/worker-mobile-v18.png"><img src="docs/images/worker-mobile-v18.png" alt="CrowdOS v1.8.1 Standalone Mobile Worker PWA" width="52%" /></a><br />
+      <b>Standalone Mobile Worker PWA (<code>/worker</code>)</b> — Premise-inspired native mobile shell, Wallet/Trust hero card, gliding segmented pills &amp; 3-tab bottom bar
     </td>
   </tr>
 </table>
@@ -51,6 +51,7 @@ Designed around a **"One Core, Two Uses"** philosophy (faithful to our *IEEE TMC
 
 - [Visual Showcase](#visual-showcase)
 - [Quick Start (1-Minute Docker or Fat JAR)](#quick-start)
+- [What's New in v1.8.1 (Frontend UI/UX Overhaul v2)](#whats-new-in-v181-frontend-uiux-overhaul-v2)
 - [What's New in v1.8.0 (Field-to-Dataset Factory, 15-Algo OS & VLM v2)](#whats-new-in-v180-field-to-dataset-factory-15-algo-os--vlm-v2)
 - [What's New in v1.7.0 (Modular Architecture, Production Ops & Full CI)](#whats-new-in-v170-modular-architecture-production-ops--full-ci)
 - [What's New in v1.6.0 (Open Multi-Tenant OS Ecosystem)](#whats-new-in-v160-open-multi-tenant-os-ecosystem)
@@ -107,15 +108,15 @@ cd crowdos-web && npm ci && npm run build && cd ..
 mvn -B package
 
 # Launch runnable Fat JAR directly (H2 Schema v8 + disk media enabled by default)
-java -jar crowdos-server/target/crowdos-server-1.8.0.jar
+java -jar crowdos-server/target/crowdos-server-1.8.1.jar
 
 # Optional: Enable 3-role RBAC & hide /research tab in pure production ops mode
-java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.1.jar \
   --crowdos.auth.enabled=true \
   --crowdos.ui.research-enabled=false
 
 # Optional: Store uploaded field photos in S3 / MinIO via pure-JDK AWS SigV4
-java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.1.jar \
   --crowdos.media.storage-type=S3 \
   --crowdos.media.s3.endpoint=http://127.0.0.1:9000 \
   --crowdos.media.s3.bucket=crowdos-media \
@@ -123,7 +124,7 @@ java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
   --crowdos.media.s3.secret-key=crowdos_minio_change_me
 
 # Optional: Connect VLM visual pre-review (e.g. local Qwen2.5-VL or OpenAI GPT-4o-mini)
-java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.1.jar \
   --crowdos.vlm.base-url=http://127.0.0.1:8000/v1 \
   --crowdos.vlm.model=Qwen2.5-VL-7B-Instruct
 ```
@@ -175,19 +176,19 @@ Then open `https://<LAN_IP>:8443/`, click **`QR Join`** to display the offline I
 ./crowdos-cli/bin/crowdos live action --action load_preset --params '{"preset":"HETERO_COLLAB"}'
 
 # Start the 11-tool Stdio JSON-RPC 2.0 MCP Server (for Antigravity / Claude Code / Cursor)
-java -jar crowdos-cli/target/crowdos-cli-1.8.0.jar mcp
+java -jar crowdos-cli/target/crowdos-cli-1.8.1.jar mcp
 ```
 
 ### 4. Maven Dependency (Embed `crowdos-kernel` or `crowdos-spring-boot-starter`)
 
-`crowdos-kernel` is published on Maven Central (v`1.0.4` for JDK 8; build `1.8.0` locally from this JDK 17 reactor):
+`crowdos-kernel` is published on Maven Central (v`1.0.4` for JDK 8; build `1.8.1` locally from this JDK 17 reactor):
 
 ```xml
 <dependencies>
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.8.0</version>
+        <version>1.8.1</version>
     </dependency>
 </dependencies>
 ```
@@ -210,14 +211,35 @@ The Maven reactor (`pom.xml` parent + 7 Java 17 child modules = **8 Maven reacto
 | `ALGO/` | `crowdos-aaas` | **8 verified `@PaperReference` SPI algorithms** (6 NWPU + `CCS_TA` [UbiComp 2015] + `iCrowd` [IEEE TMC 2016]) + 2 M5 SPI extensions (`HeteroCollab`, `StackelbergIncentive`), `AlgorithmCatalog`, `StackelbergIncentiveMechanism`, `IncentiveEvaluator` (IR/IC audit), AaaS REST (`/api/v1/algorithms`, `/api/v1/assign`, `/api/v1/auction/settle`, `/api/v1/auction/stackelberg`) |
 | `SimulationSystem/` | `crowdos-simsys` | 6 seeded synthetic presets (`CAMPUS_MCS`..`HETERO_COLLAB`), GeoLife/Foursquare/Taxi real dataset adapters + built-in samples, discrete-time & HMT/Geo-DP/incentive `SimulationEngine`, `MultiSeedBenchmarkRunner`, `StatisticalSignificanceAnalyzer` (paired *t*-test / Wilcoxon / Cohen's *d*), `PaperReproRunner`, 7-dimension `ParameterSweepRunner`, LaTeX / BibTeX / Okabe-Ito SVG exporters |
 | `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Zero-config Spring Boot 3.3.x auto-configuration (`crowdos.*` properties incl. `MEMORY`/`JSON`/`H2`/`POSTGRES`), optional `ALGO` & `DataService` wiring, `CrowdOSPluginSupport` SPI validation SDK |
-| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.8.0.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
-| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.8.0.jar`) with modular 10-delegate domain services & 7 JDBC repositories, Field-to-Dataset 5-format exporter (`STANDARD`/`YOLO`/`COCO`/`HUGGINGFACE`/`GEOPACKAGE`), 2D bbox annotation & two-stage QA + worker appeal engine, frozen Payout Batches (`crowdos_payout_batches`), Spring Boot Actuator/Prometheus, token-bucket rate limiting & security headers, HikariCP PostgreSQL / embedded H2 **Schema v8 (18 tables)**, Multi-Workspace & Scoped API Keys, pure-JDK AWS SigV4 S3/MinIO media storage, Gold Standard & `WorkerTier` gating, conditional `visibleWhen` forms, TRAF/IRM/SLA/IDW Paper OS engines, HITL/VLM review, 12-tool `CrowdBot` AI Guide & bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5) |
-| `crowdos-web/` | *(Vue 3 / TS SPA)* | Production **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** SPA compiling directly into `crowdos-server/src/main/resources/static/` (HTML5 Canvas 2D BBox Annotator, Two-Stage QA & Appeal Workbench, 5-Format AI Export & Payout Batch Manager, Multi-Workspace switcher & API Key Manager, Gold Standard / `WorkerTier` UI, `visibleWhen` form builder, Dual Workspaces + Offline PWA + Floating 3D `CrowdBot`) |
-| `sdk/` | *(Python & TS SDKs)* | Official zero-dependency **[Python SDK (`sdk/python`, `crowdos-sdk` 1.8.0)](sdk/python/README.md)** (pure Python 3.9+ stdlib) and **[TypeScript SDK (`sdk/typescript`, `@crowdos/sdk` 1.8.0)](sdk/typescript/README.md)** (universal `fetch` ESM, Node 18+) covering 21 endpoints (multi-format dataset exports, 2D annotations, appeals, payout batches) with automatic `X-CrowdOS-Api-Key` & `X-CrowdOS-Workspace` routing |
+| `crowdos-cli/` | `crowdos-cli` | Executable Fat JAR (`crowdos-cli-1.8.1.jar`) with deterministic CLI (`algo`, `sim`, `task`, `data`, `plugin`, `live`), interactive `agent` with task memoization, `LiveServerHttpClient`, and **11-tool Stdio MCP Server** |
+| `crowdos-server/` | `crowdos-server` | All-in-one executable Fat JAR (`crowdos-server-1.8.1.jar`) with modular 10-delegate domain services & 7 JDBC repositories, Field-to-Dataset 5-format exporter (`STANDARD`/`YOLO`/`COCO`/`HUGGINGFACE`/`GEOPACKAGE`), 2D bbox annotation & two-stage QA + worker appeal engine, frozen Payout Batches (`crowdos_payout_batches`), Spring Boot Actuator/Prometheus, token-bucket rate limiting & security headers, HikariCP PostgreSQL / embedded H2 **Schema v8 (18 tables)**, Multi-Workspace & Scoped API Keys, pure-JDK AWS SigV4 S3/MinIO media storage, Gold Standard & `WorkerTier` gating, conditional `visibleWhen` forms, TRAF/IRM/SLA/IDW Paper OS engines, HITL/VLM review, 12-tool `CrowdBot` AI Guide & bundled Vue 3 SPA (`/` Ops, `/research` Research, `/worker` Mobile H5) |
+| `crowdos-web/` | *(Vue 3 / TS SPA)* | Production **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Lucide Icons + Leaflet** SPA compiling directly into `crowdos-server/src/main/resources/static/` (v1.8.1 Light-first & Dark design system, collapsible left sidebar, Fulcrum map-first ops, Scale AI 3-panel inline 2D BBox review studio, Premise standalone mobile worker shell, W&B + Kepler.gl research workbench, docked `Ask CrowdBot`) |
+| `sdk/` | *(Python & TS SDKs)* | Official zero-dependency **[Python SDK (`sdk/python`, `crowdos-sdk` 1.8.1)](sdk/python/README.md)** (pure Python 3.9+ stdlib) and **[TypeScript SDK (`sdk/typescript`, `@crowdos/sdk` 1.8.1)](sdk/typescript/README.md)** (universal `fetch` ESM, Node 18+) covering 21 endpoints (multi-format dataset exports, 2D annotations, appeals, payout batches) with automatic `X-CrowdOS-Api-Key` & `X-CrowdOS-Workspace` routing |
 | `mobile/` | *(Native Containers)* | Decoupled mobile wrapper templates: **[Capacitor 6 Android & iOS (`mobile/capacitor`)](mobile/capacitor/README.md)** and **[WeChat Mini Program `<web-view>` (`mobile/wechat-miniprogram`)](mobile/wechat-miniprogram/README.md)** for packaging `/worker` |
 | `crowdos-plugin/` | *(AI Plugin Bundle)* | Antigravity / Claude Code / Cursor plugin package (`plugin.json`, `mcp_config.json`, `SKILL.md`, `agents/crowdos-researcher.md`, `rules/AGENTS.md`, `install-local.{ps1,sh}`). See [crowdos-plugin/README.md](crowdos-plugin/README.md) |
 | `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | Standalone domain small language model, **`CrowdOS-VLM v2`** multimodal UI/VLM trainer, verified arXiv MCS corpus collector, `bge-m3` + BM25 Hybrid RAG, OpenAI-compatible RAG proxy & benchmarks (zero intrusion into the Java 17 Maven reactor). See [crowdos-slm/README.md](crowdos-slm/README.md) |
 | `scripts/` & `deploy/` | *(Release, E2E, Paper & Ops)* | Cross-platform release builders (`build-release.{ps1,sh}` → `dist/crowdos-1.8/`), 21-item Chrome CDP E2E (`scripts/e2e`), 500w/200t load suite (`scripts/perf`), 1-click paper repro pack (`scripts/paper`), automated backup/restore (`backup-crowdos.*`, `restore-crowdos.*`), Caddy TLS, Prometheus & 11-panel Grafana dashboard |
+
+---
+
+## What's New in v1.8.1 (Frontend UI/UX Overhaul v2)
+
+**CrowdOS v1.8.1** delivers a ground-up, spacious, industry-benchmarked **Frontend UI/UX Overhaul v2** across all three web workspaces (`/`, `/worker`, `/research`) with zero breaking changes to backend REST/SSE APIs, H2/PostgreSQL Schema v8, or SDK contracts:
+
+- **Unified Airy Design System & Silky Motion Physics (`themeOverrides.ts`, `motion.css`, `GlidingSegmented.vue`)**:
+  - Defaults to a crisp, high-readability **Light Mode** (`#f6f7f9` canvas, `#ffffff` elevated cards, `#2563eb` cobalt accent) with seamless toggle to a harmonized **Charcoal Dark Mode** (`#0b0d12` / `#13161f` / `#3b82f6`) — ending the Tailwind vs. Naive UI theme mismatch.
+  - Replaced 100% of raw emoji UI glyphs across `.vue` views with crisp **`lucide-vue-next`** vector icons, spring-eased transitions (`cubic-bezier(0.22, 1, 0.36, 1)`), sliding pill selectors, and `prefers-reduced-motion` support.
+- **Collapsible Left Sidebar & Docked `Ask CrowdBot` (`AppShell.vue`)**:
+  - Replaces crowded multi-row top navigation with a clean collapsible left sidebar (`244px ↔ 72px`) and a single 56px top bar housing Workspace Switcher, API Keys, live SSE status pill, QR Invite, `+ Create Task`, and Light/Dark toggle.
+  - Relocates the floating mascot out of bottom-right form corners into a clean docked **`Ask CrowdBot`** trigger at the sidebar footer, opening the overhauled 12-tool multimodal `CrowdBotDrawer`.
+- **Fulcrum Map-First Dispatch & Scale AI 3-Panel Review Studio (`OpsView.vue`, `SubmissionReviewPanel.vue`, `ImageAnnotatorCanvas.vue`)**:
+  - Consolidates 11 secondary operational buttons on the map header into a single structured **`Advanced Tools` (`高级工具`)** dropdown and refreshes the 4-card KPI strip for zero truncation.
+  - Upgrades HITL inspection into a full-width **Scale AI 3-panel Review & Inline 2D BBox Annotation Studio** (left submission triage queue, center live `ImageAnnotatorCanvas` with normalized bbox drawing & `Ctrl+Z` undo, right VLM/anti-cheat forensics & verdict deck) with **`A` / `R` / `J` / `K`** keyboard shortcuts.
+- **Premise-Inspired Standalone Mobile Worker Shell (`/worker`)**:
+  - Decouples `/worker` completely from the desktop `AppShell` into a native-feeling mobile PWA container (56px frosted-glass topbar, Wallet/Trust hero card, gliding `List / Map` segmented toggle, and fixed 3-tab bottom bar `My Tasks` / `Open Hall` / `Inbox`).
+- **W&B + Kepler.gl Research Workbench (`/research`)**:
+  - Eliminates multi-layer coverage circle fog on `CampusMap.vue` (rendering razor-sharp dashed rings and cyan Geo-DP perturbation vectors over crystal-clear campus tiles), adds an airy 2-row control deck, and pairs bordered algorithm chips with compact venue badges (`TMC'23`, `UbiComp'15`).
+- **Verified Regression Gates**: 8/8 Maven modules (**394/394 JUnit 5 tests**), TypeScript SDK 21-endpoint smoke test, and **21/21 real-browser Chrome CDP E2E checks** (`pageErrors=0`, `consoleErrors=0`, `localHttpErrors=0`, `brokenImages=0`).
 
 ---
 
@@ -449,7 +471,7 @@ Full firewall, hotspot, certificate-trust, and field-ops handbook: **[docs/FIELD
 
 ### 3. `crowdos-mcp` 11-Tool Live Bridge & `crowdos live` CLI
 
-`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-1.8.0.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
+`crowdos-mcp` (`java -jar crowdos-cli/target/crowdos-cli-1.8.1.jar mcp`) exposes **11 Stdio JSON-RPC 2.0 tools** — the 8 core research/simulation/quality/plugin tools plus **3 live server bridge tools**:
 
 - `crowdos_live_snapshot` — query health or full live snapshot from a running `crowdos-server` (`CROWDOS_SERVER_URL` / `CROWDOS_SERVER_PASSCODE`).
 - `crowdos_live_action` — invoke live actions (`load_preset`, `create_task`, `spawn_workers`, `select_algorithm`, `dispatch`, `step`, `reset`, `configure_privacy`, `evaluate_incentives`, `privacy_tradeoff`, `agent_chat`).
@@ -462,7 +484,7 @@ Installation for Antigravity, Claude Code, and Cursor: **[crowdos-plugin/README.
 Assemble a self-contained, checksum-verified release folder in `dist/crowdos-1.8/` (gitignored):
 
 ```powershell
-# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-1.8.0.jar)
+# Windows PowerShell 5.1+ (use -NoCleanCli when crowdos-mcp locks crowdos-cli-1.8.1.jar)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 ```
 
@@ -475,8 +497,8 @@ Produced bundle layout:
 
 ```text
 dist/crowdos-1.8/
-├── crowdos-server-1.8.0.jar      # All-in-one Spring Boot 3.3.6 live server + Vue 3 SPA
-├── crowdos-cli-1.8.0.jar         # CLI + interactive agent + 11-tool MCP server
+├── crowdos-server-1.8.1.jar      # All-in-one Spring Boot 3.3.6 live server + Vue 3 SPA
+├── crowdos-cli-1.8.1.jar         # CLI + interactive agent + 11-tool MCP server
 ├── crowdos-plugin-1.8.zip        # Cross-platform Antigravity / MCP plugin archive
 ├── bin/                          # start-server.{cmd,sh}, start-server-https.{cmd,sh}, crowdos{,.cmd}
 ├── docs/                         # DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md

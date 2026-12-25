@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
-  NAlert,
   NButton,
   NCard,
   NDropdown,
@@ -12,6 +11,31 @@ import {
   useMessage,
   type DropdownOption
 } from 'naive-ui'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Award,
+  Camera,
+  Check,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Eye,
+  Lock,
+  MapPin,
+  Navigation,
+  Package,
+  Recycle,
+  RefreshCw,
+  RotateCw,
+  Route,
+  Scale,
+  Send,
+  ShieldCheck,
+  Target,
+  XCircle
+} from 'lucide-vue-next'
+import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { buildExternalNavLinks, formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
 import type {
@@ -77,6 +101,8 @@ const APPEAL_QUICK_REASONS = [
   '现场数值与文字说明均已核对无误，申请复核'
 ]
 
+const DECLINE_QUICK_REASONS = ['距离太远', '当前不便前往', '缺少现场采集条件', '时间冲突']
+
 onMounted(() => {
   slaTimer = window.setInterval(() => {
     nowMs.value = Date.now()
@@ -89,8 +115,6 @@ onBeforeUnmount(() => {
     slaTimer = null
   }
 })
-
-const DECLINE_QUICK_REASONS = ['距离太远', '当前不便前往', '缺少现场采集条件', '时间冲突']
 
 interface EnrichedTaskRow {
   task: LiveTaskView
@@ -107,6 +131,7 @@ interface EnrichedTaskRow {
   reusedFromId: string | null
   distanceUnits: number | null
   distanceMeters: number | null
+  distanceText: string | null
   outOfRadius: boolean
   isFinished: boolean
   isPendingConfirm: boolean
@@ -166,6 +191,12 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       isValidLatLng(workerLat, workerLng) && isValidLatLng(task.latitude, task.longitude)
         ? haversineMeters(workerLat as number, workerLng as number, targetLatLng.lat, targetLatLng.lng)
         : null
+    const distanceText =
+      distanceMeters !== null
+        ? `距你 ${formatMeters(distanceMeters)}`
+        : distanceUnits !== null
+          ? `距你 ${formatDistanceLabel(distanceUnits, props.campus)}`
+          : null
     const outOfRadius =
       distanceMeters !== null
         ? distanceMeters > (task.geofenceMeters || 150)
@@ -175,10 +206,10 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
 
     const nav = buildExternalNavLinks(targetLatLng.lat, targetLatLng.lng, task.title)
     const navOptions: DropdownOption[] = [
-      { label: '🗺️ 高德地图步行导航', key: nav.amap },
-      { label: '📍 百度地图导航', key: nav.baidu },
-      { label: '🍎 Apple 地图导航', key: nav.apple },
-      { label: '🌐 Google Maps 导航', key: nav.google }
+      { label: '高德步行导航', key: nav.amap },
+      { label: '百度地图导航', key: nav.baidu },
+      { label: 'Apple 地图', key: nav.apple },
+      { label: 'Google Maps', key: nav.google }
     ]
 
     return {
@@ -205,6 +236,7 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       reusedFromId: task.reusedFromSubmissionId || latestSub?.reusedFromSubmissionId || null,
       distanceUnits,
       distanceMeters,
+      distanceText,
       outOfRadius,
       isFinished,
       isPendingConfirm,
@@ -233,6 +265,12 @@ const filteredTasks = computed(() => {
 
 const activeCount = computed(() => enrichedTasks.value.filter((r) => !r.isFinished).length)
 const doneCount = computed(() => enrichedTasks.value.filter((r) => r.isFinished).length)
+
+const filterOptions = computed<SegmentedOption[]>(() => [
+  { value: 'all', label: '全部', badge: enrichedTasks.value.length || null },
+  { value: 'active', label: '进行中', badge: activeCount.value || null },
+  { value: 'done', label: '已完成', badge: doneCount.value || null }
+])
 
 interface ClaimedBundleStopModel {
   order: number
@@ -312,10 +350,10 @@ const myClaimedBundleRoutes = computed<ClaimedBundleRouteModel[]>(() => {
         } else if (isValidLatLng(stop.latitude, stop.longitude)) {
           const nav = buildExternalNavLinks(stop.latitude as number, stop.longitude as number, stop.title)
           navOptions = [
-            { label: '🗺️ 高德地图步行导航', key: nav.amap },
-            { label: '📍 百度地图导航', key: nav.baidu },
-            { label: '🍎 Apple 地图导航', key: nav.apple },
-            { label: '🌐 Google Maps 导航', key: nav.google }
+            { label: '高德步行导航', key: nav.amap },
+            { label: '百度地图导航', key: nav.baidu },
+            { label: 'Apple 地图', key: nav.apple },
+            { label: 'Google Maps', key: nav.google }
           ]
         }
 
@@ -367,7 +405,7 @@ async function handleAccept(task: LiveTaskView): Promise<void> {
       participantId: props.worker.id,
       action: 'ACCEPT'
     })
-    message.success(`✅ 已确认接单「${task.title}」，现在可以前往拍照采集！`)
+    message.success(`已确认接单「${task.title}」，现在可以前往拍照采集`)
     emit('responded')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '确认接单失败')
@@ -430,7 +468,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
     })
     expandedAppealTaskId.value = null
     appealReasonDraft.value = ''
-    message.success('⚖️ 申诉已提交，管理员将在审核工作台尽快复核裁决！')
+    message.success('申诉已提交，管理员将在审核工作台尽快复核裁决')
     emit('responded')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '发起申诉失败')
@@ -441,130 +479,114 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
 </script>
 
 <template>
-  <div class="space-y-3">
-    <!-- Toolbar -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5">
-        <NButton
-          size="tiny"
-          :type="filterMode === 'all' ? 'primary' : 'default'"
-          :secondary="filterMode !== 'all'"
-          @click="filterMode = 'all'"
-        >
-          全部 ({{ enrichedTasks.length }})
-        </NButton>
-        <NButton
-          size="tiny"
-          :type="filterMode === 'active' ? 'primary' : 'default'"
-          :secondary="filterMode !== 'active'"
-          @click="filterMode = 'active'"
-        >
-          进行中 ({{ activeCount }})
-        </NButton>
-        <NButton
-          size="tiny"
-          :type="filterMode === 'done' ? 'primary' : 'default'"
-          :secondary="filterMode !== 'done'"
-          @click="filterMode = 'done'"
-        >
-          已完成 ({{ doneCount }})
-        </NButton>
-      </div>
+  <div class="space-y-4">
+    <!-- Top Filter & Refresh Toolbar -->
+    <div class="flex items-center justify-between gap-2">
+      <GlidingSegmented
+        :model-value="filterMode"
+        :options="filterOptions"
+        size="sm"
+        aria-label="我的任务筛选"
+        @update:model-value="(v) => (filterMode = v as 'all' | 'active' | 'done')"
+      />
 
-      <NButton size="tiny" quaternary :loading="loading" :disabled="!worker" @click="emit('refresh')">
-        ↻ 刷新
+      <NButton size="small" secondary :loading="loading" :disabled="!worker" @click="emit('refresh')">
+        <template #icon>
+          <RefreshCw class="w-3.5 h-3.5" :stroke-width="1.85" />
+        </template>
+        刷新
       </NButton>
     </div>
 
-    <!-- Claimed Spatial Route Bundle Progress Stepper Card (v1.5.0) -->
-    <div v-if="worker && myClaimedBundleRoutes.length > 0" class="space-y-2.5">
+    <!-- Claimed Spatial Route Bundle Progress Stepper Card -->
+    <div v-if="worker && myClaimedBundleRoutes.length > 0" class="space-y-3">
       <div
         v-for="route in myClaimedBundleRoutes"
         :key="route.bundle.bundleId"
-        class="rounded-2xl p-3 border-2 border-sky-400/60 bg-gradient-to-br from-sky-500/10 via-indigo-500/5 to-emerald-500/10 space-y-2.5 shadow-sm"
+        class="crowdos-surface-card p-4 space-y-3 border-blue-500/30"
       >
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-sm font-bold text-slate-900 dark:text-slate-100">
-                🧭 我的顺路任务路线
-              </span>
+              <Route class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+              <span class="text-sm font-semibold text-[var(--crowdos-text)]">顺路巡检路线</span>
               <NTag
                 size="tiny"
                 round
                 :type="route.doneCount >= route.stops.length ? 'success' : 'info'"
+                :bordered="false"
               >
                 {{ route.doneCount }}/{{ route.stops.length }} 站
               </NTag>
-              <NTag size="tiny" round type="warning" :bordered="false">
-                ¥{{ Number(route.bundle.totalReward || 0).toFixed(0) }}
-              </NTag>
             </div>
-            <div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 truncate">
-              {{ route.bundle.name }} · 预计路线 {{ formatMeters(route.bundle.estimatedRouteMeters) }}
+            <div class="text-xs text-[var(--crowdos-text-muted)] mt-0.5 truncate">
+              {{ route.bundle.name }} · 预计 {{ formatMeters(route.bundle.estimatedRouteMeters) }}
             </div>
+          </div>
+
+          <div class="text-lg font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+            ¥{{ Number(route.bundle.totalReward || 0).toFixed(0) }}
           </div>
         </div>
 
-        <!-- Compact Stop 1 -> Stop 2 -> Stop N Stepper -->
+        <!-- Stop Stepper Pills -->
         <div class="flex flex-wrap items-center gap-1.5">
           <template v-for="(stop, idx) in route.stops" :key="`${route.bundle.bundleId}-${stop.taskId}`">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-left border transition-all"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-left border cursor-pointer transition-all"
               :class="
                 stop.done
-                  ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-800 dark:text-emerald-200'
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
                   : stop.rejected
-                    ? 'bg-rose-500/15 border-rose-400/70 text-rose-800 dark:text-rose-200'
+                    ? 'bg-rose-500/10 border-rose-500/40 text-rose-700 dark:text-rose-300'
                     : route.nextStop?.taskId === stop.taskId
-                      ? 'bg-sky-500/15 border-sky-500 text-sky-900 dark:text-sky-100 ring-1 ring-sky-400/60'
-                      : 'bg-white/80 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-[var(--crowdos-accent-soft)] border-blue-500/50 text-[var(--crowdos-text)]'
+                      : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]'
               "
               @click="!stop.done && handleJumpToBundleStopSubmit(stop)"
             >
               <span
-                class="w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0"
+                class="w-5 h-5 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
                 :class="
                   stop.done
                     ? 'bg-emerald-500 text-white'
                     : stop.rejected
                       ? 'bg-rose-500 text-white'
                       : route.nextStop?.taskId === stop.taskId
-                        ? 'bg-sky-500 text-white'
-                        : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-300/80 dark:bg-slate-700 text-[var(--crowdos-text-muted)]'
                 "
               >
-                {{ stop.done ? '✓' : stop.rejected ? '!' : stop.order }}
+                <Check v-if="stop.done" class="w-3 h-3" :stroke-width="2.5" />
+                <template v-else-if="stop.rejected">!</template>
+                <template v-else>{{ stop.order }}</template>
               </span>
               <div class="min-w-0">
                 <div class="text-[11px] font-semibold max-w-[115px] truncate">
                   {{ stop.title }}
                 </div>
-                <div class="text-[10px] opacity-80 leading-tight">
-                  {{ stop.statusLabel }}
-                </div>
+                <div class="text-[10px] opacity-80 leading-tight">{{ stop.statusLabel }}</div>
               </div>
             </button>
-            <span
+            <ArrowRight
               v-if="idx < route.stops.length - 1"
-              class="text-xs text-slate-400 font-bold"
-            >
-              →
-            </span>
+              class="w-3 h-3 text-[var(--crowdos-text-muted)] shrink-0"
+              :stroke-width="2"
+            />
           </template>
         </div>
 
-        <!-- 1-Tap Navigation & Submit Action Bar for Next Unfinished Stop -->
+        <!-- Next Stop 1-Tap Action Strip -->
         <div
           v-if="route.nextStop"
-          class="rounded-xl p-2 bg-white/90 dark:bg-slate-900/85 border border-sky-300/60 dark:border-sky-700/60 flex flex-wrap items-center justify-between gap-2"
+          class="rounded-xl p-3 bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] flex flex-wrap items-center justify-between gap-2"
         >
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+            <div class="text-xs font-semibold text-[var(--crowdos-text)] truncate">
               下一站 · 第 {{ route.nextStop.order }} 站：{{ route.nextStop.title }}
             </div>
-            <div class="text-[10px] text-slate-500 dark:text-slate-400 crowdos-mono">
+            <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
               {{ route.nextStop.taskId }}
               <span v-if="route.nextStop.distanceFromPrevMeters > 0">
                 · 距上一站 {{ formatMeters(route.nextStop.distanceFromPrevMeters) }}
@@ -578,52 +600,63 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               :options="route.nextStop.navOptions"
               @select="handleNavSelect"
             >
-              <NButton size="tiny" secondary type="info">🧭 导航去本站</NButton>
+              <NButton size="tiny" secondary>
+                <template #icon>
+                  <Navigation class="w-3 h-3" :stroke-width="1.85" />
+                </template>
+                导航
+              </NButton>
             </NDropdown>
             <NButton
               size="tiny"
               type="primary"
               @click="handleJumpToBundleStopSubmit(route.nextStop)"
             >
-              📸 去提交本站
+              <template #icon>
+                <Camera class="w-3 h-3" :stroke-width="1.85" />
+              </template>
+              去提交本站
             </NButton>
           </div>
         </div>
 
         <div
           v-else
-          class="rounded-xl px-2.5 py-1.5 bg-emerald-500/15 border border-emerald-400/50 text-xs font-medium text-emerald-800 dark:text-emerald-200"
+          class="rounded-xl px-3 py-2 bg-emerald-500/10 border border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5"
         >
-          🎉 本顺路任务包全部 {{ route.stops.length }} 站已完成采集！
+          <CheckCircle2 class="w-4 h-4 shrink-0" :stroke-width="1.85" />
+          <span>本顺路任务包全部 {{ route.stops.length }} 站已完成采集</span>
         </div>
       </div>
     </div>
 
-    <!-- Not Logged In State -->
-    <NCard v-if="!worker" size="small" class="rounded-2xl">
-      <NEmpty description="请先在上方填写昵称并点击「🚀 确认上线」，上线后即可接收派单与抢单" class="py-6" />
-    </NCard>
+    <!-- Not Registered Notice -->
+    <div v-if="!worker" class="crowdos-surface-card p-6">
+      <NEmpty description="请先在上方填写昵称并点击「确认上线」，上线后即可接收派单与抢单" />
+    </div>
 
-    <!-- Empty Assigned Tasks State -->
-    <NCard v-else-if="filteredTasks.length === 0" size="small" class="rounded-2xl">
+    <!-- Empty Assigned Tasks -->
+    <div v-else-if="filteredTasks.length === 0" class="crowdos-surface-card p-7">
       <NEmpty
         :description="
           filterMode === 'all'
-            ? '当前还没有分配给你的任务：你可以等待管理员派单，或直接去公开大厅主动抢单！'
+            ? '当前暂无进行中任务，可前往公开大厅主动抢单'
             : '当前筛选分类下暂无任务'
         "
-        class="py-6"
       >
         <template v-if="filterMode === 'all'" #extra>
-          <NButton type="primary" size="small" @click="emit('go-open-hall')">
-            📢 去公开大厅抢单
+          <NButton type="primary" size="medium" @click="emit('go-open-hall')">
+            <template #icon>
+              <Compass class="w-4 h-4" :stroke-width="1.85" />
+            </template>
+            去公开大厅抢单
           </NButton>
         </template>
       </NEmpty>
-    </NCard>
+    </div>
 
-    <!-- Task Cards -->
-    <div v-else class="space-y-3">
+    <!-- Task Cards (NCard preserved for .n-card E2E selector contract) -->
+    <div v-else class="space-y-3.5">
       <NCard
         v-for="row in filteredTasks"
         :key="row.task.id"
@@ -631,43 +664,65 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
         class="rounded-2xl transition-all shadow-sm"
         :class="
           highlightedTaskId === row.task.id
-            ? 'ring-2 ring-sky-400 border-sky-400'
+            ? 'ring-2 ring-blue-500 border-blue-500'
             : row.isRejected
-              ? 'border-rose-400/70'
+              ? 'border-rose-500/60'
               : row.isPendingConfirm
-                ? 'border-amber-400/70'
-                : 'border-slate-200/90 dark:border-slate-700/80'
+                ? 'border-amber-500/50'
+                : ''
         "
       >
-        <div class="space-y-2.5">
-          <!-- Title & Badges -->
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 break-words">
-                {{ row.task.title }}
-              </div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5">
-                {{ row.task.id }}
-                <span v-if="row.task.description"> · {{ row.task.description }}</span>
-              </div>
-            </div>
-
-            <div class="flex flex-col items-end gap-1 shrink-0">
+        <div class="space-y-3.5">
+          <!-- Top Status Row + Emerald Payout -->
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
               <NTag size="small" round :type="row.statusBadge.type">
                 {{ row.statusBadge.label }}
               </NTag>
               <NTag size="tiny" round :type="row.verificationBadge.type" :bordered="false">
                 {{ row.verificationBadge.label }}
               </NTag>
+              <span
+                v-if="row.slaBadge"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium crowdos-mono"
+                :class="
+                  row.slaBadge.type === 'error'
+                    ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                    : row.slaBadge.type === 'warning'
+                      ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                      : 'bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]'
+                "
+              >
+                <Clock class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                {{ row.slaBadge.label }}
+              </span>
+            </div>
+
+            <div class="shrink-0 text-right">
+              <div
+                class="text-xl leading-none font-bold crowdos-mono text-emerald-600 dark:text-emerald-400"
+              >
+                ¥{{ row.task.rewardPool }}
+              </div>
             </div>
           </div>
 
-          <!-- v1.5.0 / v1.6.0 / v1.8.0 SLA Countdown, Tier Gate, Dual Review, Annotations, Gold Verdict, Group Type, Bundle & Data Reuse Chips -->
+          <!-- Title & Description -->
+          <div class="space-y-1">
+            <div class="font-semibold text-[15px] text-[var(--crowdos-text)] leading-snug break-words">
+              {{ row.task.title }}
+            </div>
+            <div class="text-xs text-[var(--crowdos-text-muted)] leading-relaxed break-words">
+              <span class="crowdos-mono">{{ row.task.id }}</span>
+              <span v-if="row.task.description"> · {{ row.task.description }}</span>
+            </div>
+          </div>
+
+          <!-- Optional Rich Metadata Chips -->
           <div
             v-if="
               row.task.requireSecondReview ||
               row.annotationCount > 0 ||
-              row.slaBadge ||
               row.minTierBadge ||
               row.goldEvaluated ||
               row.groupBadge ||
@@ -677,119 +732,82 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
             "
             class="flex flex-wrap items-center gap-1.5"
           >
-            <NTag
+            <span
               v-if="row.task.requireSecondReview"
-              size="tiny"
-              round
-              type="info"
-              :bordered="false"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400"
             >
-              🔍 双级复核
-            </NTag>
-            <NTag
+              <ShieldCheck class="w-3 h-3" :stroke-width="1.8" />
+              双级复核
+            </span>
+            <span
               v-if="row.annotationCount > 0"
-              size="tiny"
-              round
-              type="info"
-              :bordered="false"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400"
             >
-              🎯 {{ row.annotationCount }} 个标注框
-            </NTag>
-            <NTag
+              <Target class="w-3 h-3" :stroke-width="1.8" />
+              {{ row.annotationCount }} 个标注框
+            </span>
+            <span
               v-if="row.minTierBadge"
-              size="tiny"
-              round
-              :type="row.minTierBadge.type"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300"
             >
+              <Award class="w-3 h-3" :stroke-width="1.8" />
               {{ row.minTierBadge.label }}
-            </NTag>
-            <NTag
+            </span>
+            <span
               v-if="row.goldEvaluated"
-              size="tiny"
-              round
-              :type="row.goldPassed ? 'success' : 'error'"
-            >
-              {{
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+              :class="
                 row.goldPassed
-                  ? `🏆 暗桩通过 ${row.goldScore}分`
-                  : `❌ 暗桩未过 ${row.goldScore}分`
-              }}
-            </NTag>
-            <NTag
-              v-if="row.slaBadge"
-              size="tiny"
-              round
-              :type="row.slaBadge.type"
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+              "
             >
-              {{ row.slaBadge.label }}
-            </NTag>
-            <NTag
-              v-if="row.groupBadge"
-              size="tiny"
-              round
-              :type="row.groupBadge.type"
-              :bordered="false"
-            >
+              <CheckCircle2 v-if="row.goldPassed" class="w-3 h-3" :stroke-width="1.8" />
+              <XCircle v-else class="w-3 h-3" :stroke-width="1.8" />
+              {{ row.goldPassed ? `暗桩通过 ${row.goldScore}分` : `暗桩未过 ${row.goldScore}分` }}
+            </span>
+            <NTag v-if="row.groupBadge" size="tiny" round :type="row.groupBadge.type" :bordered="false">
               {{ row.groupBadge.label }}
             </NTag>
-            <NTag
+            <span
               v-if="row.reusedFromId"
-              size="tiny"
-              round
-              type="success"
-              :bordered="false"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
             >
-              ♻️ 复用数据 {{ row.reusedFromId.slice(0, 12) }}
-            </NTag>
-            <NTag
+              <Recycle class="w-3 h-3" :stroke-width="1.8" />
+              复用数据
+            </span>
+            <span
               v-if="row.task.bundleId"
-              size="tiny"
-              round
-              type="warning"
-              :bordered="false"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300"
             >
-              📦 顺路包
-            </NTag>
-            <NTag
+              <Package class="w-3 h-3" :stroke-width="1.8" />
+              顺路包
+            </span>
+            <span
               v-if="row.task.reassignCount && row.task.reassignCount > 0"
-              size="tiny"
-              round
-              type="default"
-              :bordered="false"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
             >
-              🔄 重派 ×{{ row.task.reassignCount }}
-            </NTag>
+              <RotateCw class="w-3 h-3" :stroke-width="1.8" />
+              重派 ×{{ row.task.reassignCount }}
+            </span>
           </div>
 
-          <!-- Meta Info Chips + External Navigation + Reference Sample -->
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span class="crowdos-mono">
-                <template v-if="row.task.latitude != null && row.task.longitude != null">
-                  📍 {{ row.task.latitude.toFixed(4) }}, {{ row.task.longitude.toFixed(4) }}
-                </template>
-                <template v-else>
-                  📍 ({{ row.task.x.toFixed(1) }}, {{ row.task.y.toFixed(1) }})
-                </template>
-              </span>
+          <!-- Location, Distance & Navigation Strip -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
               <span
-                v-if="row.distanceMeters !== null"
-                class="crowdos-mono"
-                :class="row.outOfRadius ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400'"
+                v-if="row.distanceText"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold crowdos-mono"
+                :class="
+                  row.outOfRadius
+                    ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                "
               >
-                距你 {{ formatMeters(row.distanceMeters) }}
+                <MapPin class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                {{ row.distanceText }}
               </span>
-              <span
-                v-else-if="row.distanceUnits !== null"
-                class="crowdos-mono"
-                :class="row.outOfRadius ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400'"
-              >
-                距你 {{ formatDistanceLabel(row.distanceUnits, campus) }}
-              </span>
-              <span class="crowdos-mono font-semibold text-amber-500">
-                💰 奖励池 ¥{{ row.task.rewardPool }}
-              </span>
-              <span class="crowdos-mono text-slate-500 dark:text-slate-400">
+              <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
                 已交 {{ row.task.submissionCount }}/{{ row.task.minSubmissions }}
               </span>
             </div>
@@ -808,77 +826,89 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                   })
                 "
               >
-                📷 看样张
+                <template #icon>
+                  <Eye class="w-3 h-3" :stroke-width="1.85" />
+                </template>
+                看样张
               </NButton>
               <NDropdown trigger="click" :options="row.navOptions" @select="handleNavSelect">
-                <NButton size="tiny" secondary type="primary">🧭 导航</NButton>
+                <NButton size="tiny" secondary>
+                  <template #icon>
+                    <Navigation class="w-3 h-3" :stroke-width="1.85" />
+                  </template>
+                  导航
+                </NButton>
               </NDropdown>
             </div>
           </div>
 
-          <!-- Skills -->
-          <div v-if="row.task.requiredSkills?.length" class="flex flex-wrap gap-1">
-            <NTag
+          <!-- Required Skills -->
+          <div v-if="row.task.requiredSkills?.length" class="flex flex-wrap gap-1.5">
+            <span
               v-for="sk in row.task.requiredSkills"
               :key="sk"
-              size="tiny"
-              round
-              type="info"
-              :bordered="false"
+              class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
             >
-              #{{ getSkillShortDisplay(sk) }}
-            </NTag>
+              {{ getSkillShortDisplay(sk) }}
+            </span>
           </div>
 
           <!-- CASE 1: Pending Confirm Accept / Decline -->
           <div
             v-if="row.isPendingConfirm"
-            class="rounded-xl p-3 bg-amber-500/10 border border-amber-400/50 space-y-2.5"
+            class="rounded-2xl p-3.5 bg-amber-500/10 border border-amber-500/35 space-y-3"
           >
-            <div class="text-xs font-semibold text-amber-800 dark:text-amber-200">
-              📩 收到新派单！请先确认是否接受此采集任务
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+              <AlertTriangle class="w-4 h-4 shrink-0 text-amber-500" :stroke-width="1.85" />
+              <span>收到新派单，请确认是否接受此采集任务</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
               <NButton
-                type="success"
+                type="primary"
                 size="medium"
-                class="w-full"
+                class="w-full font-semibold"
                 :loading="respondingTaskId === row.task.id"
                 @click="handleAccept(row.task)"
               >
-                ✅ 确认接单
+                <template #icon>
+                  <CheckCircle2 class="w-4 h-4" :stroke-width="1.85" />
+                </template>
+                确认接单
               </NButton>
               <NButton
-                type="warning"
                 secondary
                 size="medium"
                 class="w-full"
                 :disabled="respondingTaskId === row.task.id"
                 @click="openDeclineModal(row.task)"
               >
-                🙅 婉拒派单
+                <template #icon>
+                  <XCircle class="w-4 h-4" :stroke-width="1.85" />
+                </template>
+                婉拒派单
               </NButton>
             </div>
           </div>
 
-          <!-- CASE 2: Rejected Submission Vivid Red Alert Banner + Worker Appeal Flow (v1.8.0) -->
+          <!-- CASE 2: Rejected Submission Alert + One-Tap Appeal -->
           <div
             v-else-if="row.isRejected"
-            class="rounded-xl p-3 bg-rose-500/12 border-2 border-rose-500/60 space-y-2.5"
+            class="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/45 space-y-3"
           >
-            <div class="flex items-start gap-2 text-rose-700 dark:text-rose-200">
-              <span class="text-base leading-none">❌</span>
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="text-xs font-bold">你的上次提交已被管理员驳回</div>
-                <div class="text-xs break-words">
-                  <strong>驳回原因：</strong>
+            <div class="flex items-start gap-2.5 text-rose-700 dark:text-rose-200">
+              <XCircle class="w-4 h-4 shrink-0 mt-0.5 text-rose-500" :stroke-width="1.85" />
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="text-xs font-bold">上次提交已被驳回</div>
+                <div class="text-xs break-words leading-relaxed">
+                  <strong>原因：</strong>
                   {{ row.latestSub?.reviewReason || '现场核验未通过，请按任务要求重新拍摄提交' }}
                 </div>
                 <div
                   v-if="row.latestSub?.distanceWarning"
-                  class="text-[11px] text-rose-600 dark:text-rose-300"
+                  class="flex items-center gap-1 text-[11px] text-rose-600 dark:text-rose-300"
                 >
-                  ⚠️ 异地上报提醒：上次提交距离任务点偏远，请靠近现场后重新采集。
+                  <AlertTriangle class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+                  <span>异地上报提醒：上次提交距任务点偏远，请靠近现场后重采</span>
                 </div>
                 <div v-if="row.latestSub?.reviewedAt" class="text-[10px] opacity-80 crowdos-mono">
                   审核时间 {{ formatTimeShort(row.latestSub.reviewedAt) }}
@@ -886,46 +916,49 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               </div>
             </div>
 
-            <!-- Appeal Status Banner inside Rejected Card -->
+            <!-- Appeal Pending Status -->
             <div
               v-if="row.appealStatus === 'PENDING'"
-              class="rounded-lg p-2 bg-amber-500/15 border border-amber-400/60 space-y-1 text-xs"
+              class="rounded-xl p-2.5 bg-amber-500/12 border border-amber-500/35 space-y-1 text-xs"
             >
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <NTag size="small" round type="warning">⏳ 申诉审理中</NTag>
-                <span v-if="row.latestSub?.appealedAt" class="text-[10px] text-slate-500 crowdos-mono">
+                <NTag size="small" round type="warning" :bordered="false">申诉审理中</NTag>
+                <span v-if="row.latestSub?.appealedAt" class="text-[10px] text-[var(--crowdos-text-muted)] crowdos-mono">
                   {{ formatTimeShort(row.latestSub.appealedAt) }}
                 </span>
               </div>
               <div v-if="row.latestSub?.appealReason" class="text-amber-900 dark:text-amber-100 break-words">
-                我的申诉理由：{{ row.latestSub.appealReason }}
+                申诉理由：{{ row.latestSub.appealReason }}
               </div>
             </div>
 
+            <!-- Appeal Denied Status -->
             <div
               v-else-if="row.appealStatus === 'DENIED'"
-              class="rounded-lg p-2 bg-rose-500/15 border border-rose-400/60 space-y-1 text-xs"
+              class="rounded-xl p-2.5 bg-rose-500/12 border border-rose-500/35 space-y-1 text-xs"
             >
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <NTag size="small" round type="error">❌ 申诉未通过</NTag>
+                <NTag size="small" round type="error" :bordered="false">申诉未通过</NTag>
                 <span
                   v-if="row.latestSub?.appealResolvedAt"
-                  class="text-[10px] text-slate-500 crowdos-mono"
+                  class="text-[10px] text-[var(--crowdos-text-muted)] crowdos-mono"
                 >
                   {{ formatTimeShort(row.latestSub.appealResolvedAt) }}
                 </span>
               </div>
               <div class="text-rose-800 dark:text-rose-200 break-words">
-                裁决说明：{{ row.latestSub?.appealResolutionNote || '管理员复核后维持原驳回决定，请重新拍摄提交' }}
+                裁决说明：{{
+                  row.latestSub?.appealResolutionNote || '管理员复核后维持原驳回决定，请重新拍摄提交'
+                }}
               </div>
             </div>
 
-            <!-- Actions: Resubmit & Initiate Appeal -->
+            <!-- Actions: Resubmit & One-Tap Appeal -->
             <div class="grid gap-2" :class="row.canAppeal ? 'grid-cols-2' : 'grid-cols-1'">
               <NButton
                 type="error"
                 size="medium"
-                class="w-full"
+                class="w-full font-semibold"
                 @click="
                   emit('open-submit', {
                     task: row.task,
@@ -933,34 +966,41 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                   })
                 "
               >
-                📸 重新拍摄提交
+                <template #icon>
+                  <Camera class="w-4 h-4" :stroke-width="1.85" />
+                </template>
+                重新拍摄提交
               </NButton>
               <NButton
                 v-if="row.canAppeal"
                 type="warning"
                 secondary
                 size="medium"
-                class="w-full"
+                class="w-full font-medium"
                 @click="toggleAppealForm(row.task.id)"
               >
-                {{ expandedAppealTaskId === row.task.id ? '收起申诉' : '⚖️ 发起申诉' }}
+                <template #icon>
+                  <Scale class="w-4 h-4" :stroke-width="1.85" />
+                </template>
+                {{ expandedAppealTaskId === row.task.id ? '收起申诉' : '发起申诉' }}
               </NButton>
             </div>
 
-            <!-- Inline Appeal Submission Form -->
+            <!-- Inline Appeal Form -->
             <div
               v-if="row.canAppeal && expandedAppealTaskId === row.task.id"
-              class="rounded-xl p-2.5 bg-white/90 dark:bg-slate-900/85 border border-amber-400/70 space-y-2"
+              class="rounded-xl p-3 bg-[var(--crowdos-surface)] border border-amber-500/45 space-y-2.5"
             >
-              <div class="text-xs font-semibold text-amber-800 dark:text-amber-200">
-                ⚖️ 填写申诉理由（支持申诉后将改判通过并恢复信誉分）
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+                <Scale class="w-3.5 h-3.5 text-amber-500" :stroke-width="1.85" />
+                <span>填写申诉理由（裁决支持将改判通过并恢复信誉分）</span>
               </div>
-              <div class="flex flex-wrap gap-1">
+              <div class="flex flex-wrap gap-1.5">
                 <button
                   v-for="qr in APPEAL_QUICK_REASONS"
                   :key="qr"
                   type="button"
-                  class="px-2 py-0.5 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 hover:border-amber-400 hover:text-amber-600 transition-colors"
+                  class="px-2.5 py-1 text-[11px] rounded-lg border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] hover:border-amber-500/50 cursor-pointer transition-colors"
                   @click="appealReasonDraft = qr"
                 >
                   {{ qr }}
@@ -975,14 +1015,17 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                 placeholder="请说明为何认为本次提交符合现场采集要求..."
               />
               <div class="flex items-center justify-end gap-2">
-                <NButton size="tiny" quaternary @click="toggleAppealForm(row.task.id)">取消</NButton>
+                <NButton size="small" quaternary @click="toggleAppealForm(row.task.id)">取消</NButton>
                 <NButton
-                  size="tiny"
+                  size="small"
                   type="warning"
                   :loading="submittingAppealTaskId === row.task.id"
                   @click="handleSubmitAppeal(row)"
                 >
-                  📤 提交申诉
+                  <template #icon>
+                    <Send class="w-3.5 h-3.5" :stroke-width="1.85" />
+                  </template>
+                  提交申诉
                 </NButton>
               </div>
             </div>
@@ -991,46 +1034,50 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
           <!-- CASE 3: Pending Manual Review / Pending Second Review -->
           <div
             v-else-if="row.isPendingReview"
-            class="rounded-xl p-2.5 bg-sky-500/10 border border-sky-400/40 flex flex-wrap items-center justify-between gap-2"
+            class="rounded-2xl p-3 bg-blue-500/10 border border-blue-500/25 flex items-center justify-between gap-2"
           >
-            <div class="text-xs text-sky-800 dark:text-sky-200">
-              <template v-if="row.isPendingSecondReview">
-                🔍 你的提交已通过一审，正在等待管理员二审复核终审…
-              </template>
-              <template v-else>
-                ⏳ 已于 {{ formatTimeShort(row.latestSub?.timestamp) }} 提交，正在等待管理员人工审核…
-              </template>
+            <div class="flex items-center gap-2 text-xs text-blue-800 dark:text-blue-200 min-w-0">
+              <ShieldCheck v-if="row.isPendingSecondReview" class="w-4 h-4 shrink-0 text-blue-500" :stroke-width="1.85" />
+              <Clock v-else class="w-4 h-4 shrink-0 text-blue-500" :stroke-width="1.85" />
+              <span class="leading-snug">
+                <template v-if="row.isPendingSecondReview">
+                  已通过一审，正在等待管理员二审终审
+                </template>
+                <template v-else>
+                  已于 {{ formatTimeShort(row.latestSub?.timestamp) }} 提交，等待审核
+                </template>
+              </span>
             </div>
             <NButton
               size="tiny"
               secondary
               type="primary"
+              class="shrink-0"
               @click="emit('open-submit', { task: row.task, rejectedReason: null })"
             >
-              📸 补充提交
+              补充提交
             </NButton>
           </div>
 
           <!-- CASE 4: Approved, Waiting Settlement -->
-          <div v-else-if="row.isApproved" class="space-y-1.5">
-            <NAlert
-              type="success"
-              :bordered="false"
-              class="rounded-xl text-xs"
+          <div v-else-if="row.isApproved" class="space-y-2">
+            <div
+              class="rounded-2xl p-3 bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 font-medium"
             >
-              ✅ 你的提交已审核通过！等待管理员确认结单并发放奖励。
-            </NAlert>
+              <CheckCircle2 class="w-4 h-4 shrink-0 text-emerald-500" :stroke-width="1.85" />
+              <span>提交已审核通过，等待管理员结单并发放奖励</span>
+            </div>
             <div
               v-if="row.appealStatus === 'UPHELD'"
-              class="rounded-lg px-2.5 py-1.5 bg-emerald-500/12 border border-emerald-400/50 text-xs space-y-0.5"
+              class="rounded-xl px-3 py-2 bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-0.5"
             >
               <div class="flex items-center gap-1.5 flex-wrap">
-                <NTag size="tiny" round type="success">✅ 申诉成功已改判通过</NTag>
+                <NTag size="tiny" round type="success" :bordered="false">申诉通过已改判</NTag>
                 <span class="text-[11px] text-emerald-700 dark:text-emerald-300">信誉分已恢复</span>
               </div>
               <div
                 v-if="row.latestSub?.appealResolutionNote"
-                class="text-[11px] text-slate-600 dark:text-slate-300"
+                class="text-[11px] text-[var(--crowdos-text-muted)]"
               >
                 裁决说明：{{ row.latestSub.appealResolutionNote }}
               </div>
@@ -1040,26 +1087,30 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
           <!-- CASE 5: Settled / Completed -->
           <div
             v-else-if="row.task.settled || String(row.task.status).toUpperCase() === 'COMPLETED'"
-            class="space-y-1.5"
+            class="space-y-2"
           >
             <div
-              class="rounded-xl p-2.5 bg-emerald-500/12 border border-emerald-400/40 flex items-center justify-between gap-2 text-xs"
+              class="rounded-2xl p-3 bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2 text-xs"
             >
-              <span class="text-emerald-800 dark:text-emerald-200 font-medium">
-                🎉 任务已结单完成
+              <span class="inline-flex items-center gap-1.5 text-emerald-800 dark:text-emerald-200 font-medium">
+                <CheckCircle2 class="w-4 h-4 text-emerald-500" :stroke-width="1.85" />
+                任务已结单完成
               </span>
-              <span v-if="row.myReward !== null" class="crowdos-mono font-bold text-amber-500 text-sm">
+              <span
+                v-if="row.myReward !== null"
+                class="crowdos-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm"
+              >
                 +¥{{ row.myReward.toFixed(2) }}
               </span>
             </div>
             <div
               v-if="row.appealStatus === 'UPHELD'"
-              class="rounded-lg px-2.5 py-1.5 bg-emerald-500/10 border border-emerald-400/40 text-xs flex flex-wrap items-center gap-1.5"
+              class="rounded-xl px-3 py-2 bg-emerald-500/10 border border-emerald-500/30 text-xs flex flex-wrap items-center gap-1.5"
             >
-              <NTag size="tiny" round type="success">✅ 申诉成功已改判通过</NTag>
+              <NTag size="tiny" round type="success" :bordered="false">申诉通过已改判</NTag>
               <span
                 v-if="row.latestSub?.appealResolutionNote"
-                class="text-[11px] text-slate-600 dark:text-slate-300"
+                class="text-[11px] text-[var(--crowdos-text-muted)]"
               >
                 {{ row.latestSub.appealResolutionNote }}
               </span>
@@ -1069,25 +1120,29 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
           <!-- CASE 6: Closed -->
           <div
             v-else-if="String(row.task.status).toUpperCase() === 'CLOSED'"
-            class="space-y-1.5"
+            class="space-y-2"
           >
-            <div class="rounded-xl p-2 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-500">
-              🔒 本任务已关闭
+            <div
+              class="rounded-xl px-3 py-2 bg-[var(--crowdos-surface-muted)] text-xs text-[var(--crowdos-text-muted)] flex items-center gap-1.5"
+            >
+              <Lock class="w-3.5 h-3.5" :stroke-width="1.8" />
+              <span>本任务已关闭</span>
             </div>
             <div
               v-if="row.appealStatus !== 'NONE'"
-              class="rounded-lg px-2.5 py-1.5 border text-xs flex flex-wrap items-center gap-1.5"
+              class="rounded-xl px-3 py-2 border text-xs flex flex-wrap items-center gap-1.5"
               :class="
                 row.appealStatus === 'UPHELD'
-                  ? 'bg-emerald-500/10 border-emerald-400/40'
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
                   : row.appealStatus === 'PENDING'
-                    ? 'bg-amber-500/10 border-amber-400/40'
-                    : 'bg-rose-500/10 border-rose-400/40'
+                    ? 'bg-amber-500/10 border-amber-500/30'
+                    : 'bg-rose-500/10 border-rose-500/30'
               "
             >
               <NTag
                 size="tiny"
                 round
+                :bordered="false"
                 :type="
                   row.appealStatus === 'UPHELD'
                     ? 'success'
@@ -1098,30 +1153,33 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               >
                 {{
                   row.appealStatus === 'UPHELD'
-                    ? '✅ 申诉成功已改判通过'
+                    ? '申诉通过已改判'
                     : row.appealStatus === 'PENDING'
-                      ? '⏳ 申诉审理中'
-                      : '❌ 申诉未通过'
+                      ? '申诉审理中'
+                      : '申诉未通过'
                 }}
               </NTag>
               <span
                 v-if="row.latestSub?.appealResolutionNote"
-                class="text-[11px] text-slate-600 dark:text-slate-300"
+                class="text-[11px] text-[var(--crowdos-text-muted)]"
               >
                 {{ row.latestSub.appealResolutionNote }}
               </span>
             </div>
           </div>
 
-          <!-- CASE 7: Ready to Collect & Submit -->
+          <!-- CASE 7: Ready to Collect & Submit (EXACT text preserved for E2E Flow 2.4) -->
           <div v-else class="pt-0.5">
             <NButton
               type="primary"
-              size="medium"
-              class="w-full"
+              size="large"
+              class="w-full font-semibold"
               @click="emit('open-submit', { task: row.task, rejectedReason: null })"
             >
-              📸 拍照 / 提交采集结果
+              <template #icon>
+                <Camera class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              拍照 / 提交采集结果
             </NButton>
           </div>
 
@@ -1131,7 +1189,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               v-for="m in row.task.mediaAttachments.slice(0, 6)"
               :key="m.id"
               type="button"
-              class="group relative w-14 h-14 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors"
+              class="group relative w-14 h-14 rounded-xl overflow-hidden border border-[var(--crowdos-border)] hover:border-blue-500 transition-colors p-0 cursor-pointer bg-transparent"
               @click="
                 emit('preview-media', {
                   id: m.id,
@@ -1160,23 +1218,29 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
     <NModal
       v-model:show="declineModalVisible"
       preset="card"
-      title="🙅 婉拒派单"
       class="max-w-sm w-[92vw] rounded-2xl"
     >
+      <template #header>
+        <div class="flex items-center gap-2">
+          <XCircle class="w-4 h-4 text-amber-500" :stroke-width="1.85" />
+          <span class="text-sm font-semibold">婉拒派单</span>
+        </div>
+      </template>
+
       <div class="space-y-3">
-        <div class="text-xs text-slate-600 dark:text-slate-300">
-          确认婉拒任务 <strong>{{ declineTargetTask?.title }}</strong>？婉拒后任务将释放给其他采集员。
+        <div class="text-xs text-[var(--crowdos-text-muted)] leading-relaxed">
+          确认婉拒任务 <strong class="text-[var(--crowdos-text)]">{{ declineTargetTask?.title }}</strong>？婉拒后任务将释放给其他采集员。
         </div>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="r in DECLINE_QUICK_REASONS"
             :key="r"
             type="button"
-            class="px-2.5 py-1 rounded-lg text-xs border transition-colors"
+            class="px-2.5 py-1 rounded-lg text-xs border cursor-pointer transition-colors"
             :class="
               declineReason === r
-                ? 'bg-amber-500 text-white border-amber-500'
-                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                ? 'bg-amber-500 text-white border-amber-500 font-medium'
+                : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text)]'
             "
             @click="declineReason = r"
           >
@@ -1190,6 +1254,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
           maxlength="120"
         />
       </div>
+
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="declineModalVisible = false">取消</NButton>

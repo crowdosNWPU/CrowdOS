@@ -116,9 +116,9 @@ async function run() {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/system/health') {
-        sendJson(200, { status: 'UP', version: '1.8.0', totalTasks: 1 })
+        sendJson(200, { status: 'UP', version: '1.8.1', totalTasks: 1 })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/snapshot') {
-        sendJson(200, { health: { status: 'UP', version: '1.8.0' }, tasks: [], participants: [] })
+        sendJson(200, { health: { status: 'UP', version: '1.8.1' }, tasks: [], participants: [] })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/media-storage') {
         sendJson(200, { storageType: 'S3', endpoint: 'http://minio:9000', bucket: 'crowdos-media', healthy: true })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/workspaces') {
@@ -251,7 +251,7 @@ async function run() {
 
     // 1. Health, snapshot & storage status + auth/workspace headers
     const health = await client.health()
-    assert.equal(health.version, '1.8.0')
+    assert.equal(health.version, '1.8.1')
     assert.equal(recorded.at(-1).apiKey, 'crdos_live_ts_key')
     assert.equal(recorded.at(-1).workspace, 'ws-field')
 
@@ -323,7 +323,7 @@ async function run() {
     assert.equal(poly.group.groupId, 'grp-9')
     assert.equal(recorded.at(-1).body.vertices.length, 3)
 
-    // 5. Binary dataset ZIP (0-arg backwards compat + v1.8.0 YOLO/workspace params) & payout CSV
+    // 5. Binary dataset ZIP (0-arg backwards compat + v1.8.1 YOLO/workspace params) & payout CSV
     const defaultZip = await client.downloadDatasetZip()
     assert.ok(defaultZip instanceof Uint8Array)
     assert.deepEqual(Buffer.from(defaultZip), SAMPLE_ZIP)
@@ -347,7 +347,7 @@ async function run() {
     assert.ok(csv.startsWith('participantId,displayName,totalReward'))
     assert.ok(csv.includes('p-1,Alice,15.00'))
 
-    // 6. v1.8.0 2D annotations, worker appeals & payout batches
+    // 6. v1.8.1 2D annotations, worker appeals & payout batches
     const annotated = await client.saveAnnotations(
       't-200',
       'sub-1',
@@ -450,7 +450,7 @@ async function run() {
       }
     )
 
-    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 21 endpoints, v1.8.0 exports/annotations/appeals/payout-batches, headers, binary ZIP, CSV & error handling verified)')
+    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 21 endpoints, v1.8.1 exports/annotations/appeals/payout-batches, headers, binary ZIP, CSV & error handling verified)')
   } finally {
     if (server) {
       await new Promise((resolve) => server.close(resolve))

@@ -17,6 +17,16 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  Cloud,
+  Code2,
+  Copy,
+  FolderKanban,
+  HardDrive,
+  KeyRound,
+  Plus,
+  RefreshCw
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { AppApiKeyView, CreateApiKeyResponse, WorkspaceRecord } from '@/types/crowdos'
@@ -263,7 +273,7 @@ async function handleCreateApiKey(): Promise<void> {
     newlyCreatedKey.value = res
     keyForm.name = ''
     await loadApiKeys()
-    message.success(`API Key「${res.apiKey.name}」已生成，请立即复制明文密钥！`)
+    message.success(`API Key「${res.apiKey.name}」已生成，请立即复制明文密钥`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '生成 API Key 失败')
   } finally {
@@ -305,7 +315,7 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
   <NModal
     :show="props.show"
     preset="card"
-    title="🔑 多工作空间与开放 API Key 管理"
+    title="多工作空间与开放 API Key 管理"
     class="max-w-3xl w-[94vw] rounded-2xl"
     :segmented="{ content: true, footer: 'soft' }"
     @update:show="(v) => emit('update:show', v)"
@@ -317,18 +327,20 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
         :loading="loadingWorkspaces || loadingKeys"
         @click="refreshAll"
       >
-        ↻ 刷新
+        <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+        刷新
       </NButton>
     </template>
 
     <NTabs v-model:value="activeTab" type="segment" animated size="small">
       <!-- Tab 1: Multi-Tenant Workspaces -->
-      <NTabPane name="workspaces" tab="🗂️ 工作空间 (Workspaces)">
-        <div class="space-y-3 pt-2">
+      <NTabPane name="workspaces" tab="工作空间 (Workspaces)">
+        <div class="space-y-3.5 pt-2">
           <!-- Inline Create Workspace Form -->
-          <div class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/45 space-y-2">
-            <div class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              ➕ 新建隔离工作空间
+          <div class="p-3.5 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] space-y-2.5">
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+              <Plus class="w-3.5 h-3.5 text-[var(--crowdos-accent)]" :stroke-width="2" />
+              新建隔离工作空间
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <NInput
@@ -348,7 +360,7 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
               />
             </div>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="text-[11px] text-[var(--crowdos-text-muted)]">
                 不同工作空间按 <code class="crowdos-mono">X-CrowdOS-Workspace</code> 自动隔离任务、场次与 API Key
               </span>
               <NButton
@@ -369,16 +381,16 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
               <div
                 v-for="ws in store.workspaces"
                 :key="ws.workspaceId"
-                class="p-3 rounded-xl border transition-colors flex flex-wrap items-center justify-between gap-2.5"
+                class="p-3.5 rounded-2xl border transition-colors flex flex-wrap items-center justify-between gap-2.5"
                 :class="
                   ws.workspaceId === store.activeWorkspaceId
-                    ? 'border-sky-500 bg-sky-50/60 dark:bg-sky-950/30'
-                    : 'border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/40'
+                    ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)]'
+                    : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)]'
                 "
               >
                 <div class="min-w-0 flex-1 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <strong class="text-sm text-slate-900 dark:text-slate-100">{{ ws.name }}</strong>
+                    <strong class="text-sm text-[var(--crowdos-text)]">{{ ws.name }}</strong>
                     <NTag
                       v-if="isDefaultWorkspace(ws)"
                       size="tiny"
@@ -394,16 +406,16 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
                       round
                       type="success"
                     >
-                      ✓ 当前活跃
+                      当前活跃
                     </NTag>
-                    <span class="text-[11px] text-slate-400 crowdos-mono">
+                    <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
                       {{ ws.slug || ws.workspaceId }}
                     </span>
                   </div>
-                  <div v-if="ws.description" class="text-xs text-slate-500 dark:text-slate-400">
+                  <div v-if="ws.description" class="text-xs text-[var(--crowdos-text-muted)]">
                     {{ ws.description }}
                   </div>
-                  <div class="text-[11px] text-slate-400 crowdos-mono flex flex-wrap gap-3">
+                  <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-3">
                     <span>ID: {{ ws.workspaceId }}</span>
                     <span>任务 {{ ws.taskCount ?? 0 }}</span>
                     <span>场次 {{ ws.campaignCount ?? 0 }}</span>
@@ -446,8 +458,8 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
       </NTabPane>
 
       <!-- Tab 2: Scoped Developer API Keys -->
-      <NTabPane name="api-keys" tab="🔑 开放 API Key (App API Keys)">
-        <div class="space-y-3 pt-2">
+      <NTabPane name="api-keys" tab="开放 API Key (App API Keys)">
+        <div class="space-y-3.5 pt-2">
           <!-- One-Time Plaintext Secret Banner -->
           <NAlert
             v-if="newlyCreatedKey"
@@ -457,29 +469,34 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
             @close="newlyCreatedKey = null"
           >
             <template #header>
-              <span>🔐 新密钥「{{ newlyCreatedKey.apiKey.name }}」已生成 — 仅展示一次，请立即复制保存！</span>
+              <span class="inline-flex items-center gap-1.5">
+                <KeyRound class="w-4 h-4" :stroke-width="1.8" />
+                新密钥「{{ newlyCreatedKey.apiKey.name }}」已生成 — 仅展示一次，请立即复制保存
+              </span>
             </template>
             <div class="space-y-2 mt-1">
-              <div class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 text-emerald-300 crowdos-mono text-xs break-all">
+              <div class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900 text-emerald-300 crowdos-mono text-xs break-all">
                 <span class="flex-1 select-all">{{ newlyCreatedKey.plaintextKey }}</span>
                 <NButton
                   size="tiny"
                   type="success"
-                  @click="copyText(newlyCreatedKey.plaintextKey, '✅ 明文 API Key 已复制到剪贴板')"
+                  @click="copyText(newlyCreatedKey.plaintextKey, '明文 API Key 已复制到剪贴板')"
                 >
-                  📋 复制密钥
+                  <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
+                  复制密钥
                 </NButton>
               </div>
               <div class="text-[11px] text-amber-800 dark:text-amber-200">
-                ⚠️ 出于安全考虑，服务端仅保存 SHA-256 哈希，关闭此提示或窗口后将无法再次查看明文密钥。
+                出于安全考虑，服务端仅保存 SHA-256 哈希，关闭此提示或窗口后将无法再次查看明文密钥。
               </div>
             </div>
           </NAlert>
 
           <!-- Create API Key Inline Form -->
-          <div class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/45 space-y-2">
-            <div class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              ➕ 签发开放 API Key
+          <div class="p-3.5 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] space-y-2.5">
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+              <Plus class="w-3.5 h-3.5 text-[var(--crowdos-accent)]" :stroke-width="2" />
+              签发开放 API Key
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <NInput
@@ -501,7 +518,7 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
               />
             </div>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="text-[11px] text-[var(--crowdos-text-muted)]">
                 请求头携带 <code class="crowdos-mono">X-CrowdOS-Api-Key: crdos_live_...</code> 即可无感调用 REST API
               </span>
               <NButton
@@ -517,7 +534,7 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
 
           <!-- Filter + API Keys List -->
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <span class="text-xs font-semibold text-[var(--crowdos-text)]">
               已签发密钥 ({{ displayedKeys.length }})
             </span>
             <NSelect
@@ -538,11 +555,11 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
               <div
                 v-for="item in displayedKeys"
                 :key="item.keyId"
-                class="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2"
+                class="p-3 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] flex flex-wrap items-center justify-between gap-2"
               >
                 <div class="min-w-0 flex-1 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <strong class="text-xs text-slate-900 dark:text-slate-100">{{ item.name }}</strong>
+                    <strong class="text-xs text-[var(--crowdos-text)]">{{ item.name }}</strong>
                     <NTag size="tiny" :bordered="false" class="crowdos-mono">
                       {{ item.keyPrefix }}...
                     </NTag>
@@ -550,17 +567,20 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
                       {{ item.role }}
                     </NTag>
                     <NTag size="tiny" type="info" :bordered="false">
-                      🗂️ {{ resolveWorkspaceName(item.workspaceId) }}
+                      <span class="inline-flex items-center gap-1">
+                        <FolderKanban class="w-3 h-3" :stroke-width="1.8" />
+                        {{ resolveWorkspaceName(item.workspaceId) }}
+                      </span>
                     </NTag>
                   </div>
-                  <div class="text-[11px] text-slate-400 crowdos-mono flex flex-wrap gap-3">
+                  <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-3">
                     <span>创建：{{ formatShortTime(item.createdAt) }}</span>
                     <span>最近调用：{{ item.lastUsedAt ? formatShortTime(item.lastUsedAt) : '尚未使用' }}</span>
                   </div>
                 </div>
 
                 <NSpace :size="8" align="center" class="shrink-0">
-                  <div class="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <div class="inline-flex items-center gap-1.5 text-[11px] text-[var(--crowdos-text-muted)]">
                     <NSwitch
                       :value="item.enabled"
                       size="small"
@@ -588,10 +608,11 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
           </NScrollbar>
 
           <!-- 5-line Python / curl Quickstart Snippet -->
-          <div class="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-950 text-slate-100 p-2.5 space-y-1.5">
+          <div class="rounded-2xl border border-[var(--crowdos-border)] bg-slate-950 text-slate-100 p-3 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
-                <span class="text-[11px] font-semibold text-sky-300">⚡ 5 行代码快速接入</span>
+                <Code2 class="w-3.5 h-3.5 text-blue-300" :stroke-width="1.85" />
+                <span class="text-[11px] font-semibold text-blue-300">5 行代码快速接入</span>
                 <NButton
                   size="tiny"
                   :type="snippetLang === 'python' ? 'primary' : 'default'"
@@ -613,8 +634,9 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
                 size="tiny"
                 secondary
                 type="info"
-                @click="copyText(quickstartSnippet, '📋 快速接入代码已复制')"
+                @click="copyText(quickstartSnippet, '快速接入代码已复制')"
               >
+                <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
                 复制代码
               </NButton>
             </div>
@@ -634,19 +656,21 @@ async function handleDeleteApiKey(key: AppApiKeyView): Promise<void> {
             :type="mediaStatus?.healthy === false ? 'error' : isS3Backend ? 'info' : 'success'"
             :bordered="false"
           >
-            {{ isS3Backend ? '☁️ 媒体存储：S3 / MinIO 对象存储' : '💾 媒体存储：LOCAL 本地磁盘' }}
-            <span v-if="mediaStatus">
-              · {{ mediaStatus.healthy ? '正常' : '异常' }}
+            <span class="inline-flex items-center gap-1">
+              <Cloud v-if="isS3Backend" class="w-3.5 h-3.5" :stroke-width="1.8" />
+              <HardDrive v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
+              {{ isS3Backend ? '媒体存储：S3 / MinIO 对象存储' : '媒体存储：LOCAL 本地磁盘' }}
+              <span v-if="mediaStatus">· {{ mediaStatus.healthy ? '正常' : '异常' }}</span>
             </span>
           </NTag>
           <span
             v-if="isS3Backend && (mediaStatus?.bucket || mediaStatus?.endpoint)"
-            class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono"
+            class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono"
           >
             {{ mediaStatus.bucket ? `bucket=${mediaStatus.bucket}` : '' }}
             {{ mediaStatus.endpoint ? ` · ${mediaStatus.endpoint}` : '' }}
           </span>
-          <span v-else class="text-[11px] text-slate-500 dark:text-slate-400">
+          <span v-else class="text-[11px] text-[var(--crowdos-text-muted)]">
             可通过 <code class="crowdos-mono">crowdos.media.storage-type=S3</code> 无缝切换 S3 / MinIO
           </span>
         </div>

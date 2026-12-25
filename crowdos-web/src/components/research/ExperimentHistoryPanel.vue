@@ -1,15 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type Component } from 'vue'
 import {
   NButton,
-  NCard,
   NEmpty,
   NInput,
-  NSpace,
   NSpin,
   NTag,
   useMessage
 } from 'naive-ui'
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  Database,
+  History,
+  Layers,
+  RefreshCw,
+  Scale,
+  Search,
+  Shield,
+  Sparkles,
+  TrendingUp
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { ExperimentRunRecord } from '@/types/crowdos'
@@ -26,13 +40,13 @@ type HistoryFilterKind =
   | 'PRIVACY_TRADEOFF'
   | 'INCENTIVE_AUDIT'
 
-const KIND_FILTERS: Array<{ key: HistoryFilterKind; label: string }> = [
-  { key: 'ALL', label: '全部留档' },
-  { key: 'BENCHMARK', label: '📊 BENCHMARK' },
-  { key: 'SWEEP', label: '📈 SWEEP' },
-  { key: 'REAL_DATASET', label: '📂 REAL_DATASET' },
-  { key: 'PRIVACY_TRADEOFF', label: '🛡 PRIVACY_TRADEOFF' },
-  { key: 'INCENTIVE_AUDIT', label: '⚖️ INCENTIVE_AUDIT' }
+const KIND_FILTERS: Array<{ key: HistoryFilterKind; label: string; icon: Component }> = [
+  { key: 'ALL', label: '全部留档', icon: Layers },
+  { key: 'BENCHMARK', label: 'BENCHMARK', icon: BarChart3 },
+  { key: 'SWEEP', label: 'SWEEP', icon: TrendingUp },
+  { key: 'REAL_DATASET', label: 'REAL_DATASET', icon: Database },
+  { key: 'PRIVACY_TRADEOFF', label: 'PRIVACY_TRADEOFF', icon: Shield },
+  { key: 'INCENTIVE_AUDIT', label: 'INCENTIVE_AUDIT', icon: Scale }
 ]
 
 const loading = ref(false)
@@ -209,118 +223,138 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <NCard size="small" class="rounded-xl">
-      <div class="space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="space-y-5">
+    <!-- History Header & Filter Deck -->
+    <section class="crowdos-surface-card p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0 mt-0.5">
+            <History class="w-4 h-4" :stroke-width="1.8" />
+          </div>
           <div>
-            <h3 class="text-sm font-bold m-0">🗂️ 持久化科研实验历史留档 (H2 · crowdos_experiment_runs)</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
-              跨场次永久留存多算法横评、参数扫描、真实数据集导入、Geo-DP 权衡与博弈审计结果，支持随时回看与一键唤醒 CrowdBot 解读
+            <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+              持久化科研实验历史留档
+              <span class="ml-1.5 text-xs font-normal crowdos-mono text-[var(--crowdos-text-muted)]">
+                H2 · crowdos_experiment_runs
+              </span>
+            </h3>
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
+              跨场次永久留存多算法横评、参数扫描、真实数据集导入、Geo-DP 权衡与博弈审计结果，支持随时回看与唤醒 CrowdBot 解读
             </p>
           </div>
-          <NSpace :size="8" align="center">
-            <NInput
-              v-model:value="searchQuery"
-              size="small"
-              clearable
-              placeholder="搜索标题 / RunID / 场次..."
-              class="w-56"
-            />
-            <NButton size="small" secondary :loading="loading" @click="fetchHistory">
-              🔄 刷新留档
-            </NButton>
-          </NSpace>
         </div>
 
-        <!-- Kind Filter Pills -->
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            v-for="f in KIND_FILTERS"
-            :key="f.key"
-            type="button"
-            class="px-2.5 py-1 rounded-full text-xs border transition-colors"
-            :class="
-              activeKind === f.key
-                ? 'bg-sky-600 text-white border-sky-500 font-medium'
-                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-400'
-            "
-            @click="activeKind = f.key"
+        <div class="flex flex-wrap items-center gap-2">
+          <NInput
+            v-model:value="searchQuery"
+            size="small"
+            clearable
+            placeholder="搜索标题 / RunID / 场次..."
+            class="w-56"
           >
-            {{ f.label }}
-            <span class="ml-1 opacity-75 crowdos-mono">({{ kindCounts[f.key] }})</span>
-          </button>
+            <template #prefix>
+              <Search class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
+            </template>
+          </NInput>
+          <NButton size="small" secondary :loading="loading" @click="fetchHistory">
+            <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+            刷新留档
+          </NButton>
         </div>
       </div>
-    </NCard>
+
+      <!-- Restrained Bordered Kind Filter Pills -->
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="f in KIND_FILTERS"
+          :key="f.key"
+          type="button"
+          class="px-2.5 py-1.5 rounded-lg text-xs border transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          :class="
+            activeKind === f.key
+              ? 'bg-blue-500/10 border-blue-500/45 text-blue-700 dark:text-blue-300 font-semibold'
+              : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)] hover:border-blue-500/30 hover:text-[var(--crowdos-text)]'
+          "
+          @click="activeKind = f.key"
+        >
+          <component :is="f.icon" class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+          <span>{{ f.label }}</span>
+          <span class="crowdos-mono opacity-75">({{ kindCounts[f.key] }})</span>
+        </button>
+      </div>
+    </section>
 
     <div v-if="loading && runs.length === 0" class="py-12 flex justify-center">
       <NSpin size="medium" />
     </div>
 
-    <NEmpty
-      v-else-if="filteredRuns.length === 0"
-      description="暂无匹配的实验历史记录。运行一次多算法横评、参数扫描、Geo-DP 权衡或博弈审计后将自动持久化归档。"
-      class="py-12"
-    />
+    <section v-else-if="filteredRuns.length === 0" class="crowdos-surface-card p-10">
+      <NEmpty
+        description="暂无匹配的实验历史记录。运行一次多算法横评、参数扫描、Geo-DP 权衡或博弈审计后将自动持久化归档。"
+      />
+    </section>
 
-    <div v-else class="space-y-2.5">
-      <NCard
+    <div v-else class="space-y-3">
+      <article
         v-for="run in filteredRuns"
         :key="run.runId"
-        size="small"
-        class="rounded-xl border border-slate-200/80 dark:border-slate-800"
+        class="crowdos-surface-card p-4 space-y-3"
       >
-        <div class="space-y-2.5">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <NTag size="small" :type="kindTagType(run.kind)" round class="font-semibold">
-                  {{ run.kind }}
-                </NTag>
-                <strong class="text-sm text-slate-900 dark:text-slate-100">{{ run.title }}</strong>
-                <code class="text-[11px] crowdos-mono text-slate-400">{{ run.runId }}</code>
-                <NTag v-if="run.campaignId" size="tiny" :bordered="false" class="crowdos-mono">
-                  场次 {{ run.campaignId }}
-                </NTag>
-              </div>
-              <div class="text-[11px] text-slate-500 crowdos-mono">
-                🕒 {{ formatTimestamp(run.createdAt) }}
-              </div>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <NTag size="small" :type="kindTagType(run.kind)" :bordered="false" class="font-semibold crowdos-mono">
+                {{ run.kind }}
+              </NTag>
+              <strong class="text-sm font-semibold text-[var(--crowdos-text)]">{{ run.title }}</strong>
+              <code class="text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">{{ run.runId }}</code>
+              <NTag v-if="run.campaignId" size="tiny" :bordered="false" class="crowdos-mono">
+                场次 {{ run.campaignId }}
+              </NTag>
             </div>
-
-            <NSpace :size="6" :wrap="true">
-              <NButton size="tiny" secondary @click="toggleExpand(run.runId)">
-                {{ expandedIds.includes(run.runId) ? '▾ 收起 JSON' : '▸ 展开指标详情' }}
-              </NButton>
-              <NButton size="tiny" quaternary @click="copyRunJson(run)">
-                📋 复制 JSON
-              </NButton>
-              <NButton size="tiny" type="primary" @click="askCrowdBotAboutRun(run)">
-                🤖 让 CrowdBot 解读该实验
-              </NButton>
-            </NSpace>
+            <div class="inline-flex items-center gap-1.5 text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
+              <Clock class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+              <span>{{ formatTimestamp(run.createdAt) }}</span>
+            </div>
           </div>
 
-          <!-- Extracted Key Metric Chips -->
-          <div v-if="extractSummaryChips(run).length > 0" class="flex flex-wrap gap-1.5">
-            <span
-              v-for="chip in extractSummaryChips(run)"
-              :key="`${run.runId}-${chip.label}`"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200"
-            >
-              <span class="text-slate-500 dark:text-slate-400">{{ chip.label }}:</span>
-              <strong class="crowdos-mono">{{ chip.value }}</strong>
-            </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <NButton size="tiny" secondary @click="toggleExpand(run.runId)">
+              <template #icon>
+                <ChevronDown v-if="expandedIds.includes(run.runId)" class="w-3.5 h-3.5" :stroke-width="1.8" />
+                <ChevronRight v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
+              </template>
+              {{ expandedIds.includes(run.runId) ? '收起 JSON' : '展开指标详情' }}
+            </NButton>
+            <NButton size="tiny" quaternary @click="copyRunJson(run)">
+              <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
+              复制 JSON
+            </NButton>
+            <NButton size="tiny" type="primary" secondary @click="askCrowdBotAboutRun(run)">
+              <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
+              让 CrowdBot 解读该实验
+            </NButton>
           </div>
-
-          <!-- Expandable JSON / Metric Summary Card -->
-          <pre
-            v-if="expandedIds.includes(run.runId)"
-            class="text-[11px] crowdos-mono p-3 rounded-lg bg-slate-950 text-sky-200 overflow-x-auto max-h-72 m-0 border border-slate-800"
-          >{{ JSON.stringify(resolveSummaryObject(run), null, 2) }}</pre>
         </div>
-      </NCard>
+
+        <!-- Extracted Key Metric Chips -->
+        <div v-if="extractSummaryChips(run).length > 0" class="flex flex-wrap gap-1.5">
+          <span
+            v-for="chip in extractSummaryChips(run)"
+            :key="`${run.runId}-${chip.label}`"
+            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)]"
+          >
+            <span class="text-[var(--crowdos-text-muted)]">{{ chip.label }}</span>
+            <strong class="crowdos-mono">{{ chip.value }}</strong>
+          </span>
+        </div>
+
+        <!-- Expandable JSON Viewer -->
+        <pre
+          v-if="expandedIds.includes(run.runId)"
+          class="text-[11px] crowdos-mono p-3.5 rounded-xl bg-[#0d1117] text-sky-200 overflow-x-auto max-h-72 m-0 border border-[var(--crowdos-border)]"
+        >{{ JSON.stringify(resolveSummaryObject(run), null, 2) }}</pre>
+      </article>
     </div>
   </div>
 </template>

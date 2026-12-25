@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   NButton,
   NCollapse,
@@ -15,8 +15,29 @@ import {
   NSwitch,
   NTag,
   useMessage,
+  type InputInst,
   type SelectOption
 } from 'naive-ui'
+import {
+  Award,
+  Bot,
+  Camera,
+  Crosshair,
+  Gauge,
+  Lock,
+  Plus,
+  QrCode,
+  Recycle,
+  RefreshCw,
+  ScanEye,
+  Send,
+  ShieldCheck,
+  Stethoscope,
+  Tag as TagIcon,
+  Upload,
+  UserPlus,
+  Zap
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { compressImageFile } from '@/components/worker/workerUtils'
@@ -66,6 +87,7 @@ const emit = defineEmits<{
 const store = useAppStore()
 const message = useMessage()
 
+const titleInputRef = ref<InputInst | null>(null)
 const taskFilter = ref<TaskFilterKey>('ALL')
 const expandedCreateNames = ref<string[]>(['create'])
 const busyAction = ref<string | null>(null)
@@ -167,10 +189,15 @@ const formTemplateOptions = computed<SelectOption[]>(() => [
   }))
 ])
 
-const collectionKindOptions: Array<{ value: CollectionKind; label: string; hint: string }> = [
-  { value: 'PHOTO', label: '📷 拍照取证', hint: '现场拍图 + 文字说明' },
-  { value: 'NUMERIC', label: '📏 数值测量', hint: '分贝/温度/人流读数' },
-  { value: 'CATEGORICAL', label: '🏷️ 分类选项', hint: '拥堵等级/状态标注' }
+const collectionKindOptions: Array<{
+  value: CollectionKind
+  label: string
+  hint: string
+  icon: typeof Camera
+}> = [
+  { value: 'PHOTO', label: '拍照取证', hint: '现场拍图 + 说明', icon: Camera },
+  { value: 'NUMERIC', label: '数值测量', hint: '分贝/温度读数', icon: Gauge },
+  { value: 'CATEGORICAL', label: '分类选项', hint: '状态等级标注', icon: TagIcon }
 ]
 
 const verificationModeOptions: SelectOption[] = [
@@ -180,9 +207,9 @@ const verificationModeOptions: SelectOption[] = [
 ]
 
 const workerTierOptions: SelectOption[] = [
-  { label: '🌱 新手可接 (TRAINEE)', value: 'TRAINEE' },
-  { label: '✅ 认证工人 (VERIFIED)', value: 'VERIFIED' },
-  { label: '⭐ 专家工人 (EXPERT)', value: 'EXPERT' }
+  { label: '新手可接 (TRAINEE)', value: 'TRAINEE' },
+  { label: '认证工人 (VERIFIED)', value: 'VERIFIED' },
+  { label: '专家工人 (EXPERT)', value: 'EXPERT' }
 ]
 
 const quickTemplates: Array<{
@@ -196,7 +223,7 @@ const quickTemplates: Array<{
   rewardPool: number
 }> = [
   {
-    label: '📷 实景拍照巡检',
+    label: '实景拍照巡检',
     title: '图书馆正门现场环境拍照取证',
     description: '请到达目标位置后拍摄清晰实景照片并简述现场情况',
     collectionKind: 'PHOTO',
@@ -206,7 +233,7 @@ const quickTemplates: Array<{
     rewardPool: 60
   },
   {
-    label: '🔊 校园分贝测量',
+    label: '校园分贝测量',
     title: '启真楼周边环境噪声数值采样',
     description: '请使用手机分贝计测量 10 秒均值并上报 dB 数值',
     collectionKind: 'NUMERIC',
@@ -216,7 +243,7 @@ const quickTemplates: Array<{
     rewardPool: 120
   },
   {
-    label: '🚦 校门人流状态',
+    label: '校门人流状态',
     title: '云天苑路口通行状况标注',
     description: '请现场查看路口人流密度并填写「顺畅 / 适中 / 拥挤」',
     collectionKind: 'CATEGORICAL',
@@ -260,6 +287,9 @@ watch(
     if (!expandedCreateNames.value.includes('create')) {
       expandedCreateNames.value = ['create']
     }
+    void nextTick(() => {
+      titleInputRef.value?.focus()
+    })
   }
 )
 
@@ -398,7 +428,6 @@ function getAssigneePills(task: LiveTaskView): Array<{
       meta: getAssignmentResponseMeta(st)
     })
   }
-  // Also surface anyone who declined so admin can see rejections clearly
   for (const [pid, st] of Object.entries(responseMap)) {
     if (!seen.has(pid) && st === 'DECLINED') {
       result.push({
@@ -481,7 +510,7 @@ async function handleCreateTask(): Promise<void> {
     form.requireSecondReview = false
     form.annotationLabels = []
     await store.refreshSnapshot()
-    message.success(`任务「${created.title}」发布成功！`)
+    message.success(`任务「${created.title}」发布成功`)
     emit('task-created', created)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '发布任务失败')
@@ -593,16 +622,20 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
 </script>
 
 <template>
-  <div class="space-y-3">
-    <!-- Top Quick Action Bar -->
-    <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70">
-      <div class="text-xs text-slate-600 dark:text-slate-300">
-        待派单 <strong class="crowdos-mono text-sky-500">{{ taskCounts.pending }}</strong> · 在线真人
-        <strong class="crowdos-mono text-emerald-500">{{ store.humanWorkerCount }}</strong>
+  <div class="space-y-3.5">
+    <!-- Top Quick Dispatch Bar -->
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)]"
+    >
+      <div class="text-xs text-[var(--crowdos-text-muted)]">
+        待派 <strong class="crowdos-mono text-[var(--crowdos-accent)]">{{ taskCounts.pending }}</strong>
+        <span class="mx-1.5 opacity-40">·</span>
+        在线真人 <strong class="crowdos-mono text-emerald-600 dark:text-emerald-400">{{ store.humanWorkerCount }}</strong>
       </div>
       <NSpace :size="6" align="center">
         <NButton size="small" secondary @click="emit('open-invite')">
-          📷 扫码邀人
+          <template #icon><QrCode class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+          扫码邀人
         </NButton>
         <NButton
           size="small"
@@ -610,7 +643,8 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
           :loading="busyAction === 'dispatch'"
           @click="handleAutoDispatch"
         >
-          ⚡ 一键自动派单
+          <template #icon><Zap class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+          一键自动派单
         </NButton>
       </NSpace>
     </div>
@@ -618,17 +652,17 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
     <!-- Unassigned Diagnostics Alert Card -->
     <div
       v-if="showDiagnostics && store.lastDispatchDiagnostics.length > 0"
-      class="rounded-xl border-2 border-amber-400/80 dark:border-amber-500/60 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2.5"
+      class="rounded-2xl border border-amber-500/45 bg-amber-500/10 p-3.5 space-y-2.5"
     >
       <div class="flex items-start justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="text-base">🩺</span>
+        <div class="flex items-start gap-2">
+          <Stethoscope class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" :stroke-width="1.85" />
           <div>
-            <div class="text-sm font-semibold text-amber-900 dark:text-amber-200">
-              派单诊断：有 {{ store.lastDispatchDiagnostics.length }} 个任务暂未自动派出
+            <div class="text-xs font-semibold text-amber-900 dark:text-amber-200">
+              派单诊断：{{ store.lastDispatchDiagnostics.length }} 个任务暂未自动派出
             </div>
-            <div class="text-[11px] text-amber-700 dark:text-amber-300/85">
-              已逐人核对技能、距离、状态与可靠度；你可以直接手动指定真人或让 CrowdBot 协助排查
+            <div class="text-[11px] text-amber-700/90 dark:text-amber-300/80 mt-0.5">
+              已逐人核对技能、距离与可靠度，可直接手动指定真人或让 CrowdBot 协助排查
             </div>
           </div>
         </div>
@@ -639,34 +673,31 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
         <div
           v-for="diag in store.lastDispatchDiagnostics"
           :key="diag.taskId"
-          class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/70 border border-amber-200/80 dark:border-amber-700/40 space-y-2"
+          class="p-2.5 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2"
         >
-          <div class="flex items-start justify-between gap-2 flex-wrap">
-            <div>
-              <div class="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
-                <span>{{ diag.taskTitle }}</span>
-                <span class="crowdos-mono text-[11px] text-slate-400">({{ diag.taskId }})</span>
-                <NTag size="tiny" type="error" round :bordered="false">
-                  {{ translateReasonCode(diag.reasonCode) }}
-                </NTag>
-              </div>
-              <p class="m-0 mt-1 text-xs text-slate-600 dark:text-slate-300">
-                {{ diag.summary }}
-              </p>
+          <div>
+            <div class="text-xs font-semibold text-[var(--crowdos-text)] flex items-center gap-1.5 flex-wrap">
+              <span>{{ diag.taskTitle }}</span>
+              <span class="crowdos-mono text-[11px] text-[var(--crowdos-text-muted)]">({{ diag.taskId }})</span>
+              <NTag size="tiny" type="error" round :bordered="false">
+                {{ translateReasonCode(diag.reasonCode) }}
+              </NTag>
             </div>
+            <p class="m-0 mt-1 text-xs text-[var(--crowdos-text-muted)]">
+              {{ diag.summary }}
+            </p>
           </div>
 
-          <!-- Per-worker candidate reasons -->
           <div
             v-if="diag.candidateDetails && diag.candidateDetails.length > 0"
-            class="space-y-1 pl-2 border-l-2 border-amber-300 dark:border-amber-600/60"
+            class="space-y-1 pl-2.5 border-l-2 border-amber-400/70"
           >
             <div
               v-for="cand in diag.candidateDetails"
               :key="cand.participantId"
-              class="text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-1.5"
+              class="text-[11px] text-[var(--crowdos-text-muted)] flex flex-wrap items-center gap-1.5"
             >
-              <strong class="text-slate-800 dark:text-slate-100">{{ cand.participantName || cand.participantId }}</strong>
+              <strong class="text-[var(--crowdos-text)]">{{ cand.participantName || cand.participantId }}</strong>
               <span v-if="cand.eligible" class="text-emerald-600 dark:text-emerald-400">满足约束</span>
               <span v-else class="text-rose-600 dark:text-rose-400">
                 {{ (cand.reasons ?? []).join(' · ') || '不满足派单条件' }}
@@ -674,14 +705,14 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
-          <!-- 2 Recovery Buttons -->
-          <div class="flex flex-wrap items-center gap-2 pt-1">
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
             <NButton
               size="tiny"
               type="primary"
               @click="handleManualAssignFromDiagnostic(diag)"
             >
-              👤 仍手动指派给指定真人
+              <template #icon><UserPlus class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+              仍手动指派给指定真人
             </NButton>
             <NButton
               size="tiny"
@@ -689,32 +720,37 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               secondary
               @click="handleAskCrowdBotForDiagnostic(diag)"
             >
-              🤖 问问 CrowdBot 怎么解决
+              <template #icon><Bot class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+              问问 CrowdBot 怎么解决
             </NButton>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Quick Task Creation Form -->
-    <NCollapse v-model:expanded-names="expandedCreateNames" class="rounded-xl border border-slate-200/90 dark:border-slate-700/80 px-3 py-2 bg-white/70 dark:bg-slate-900/35">
+    <!-- Collapsible Task Quick-Create Form (Default Expanded) -->
+    <NCollapse
+      v-model:expanded-names="expandedCreateNames"
+      class="rounded-2xl border border-[var(--crowdos-border)] px-3.5 py-2.5 bg-[var(--crowdos-surface-muted)]/45"
+    >
       <NCollapseItem name="create">
         <template #header>
-          <div class="flex items-center gap-2 text-sm font-semibold">
-            <span>➕ 发布实景采集任务</span>
-            <NTag size="tiny" type="info" :bordered="false">点击左侧地图自动选点</NTag>
+          <div class="flex items-center gap-2 text-xs font-semibold text-[var(--crowdos-text)]">
+            <Plus class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="2" />
+            <span>发布实景采集任务</span>
+            <NTag size="tiny" type="info" :bordered="false" round>地图选点联动</NTag>
           </div>
         </template>
 
-        <div class="space-y-2.5 pt-1">
-          <!-- One-click newcomer templates -->
+        <div class="space-y-3 pt-1">
+          <!-- One-click Quick Templates -->
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-slate-400">快速模板：</span>
+            <span class="text-[11px] text-[var(--crowdos-text-muted)]">快速模板：</span>
             <button
               v-for="tpl in quickTemplates"
               :key="tpl.label"
               type="button"
-              class="px-2 py-0.5 text-[11px] rounded-full border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:text-sky-500 transition-colors bg-slate-50 dark:bg-slate-800/60"
+              class="px-2.5 py-0.5 text-[11px] rounded-full border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:border-blue-500/50 hover:text-[var(--crowdos-accent)] transition-colors cursor-pointer"
               @click="applyTemplate(tpl)"
             >
               {{ tpl.label }}
@@ -722,6 +758,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
           </div>
 
           <NInput
+            ref="titleInputRef"
             v-model:value="form.title"
             size="small"
             placeholder="任务标题，例如：图书馆南广场现场环境拍照取证"
@@ -733,45 +770,54 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             placeholder="采集说明（可选）：拍摄角度、注意事项或现场要求"
           />
 
-          <!-- Collection Type selector -->
-          <div class="grid grid-cols-3 gap-1.5">
+          <!-- Collection Type Selector -->
+          <div class="grid grid-cols-3 gap-2">
             <button
               v-for="opt in collectionKindOptions"
               :key="opt.value"
               type="button"
-              class="p-2 rounded-lg border text-left transition-all"
+              class="p-2.5 rounded-xl border text-left transition-all cursor-pointer"
               :class="
                 form.collectionKind === opt.value
-                  ? 'border-sky-500 bg-sky-50/80 dark:bg-sky-950/40 ring-1 ring-sky-500/30'
-                  : 'border-slate-200 dark:border-slate-700/80 hover:border-sky-400/60'
+                  ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)]'
+                  : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] hover:border-blue-500/40'
               "
               @click="selectCollectionKind(opt.value)"
             >
-              <div class="text-xs font-semibold text-slate-800 dark:text-slate-100">{{ opt.label }}</div>
-              <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{{ opt.hint }}</div>
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+                <component :is="opt.icon" class="w-3.5 h-3.5 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+                <span class="truncate">{{ opt.label }}</span>
+              </div>
+              <div class="text-[10px] text-[var(--crowdos-text-muted)] mt-0.5 truncate">{{ opt.hint }}</div>
             </button>
           </div>
 
           <!-- WGS84 Coordinates & Real Meter Geofence -->
           <div class="grid grid-cols-3 gap-2">
-            <NInputNumber v-model:value="form.latitude" size="small" :min="-90" :max="90" :step="0.0005" :precision="6">
-              <template #prefix><span class="text-[10px] text-slate-400">纬度</span></template>
+            <NInputNumber v-model:value="form.latitude" size="small" :show-button="false" :min="-90" :max="90" :step="0.0005" :precision="4">
+              <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">纬</span></template>
             </NInputNumber>
-            <NInputNumber v-model:value="form.longitude" size="small" :min="-180" :max="180" :step="0.0005" :precision="6">
-              <template #prefix><span class="text-[10px] text-slate-400">经度</span></template>
+            <NInputNumber v-model:value="form.longitude" size="small" :show-button="false" :min="-180" :max="180" :step="0.0005" :precision="4">
+              <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">经</span></template>
             </NInputNumber>
-            <NInputNumber v-model:value="form.geofenceMeters" size="small" :min="10" :max="50000" :step="10">
-              <template #prefix><span class="text-[10px] text-slate-400">围栏m</span></template>
+            <NInputNumber v-model:value="form.geofenceMeters" size="small" :show-button="false" :min="10" :max="50000" :step="10">
+              <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">围栏</span></template>
+              <template #suffix><span class="text-[10px] text-[var(--crowdos-text-muted)]">m</span></template>
             </NInputNumber>
           </div>
 
           <!-- Form Template Selector -->
           <div class="space-y-1">
-            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-              <span>采集表单模板（决定手机端填写项）</span>
-              <span class="space-x-2">
-                <a class="text-sky-500 cursor-pointer" @click="emit('open-form-templates')">管理/自定义</a>
-                <a class="text-emerald-500 cursor-pointer" @click="emit('open-bulk-import')">📥 批量导点</a>
+            <div class="flex items-center justify-between text-[11px] text-[var(--crowdos-text-muted)] font-medium">
+              <span>采集表单模板</span>
+              <span class="inline-flex items-center gap-2.5">
+                <a class="text-[var(--crowdos-accent)] hover:underline cursor-pointer" @click="emit('open-form-templates')">
+                  管理表单
+                </a>
+                <a class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer" @click="emit('open-bulk-import')">
+                  <Upload class="w-3 h-3" :stroke-width="1.8" />
+                  批量导点
+                </a>
               </span>
             </div>
             <NSelect
@@ -781,10 +827,10 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             />
           </div>
 
-          <!-- Verification Mode & Worker Tier Gate (v1.6.0) -->
+          <!-- Verification Mode & Worker Tier Gate -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div class="space-y-1">
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">验收方式</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] font-medium">验收方式</div>
               <NSelect
                 :value="form.verificationMode"
                 :options="verificationModeOptions"
@@ -793,9 +839,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               />
             </div>
             <div class="space-y-1">
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                工人准入等级 (minWorkerTier)
-              </div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] font-medium">工人准入等级</div>
               <NSelect
                 v-model:value="form.minWorkerTier"
                 :options="workerTierOptions"
@@ -804,31 +848,55 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
-          <!-- v1.6.0 Gold Standard (暗桩质检题) Toggle & Answer Panel -->
+          <!-- Reward, Min Submissions & SLA -->
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-0.5">奖励池 (¥)</div>
+              <NInputNumber v-model:value="form.rewardPool" size="small" :show-button="false" :min="0" :step="10" class="w-full" />
+            </div>
+            <div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-0.5">期望份数</div>
+              <NInputNumber v-model:value="form.minSubmissions" size="small" :show-button="false" :min="1" :max="30" class="w-full" />
+            </div>
+            <div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-0.5">SLA 超时分钟</div>
+              <NInputNumber
+                v-model:value="form.slaMinutes"
+                size="small"
+                :show-button="false"
+                :min="1"
+                :max="10080"
+                clearable
+                placeholder="不限时"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <!-- Gold Standard Toggle & Answer Panel -->
           <div
             class="p-2.5 rounded-xl border transition-colors space-y-2"
             :class="
               form.goldStandard
-                ? 'border-amber-400/80 bg-amber-50/70 dark:bg-amber-950/30'
-                : 'border-slate-200/70 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40'
+                ? 'border-amber-500/45 bg-amber-500/10'
+                : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)]'
             "
           >
             <div class="flex items-center justify-between gap-2">
-              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-[var(--crowdos-text)]">
                 <NSwitch v-model:value="form.goldStandard" size="small" />
-                <span>🏆 黄金标准暗桩题 (Gold Standard)</span>
+                <Award class="w-3.5 h-3.5 text-amber-500 shrink-0" :stroke-width="1.8" />
+                <span>黄金标准暗桩题 (Gold Standard)</span>
               </label>
               <NTag v-if="form.goldStandard" size="tiny" type="warning" round :bordered="false">
-                自动判分 & 晋级考评
+                自动判分
               </NTag>
             </div>
 
             <div v-if="form.goldStandard" class="space-y-2 pt-1">
               <div v-if="form.collectionKind === 'NUMERIC'" class="grid grid-cols-2 gap-2">
                 <div>
-                  <div class="text-[11px] text-amber-800 dark:text-amber-300 mb-0.5">
-                    标准参考数值 *
-                  </div>
+                  <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-0.5">标准参考数值 *</div>
                   <NInputNumber
                     v-model:value="form.goldExpectedNumeric"
                     size="small"
@@ -838,9 +906,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                   />
                 </div>
                 <div>
-                  <div class="text-[11px] text-amber-800 dark:text-amber-300 mb-0.5">
-                    允许误差容差 (默认 0.05)
-                  </div>
+                  <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-0.5">允许容差</div>
                   <NInputNumber
                     v-model:value="form.goldNumericTolerance"
                     size="small"
@@ -851,62 +917,58 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                   />
                 </div>
               </div>
-
               <div v-else class="space-y-1">
-                <div class="text-[11px] text-amber-800 dark:text-amber-300">
-                  标准参考分类答案{{ form.collectionKind === 'CATEGORICAL' ? ' *' : '（可选，建议切至分类/数值模式）' }}
+                <div class="text-[11px] text-[var(--crowdos-text-muted)]">
+                  标准参考分类答案{{ form.collectionKind === 'CATEGORICAL' ? ' *' : '（可选）' }}
                 </div>
                 <NInput
                   v-model:value="form.goldExpectedCategory"
                   size="small"
-                  placeholder="例如：正常 / 拥挤 / 晴朗（忽略首尾空格自动判分）"
+                  placeholder="例如：正常 / 拥挤 / 晴朗"
                 />
-              </div>
-
-              <div class="text-[11px] text-amber-700/90 dark:text-amber-300/80">
-                提交后系统将自动比对标准答案并即时评定 100/0 分，同时更新工人的暗桩通过率与等级（新手 → 认证 → 专家）。
               </div>
             </div>
           </div>
 
-          <!-- v1.8.0 Dual-Stage Review & 2D Annotation Labels -->
+          <!-- Dual-Stage Review & 2D Annotation Labels -->
           <div
             class="p-2.5 rounded-xl border transition-colors space-y-2"
             :class="
               form.requireSecondReview
-                ? 'border-sky-400/80 bg-sky-50/70 dark:bg-sky-950/30'
-                : 'border-slate-200/70 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40'
+                ? 'border-blue-500/40 bg-[var(--crowdos-accent-soft)]'
+                : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)]'
             "
           >
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-[var(--crowdos-text)]">
                 <NSwitch v-model:value="form.requireSecondReview" size="small" />
-                <span>🔍 启用双级复核 (一审 + 二审)</span>
+                <ShieldCheck class="w-3.5 h-3.5 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+                <span>启用双级复核 (一审 + 二审)</span>
               </label>
               <NTag v-if="form.requireSecondReview" size="tiny" type="info" round :bordered="false">
                 二审终审生效
               </NTag>
             </div>
-            <div v-if="form.requireSecondReview" class="text-[11px] text-sky-700 dark:text-sky-300">
-              一审通过后自动进入「待二审」复核队列，由二审终审通过后才计入合格交付与工人收益。
-            </div>
 
-            <div class="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/50">
-              <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span class="font-medium">🎯 预设标注类别（可选，用于 2D 框选与 YOLO/COCO 导出）</span>
+            <div class="space-y-1.5 pt-1.5 border-t border-[var(--crowdos-border)]">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--crowdos-text-muted)]">
+                <span class="inline-flex items-center gap-1 font-medium">
+                  <Crosshair class="w-3 h-3" :stroke-width="1.8" />
+                  2D 标注类别（可选）
+                </span>
                 <div class="flex flex-wrap items-center gap-1">
                   <button
                     v-for="preset in ANNOTATION_LABEL_PRESETS"
                     :key="preset.name"
                     type="button"
-                    class="px-1.5 py-0.5 text-[10px] rounded border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:text-sky-500 transition-colors bg-white/80 dark:bg-slate-900/60"
+                    class="px-1.5 py-0.5 text-[10px] rounded-md border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] hover:border-blue-500/50 hover:text-[var(--crowdos-accent)] transition-colors cursor-pointer"
                     @click="applyAnnotationLabelPreset(preset.labels)"
                   >
                     + {{ preset.name }}
                   </button>
                   <span
                     v-if="form.annotationLabels.length > 0"
-                    class="cursor-pointer text-sky-500 ml-1"
+                    class="cursor-pointer text-[var(--crowdos-accent)] ml-1"
                     @click="form.annotationLabels = []"
                   >
                     清空
@@ -917,34 +979,11 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2">
-            <div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">奖励池 (¥)</div>
-              <NInputNumber v-model:value="form.rewardPool" size="small" :min="0" :step="10" class="w-full" />
-            </div>
-            <div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">期望份数</div>
-              <NInputNumber v-model:value="form.minSubmissions" size="small" :min="1" :max="30" class="w-full" />
-            </div>
-            <div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">SLA 超时分钟</div>
-              <NInputNumber
-                v-model:value="form.slaMinutes"
-                size="small"
-                :min="1"
-                :max="10080"
-                clearable
-                placeholder="不限时"
-                class="w-full"
-              />
-            </div>
-          </div>
-
-          <!-- Skill chips -->
+          <!-- Skill Chips -->
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-              <span>技能要求（可留空，不限技能）</span>
-              <span v-if="form.skills.length > 0" class="cursor-pointer text-sky-500" @click="form.skills = []">
+            <div class="flex items-center justify-between text-[11px] text-[var(--crowdos-text-muted)]">
+              <span>技能要求（可留空）</span>
+              <span v-if="form.skills.length > 0" class="cursor-pointer text-[var(--crowdos-accent)]" @click="form.skills = []">
                 清空
               </span>
             </div>
@@ -974,21 +1013,22 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               <NInput
                 v-model:value="customSkillInput"
                 size="tiny"
-                placeholder="输入自定义技能后回车添加（可选）"
+                placeholder="输入自定义技能回车添加"
                 @keyup.enter="addCustomSkill"
               />
               <NButton size="tiny" secondary @click="addCustomSkill">添加</NButton>
             </div>
           </div>
 
-          <!-- Reference Sample Photo & Field Watermark Options (v1.4.0) -->
-          <div class="p-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+          <!-- Reference Sample Photo & Field Watermark Options -->
+          <div class="p-2.5 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                📷 拍摄示范样张（可选，降低采集废片率）
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--crowdos-text-muted)]">
+                <Camera class="w-3.5 h-3.5" :stroke-width="1.8" />
+                拍摄示范样张（可选）
               </span>
               <div class="flex items-center gap-1.5">
-                <label class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[11px] font-medium cursor-pointer hover:bg-sky-500/25">
+                <label class="px-2 py-0.5 rounded-md bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] text-[11px] font-medium cursor-pointer hover:opacity-85">
                   {{ uploadingRefPhoto ? '上传中...' : form.referenceMediaId ? '更换样张' : '+ 上传样张' }}
                   <input
                     type="file"
@@ -1007,23 +1047,23 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               <img
                 :src="form.referenceImageUrl"
                 alt="示范样张"
-                class="w-14 h-11 rounded-md object-cover border border-slate-300 dark:border-slate-600"
+                class="w-14 h-11 rounded-lg object-cover border border-[var(--crowdos-border)]"
               />
               <span class="text-[11px] text-emerald-600 dark:text-emerald-400">
-                已绑定样张，手机端工人接单拍照时可直接对照角度
+                已绑定样张，工人接单拍照时可直接对照角度
               </span>
             </div>
-            <label class="inline-flex items-center gap-2 cursor-pointer text-[11px] text-slate-600 dark:text-slate-300">
+            <label class="inline-flex items-center gap-2 cursor-pointer text-[11px] text-[var(--crowdos-text-muted)]">
               <NSwitch v-model:value="form.requireWatermark" size="small" />
-              <span>🔏 要求照片叠加现场防伪水印（时间 + WGS84 坐标 + 工号）</span>
+              <span>要求照片叠加现场防伪水印（时间 + WGS84 坐标 + 工号）</span>
             </label>
           </div>
 
-          <!-- Open for Claim toggle & Submit -->
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
-            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-slate-700 dark:text-slate-200">
+          <!-- Open for Claim Toggle & Submit -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--crowdos-border)]">
+            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-[var(--crowdos-text)]">
               <NSwitch v-model:value="form.openForClaim" size="small" />
-              <span>允许工人公开大厅抢单</span>
+              <span>允许公开大厅抢单</span>
             </label>
             <NButton
               size="small"
@@ -1031,195 +1071,167 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
               :loading="busyAction === 'createTask'"
               @click="handleCreateTask"
             >
-              🚀 发布实景任务
+              <template #icon><Send class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+              发布实景任务
             </NButton>
           </div>
         </div>
       </NCollapseItem>
     </NCollapse>
 
-    <!-- Task Filter Pills -->
+    <!-- Task Filter Strip -->
     <div class="flex flex-wrap items-center gap-1.5">
-      <NButton
+      <button
         v-for="item in [
           { key: 'ALL', label: `全部 (${taskCounts.all})` },
           { key: 'PENDING', label: `待派单 (${taskCounts.pending})` },
           { key: 'IN_PROGRESS', label: `采集中 (${taskCounts.inProgress})` },
           { key: 'PENDING_REVIEW', label: `待审核 (${taskCounts.pendingReview})` },
-          { key: 'DONE', label: `已完成/关闭 (${taskCounts.done})` }
+          { key: 'DONE', label: `已结束 (${taskCounts.done})` }
         ] as const"
         :key="item.key"
-        size="tiny"
-        :type="taskFilter === item.key ? 'primary' : 'default'"
-        :secondary="taskFilter !== item.key"
+        type="button"
+        class="px-2.5 py-1 rounded-lg text-xs border transition-colors cursor-pointer"
+        :class="
+          taskFilter === item.key
+            ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] font-semibold'
+            : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)]'
+        "
         @click="taskFilter = item.key"
       >
         {{ item.label }}
-      </NButton>
+      </button>
     </div>
 
     <!-- Task List -->
-    <NScrollbar class="max-h-[470px] pr-1">
+    <NScrollbar class="max-h-[460px] pr-1">
       <NEmpty
         v-if="filteredTasks.length === 0"
-        description="当前筛选下暂无实景任务，点击上方表单发布第一个实景任务吧"
+        description="当前筛选下暂无实景任务，使用上方表单发布第一个任务"
         class="py-8"
       />
       <div v-else class="space-y-2.5">
         <div
           v-for="task in filteredTasks"
           :key="task.id"
-          class="p-3 rounded-xl border transition-all cursor-pointer"
+          class="p-3.5 rounded-2xl border transition-all cursor-pointer"
           :class="
             props.selectedTaskId === task.id
-              ? 'border-sky-500 bg-sky-50/60 dark:bg-sky-950/30 shadow-sm'
-              : 'border-slate-200/90 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/35 hover:border-sky-400/60'
+              ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)] shadow-sm'
+              : 'border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] hover:border-blue-500/35'
           "
           @click="emit('select-task', task.id)"
         >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="font-semibold text-sm text-slate-900 dark:text-slate-100">
-                  {{ task.title }}
-                </span>
-                <NTag size="tiny" :type="getTaskStatusMeta(task.status).type" round>
-                  {{ getTaskStatusMeta(task.status).label }}
-                </NTag>
-                <!-- Verification mode badge: NEVER mentions TRO/真值发现 for MANUAL_REVIEW tasks -->
-                <NTag
-                  v-if="isManualReviewTask(task)"
-                  size="tiny"
-                  type="info"
-                  :bordered="false"
-                  round
-                >
-                  👁️ 人工审图验收
-                </NTag>
-                <NTag
-                  v-else
-                  size="tiny"
-                  :type="getVerificationModeMeta(task.verificationMode).type"
-                  :bordered="false"
-                  round
-                >
-                  {{ getVerificationModeMeta(task.verificationMode).shortLabel }}
-                </NTag>
-                <NTag
-                  v-if="task.requireSecondReview"
-                  size="tiny"
-                  type="info"
-                  :bordered="false"
-                  round
-                >
-                  🔍 双审
-                </NTag>
-                <NTag
-                  v-if="task.annotationLabels && task.annotationLabels.length > 0"
-                  size="tiny"
-                  type="default"
-                  :bordered="false"
-                  round
-                >
-                  🎯 {{ task.annotationLabels.length }}类
-                </NTag>
-                <NTag
-                  v-if="task.goldStandard"
-                  size="tiny"
-                  type="warning"
-                  round
-                >
-                  🏆 暗桩题
-                </NTag>
-                <NTag
-                  v-if="getMinWorkerTierBadge(task.minWorkerTier)"
-                  size="tiny"
-                  :type="getMinWorkerTierBadge(task.minWorkerTier)!.type"
-                  :bordered="false"
-                  round
-                >
-                  {{ getMinWorkerTierBadge(task.minWorkerTier)!.label }}
-                </NTag>
-                <NTag
-                  v-if="task.openForClaim && !isClosedOrCompletedStatus(task.status)"
-                  size="tiny"
-                  type="success"
-                  :bordered="false"
-                >
-                  📢 公开可抢
-                </NTag>
-                <NTag
-                  v-if="countTaskPendingReviews(task) > 0"
-                  size="tiny"
-                  type="error"
-                  round
-                  class="cursor-pointer"
-                  @click.stop="emit('open-review', task.id)"
-                >
-                  ⏳ 待审 {{ countTaskPendingReviews(task) }} 份
-                </NTag>
-                <NTag v-if="task.settled" size="tiny" type="success" :bordered="false">
-                  💰 已结单发奖
-                </NTag>
-                <NTag
-                  v-if="getTaskGroupTypeMeta(task.groupType)"
-                  size="tiny"
-                  :type="getTaskGroupTypeMeta(task.groupType)!.type"
-                  :bordered="false"
-                  round
-                >
-                  {{ getTaskGroupTypeMeta(task.groupType)!.icon }} {{ getTaskGroupTypeMeta(task.groupType)!.label }}
-                </NTag>
-                <NTag
-                  v-if="task.bundleId"
-                  size="tiny"
-                  type="info"
-                  :bordered="false"
-                  round
-                >
-                  📦 任务包 {{ task.bundleId.slice(-6) }}
-                </NTag>
-                <NTag
-                  v-if="formatSlaBadge(task, nowMs)"
-                  size="tiny"
-                  :type="formatSlaBadge(task, nowMs)!.type"
-                  :bordered="formatSlaBadge(task, nowMs)!.expired"
-                  round
-                >
-                  {{ formatSlaBadge(task, nowMs)!.label }}
-                </NTag>
-                <NTag
-                  v-if="(task.reassignCount ?? 0) > 0"
-                  size="tiny"
-                  type="warning"
-                  :bordered="false"
-                  round
-                >
-                  🔄 重派 {{ task.reassignCount }}次
-                </NTag>
-                <NTag
-                  v-if="task.reusedFromSubmissionId"
-                  size="tiny"
-                  type="success"
-                  :bordered="false"
-                  round
-                >
-                  ♻️ 已复用结果
-                </NTag>
-              </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-semibold text-[13.5px] text-[var(--crowdos-text)]">
+                {{ task.title }}
+              </span>
+              <NTag size="tiny" :type="getTaskStatusMeta(task.status).type" round>
+                {{ getTaskStatusMeta(task.status).label }}
+              </NTag>
+              <NTag
+                v-if="isManualReviewTask(task)"
+                size="tiny"
+                type="info"
+                :bordered="false"
+                round
+              >
+                人工审图验收
+              </NTag>
+              <NTag
+                v-else
+                size="tiny"
+                :type="getVerificationModeMeta(task.verificationMode).type"
+                :bordered="false"
+                round
+              >
+                {{ getVerificationModeMeta(task.verificationMode).shortLabel }}
+              </NTag>
+              <NTag v-if="task.requireSecondReview" size="tiny" type="info" :bordered="false" round>
+                双审
+              </NTag>
+              <NTag
+                v-if="task.annotationLabels && task.annotationLabels.length > 0"
+                size="tiny"
+                type="default"
+                :bordered="false"
+                round
+              >
+                {{ task.annotationLabels.length }} 类标注
+              </NTag>
+              <NTag v-if="task.goldStandard" size="tiny" type="warning" round>
+                暗桩题
+              </NTag>
+              <NTag
+                v-if="getMinWorkerTierBadge(task.minWorkerTier)"
+                size="tiny"
+                :type="getMinWorkerTierBadge(task.minWorkerTier)!.type"
+                :bordered="false"
+                round
+              >
+                {{ getMinWorkerTierBadge(task.minWorkerTier)!.label }}
+              </NTag>
+              <NTag
+                v-if="task.openForClaim && !isClosedOrCompletedStatus(task.status)"
+                size="tiny"
+                type="success"
+                :bordered="false"
+              >
+                公开可抢
+              </NTag>
+              <NTag
+                v-if="countTaskPendingReviews(task) > 0"
+                size="tiny"
+                type="error"
+                round
+                class="cursor-pointer"
+                @click.stop="emit('open-review', task.id)"
+              >
+                待审 {{ countTaskPendingReviews(task) }} 份
+              </NTag>
+              <NTag v-if="task.settled" size="tiny" type="success" :bordered="false">
+                已结单发奖
+              </NTag>
+              <NTag
+                v-if="getTaskGroupTypeMeta(task.groupType)"
+                size="tiny"
+                :type="getTaskGroupTypeMeta(task.groupType)!.type"
+                :bordered="false"
+                round
+              >
+                {{ getTaskGroupTypeMeta(task.groupType)!.label }}
+              </NTag>
+              <NTag v-if="task.bundleId" size="tiny" type="info" :bordered="false" round>
+                任务包 {{ task.bundleId.slice(-6) }}
+              </NTag>
+              <NTag
+                v-if="formatSlaBadge(task, nowMs)"
+                size="tiny"
+                :type="formatSlaBadge(task, nowMs)!.type"
+                :bordered="formatSlaBadge(task, nowMs)!.expired"
+                round
+              >
+                {{ formatSlaBadge(task, nowMs)!.label }}
+              </NTag>
+              <NTag v-if="(task.reassignCount ?? 0) > 0" size="tiny" type="warning" :bordered="false" round>
+                重派 {{ task.reassignCount }} 次
+              </NTag>
+              <NTag v-if="task.reusedFromSubmissionId" size="tiny" type="success" :bordered="false" round>
+                已复用结果
+              </NTag>
+            </div>
 
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
-                <span>{{ task.id }}</span>
-                <span>({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }}) · R={{ task.radius }}</span>
-                <span class="text-amber-600 dark:text-amber-400 font-semibold">¥{{ task.rewardPool }}</span>
-                <span>提交 {{ task.submissionCount }}/{{ task.minSubmissions }}</span>
-                <span v-if="(task.approvedSubmissionCount ?? 0) > 0" class="text-emerald-600 dark:text-emerald-400">
-                  通过 {{ task.approvedSubmissionCount }}
-                </span>
-                <span v-if="(task.rejectedSubmissionCount ?? 0) > 0" class="text-rose-500">
-                  驳回 {{ task.rejectedSubmissionCount }}
-                </span>
-              </div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-x-2.5 gap-y-0.5">
+              <span>{{ task.id }}</span>
+              <span class="text-amber-600 dark:text-amber-400 font-semibold">¥{{ task.rewardPool }}</span>
+              <span>提交 {{ task.submissionCount }}/{{ task.minSubmissions }}</span>
+              <span v-if="(task.approvedSubmissionCount ?? 0) > 0" class="text-emerald-600 dark:text-emerald-400">
+                通过 {{ task.approvedSubmissionCount }}
+              </span>
+              <span v-if="(task.rejectedSubmissionCount ?? 0) > 0" class="text-rose-500">
+                驳回 {{ task.rejectedSubmissionCount }}
+              </span>
             </div>
           </div>
 
@@ -1238,7 +1250,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
 
           <!-- Assignee Acceptance Status Badges -->
           <div v-if="getAssigneePills(task).length > 0" class="mt-2 flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-slate-400">指派动态：</span>
+            <span class="text-[11px] text-[var(--crowdos-text-muted)]">指派动态：</span>
             <NTag
               v-for="ap in getAssigneePills(task)"
               :key="ap.participantId"
@@ -1251,8 +1263,8 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </NTag>
           </div>
 
-          <!-- Action Buttons -->
-          <div class="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-1.5">
+          <!-- Calm Action Bar -->
+          <div class="mt-3 pt-2.5 border-t border-[var(--crowdos-border)] flex flex-wrap items-center justify-between gap-1.5">
             <NSpace :size="6">
               <NButton
                 v-if="!isClosedOrCompletedStatus(task.status)"
@@ -1261,26 +1273,27 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 secondary
                 @click.stop="emit('open-manual-assign', task)"
               >
-                👤 手动指派
+                <template #icon><UserPlus class="w-3 h-3" :stroke-width="1.8" /></template>
+                手动指派
               </NButton>
               <NButton
                 v-if="!isClosedOrCompletedStatus(task.status)"
                 size="tiny"
-                type="warning"
                 secondary
                 :loading="interruptingTaskId === task.id"
                 @click.stop="handleInterruptTask(task)"
               >
-                ⚡ 中断重派
+                <template #icon><RefreshCw class="w-3 h-3" :stroke-width="1.8" /></template>
+                中断重派
               </NButton>
               <NButton
                 v-if="!isClosedOrCompletedStatus(task.status)"
                 size="tiny"
-                type="success"
                 secondary
                 @click.stop="emit('open-data-reuse', task.id)"
               >
-                ♻️ 查复用
+                <template #icon><Recycle class="w-3 h-3" :stroke-width="1.8" /></template>
+                查复用
               </NButton>
               <NButton
                 v-if="task.submissionCount > 0 || (task.submissions && task.submissions.length > 0)"
@@ -1289,7 +1302,8 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 secondary
                 @click.stop="emit('open-review', task.id)"
               >
-                🔍 {{ isManualReviewTask(task) ? '审图与结单' : '查看提交/验收' }} ({{ task.submissionCount }})
+                <template #icon><ScanEye class="w-3 h-3" :stroke-width="1.8" /></template>
+                {{ isManualReviewTask(task) ? '审图与结单' : '查看提交' }} ({{ task.submissionCount }})
               </NButton>
             </NSpace>
 
@@ -1299,7 +1313,10 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 @positive-click="handleCloseTask(task)"
               >
                 <template #trigger>
-                  <NButton size="tiny" quaternary @click.stop>🔒 关闭</NButton>
+                  <NButton size="tiny" quaternary @click.stop>
+                    <template #icon><Lock class="w-3 h-3" :stroke-width="1.8" /></template>
+                    关闭
+                  </NButton>
                 </template>
                 确定手动关闭任务「{{ task.title }}」吗？（不发放奖励）
               </NPopconfirm>

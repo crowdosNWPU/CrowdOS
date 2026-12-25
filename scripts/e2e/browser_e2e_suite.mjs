@@ -559,36 +559,38 @@ async function runFlow1FieldOps(cdp, runner) {
   let lineGroupId = '';
   let approvedSubmissionId = '';
 
-  await runner.runCheck('Flow 1', '1.1', 'Field Ops shell, 4-step ribbon, Leaflet map & 4 ops tabs', async () => {
+  await runner.runCheck('Flow 1', '1.1', 'Field Ops sidebar shell, 4 KPI cards, Leaflet map & 4 ops sections', async () => {
     const layout = await cdp.callFn(`() => {
+      const shell = document.querySelector('aside, header, .n-layout-header');
+      const asideText = document.querySelector('aside')?.innerText || '';
       const header = document.querySelector('header, .n-layout-header');
       const headerText = header ? (header.innerText || '') : '';
       const bodyText = document.body.innerText || '';
       const leafletEl = document.querySelector('.leaflet-container');
       const mapRect = leafletEl ? leafletEl.getBoundingClientRect() : null;
-      const tabTexts = Array.from(document.querySelectorAll('.n-tabs-tab'))
-        .map((t) => (t.innerText || '').replace(/\\s+/g, ' ').trim());
+      const tabEls = Array.from(document.querySelectorAll('aside button[role="tab"], .n-tabs-tab'));
+      const tabTexts = tabEls.map((t) => ((t.innerText || '') + ' ' + (t.getAttribute('aria-label') || '')).replace(/\\s+/g, ' ').trim());
       return {
-        hasHeader: Boolean(header && headerText.includes('CrowdOS')),
-        hasStep1: bodyText.includes('发布实景任务'),
-        hasStep2: bodyText.includes('自动派单或手动指派'),
-        hasStep3: bodyText.includes('追踪真人采集'),
-        hasStep4: bodyText.includes('逐份审核'),
+        hasBrand: Boolean(shell && (asideText.includes('CrowdOS') || headerText.includes('CrowdOS'))),
+        hasKpi1: bodyText.includes('活跃采集任务') || bodyText.includes('发布实景任务'),
+        hasKpi2: bodyText.includes('在线真人采集员') || bodyText.includes('自动派单'),
+        hasKpi3: bodyText.includes('待审核') || bodyText.includes('逐份审核'),
+        hasKpi4: bodyText.includes('已发奖励') || bodyText.includes('交付物'),
         mapWidth: mapRect ? Math.round(mapRect.width) : 0,
         mapHeight: mapRect ? Math.round(mapRect.height) : 0,
         tabTexts
       };
     }`);
-    assert(layout.hasHeader, 'Top bar with CrowdOS brand missing');
-    assert(layout.hasStep1 && layout.hasStep2 && layout.hasStep3 && layout.hasStep4, '4-step workflow ribbon incomplete');
+    assert(layout.hasBrand, 'Desktop shell with CrowdOS brand missing');
+    assert(layout.hasKpi1 && layout.hasKpi2 && layout.hasKpi3 && layout.hasKpi4, '4-card KPI strip incomplete');
     assert(layout.mapWidth > 200 && layout.mapHeight > 200, `Leaflet map container too small: ${layout.mapWidth}x${layout.mapHeight}`);
     const requiredTabs = ['任务发布与派单', '人工审核与结单', '真人档案与榜单', '场次历史归档'];
     for (const tab of requiredTabs) {
-      assert(layout.tabTexts.some((t) => t.includes(tab)), `Missing ops tab: ${tab}`);
+      assert(layout.tabTexts.some((t) => t.includes(tab)), `Missing ops nav tab: ${tab} in ${JSON.stringify(layout.tabTexts)}`);
     }
     const imgAudit = await cdp.auditBrokenImages('Flow1:/initial');
     assert(imgAudit.broken === 0, `Found ${imgAudit.broken} broken image(s) on /`);
-    return `map=${layout.mapWidth}x${layout.mapHeight}, tabs=${requiredTabs.length}, imgs=${imgAudit.total}`;
+    return `map=${layout.mapWidth}x${layout.mapHeight}, navTabs=${requiredTabs.length}, imgs=${imgAudit.total}`;
   });
 
   await runner.runCheck('Flow 1', '1.2', 'Create real GEO task via UI form & verify persistence', async () => {
@@ -668,8 +670,14 @@ async function runFlow1FieldOps(cdp, runner) {
       'Polyline decomposition did not create >=2 subtasks');
     lineGroupId = lineRes.group.groupId;
 
-    const opened = await cdp.clickByText('区域/路线拆单', 'button');
-    assert(Boolean(opened), 'Failed to click ComplexTaskDecomposeModal button');
+    let opened = await cdp.clickByText('区域/路线拆单', 'button');
+    if (!opened) {
+      const openedMenu = await cdp.clickByText('高级工具', 'button');
+      assert(Boolean(openedMenu), 'Failed to click 高级工具 dropdown button');
+      await sleep(300);
+      opened = await cdp.clickByText('区域/路线拆单', '.n-dropdown-option-body, button');
+    }
+    assert(Boolean(opened), 'Failed to open ComplexTaskDecomposeModal via 高级工具 -> 区域/路线拆单');
 
     await cdp.waitFor(
       async () => {
@@ -752,19 +760,27 @@ async function runFlow1FieldOps(cdp, runner) {
     });
     assert(sub1?.submission?.submissionId, 'First submission did not return submissionId');
 
-    // Open Review tab in UI
-    const clickedTab = await cdp.clickByText('人工审核与结单', '.n-tabs-tab');
-    assert(Boolean(clickedTab), 'Failed to switch to Manual Review tab');
+    // Open Review Studio via sidebar navigation (or fallback tab)
+    let clickedTab = await cdp.clickByText('质检与标注台', 'aside button[role="tab"], button[role="tab"]');
+    if (!clickedTab) clickedTab = await cdp.clickByText('人工审核与结单', '.n-tabs-tab, button[role="tab"]');
+    assert(Boolean(clickedTab), 'Failed to switch to Review & Annotation Studio');
     await cdp.clickByText('刷新', 'button');
 
     await cdp.waitFor(
       async () => {
         return await cdp.callFn(`() => (document.body.innerText || '').includes('初次拍摄光线不足') && (document.body.innerText || '').includes('驳回重采')`);
       },
-      { label: 'first submission visible in Review tab', timeoutMs: 10000 }
+      { label: 'first submission visible in Review Studio', timeoutMs: 10000 }
     );
+    const hasInlineCanvas = await cdp.callFn(`() => {
+      const c = document.querySelector('canvas');
+      if (!c) return false;
+      const r = c.getBoundingClientRect();
+      return r.width > 120 && r.height > 80;
+    }`);
+    assert(hasInlineCanvas, 'Scale AI 3-panel Review Studio missing inline 2D annotation canvas');
     const reviewImgs1 = await cdp.auditBrokenImages('Flow1:/review-first');
-    assert(reviewImgs1.broken === 0, `Broken photo thumbnail in Review tab: ${reviewImgs1.broken}`);
+    assert(reviewImgs1.broken === 0, `Broken photo thumbnail in Review Studio: ${reviewImgs1.broken}`);
 
     // Reject with reason via UI modal
     const clickedReject = await cdp.clickByText('驳回重采', 'button');
@@ -826,16 +842,20 @@ async function runFlow1FieldOps(cdp, runner) {
       { label: 'resubmission rendered in Review tab', timeoutMs: 10000 }
     );
 
-    // Approve the resubmission via UI (select the deepest/smallest block containing ONLY the resubmission)
+    // Approve the resubmission via UI (ensure resubmission is selected in 3-panel queue if needed)
+    await cdp.clickByText('已重拍清晰现场图供验收', 'div, button');
+    await sleep(300);
     const approvedClick = await cdp.callFn(`() => {
-      const candidates = Array.from(document.querySelectorAll('div')).filter((d) => {
+      const candidates = Array.from(document.querySelectorAll('div, section')).filter((d) => {
         const txt = d.innerText || '';
         return txt.includes('已重拍清晰现场图供验收') && txt.includes('审核通过') && !txt.includes('初次拍摄光线不足');
       });
       candidates.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
-      const targetBlock = candidates[0];
-      if (!targetBlock) return false;
-      const btn = Array.from(targetBlock.querySelectorAll('button')).find((b) => (b.innerText || '').includes('审核通过'));
+      const targetBlock = candidates[0] || document.body;
+      const btn = Array.from(targetBlock.querySelectorAll('button')).find((b) => {
+        const t = (b.innerText || '').trim();
+        return (t.includes('审核通过') || t.includes('二审终审通过')) && !b.disabled;
+      });
       if (!btn) return false;
       btn.scrollIntoView({ block: 'center', behavior: 'instant' });
       btn.click();
@@ -904,9 +924,17 @@ async function runFlow1FieldOps(cdp, runner) {
       `Expected >=1 reusable data candidate near ${nearbyTask.id}, got ${candidates?.length ?? 0}`);
     const match = candidates.find((c) => c.sourceSubmissionId === approvedSubmissionId) || candidates[0];
 
-    // Open BundlesAndReuseModal via UI button & inspect both tabs
-    const openedModal = await cdp.clickByText('顺路打包/复用', 'button');
-    assert(Boolean(openedModal), 'Failed to click BundlesAndReuseModal button');
+    // Switch back to Map Dispatch section if needed, then open BundlesAndReuseModal via 高级工具
+    await cdp.clickByText('地图调度台', 'aside button[role="tab"], button[role="tab"]');
+    await sleep(350);
+    let openedModal = await cdp.clickByText('顺路打包/复用', 'button');
+    if (!openedModal) {
+      const openedMenu = await cdp.clickByText('高级工具', 'button');
+      assert(Boolean(openedMenu), 'Failed to click 高级工具 dropdown button for BundlesAndReuseModal');
+      await sleep(300);
+      openedModal = await cdp.clickByText('顺路打包/复用', '.n-dropdown-option-body, button');
+    }
+    assert(Boolean(openedModal), 'Failed to open BundlesAndReuseModal via 高级工具 -> 顺路打包/复用');
     await cdp.waitFor(
       async () => await cdp.callFn(`() => {
         const m = document.querySelector('.n-modal');
@@ -1004,12 +1032,24 @@ async function runFlow2MobileWorker(cdp, runner) {
 
   let mobileWorker = null;
 
-  await runner.runCheck('Flow 2', '2.1', 'Mobile onboarding UI (nickname, camera/photo & gps skills, register live)', async () => {
+  await runner.runCheck('Flow 2', '2.1', 'Standalone mobile shell (zero PC header) & onboarding UI', async () => {
     const nick = '移动端小航E2E';
     await cdp.waitFor(
       async () => await cdp.callFn(`() => (document.body.innerText || '').includes('注册真人采集身份')`),
       { label: 'worker onboarding form visible', timeoutMs: 10000 }
     );
+    const mobileShell = await cdp.callFn(`() => {
+      const aside = document.querySelector('aside');
+      const header = document.querySelector('header');
+      const hRect = header ? header.getBoundingClientRect() : null;
+      return {
+        hasDesktopAside: Boolean(aside && aside.getBoundingClientRect().width > 0),
+        headerHeight: hRect ? Math.round(hRect.height) : 0
+      };
+    }`);
+    assert(!mobileShell.hasDesktopAside, 'Desktop sidebar leaked onto standalone /worker route');
+    assert(mobileShell.headerHeight > 0 && mobileShell.headerHeight <= 76,
+      `Mobile header should be compact single-row <=76px, got ${mobileShell.headerHeight}px`);
 
     const filled = await cdp.callFn(
       `(nickname) => {

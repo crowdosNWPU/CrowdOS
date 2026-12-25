@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { NButton, NInput, NInputNumber, NTag, useMessage } from 'naive-ui'
+import { Camera, Clock, FileText, GitBranch, X } from 'lucide-vue-next'
 import type { FormFieldSpec, FormTemplate } from '@/types/crowdos'
 import {
   compressImageFile,
@@ -257,7 +258,12 @@ function getFormAnswers(): Record<string, unknown> {
   for (const field of visibleFields.value) {
     if (field.type === 'PHOTO') continue
     const val = answers[field.id]
-    if (val !== null && val !== undefined && !(Array.isArray(val) && val.length === 0) && String(val).trim() !== '') {
+    if (
+      val !== null &&
+      val !== undefined &&
+      !(Array.isArray(val) && val.length === 0) &&
+      String(val).trim() !== ''
+    ) {
       out[field.id] = val
     }
   }
@@ -270,123 +276,165 @@ defineExpose({ validate, getAllPhotos, getFormAnswers, isFieldVisible })
 <template>
   <div class="space-y-3">
     <div class="flex items-center justify-between gap-2 text-xs">
-      <NTag size="small" type="info" round :bordered="false">
-        📋 采集规范：{{ template.name }}
-      </NTag>
-      <span class="text-[11px] text-slate-400">带 * 为必填项</span>
+      <div
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] font-medium"
+      >
+        <FileText class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+        <span>采集规范：{{ template.name }}</span>
+      </div>
+      <span class="text-[11px] text-[var(--crowdos-text-muted)]">带 * 为必填项</span>
     </div>
 
     <TransitionGroup name="crowdos-field-fade" tag="div" class="space-y-3">
       <div
         v-for="field in visibleFields"
         :key="field.id"
-        class="rounded-xl p-2.5 border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/50 space-y-2"
+        class="rounded-2xl p-3.5 border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] space-y-2.5"
       >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
+          <span class="text-[13px] font-semibold text-[var(--crowdos-text)]">
             {{ field.label }}
             <span v-if="field.required" class="text-rose-500 ml-0.5">*</span>
           </span>
-          <div class="flex items-center gap-1">
-            <NTag
+          <div class="flex items-center gap-1.5">
+            <span
               v-if="field.visibleWhen?.fieldId"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)]"
+            >
+              <GitBranch class="w-3 h-3" :stroke-width="1.8" />
+              条件展开
+            </span>
+            <NTag
+              v-if="field.type === 'PHOTO' && field.cameraOnly"
               size="tiny"
-              type="info"
+              type="warning"
+              round
               :bordered="false"
             >
-              🔀 条件展开
-            </NTag>
-            <NTag v-if="field.type === 'PHOTO' && field.cameraOnly" size="tiny" type="warning" :bordered="false">
               强制现场实拍
             </NTag>
           </div>
         </div>
 
-      <!-- PHOTO -->
-      <template v-if="field.type === 'PHOTO'">
-        <div class="flex flex-wrap gap-2">
-          <div
-            v-for="(photo, pIdx) in photosByField[field.id] ?? []"
-            :key="pIdx"
-            class="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-600"
-          >
-            <img :src="photo.dataUrl" :alt="photo.fileName" class="w-full h-full object-cover" />
-            <button
-              type="button"
-              class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-slate-900/80 text-white text-[10px] leading-none"
-              @click="removePhoto(field.id, pIdx)"
+        <!-- PHOTO -->
+        <template v-if="field.type === 'PHOTO'">
+          <div class="flex flex-wrap gap-2.5">
+            <div
+              v-for="(photo, pIdx) in photosByField[field.id] ?? []"
+              :key="pIdx"
+              class="relative w-20 h-20 rounded-xl overflow-hidden border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)]"
             >
-              ✕
-            </button>
-            <div class="absolute bottom-0 inset-x-0 bg-slate-900/70 text-[9px] text-white text-center truncate px-1">
-              {{ formatPhotoSize(photo) }}
+              <img :src="photo.dataUrl" :alt="photo.fileName" class="w-full h-full object-cover" />
+              <button
+                type="button"
+                aria-label="删除照片"
+                class="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white inline-flex items-center justify-center cursor-pointer border-0"
+                @click="removePhoto(field.id, pIdx)"
+              >
+                <X class="w-3 h-3" :stroke-width="2" />
+              </button>
+              <div
+                class="absolute bottom-0 inset-x-0 bg-slate-900/70 text-[9px] text-white text-center truncate px-1 py-0.5 crowdos-mono"
+              >
+                {{ formatPhotoSize(photo) }}
+              </div>
             </div>
+
+            <label
+              v-if="(photosByField[field.id]?.length ?? 0) < (field.maxPhotos ?? 2)"
+              class="w-20 h-20 rounded-xl border-2 border-dashed border-blue-500/45 hover:border-blue-500 flex flex-col items-center justify-center gap-1 cursor-pointer text-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)] transition-colors"
+            >
+              <input
+                type="file"
+                accept="image/*"
+                :capture="field.cameraOnly ? 'environment' : undefined"
+                class="hidden"
+                @change="(e) => handlePhotoSelected(field, e)"
+              />
+              <Clock v-if="compressingField === field.id" class="w-5 h-5 animate-pulse" :stroke-width="1.8" />
+              <Camera v-else class="w-5 h-5" :stroke-width="1.8" />
+              <span class="text-[11px] font-medium">{{ field.cameraOnly ? '拍照' : '添加' }}</span>
+            </label>
           </div>
+        </template>
 
-          <label
-            v-if="(photosByField[field.id]?.length ?? 0) < (field.maxPhotos ?? 2)"
-            class="w-20 h-20 rounded-lg border-2 border-dashed border-sky-400/70 hover:border-sky-500 flex flex-col items-center justify-center cursor-pointer text-sky-600 dark:text-sky-300 bg-sky-500/5"
-          >
-            <input
-              type="file"
-              accept="image/*"
-              :capture="field.cameraOnly ? 'environment' : undefined"
-              class="hidden"
-              @change="(e) => handlePhotoSelected(field, e)"
+        <!-- SINGLE_SELECT -->
+        <template v-else-if="field.type === 'SINGLE_SELECT'">
+          <div class="flex flex-wrap gap-2">
+            <NButton
+              v-for="opt in field.options ?? []"
+              :key="opt"
+              size="small"
+              :type="answers[field.id] === opt ? 'primary' : 'default'"
+              :secondary="answers[field.id] !== opt"
+              @click="
+                () => {
+                  answers[field.id] = opt
+                  emit('change')
+                }
+              "
+            >
+              {{ opt }}
+            </NButton>
+          </div>
+        </template>
+
+        <!-- MULTI_SELECT -->
+        <template v-else-if="field.type === 'MULTI_SELECT'">
+          <div class="flex flex-wrap gap-2">
+            <NButton
+              v-for="opt in field.options ?? []"
+              :key="opt"
+              size="small"
+              :type="
+                Array.isArray(answers[field.id]) && (answers[field.id] as string[]).includes(opt)
+                  ? 'info'
+                  : 'default'
+              "
+              :secondary="
+                !(
+                  Array.isArray(answers[field.id]) &&
+                  (answers[field.id] as string[]).includes(opt)
+                )
+              "
+              @click="toggleMultiOption(field.id, opt)"
+            >
+              {{ opt }}
+            </NButton>
+          </div>
+        </template>
+
+        <!-- NUMBER -->
+        <template v-else-if="field.type === 'NUMBER'">
+          <div class="flex items-center gap-2">
+            <NInputNumber
+              :value="(answers[field.id] as number | null) ?? null"
+              :min="field.minValue ?? undefined"
+              :max="field.maxValue ?? undefined"
+              size="medium"
+              class="flex-1"
+              :placeholder="field.placeholder || '输入现场观测数值'"
+              @update:value="
+                (v) => {
+                  answers[field.id] = v
+                  emit('change')
+                }
+              "
             />
-            <span class="text-lg leading-none">{{ compressingField === field.id ? '⏳' : '📷' }}</span>
-            <span class="text-[10px] mt-1">{{ field.cameraOnly ? '拍照' : '添加' }}</span>
-          </label>
-        </div>
-      </template>
+            <span v-if="field.unit" class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+              {{ field.unit }}
+            </span>
+          </div>
+        </template>
 
-      <!-- SINGLE_SELECT -->
-      <template v-else-if="field.type === 'SINGLE_SELECT'">
-        <div class="flex flex-wrap gap-1.5">
-          <NButton
-            v-for="opt in field.options ?? []"
-            :key="opt"
-            size="tiny"
-            :type="answers[field.id] === opt ? 'primary' : 'default'"
-            :secondary="answers[field.id] !== opt"
-            @click="
-              () => {
-                answers[field.id] = opt
-                emit('change')
-              }
-            "
-          >
-            {{ opt }}
-          </NButton>
-        </div>
-      </template>
-
-      <!-- MULTI_SELECT -->
-      <template v-else-if="field.type === 'MULTI_SELECT'">
-        <div class="flex flex-wrap gap-1.5">
-          <NButton
-            v-for="opt in field.options ?? []"
-            :key="opt"
-            size="tiny"
-            :type="Array.isArray(answers[field.id]) && (answers[field.id] as string[]).includes(opt) ? 'info' : 'default'"
-            :secondary="!(Array.isArray(answers[field.id]) && (answers[field.id] as string[]).includes(opt))"
-            @click="toggleMultiOption(field.id, opt)"
-          >
-            {{ opt }}
-          </NButton>
-        </div>
-      </template>
-
-      <!-- NUMBER -->
-      <template v-else-if="field.type === 'NUMBER'">
-        <div class="flex items-center gap-2">
-          <NInputNumber
-            :value="(answers[field.id] as number | null) ?? null"
-            :min="field.minValue ?? undefined"
-            :max="field.maxValue ?? undefined"
-            size="small"
-            class="flex-1"
-            :placeholder="field.placeholder || '输入现场观测数值'"
+        <!-- TEXT -->
+        <template v-else>
+          <NInput
+            :value="(answers[field.id] as string) ?? ''"
+            type="textarea"
+            :rows="2"
+            size="medium"
+            :placeholder="field.placeholder || '填写现场文字说明...'"
             @update:value="
               (v) => {
                 answers[field.id] = v
@@ -394,26 +442,7 @@ defineExpose({ validate, getAllPhotos, getFormAnswers, isFieldVisible })
               }
             "
           />
-          <span v-if="field.unit" class="text-xs text-slate-500">{{ field.unit }}</span>
-        </div>
-      </template>
-
-      <!-- TEXT -->
-      <template v-else>
-        <NInput
-          :value="(answers[field.id] as string) ?? ''"
-          type="textarea"
-          :rows="2"
-          size="small"
-          :placeholder="field.placeholder || '填写现场文字说明...'"
-          @update:value="
-            (v) => {
-              answers[field.id] = v
-              emit('change')
-            }
-          "
-        />
-      </template>
+        </template>
       </div>
     </TransitionGroup>
   </div>
@@ -422,7 +451,9 @@ defineExpose({ validate, getAllPhotos, getFormAnswers, isFieldVisible })
 <style scoped>
 .crowdos-field-fade-enter-active,
 .crowdos-field-fade-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .crowdos-field-fade-enter-from,
 .crowdos-field-fade-leave-to {

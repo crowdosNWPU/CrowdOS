@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.8.0";
+    private static final String API_VERSION = "1.8.1";
 
     private OpenApiSpecBuilder() {
     }

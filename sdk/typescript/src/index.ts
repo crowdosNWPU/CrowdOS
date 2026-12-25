@@ -16,7 +16,7 @@
 export const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 export const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
 export const DEFAULT_WORKSPACE_ID = 'ws-default'
-export const SDK_VERSION = '1.8.0'
+export const SDK_VERSION = '1.8.1'
 
 export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
 export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'

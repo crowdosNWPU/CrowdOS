@@ -2,10 +2,21 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NInput, NSlider, NTag, useMessage } from 'naive-ui'
 import {
-  formatCompassBearing,
-  normalizeHeadingDeg,
-  sampleAmbientNoiseDb
-} from './workerUtils'
+  AlertTriangle,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Mic,
+  Navigation,
+  QrCode,
+  Radio,
+  Square,
+  Trash2,
+  Video,
+  Volume2
+} from 'lucide-vue-next'
+import { formatCompassBearing, normalizeHeadingDeg, sampleAmbientNoiseDb } from './workerUtils'
 
 interface DetectedBarcodeLike {
   rawValue?: string
@@ -57,7 +68,9 @@ let barcodeStream: MediaStream | null = null
 let barcodeScanTimer: number | null = null
 
 const hasNativeBarcodeDetector = computed<boolean>(
-  () => typeof window !== 'undefined' && typeof (window as WindowWithSensors).BarcodeDetector === 'function'
+  () =>
+    typeof window !== 'undefined' &&
+    typeof (window as WindowWithSensors).BarcodeDetector === 'function'
 )
 
 const canLiveCameraScan = computed<boolean>(
@@ -116,7 +129,7 @@ async function startLiveBarcodeScan(): Promise<void> {
     return
   }
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-    barcodeStatusText.value = '摄像头不可用（需 HTTPS 安全环境），可拍照选图或手动录入编号。'
+    barcodeStatusText.value = '摄像头不可用（需 HTTPS 安全环境），可拍图识码或手动录入编号。'
     return
   }
   barcodeStatusText.value = '正在打开后置摄像头扫码...'
@@ -146,8 +159,8 @@ async function startLiveBarcodeScan(): Promise<void> {
           const raw = hits.find((h) => h.rawValue && h.rawValue.trim())?.rawValue?.trim()
           if (raw) {
             barcodeValue.value = raw
-            barcodeStatusText.value = `✅ 已识别条码：${raw}`
-            message.success(`📲 扫码成功：${raw}`)
+            barcodeStatusText.value = `已识别条码：${raw}`
+            message.success(`扫码成功：${raw}`)
             stopLiveBarcodeScan()
           }
         } catch {
@@ -157,7 +170,7 @@ async function startLiveBarcodeScan(): Promise<void> {
     }, 60)
   } catch {
     stopLiveBarcodeScan()
-    barcodeStatusText.value = '未获取到摄像头权限，可改用「📷 拍图识码」或手动输入资产编号。'
+    barcodeStatusText.value = '未获取到摄像头权限，可改用拍图识码或手动输入资产编号。'
     message.warning('无法打开摄像头，请改用手动输入资产编号')
   }
 }
@@ -205,8 +218,8 @@ async function handleBarcodeFileScan(event: Event): Promise<void> {
     const found = results.find((r) => r.rawValue && r.rawValue.trim())?.rawValue?.trim()
     if (found) {
       barcodeValue.value = found
-      barcodeStatusText.value = `✅ 已从图片识别：${found}`
-      message.success(`📲 已识别条码：${found}`)
+      barcodeStatusText.value = `已从图片识别：${found}`
+      message.success(`已识别条码：${found}`)
     } else {
       barcodeStatusText.value = '未在图片中检测到清晰条码/二维码，请重新对焦拍摄或手动输入。'
       message.info('未识别到清晰条码，可手动输入')
@@ -357,7 +370,7 @@ async function toggleAudioRecording(): Promise<void> {
         audioPreviewUrl.value = URL.createObjectURL(blob)
         audioDurationSec.value = Math.min(MAX_AUDIO_RECORD_SEC, elapsed)
         audioMimeType.value = finalMime
-        message.success(`🎙️ 现场录音已保存（${audioDurationSec.value.toFixed(1)}s）`)
+        message.success(`现场录音已保存（${audioDurationSec.value.toFixed(1)}s）`)
       }
       isRecordingAudio.value = false
       clearAudioTimersAndStream()
@@ -420,8 +433,8 @@ async function toggleCompassSensor(): Promise<void> {
   if (compassListening.value) {
     stopCompassListener()
     if (compassHeadingDeg.value !== null) {
-      compassStatusText.value = `📌 已锁定朝向：${formatCompassBearing(compassHeadingDeg.value)}`
-      message.success(`🧭 已锁定拍摄朝向：${formatCompassBearing(compassHeadingDeg.value)}`)
+      compassStatusText.value = `已锁定朝向：${formatCompassBearing(compassHeadingDeg.value)}`
+      message.success(`已锁定拍摄朝向：${formatCompassBearing(compassHeadingDeg.value)}`)
     }
     return
   }
@@ -451,7 +464,7 @@ async function toggleCompassSensor(): Promise<void> {
     'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'
   compassEventBound = eventName
   compassListening.value = true
-  compassStatusText.value = '🧭 正在读取电子罗盘（如 PC 端无传感器请拖动下方滑块）...'
+  compassStatusText.value = '正在读取电子罗盘（如设备无传感器请拖动下方滑块）...'
   window.addEventListener(eventName, handleOrientationEvent)
 }
 
@@ -486,7 +499,7 @@ async function handleSampleNoise(): Promise<void> {
     if (res.simulated) {
       message.warning(`麦克风不可用，已生成模拟环境噪声 ${ambientNoiseDb.value} dB`)
     } else {
-      message.success(`🔊 已采集环境噪声 ${ambientNoiseDb.value} dB`)
+      message.success(`已采集环境噪声 ${ambientNoiseDb.value} dB`)
     }
   } finally {
     samplingNoise.value = false
@@ -567,60 +580,77 @@ defineExpose({ getSensorReadings, reset })
 </script>
 
 <template>
-  <div class="rounded-xl border border-indigo-400/40 bg-indigo-500/5 overflow-hidden">
+  <div class="rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] overflow-hidden">
     <!-- Collapsible Header Bar -->
     <button
       type="button"
-      class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-indigo-500/10 transition-colors"
+      class="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left bg-transparent border-0 cursor-pointer hover:bg-blue-500/[0.04] transition-colors"
       @click="expanded = !expanded"
     >
       <div class="min-w-0 flex items-center gap-2 flex-wrap">
-        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-          📡 多模态终端传感采集（扫码 / 录音 / 指南针 / 噪声）
-        </span>
-        <NTag
-          v-if="attachedModalityCount > 0"
-          size="tiny"
-          round
-          type="success"
+        <span
+          class="w-7 h-7 rounded-lg bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] inline-flex items-center justify-center shrink-0"
         >
+          <Radio class="w-4 h-4" :stroke-width="1.8" />
+        </span>
+        <span class="text-xs font-semibold text-[var(--crowdos-text)]">
+          多模态传感（扫码 / 录音 / 罗盘 / 噪声）
+        </span>
+        <NTag v-if="attachedModalityCount > 0" size="tiny" round type="success" :bordered="false">
           已采集 {{ attachedModalityCount }} 项
         </NTag>
       </div>
-      <span class="text-xs text-indigo-600 dark:text-indigo-300 shrink-0 font-medium">
-        {{ expanded ? '收起 ▴' : '展开 ▾' }}
+      <span
+        class="inline-flex items-center gap-0.5 text-xs text-[var(--crowdos-accent)] shrink-0 font-medium"
+      >
+        <span>{{ expanded ? '收起' : '展开' }}</span>
+        <ChevronUp v-if="expanded" class="w-3.5 h-3.5" :stroke-width="1.85" />
+        <ChevronDown v-else class="w-3.5 h-3.5" :stroke-width="1.85" />
       </span>
     </button>
 
     <!-- Collapsed Summary Pills when sensors already collected -->
-    <div
-      v-if="!expanded && attachedModalityCount > 0"
-      class="px-3 pb-2.5 flex flex-wrap gap-1.5"
-    >
-      <NTag v-if="barcodeValue.trim()" size="tiny" round type="info" :bordered="false">
-        📲 {{ barcodeValue.trim() }}
-      </NTag>
-      <NTag v-if="audioDurationSec !== null" size="tiny" round type="warning" :bordered="false">
-        🎙️ 录音 {{ audioDurationSec.toFixed(1) }}s
-      </NTag>
-      <NTag v-if="compassHeadingDeg !== null" size="tiny" round type="primary" :bordered="false">
-        🧭 {{ compassBearingLabel }}
-      </NTag>
-      <NTag v-if="ambientNoiseDb !== null" size="tiny" round type="success" :bordered="false">
-        🔊 {{ ambientNoiseDb }} dB
-      </NTag>
+    <div v-if="!expanded && attachedModalityCount > 0" class="px-3.5 pb-3 flex flex-wrap gap-1.5">
+      <span
+        v-if="barcodeValue.trim()"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)] crowdos-mono"
+      >
+        <QrCode class="w-3 h-3 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+        {{ barcodeValue.trim() }}
+      </span>
+      <span
+        v-if="audioDurationSec !== null"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)] crowdos-mono"
+      >
+        <Mic class="w-3 h-3 text-amber-500" :stroke-width="1.8" />
+        录音 {{ audioDurationSec.toFixed(1) }}s
+      </span>
+      <span
+        v-if="compassHeadingDeg !== null"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)]"
+      >
+        <Compass class="w-3 h-3 text-blue-500" :stroke-width="1.8" />
+        {{ compassBearingLabel }}
+      </span>
+      <span
+        v-if="ambientNoiseDb !== null"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)] crowdos-mono"
+      >
+        <Volume2 class="w-3 h-3 text-emerald-500" :stroke-width="1.8" />
+        {{ ambientNoiseDb }} dB
+      </span>
     </div>
 
     <!-- Expanded 4-Modality Sensor Panel -->
-    <div
-      v-if="expanded"
-      class="px-3 pb-3 pt-1 space-y-2.5 border-t border-indigo-400/25"
-    >
+    <div v-if="expanded" class="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-[var(--crowdos-border)]">
       <!-- 1. Asset QR / Barcode Scanner -->
-      <div class="rounded-xl p-2.5 bg-white/85 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
+      <div
+        class="rounded-xl p-3 bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2"
+      >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            📲 资产二维码 / 条码扫描
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+            <QrCode class="w-3.5 h-3.5 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+            资产二维码 / 条码扫描
           </span>
           <NTag v-if="barcodeValue.trim()" size="tiny" round type="success" :bordered="false">
             已录入
@@ -636,13 +666,18 @@ defineExpose({ getSensorReadings, reset })
             :disabled="disabled"
             @click="startLiveBarcodeScan"
           >
-            {{ liveCameraActive ? '⏹ 停止镜头' : '🎥 镜头扫码' }}
+            <template #icon>
+              <Square v-if="liveCameraActive" class="w-3 h-3" :stroke-width="1.85" />
+              <Video v-else class="w-3 h-3" :stroke-width="1.85" />
+            </template>
+            {{ liveCameraActive ? '停止镜头' : '镜头扫码' }}
           </NButton>
           <label
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border border-sky-400/60 bg-sky-500/10 text-sky-700 dark:text-sky-300 cursor-pointer hover:bg-sky-500/15"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-[var(--crowdos-border)] bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] cursor-pointer hover:opacity-90"
             :class="{ 'opacity-50 pointer-events-none': disabled || barcodeScanning }"
           >
-            <span>{{ barcodeScanning ? '⏳ 识码中...' : '📷 拍图识码' }}</span>
+            <Camera class="w-3.5 h-3.5" :stroke-width="1.8" />
+            <span>{{ barcodeScanning ? '识码中...' : '拍图识码' }}</span>
             <input
               type="file"
               accept="image/*"
@@ -658,19 +693,19 @@ defineExpose({ getSensorReadings, reset })
             quaternary
             type="error"
             :disabled="disabled"
-            @click="barcodeValue = ''; barcodeStatusText = ''"
+            @click="
+              () => {
+                barcodeValue = ''
+                barcodeStatusText = ''
+              }
+            "
           >
             清空
           </NButton>
         </div>
 
-        <div v-if="liveCameraActive" class="rounded-lg overflow-hidden bg-slate-950 relative">
-          <video
-            ref="barcodeVideoRef"
-            playsinline
-            muted
-            class="w-full max-h-40 object-cover"
-          />
+        <div v-if="liveCameraActive" class="rounded-xl overflow-hidden bg-slate-950 relative">
+          <video ref="barcodeVideoRef" playsinline muted class="w-full max-h-40 object-cover" />
           <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
             <div class="w-40 h-20 border-2 border-emerald-400/90 rounded-lg shadow-sm" />
           </div>
@@ -685,32 +720,24 @@ defineExpose({ getSensorReadings, reset })
           maxlength="128"
         />
 
-        <div v-if="barcodeStatusText" class="text-[11px] text-slate-500 dark:text-slate-400">
+        <div v-if="barcodeStatusText" class="text-[11px] text-[var(--crowdos-text-muted)]">
           {{ barcodeStatusText }}
         </div>
       </div>
 
       <!-- 2. Field Audio Memo (MediaRecorder) -->
-      <div class="rounded-xl p-2.5 bg-white/85 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
+      <div
+        class="rounded-xl p-3 bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2"
+      >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            🎙️ 现场录音备忘（最长 {{ MAX_AUDIO_RECORD_SEC }}s）
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+            <Mic class="w-3.5 h-3.5 text-amber-500" :stroke-width="1.8" />
+            现场录音备忘（最长 {{ MAX_AUDIO_RECORD_SEC }}s）
           </span>
-          <NTag
-            v-if="isRecordingAudio"
-            size="tiny"
-            round
-            type="error"
-          >
-            ● 录制中 {{ audioElapsedSec.toFixed(1) }}s / {{ MAX_AUDIO_RECORD_SEC }}s
+          <NTag v-if="isRecordingAudio" size="tiny" round type="error">
+            录制中 {{ audioElapsedSec.toFixed(1) }}s / {{ MAX_AUDIO_RECORD_SEC }}s
           </NTag>
-          <NTag
-            v-else-if="audioDurationSec !== null"
-            size="tiny"
-            round
-            type="success"
-            :bordered="false"
-          >
+          <NTag v-else-if="audioDurationSec !== null" size="tiny" round type="success" :bordered="false">
             已录 {{ audioDurationSec.toFixed(1) }}s
           </NTag>
         </div>
@@ -723,7 +750,11 @@ defineExpose({ getSensorReadings, reset })
             :disabled="disabled"
             @click="toggleAudioRecording"
           >
-            {{ isRecordingAudio ? '⏹ 停止录音' : audioPreviewUrl ? '🎙️ 重新录音' : '🎙️ 开始录音' }}
+            <template #icon>
+              <Square v-if="isRecordingAudio" class="w-3 h-3" :stroke-width="1.85" />
+              <Mic v-else class="w-3 h-3" :stroke-width="1.85" />
+            </template>
+            {{ isRecordingAudio ? '停止录音' : audioPreviewUrl ? '重新录音' : '开始录音' }}
           </NButton>
           <NButton
             v-if="audioPreviewUrl || audioDurationSec !== null"
@@ -733,39 +764,44 @@ defineExpose({ getSensorReadings, reset })
             :disabled="disabled"
             @click="clearAudioRecording"
           >
-            🗑 删除录音
+            <template #icon>
+              <Trash2 class="w-3 h-3" :stroke-width="1.85" />
+            </template>
+            删除录音
           </NButton>
-          <span v-if="audioMimeType" class="text-[10px] text-slate-400 crowdos-mono truncate">
+          <span v-if="audioMimeType" class="text-[10px] text-[var(--crowdos-text-muted)] crowdos-mono truncate">
             {{ audioMimeType }}
           </span>
         </div>
 
-        <audio
-          v-if="audioPreviewUrl"
-          :src="audioPreviewUrl"
-          controls
-          class="w-full h-9 rounded-lg"
-        />
+        <audio v-if="audioPreviewUrl" :src="audioPreviewUrl" controls class="w-full h-9 rounded-lg" />
 
-        <div v-if="audioErrorText" class="text-[11px] text-amber-600 dark:text-amber-300">
-          ⚠️ {{ audioErrorText }}
+        <div
+          v-if="audioErrorText"
+          class="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-300"
+        >
+          <AlertTriangle class="w-3.5 h-3.5 shrink-0 mt-0.5" :stroke-width="1.8" />
+          <span>{{ audioErrorText }}</span>
         </div>
       </div>
 
       <!-- 3. Compass Camera Heading -->
-      <div class="rounded-xl p-2.5 bg-white/85 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
+      <div
+        class="rounded-xl p-3 bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2"
+      >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            🧭 指南针拍摄朝向角
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+            <Compass class="w-3.5 h-3.5 text-blue-500" :stroke-width="1.8" />
+            指南针拍摄朝向角
           </span>
           <div class="flex items-center gap-1.5">
             <span
               v-if="compassHeadingDeg !== null"
-              class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300 text-xs transition-transform"
+              class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] transition-transform"
               :style="{ transform: `rotate(${compassHeadingDeg}deg)` }"
               aria-hidden="true"
             >
-              ↑
+              <Navigation class="w-3 h-3" :stroke-width="2" />
             </span>
             <NTag
               size="tiny"
@@ -786,7 +822,10 @@ defineExpose({ getSensorReadings, reset })
             :disabled="disabled"
             @click="toggleCompassSensor"
           >
-            {{ compassListening ? '📌 锁定当前朝向' : '🧭 开启实时罗盘' }}
+            <template #icon>
+              <Compass class="w-3 h-3" :stroke-width="1.85" />
+            </template>
+            {{ compassListening ? '锁定当前朝向' : '开启实时罗盘' }}
           </NButton>
           <NButton size="tiny" quaternary :disabled="disabled" @click="setManualCompass(0)">北 0°</NButton>
           <NButton size="tiny" quaternary :disabled="disabled" @click="setManualCompass(90)">东 90°</NButton>
@@ -805,7 +844,7 @@ defineExpose({ getSensorReadings, reset })
         </div>
 
         <div class="flex items-center gap-2.5 pt-0.5">
-          <span class="text-[11px] text-slate-400 shrink-0">手动 0–359°</span>
+          <span class="text-[11px] text-[var(--crowdos-text-muted)] shrink-0">手动 0–359°</span>
           <NSlider
             :value="compassHeadingDeg ?? 0"
             :min="0"
@@ -815,29 +854,26 @@ defineExpose({ getSensorReadings, reset })
             class="flex-1"
             @update:value="(v: number) => setManualCompass(v)"
           />
-          <span class="text-[11px] crowdos-mono text-slate-600 dark:text-slate-300 w-9 text-right shrink-0">
+          <span class="text-[11px] crowdos-mono text-[var(--crowdos-text)] w-9 text-right shrink-0">
             {{ compassHeadingDeg !== null ? `${compassHeadingDeg}°` : '--°' }}
           </span>
         </div>
 
-        <div v-if="compassStatusText" class="text-[11px] text-slate-500 dark:text-slate-400">
+        <div v-if="compassStatusText" class="text-[11px] text-[var(--crowdos-text-muted)]">
           {{ compassStatusText }}
         </div>
       </div>
 
       <!-- 4. Ambient Noise dB Sampling -->
-      <div class="rounded-xl p-2.5 bg-white/85 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
+      <div
+        class="rounded-xl p-3 bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] space-y-2"
+      >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            🔊 环境噪声分贝采样
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+            <Volume2 class="w-3.5 h-3.5 text-emerald-500" :stroke-width="1.8" />
+            环境噪声分贝采样
           </span>
-          <NTag
-            v-if="ambientNoiseDb !== null"
-            size="tiny"
-            round
-            type="success"
-            :bordered="false"
-          >
+          <NTag v-if="ambientNoiseDb !== null" size="tiny" round type="success" :bordered="false">
             {{ ambientNoiseDb }} dB{{ ambientNoiseSimulated ? ' (模拟)' : '' }}
           </NTag>
         </div>
@@ -851,7 +887,10 @@ defineExpose({ getSensorReadings, reset })
             :disabled="disabled"
             @click="handleSampleNoise"
           >
-            🔊 {{ ambientNoiseDb !== null ? '重新采样噪声' : '一键测环境噪声' }}
+            <template #icon>
+              <Volume2 class="w-3 h-3" :stroke-width="1.85" />
+            </template>
+            {{ ambientNoiseDb !== null ? '重新采样噪声' : '一键测环境噪声' }}
           </NButton>
           <NButton
             v-if="ambientNoiseDb !== null"
@@ -863,17 +902,17 @@ defineExpose({ getSensorReadings, reset })
           >
             清除
           </NButton>
-          <span class="text-[11px] text-slate-400">
-            自动附入本次提交的传感读数（动态表单同样生效）
+          <span class="text-[11px] text-[var(--crowdos-text-muted)]">
+            自动附入本次提交的传感读数
           </span>
         </div>
 
         <div
           v-if="samplingNoise || noiseMeterPct > 0"
-          class="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+          class="h-2 rounded-full bg-[var(--crowdos-surface-muted)] overflow-hidden"
         >
           <div
-            class="h-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-all duration-100"
+            class="h-full bg-gradient-to-r from-emerald-500 via-blue-500 to-amber-500 transition-all duration-100"
             :style="{ width: `${Math.round(noiseMeterPct)}%` }"
           />
         </div>

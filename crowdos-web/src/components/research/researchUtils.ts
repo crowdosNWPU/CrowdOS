@@ -1,6 +1,7 @@
 import type {
   BenchmarkRunResponse,
   DatasetSummary,
+  NodeType,
   SimulationResult
 } from '@/types/crowdos'
 
@@ -63,6 +64,42 @@ export const SYNTHETIC_PRESETS: PresetOptionMeta[] = [
     defaultParticipants: 24
   }
 ]
+
+export interface ResearchNodeMeta {
+  nodeType: NodeType
+  label: string
+  shortLabel: string
+  color: string
+  softBg: string
+  textClass: string
+}
+
+export const RESEARCH_NODE_META: Record<NodeType, ResearchNodeMeta> = {
+  HUMAN: {
+    nodeType: 'HUMAN',
+    label: '行人终端',
+    shortLabel: 'HUMAN',
+    color: '#10b981',
+    softBg: 'rgba(16, 185, 129, 0.12)',
+    textClass: 'text-emerald-600 dark:text-emerald-400'
+  },
+  UAV: {
+    nodeType: 'UAV',
+    label: '无人机 UAV',
+    shortLabel: 'UAV',
+    color: '#2563eb',
+    softBg: 'rgba(37, 99, 235, 0.12)',
+    textClass: 'text-blue-600 dark:text-blue-400'
+  },
+  VEHICLE: {
+    nodeType: 'VEHICLE',
+    label: '车载节点',
+    shortLabel: 'VEHICLE',
+    color: '#f59e0b',
+    softBg: 'rgba(245, 158, 11, 0.12)',
+    textClass: 'text-amber-600 dark:text-amber-400'
+  }
+}
 
 export interface SweepDimensionMeta {
   value: string
@@ -331,6 +368,18 @@ export interface PaperAnalysisContext {
   focusMetric?: string
   title: string
   payload: Record<string, unknown> | null
+}
+
+export function formatShortVenue(venue?: string | null, year?: number | null): string {
+  const cleaned = (venue ?? '')
+    .replace(/^(IEEE|ACM)\s+/i, '')
+    .trim()
+  if (!cleaned) return year ? `'${String(year).slice(-2)}` : ''
+  const compact = cleaned.length > 10 ? cleaned.slice(0, 10) : cleaned
+  if (year && Number.isFinite(year) && year > 1900) {
+    return `${compact}'${String(year).slice(-2)}`
+  }
+  return compact
 }
 
 export function sanitizeSvg(raw?: string | null): string {

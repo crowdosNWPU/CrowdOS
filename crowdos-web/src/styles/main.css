@@ -1,27 +1,42 @@
 @import 'leaflet/dist/leaflet.css';
+@import './motion.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --crowdos-bg: #f1f5f9;
+  --crowdos-bg: #f6f7f9;
   --crowdos-surface: #ffffff;
-  --crowdos-surface-muted: #f8fafc;
-  --crowdos-border: rgba(15, 23, 42, 0.1);
+  --crowdos-sidebar: #fbfcfd;
+  --crowdos-surface-muted: #f1f4f8;
+  --crowdos-border: rgba(15, 23, 42, 0.085);
+  --crowdos-border-strong: rgba(15, 23, 42, 0.14);
   --crowdos-text: #0f172a;
-  --crowdos-text-muted: #475569;
-  --crowdos-accent: #0284c7;
+  --crowdos-text-muted: #64748b;
+  --crowdos-accent: #2563eb;
+  --crowdos-accent-soft: rgba(37, 99, 235, 0.10);
+  --crowdos-glass: rgba(255, 255, 255, 0.86);
+  --crowdos-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --crowdos-shadow-md: 0 10px 30px -10px rgba(15, 23, 42, 0.12), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  --crowdos-shadow-lg: 0 24px 60px -16px rgba(15, 23, 42, 0.18), 0 8px 20px -8px rgba(15, 23, 42, 0.08);
 }
 
 html.dark {
-  --crowdos-bg: #0b1120;
-  --crowdos-surface: #111a2e;
-  --crowdos-surface-muted: #16213a;
-  --crowdos-border: rgba(148, 163, 184, 0.18);
+  --crowdos-bg: #0b0d12;
+  --crowdos-surface: #13161f;
+  --crowdos-sidebar: #0f1219;
+  --crowdos-surface-muted: #181c27;
+  --crowdos-border: rgba(255, 255, 255, 0.085);
+  --crowdos-border-strong: rgba(255, 255, 255, 0.15);
   --crowdos-text: #f1f5f9;
   --crowdos-text-muted: #94a3b8;
-  --crowdos-accent: #38bdf8;
+  --crowdos-accent: #3b82f6;
+  --crowdos-accent-soft: rgba(59, 130, 246, 0.16);
+  --crowdos-glass: rgba(19, 22, 31, 0.84);
+  --crowdos-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --crowdos-shadow-md: 0 14px 36px -10px rgba(0, 0, 0, 0.45);
+  --crowdos-shadow-lg: 0 28px 64px -16px rgba(0, 0, 0, 0.65);
 }
 
 html,
@@ -32,30 +47,65 @@ body,
   min-height: 100vh;
   background-color: var(--crowdos-bg);
   color: var(--crowdos-text);
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1), color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-font-smoothing: antialiased;
 }
 
 .crowdos-mono {
-  font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  font-family: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', 'Consolas', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.52);
 }
 
 /* Leaflet map polish */
 .leaflet-container {
   font-family: inherit;
-  background: #0f172a;
+  background: #edf1f5;
   z-index: 1;
 }
 
-html:not(.dark) .leaflet-container {
-  background: #e2e8f0;
+html.dark .leaflet-container {
+  background: #101520;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--crowdos-border) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--crowdos-shadow-md) !important;
+}
+
+.leaflet-control-zoom a {
+  background: var(--crowdos-glass) !important;
+  color: var(--crowdos-text) !important;
+  border-color: var(--crowdos-border) !important;
+  backdrop-filter: blur(12px);
 }
 
 .crowdos-svg-stage svg {
   width: 100%;
   height: auto;
   display: block;
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 /* Subtle pulse indicator for SSE live badge */
@@ -67,10 +117,10 @@ html:not(.dark) .leaflet-container {
   }
   50% {
     opacity: 0.45;
-    transform: scale(0.92);
+    transform: scale(0.90);
   }
 }
 
 .sse-pulse {
-  animation: crowdosPulse 2s ease-in-out infinite;
+  animation: crowdosPulse 2.2s ease-in-out infinite;
 }

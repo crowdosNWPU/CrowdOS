@@ -1,19 +1,45 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, type Component } from 'vue'
 import {
   NAlert,
   NButton,
-  NCard,
   NInput,
   NInputNumber,
-  NProgress,
   NSelect,
   NTag,
   type SelectOption
 } from 'naive-ui'
+import {
+  Award,
+  Battery,
+  BatteryCharging,
+  Camera,
+  Car,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Dices,
+  Footprints,
+  Info,
+  LocateFixed,
+  LogOut,
+  Map as MapIcon,
+  MapPin,
+  Pause,
+  Plane,
+  Play,
+  Satellite,
+  ShieldCheck,
+  Square,
+  SquarePen,
+  Thermometer,
+  UserPlus,
+  Volume2,
+  Wifi,
+  Wind
+} from 'lucide-vue-next'
 import CampusMap from '@/components/CampusMap.vue'
 import {
-  NODE_TYPE_LABELS,
   NWPU_LANDMARKS,
   type CampusKey,
   type LiveParticipantView,
@@ -28,11 +54,13 @@ import {
   WORKER_SKILL_CATALOG,
   formatTimeShort,
   getSkillShortDisplay,
+  getTierProgressMeta,
   getWorkerDisplayCredibility,
   getWorkerTierBadge,
   normalizeNodeType,
   normalizeWorkerTier,
-  type CachedWorkerDraft
+  type CachedWorkerDraft,
+  type SkillIconKey
 } from './workerUtils'
 
 const props = defineProps<{
@@ -78,26 +106,36 @@ const emit = defineEmits<{
 }>()
 
 const editingProfile = ref<boolean>(!props.profile)
-const showMapPanel = ref<boolean>(!props.profile)
+const showGpsDrawer = ref<boolean>(false)
+const showMapPanel = ref<boolean>(false)
+
+const SKILL_ICON_MAP: Record<SkillIconKey, Component> = {
+  camera: Camera,
+  gps: MapPin,
+  noise: Volume2,
+  air: Wind,
+  traffic: Car,
+  temperature: Thermometer,
+  wifi: Wifi
+}
 
 const form = reactive({
   name: props.profile?.name || props.cachedDraft?.name || '',
   nodeType: normalizeNodeType(props.profile?.nodeType || props.cachedDraft?.nodeType || 'HUMAN'),
   bidCost: props.profile?.bidCost ?? props.cachedDraft?.bidCost ?? 12,
-  skills:
-    props.profile?.skills?.length
-      ? [...props.profile.skills]
-      : props.cachedDraft?.skills?.length
-        ? [...props.cachedDraft.skills]
-        : ['photo', 'gps', 'noise', 'air'],
+  skills: props.profile?.skills?.length
+    ? [...props.profile.skills]
+    : props.cachedDraft?.skills?.length
+      ? [...props.cachedDraft.skills]
+      : ['photo', 'gps', 'noise', 'air'],
   x: props.profile?.x ?? props.cachedDraft?.x ?? 48,
   y: props.profile?.y ?? props.cachedDraft?.y ?? 50
 })
 
 const nodeTypeOptions: SelectOption[] = [
-  { label: '🚶 行人终端 (HUMAN)', value: 'HUMAN' },
-  { label: '🚁 无人机 (UAV)', value: 'UAV' },
-  { label: '🚗 车载终端 (VEHICLE)', value: 'VEHICLE' }
+  { label: '行人终端 (HUMAN)', value: 'HUMAN' },
+  { label: '无人机 (UAV)', value: 'UAV' },
+  { label: '车载终端 (VEHICLE)', value: 'VEHICLE' }
 ]
 
 watch(
@@ -112,10 +150,10 @@ watch(
       form.y = Number(next.y.toFixed(2))
       if (!prev) {
         editingProfile.value = false
+        showMapPanel.value = false
       }
     } else {
       editingProfile.value = true
-      showMapPanel.value = true
     }
   },
   { immediate: true }
@@ -165,6 +203,10 @@ const currentWorkerTier = computed(() =>
 
 const currentTierBadge = computed(() => getWorkerTierBadge(currentWorkerTier.value))
 
+const tierProgress = computed(() =>
+  getTierProgressMeta(currentWorkerTier.value, displayCredibility.value)
+)
+
 const goldAttempts = computed(() =>
   Math.max(props.profile?.goldAttempts ?? 0, props.persistentProfile?.goldAttempts ?? 0)
 )
@@ -189,6 +231,13 @@ const batteryPct = computed(() => {
   return Math.round(Math.max(0, Math.min(100, val)))
 })
 
+const nodeIconComponent = computed<Component>(() => {
+  const nt = normalizeNodeType(props.profile?.nodeType)
+  if (nt === 'UAV') return Plane
+  if (nt === 'VEHICLE') return Car
+  return Footprints
+})
+
 const mapTrajectories = computed<ParticipantTrajectoryResponse[]>(() => {
   if (!props.profile || props.trajectoryPoints.length < 2) return []
   return [
@@ -210,7 +259,11 @@ const lastTrajPoint = computed<TrajectoryPoint | null>(() => {
 
 const needsHttpsHint = computed(() => {
   if (typeof window === 'undefined') return false
-  return !window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
+  return (
+    !window.isSecureContext &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  )
 })
 
 const selectedPoint = computed(() => ({ x: form.x, y: form.y }))
@@ -266,424 +319,566 @@ defineExpose({
   syncExternalCoords,
   openEditor: () => {
     editingProfile.value = true
-    showMapPanel.value = true
   }
 })
 </script>
 
 <template>
-  <div class="space-y-3">
-    <!-- 3-Step Visual Newcomer Onboarding Ribbon -->
-    <div
-      class="rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-white/90 dark:bg-slate-900/80 p-2.5 shadow-sm"
-      aria-label="新人采集 3 步引导"
-    >
-      <div class="grid grid-cols-3 gap-1.5">
-        <div
-          class="rounded-xl px-2 py-1.5 text-center transition-colors"
-          :class="
-            activeStep === 1
-              ? 'bg-sky-500/15 border border-sky-400/50 text-sky-600 dark:text-sky-300 font-semibold'
-              : 'bg-emerald-500/10 border border-emerald-400/30 text-emerald-700 dark:text-emerald-300'
-          "
-        >
-          <div class="text-[11px] leading-tight">
-            {{ activeStep > 1 ? '✓' : '①' }} 填昵称选技能上线
-          </div>
-        </div>
-        <div
-          class="rounded-xl px-2 py-1.5 text-center transition-colors"
-          :class="
-            activeStep === 2
-              ? 'bg-sky-500/15 border border-sky-400/50 text-sky-600 dark:text-sky-300 font-semibold'
-              : activeStep > 2
-                ? 'bg-emerald-500/10 border border-emerald-400/30 text-emerald-700 dark:text-emerald-300'
-                : 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400'
-          "
-        >
-          <div class="text-[11px] leading-tight">
-            {{ activeStep > 2 ? '✓' : '②' }} 接单或公开大厅抢单
-          </div>
-        </div>
-        <div
-          class="rounded-xl px-2 py-1.5 text-center transition-colors"
-          :class="
-            activeStep === 3
-              ? 'bg-sky-500/15 border border-sky-400/50 text-sky-600 dark:text-sky-300 font-semibold'
-              : 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400'
-          "
-        >
-          <div class="text-[11px] leading-tight">
-            {{ hasSubmissions ? '✓' : '③' }} 拍照/填数等审核领奖
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Rejoin hint if previous session was cleared on fresh campaign/restart -->
-    <NAlert v-if="!profile && rejoinBannerText" type="info" class="rounded-xl">
+  <div class="space-y-4">
+    <!-- Rejoin notice if previous session expired -->
+    <NAlert v-if="!profile && rejoinBannerText" type="info" class="rounded-2xl text-xs">
       {{ rejoinBannerText }}
     </NAlert>
 
-    <!-- Logged-In Persistent Profile Card -->
-    <NCard
+    <!-- ================================================================== -->
+    <!-- REGISTERED STATE: Premise / Toloka Compact Wallet & Trust Hero Card -->
+    <!-- ================================================================== -->
+    <section
       v-if="profile"
-      size="small"
-      class="rounded-2xl shadow-sm border-slate-200/90 dark:border-slate-700/80"
+      class="crowdos-surface-card p-4 space-y-4"
+      aria-label="我的钱包与采集档案"
     >
-      <div class="space-y-3">
-        <!-- Identity Top Row -->
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0 flex items-center gap-2.5">
-            <div
-              class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-cyan-500 text-white flex items-center justify-center text-lg shrink-0 shadow-sm"
-            >
-              {{ NODE_TYPE_LABELS[profile.nodeType]?.icon ?? '🚶' }}
-            </div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <strong class="text-base truncate text-slate-900 dark:text-slate-100">
-                  {{ profile.name }}
-                </strong>
-                <NTag size="tiny" round :type="profile.status === 'AVAILABLE' ? 'success' : 'warning'">
-                  {{ profile.status === 'AVAILABLE' ? '接单中' : '暂停接单' }}
-                </NTag>
-                <NTag size="tiny" round :type="currentTierBadge.type">
-                  {{ currentTierBadge.label }}
-                </NTag>
-                <NTag v-if="profile.trusted || displayCredibility >= 60" size="tiny" round type="info" :bordered="false">
-                  🛡 可信
-                </NTag>
-              </div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono truncate">
-                ID: {{ profile.id }} · 报酬预期 ¥{{ profile.bidCost.toFixed(0) }}
-              </div>
-            </div>
+      <!-- Top Row: Identity + Availability Toggle + Edit -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0 flex items-center gap-2.5">
+          <div
+            class="w-10 h-10 rounded-2xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0"
+          >
+            <component :is="nodeIconComponent" class="w-5 h-5" :stroke-width="1.8" />
           </div>
-
-          <!-- Quick Status & Actions -->
-          <div class="flex items-center gap-1 shrink-0">
-            <NButton
-              size="tiny"
-              :type="profile.status === 'AVAILABLE' ? 'success' : 'default'"
-              secondary
-              @click="emit('toggle-status', profile.status === 'AVAILABLE' ? 'BUSY' : 'AVAILABLE')"
-            >
-              {{ profile.status === 'AVAILABLE' ? '暂停' : '恢复接单' }}
-            </NButton>
-            <NButton size="tiny" quaternary @click="editingProfile = !editingProfile">
-              {{ editingProfile ? '收起' : '✏️ 资料' }}
-            </NButton>
-            <NButton size="tiny" quaternary @click="emit('switch-account')">
-              切换
-            </NButton>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <strong class="text-[15px] font-semibold text-[var(--crowdos-text)] truncate">
+                {{ profile.name }}
+              </strong>
+              <span
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                :class="
+                  profile.status === 'AVAILABLE'
+                    ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                "
+              >
+                <span
+                  class="w-1.5 h-1.5 rounded-full"
+                  :class="profile.status === 'AVAILABLE' ? 'bg-emerald-500' : 'bg-amber-500'"
+                />
+                {{ profile.status === 'AVAILABLE' ? '接单中' : '已暂停' }}
+              </span>
+              <span
+                v-if="profile.trusted || displayCredibility >= 60"
+                class="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--crowdos-accent)]"
+                title="可信采集员"
+              >
+                <ShieldCheck class="w-3.5 h-3.5" :stroke-width="1.85" />
+                可信
+              </span>
+            </div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono truncate mt-0.5">
+              期望报酬 ¥{{ profile.bidCost.toFixed(0) }} · {{ profile.skills.length }} 项技能
+            </div>
           </div>
         </div>
 
-        <!-- Persistent Cumulative Stats Strip -->
-        <div class="grid grid-cols-4 gap-1.5 text-center">
-          <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/50">
-            <div class="text-[10px] text-slate-500 dark:text-slate-400">累计信誉</div>
-            <div class="text-sm font-bold crowdos-mono text-sky-600 dark:text-sky-400">
-              {{ displayCredibility }}
-              <span class="text-[10px] font-normal text-slate-400">/100</span>
-            </div>
-          </div>
-          <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/50">
-            <div class="text-[10px] text-slate-500 dark:text-slate-400">累计收益</div>
-            <div class="text-sm font-bold crowdos-mono text-amber-500">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="h-8 px-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-xs font-medium text-[var(--crowdos-text)] inline-flex items-center gap-1 cursor-pointer hover:border-blue-500/40 transition-colors"
+            @click="emit('toggle-status', profile.status === 'AVAILABLE' ? 'BUSY' : 'AVAILABLE')"
+          >
+            <Pause v-if="profile.status === 'AVAILABLE'" class="w-3.5 h-3.5" :stroke-width="1.85" />
+            <Play v-else class="w-3.5 h-3.5 text-emerald-500" :stroke-width="1.85" />
+            <span>{{ profile.status === 'AVAILABLE' ? '暂停' : '接单' }}</span>
+          </button>
+          <button
+            type="button"
+            class="h-8 w-8 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
+            :title="editingProfile ? '收起资料编辑' : '编辑个人资料与技能'"
+            :aria-label="editingProfile ? '收起资料编辑' : '编辑个人资料与技能'"
+            @click="editingProfile = !editingProfile"
+          >
+            <SquarePen class="w-4 h-4" :stroke-width="1.8" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Hero Wallet & Trust Metrics -->
+      <div
+        class="rounded-2xl p-4 bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] space-y-3.5"
+      >
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">累计收益</div>
+            <div
+              class="text-[28px] leading-none font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-1"
+            >
               ¥{{ displayReward.toFixed(2) }}
             </div>
           </div>
-          <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/50">
-            <div class="text-[10px] text-slate-500 dark:text-slate-400">审核通过</div>
-            <div class="text-sm font-bold crowdos-mono text-emerald-500">
+
+          <div class="text-right">
+            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">信誉分</div>
+            <div class="text-xl leading-none font-bold crowdos-mono text-[var(--crowdos-text)] mt-1">
+              {{ displayCredibility }}
+              <span class="text-xs font-normal text-[var(--crowdos-text-muted)]">/100</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary Stats Strip -->
+        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--crowdos-border)] text-center">
+          <div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">已通过</div>
+            <div class="text-sm font-semibold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
               {{ displayApproved }}
             </div>
           </div>
-          <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/50">
-            <div class="text-[10px] text-slate-500 dark:text-slate-400">被驳回</div>
+          <div class="border-x border-[var(--crowdos-border)]">
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">被驳回</div>
             <div
-              class="text-sm font-bold crowdos-mono"
-              :class="displayRejected > 0 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'"
+              class="text-sm font-semibold crowdos-mono mt-0.5"
+              :class="
+                displayRejected > 0
+                  ? 'text-rose-500'
+                  : 'text-[var(--crowdos-text)]'
+              "
             >
               {{ displayRejected }}
             </div>
           </div>
+          <div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">
+              {{ goldAttempts > 0 ? '暗桩准确率' : '终端电量' }}
+            </div>
+            <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
+              <template v-if="goldAttempts > 0 && goldAccuracyPct !== null">
+                {{ goldAccuracyPct }}%
+              </template>
+              <template v-else>{{ batteryPct }}%</template>
+            </div>
+          </div>
         </div>
 
-        <!-- v1.6.0 Worker Tier & Gold Standard Accuracy Strip -->
-        <div class="rounded-xl px-2.5 py-2 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-700/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <NTag size="tiny" round :type="currentTierBadge.type">
-              {{ currentTierBadge.label }}
-            </NTag>
-            <span class="font-medium text-amber-900 dark:text-amber-200 crowdos-mono">
-              🏆 暗桩通过 {{ goldPassed }}/{{ goldAttempts }}
-              <template v-if="goldAccuracyPct !== null">
-                · 准确率 {{ goldAccuracyPct }}%
-              </template>
+        <!-- Sleek Tier Progress Bar -->
+        <div class="space-y-1.5 pt-1">
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--crowdos-text)]">
+              <Award class="w-3.5 h-3.5 text-amber-500" :stroke-width="1.85" />
+              <span>{{ currentTierBadge.label }}等级</span>
+              <span
+                v-if="goldAttempts > 0"
+                class="font-normal text-[var(--crowdos-text-muted)] crowdos-mono"
+              >
+                · 暗桩 {{ goldPassed }}/{{ goldAttempts }}
+              </span>
             </span>
+            <span class="text-[var(--crowdos-text-muted)] truncate">{{ tierProgress.hint }}</span>
           </div>
-          <span class="text-[11px] text-amber-700/90 dark:text-amber-300/80">
-            {{
-              currentWorkerTier === 'EXPERT'
-                ? '已解锁全部高阶专家任务'
-                : currentWorkerTier === 'VERIFIED'
-                  ? '保持高准确度可晋升专家'
-                  : '通过质检任务可晋升认证/专家'
-            }}
+          <div class="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+            <div
+              class="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-500"
+              :style="{ width: `${tierProgress.pct}%` }"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Footer Bar: Location Summary + Expandable GPS / Map Controls -->
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0 flex items-center gap-1.5 text-[var(--crowdos-text-muted)]">
+          <MapPin class="w-3.5 h-3.5 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+          <span class="crowdos-mono truncate">
+            ({{ profile.x.toFixed(1) }}, {{ profile.y.toFixed(1) }})
+          </span>
+          <span
+            v-if="gpsTracking"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium shrink-0"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 sse-pulse" />
+            追踪中
+          </span>
+          <span
+            v-else-if="Math.max(trajectoryTotalPoints, trajectoryPoints.length) > 0"
+            class="text-[11px] crowdos-mono shrink-0"
+          >
+            · {{ Math.max(trajectoryTotalPoints, trajectoryPoints.length) }} 点
           </span>
         </div>
 
-        <!-- Skills & Battery Compact Bar -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            v-if="batteryPct < 95"
+            type="button"
+            class="h-7 px-2 rounded-lg border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-[11px] font-medium text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 cursor-pointer"
+            :disabled="recharging"
+            @click="emit('recharge')"
+          >
+            <BatteryCharging class="w-3.5 h-3.5" :stroke-width="1.85" />
+            <span>充电</span>
+          </button>
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-lg border border-[var(--crowdos-border)] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+            :class="
+              showGpsDrawer
+                ? 'bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] border-blue-500/30'
+                : 'bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)]'
+            "
+            @click="showGpsDrawer = !showGpsDrawer"
+          >
+            <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
+            <span>定位</span>
+            <ChevronUp v-if="showGpsDrawer" class="w-3 h-3" :stroke-width="1.85" />
+            <ChevronDown v-else class="w-3 h-3" :stroke-width="1.85" />
+          </button>
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-lg border border-[var(--crowdos-border)] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+            :class="
+              showMapPanel
+                ? 'bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] border-blue-500/30'
+                : 'bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)]'
+            "
+            @click="showMapPanel = !showMapPanel"
+          >
+            <MapIcon class="w-3.5 h-3.5" :stroke-width="1.8" />
+            <span>地图</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable GPS, Walk & Battery Controls -->
+      <div
+        v-if="showGpsDrawer"
+        class="rounded-2xl p-3.5 bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] space-y-3"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex flex-wrap items-center gap-1">
-            <NTag
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
               v-for="sk in profile.skills"
               :key="sk"
-              size="tiny"
-              round
-              type="info"
-              :bordered="false"
+              class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
             >
-              #{{ getSkillShortDisplay(sk) }}
-            </NTag>
-            <span v-if="!profile.skills.length" class="text-slate-400 text-[11px]">未选技能</span>
+              {{ getSkillShortDisplay(sk) }}
+            </span>
           </div>
-
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="text-[11px] text-slate-500 dark:text-slate-400">🔋 {{ batteryPct }}%</span>
-            <div class="w-14">
-              <NProgress
-                type="line"
-                :percentage="batteryPct"
-                :height="6"
-                :show-indicator="false"
-                :status="batteryPct > 50 ? 'success' : batteryPct >= 20 ? 'warning' : 'error'"
-              />
-            </div>
-            <NButton
-              v-if="batteryPct < 95"
-              size="tiny"
-              secondary
-              :loading="recharging"
-              @click="emit('recharge')"
-            >
-              ⚡ 充电
-            </NButton>
-          </div>
+          <span class="inline-flex items-center gap-1 text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">
+            <Battery class="w-3.5 h-3.5" :stroke-width="1.8" />
+            {{ batteryPct }}%
+          </span>
         </div>
 
-        <!-- Live GPS & Campus Walk Controls -->
-        <div class="rounded-xl p-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-            <div class="crowdos-mono text-slate-700 dark:text-slate-200">
-              📍 当前坐标: <strong>({{ profile.x.toFixed(1) }}, {{ profile.y.toFixed(1) }})</strong>
-              <span v-if="currentLatLng" class="text-[11px] text-slate-400 ml-1">
-                [{{ currentLatLng.lat.toFixed(4) }}, {{ currentLatLng.lng.toFixed(4) }}]
-              </span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <NTag size="tiny" round :type="gpsTracking ? 'success' : trajectoryTotalPoints > 0 ? 'info' : 'default'">
-                轨迹 {{ Math.max(trajectoryTotalPoints, trajectoryPoints.length) }} 点
-              </NTag>
-              <NButton size="tiny" quaternary @click="showMapPanel = !showMapPanel">
-                {{ showMapPanel ? '收起地图' : '🗺 地图' }}
-              </NButton>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-3 gap-1.5">
-            <NButton size="small" secondary type="primary" class="w-full" @click="handleLocateBtn">
-              📍 真实 GPS
-            </NButton>
-            <NButton
-              size="small"
-              :type="gpsTracking ? 'error' : 'info'"
-              :secondary="!gpsTracking"
-              class="w-full"
-              @click="emit('toggle-gps-watch')"
-            >
-              {{ gpsTracking ? '⏹ 停止追踪' : '🛰 连续定位' }}
-            </NButton>
-            <NButton
-              size="small"
-              secondary
-              type="success"
-              class="w-full"
-              :loading="walking"
-              @click="emit('simulate-walk')"
-            >
-              🚶 校园漫步
-            </NButton>
-          </div>
-
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-            <template v-if="gpsStatusText">{{ gpsStatusText }}</template>
-            <template v-else-if="lastTrajPoint">
-              {{ lastTrajPoint.source === 'SIMULATED' ? '🚶 模拟漫步' : '🛰 真实 GPS' }}
-              · 最近轨迹 ({{ lastTrajPoint.x.toFixed(1) }}, {{ lastTrajPoint.y.toFixed(1) }})
-              · {{ formatTimeShort(lastTrajPoint.timestamp) }}
+        <div class="grid grid-cols-3 gap-2">
+          <NButton size="small" secondary type="primary" class="w-full" @click="handleLocateBtn">
+            <template #icon>
+              <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
             </template>
-            <template v-else>
-              支持手机真实 GPS 与连续轨迹上报；普通 HTTP 局域网下可直接点「🚶 校园漫步」平滑记录轨迹。
-            </template>
-          </div>
-
-          <div
-            v-if="needsHttpsHint"
-            class="text-[11px] px-2 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300"
+            真实 GPS
+          </NButton>
+          <NButton
+            size="small"
+            :type="gpsTracking ? 'error' : 'info'"
+            :secondary="!gpsTracking"
+            class="w-full"
+            @click="emit('toggle-gps-watch')"
           >
-            💡 当前为非 HTTPS 局域网地址，部分手机浏览器会限制真实 GPS，推荐使用「🚶 校园漫步」或点击地图选点。
-          </div>
+            <template #icon>
+              <Square v-if="gpsTracking" class="w-3.5 h-3.5" :stroke-width="1.8" />
+              <Satellite v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
+            </template>
+            {{ gpsTracking ? '停止追踪' : '连续定位' }}
+          </NButton>
+          <NButton
+            size="small"
+            secondary
+            type="success"
+            class="w-full"
+            :loading="walking"
+            @click="emit('simulate-walk')"
+          >
+            <template #icon>
+              <Footprints class="w-3.5 h-3.5" :stroke-width="1.8" />
+            </template>
+            校园漫步
+          </NButton>
         </div>
 
-        <!-- Geo-DP Privacy Indicator -->
-        <NAlert v-if="privacyConfig?.enabled" type="info" :bordered="false" class="rounded-xl text-xs">
-          🛡 Geo-DP 位置隐私已开启 (ε={{ privacyConfig.epsilon.toFixed(2) }})：调度器基于扰动坐标派单，保护你的真实轨迹。
-        </NAlert>
+        <div class="text-[11px] text-[var(--crowdos-text-muted)] leading-relaxed">
+          <template v-if="gpsStatusText">{{ gpsStatusText }}</template>
+          <template v-else-if="lastTrajPoint">
+            {{ lastTrajPoint.source === 'SIMULATED' ? '模拟漫步' : '真实 GPS' }}
+            · 最近轨迹 ({{ lastTrajPoint.x.toFixed(1) }}, {{ lastTrajPoint.y.toFixed(1) }})
+            · {{ formatTimeShort(lastTrajPoint.timestamp) }}
+          </template>
+          <template v-else>
+            支持手机真实 GPS 与连续轨迹上报；局域网 HTTP 环境下可使用校园漫步模拟轨迹。
+          </template>
+        </div>
 
-        <!-- Collapsible Map Preview when logged in (v-if prevents 0px Leaflet mount) -->
-        <div v-if="showMapPanel && !editingProfile" class="pt-1">
-          <CampusMap
-            :campus="campus"
-            :tasks="assignedTasks"
-            :participants="[profile]"
-            :trajectories="mapTrajectories"
-            :show-edges="false"
-            :show-trajectories="true"
-            :interactive-pick="false"
-            height="210px"
+        <div
+          v-if="currentLatLng"
+          class="text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]"
+        >
+          WGS84: {{ currentLatLng.lat.toFixed(5) }}, {{ currentLatLng.lng.toFixed(5) }}
+        </div>
+
+        <div
+          v-if="needsHttpsHint"
+          class="flex items-start gap-1.5 text-[11px] px-2.5 py-2 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300"
+        >
+          <Info class="w-3.5 h-3.5 shrink-0 mt-0.5" :stroke-width="1.8" />
+          <span>当前为非 HTTPS 地址，部分手机浏览器会限制真实 GPS，建议使用校园漫步或地图选点。</span>
+        </div>
+
+        <div
+          v-if="privacyConfig?.enabled"
+          class="flex items-start gap-1.5 text-[11px] px-2.5 py-2 rounded-xl bg-blue-500/10 text-blue-700 dark:text-blue-300"
+        >
+          <ShieldCheck class="w-3.5 h-3.5 shrink-0 mt-0.5" :stroke-width="1.8" />
+          <span>
+            Geo-DP 位置隐私保护已开启 (ε={{ privacyConfig.epsilon.toFixed(2) }})，调度器基于扰动坐标派单。
+          </span>
+        </div>
+      </div>
+
+      <!-- Collapsible Map Preview (v-if ensures clean Leaflet mount) -->
+      <div
+        v-if="showMapPanel && !editingProfile"
+        class="rounded-2xl overflow-hidden border border-[var(--crowdos-border)]"
+      >
+        <CampusMap
+          :campus="campus"
+          :tasks="assignedTasks"
+          :participants="[profile]"
+          :trajectories="mapTrajectories"
+          :show-edges="false"
+          :show-trajectories="true"
+          :interactive-pick="false"
+          height="210px"
+        />
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- UNREGISTERED WELCOME / PROFILE EDITOR CARD                         -->
+    <!-- ================================================================== -->
+    <section
+      v-if="!profile || editingProfile"
+      class="crowdos-surface-card p-5 space-y-5"
+      aria-label="采集身份配置"
+    >
+      <!-- Compact 3-step onboarding strip (only before registration) -->
+      <div v-if="!profile" class="grid grid-cols-3 gap-2">
+        <div
+          v-for="step in [
+            { idx: 1, text: '完善资料' },
+            { idx: 2, text: '大厅抢单' },
+            { idx: 3, text: '实拍领奖' }
+          ]"
+          :key="step.idx"
+          class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium"
+          :class="
+            activeStep === step.idx
+              ? 'bg-[var(--crowdos-accent-soft)] border-blue-500/35 text-[var(--crowdos-accent)]'
+              : activeStep > step.idx
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]'
+          "
+        >
+          <span
+            class="w-4 h-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+            :class="
+              activeStep === step.idx
+                ? 'bg-blue-600 text-white'
+                : activeStep > step.idx
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-slate-300/80 dark:bg-slate-700 text-[var(--crowdos-text-muted)]'
+            "
+          >
+            <Check v-if="activeStep > step.idx" class="w-2.5 h-2.5" :stroke-width="2.5" />
+            <template v-else>{{ step.idx }}</template>
+          </span>
+          <span class="truncate">{{ step.text }}</span>
+        </div>
+      </div>
+
+      <!-- Heading -->
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div
+            class="w-10 h-10 rounded-2xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0"
+          >
+            <SquarePen v-if="profile" class="w-5 h-5" :stroke-width="1.8" />
+            <UserPlus v-else class="w-5 h-5" :stroke-width="1.8" />
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-base font-bold text-[var(--crowdos-text)] m-0 leading-snug">
+              {{ profile ? '编辑个人档案与技能' : '注册真人采集身份' }}
+            </h2>
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
+              {{
+                profile
+                  ? '修改后即时同步至校园调度地图'
+                  : '10 秒上线，新人初始信誉 60 分并跨场次永久累计'
+              }}
+            </p>
+          </div>
+        </div>
+        <button
+          v-if="profile"
+          type="button"
+          class="text-xs text-rose-500 hover:text-rose-600 font-medium inline-flex items-center gap-1 bg-transparent border-0 cursor-pointer shrink-0 pt-1"
+          @click="emit('switch-account')"
+        >
+          <LogOut class="w-3.5 h-3.5" :stroke-width="1.85" />
+          <span>切换身份</span>
+        </button>
+      </div>
+
+      <!-- Nickname Input -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-semibold text-[var(--crowdos-text)]">
+          你的昵称 <span class="text-rose-500">*</span>
+        </label>
+        <div class="flex gap-2">
+          <NInput
+            v-model:value="form.name"
+            size="large"
+            placeholder="例如：pxl 或 西工大同学-01"
+            maxlength="32"
+            @keyup.enter="handleSubmit"
+          />
+          <NButton
+            v-if="!profile"
+            size="large"
+            secondary
+            title="随机生成昵称"
+            aria-label="随机生成昵称"
+            @click="fillQuickNickname"
+          >
+            <template #icon>
+              <Dices class="w-4 h-4" :stroke-width="1.8" />
+            </template>
+          </NButton>
+        </div>
+      </div>
+
+      <!-- Node Type & Expected Bid -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">终端类型</label>
+          <NSelect v-model:value="form.nodeType" :options="nodeTypeOptions" size="medium" />
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">期望报酬 (¥)</label>
+          <NInputNumber
+            v-model:value="form.bidCost"
+            size="medium"
+            class="w-full"
+            :min="0"
+            :max="500"
+            :step="1"
           />
         </div>
       </div>
-    </NCard>
 
-    <!-- Newcomer Registration Form OR Profile Editor -->
-    <NCard
-      v-if="!profile || editingProfile"
-      size="small"
-      class="rounded-2xl shadow-sm border-slate-200/90 dark:border-slate-700/80"
-      :title="profile ? '✏️ 修改个人档案与位置' : '🚀 注册真人采集身份（10 秒上线）'"
-    >
-        <div class="space-y-3">
-          <!-- Nickname & Node Type -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <div class="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                你的昵称 <span class="text-rose-500">*</span>
-              </div>
-              <div class="flex gap-1.5">
-                <NInput
-                  v-model:value="form.name"
-                  size="medium"
-                  placeholder="例如：pxl 或 西工大同学-01"
-                  maxlength="32"
-                  @keyup.enter="handleSubmit"
-                />
-                <NButton v-if="!profile" size="medium" secondary @click="fillQuickNickname" title="随机生成昵称">
-                  🎲
-                </NButton>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <div class="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">终端类型</div>
-                <NSelect v-model:value="form.nodeType" :options="nodeTypeOptions" size="medium" />
-              </div>
-              <div>
-                <div class="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">期望报酬 (¥)</div>
-                <NInputNumber v-model:value="form.bidCost" size="medium" :min="0" :max="500" :step="1" />
-              </div>
-            </div>
-          </div>
-
-          <!-- Multi-Select Skill Chips -->
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
-                选择擅长技能（点选匹配更多任务）
-              </span>
-              <span class="text-[11px] text-slate-400">已选 {{ form.skills.length }} 项</span>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="item in WORKER_SKILL_CATALOG"
-                :key="item.key"
-                type="button"
-                class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all active:scale-95"
-                :class="
-                  form.skills.includes(item.key)
-                    ? 'bg-sky-500 text-white border-sky-500 shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-400'
-                "
-                @click="toggleSkill(item.key)"
-              >
-                {{ item.icon }} {{ item.key }} {{ item.label }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Initial Campus Location Picker + GPS -->
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
-                初始校园位置
-                <span class="crowdos-mono text-sky-500 ml-1">({{ form.x.toFixed(1) }}, {{ form.y.toFixed(1) }})</span>
-              </span>
-              <NButton size="tiny" type="primary" secondary @click="handleLocateBtn">
-                📍 获取真实 GPS
-              </NButton>
-            </div>
-
-            <!-- Quick NWPU Landmarks -->
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="lm in NWPU_LANDMARKS"
-                :key="lm.name"
-                type="button"
-                class="px-2 py-1 rounded-lg text-[11px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-sky-400 text-slate-700 dark:text-slate-300 transition-colors"
-                @click="selectLandmark(lm.x, lm.y)"
-              >
-                📍 {{ lm.name }}
-              </button>
-            </div>
-
-            <CampusMap
-              :campus="campus"
-              :tasks="assignedTasks"
-              :participants="profile ? [profile] : []"
-              :trajectories="mapTrajectories"
-              :selected-point="selectedPoint"
-              :show-edges="false"
-              :interactive-pick="true"
-              height="210px"
-              @pick="handleMapPick"
-            />
-          </div>
-
-          <!-- Submit Button -->
-          <div class="flex items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] text-slate-500 dark:text-slate-400">
-              {{ profile ? '保存后立即同步大屏地图' : '新人默认初始信誉 60 分，跨场次永久累计' }}
-            </span>
-            <div class="flex items-center gap-2">
-              <NButton v-if="profile" size="medium" quaternary @click="editingProfile = false">
-                取消
-              </NButton>
-              <NButton
-                type="primary"
-                size="medium"
-                :loading="submittingProfile"
-                @click="handleSubmit"
-              >
-                {{ profile ? '💾 保存修改' : '🚀 确认上线，开始接单' }}
-              </NButton>
-            </div>
-          </div>
+      <!-- Multi-Select Skill Chips (bg-sky-500 preserved for E2E active detection, cobalt visual via accent) -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-[var(--crowdos-text)]">
+            擅长技能（匹配附近任务）
+          </span>
+          <NTag size="tiny" round type="info" :bordered="false">
+            已选 {{ form.skills.length }} 项
+          </NTag>
         </div>
-      </NCard>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="item in WORKER_SKILL_CATALOG"
+            :key="item.key"
+            type="button"
+            :aria-pressed="form.skills.includes(item.key) ? 'true' : 'false'"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-all active:scale-[0.97]"
+            :class="
+              form.skills.includes(item.key)
+                ? 'bg-sky-500 bg-blue-600 text-white border-blue-600 shadow-sm'
+                : 'bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text)] border-[var(--crowdos-border)] hover:border-blue-500/45'
+            "
+            :style="
+              form.skills.includes(item.key)
+                ? { backgroundColor: 'var(--crowdos-accent)', borderColor: 'var(--crowdos-accent)' }
+                : undefined
+            "
+            @click="toggleSkill(item.key)"
+          >
+            <component :is="SKILL_ICON_MAP[item.iconKey]" class="w-3.5 h-3.5 shrink-0" :stroke-width="1.85" />
+            <span>{{ item.key }} {{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Initial Campus Location Picker -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-[var(--crowdos-text)]">
+            当前校园位置
+            <span class="crowdos-mono font-medium text-[var(--crowdos-accent)] ml-1">
+              ({{ form.x.toFixed(1) }}, {{ form.y.toFixed(1) }})
+            </span>
+          </span>
+          <NButton size="tiny" type="primary" secondary @click="handleLocateBtn">
+            <template #icon>
+              <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
+            </template>
+            获取定位
+          </NButton>
+        </div>
+
+        <!-- Quick NWPU Landmarks -->
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="lm in NWPU_LANDMARKS"
+            :key="lm.name"
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] hover:border-blue-500/45 cursor-pointer transition-colors"
+            @click="selectLandmark(lm.x, lm.y)"
+          >
+            <MapPin class="w-3 h-3 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+            <span>{{ lm.name }}</span>
+          </button>
+        </div>
+
+        <div class="rounded-2xl overflow-hidden border border-[var(--crowdos-border)]">
+          <CampusMap
+            :campus="campus"
+            :tasks="assignedTasks"
+            :participants="profile ? [profile] : []"
+            :trajectories="mapTrajectories"
+            :selected-point="selectedPoint"
+            :show-edges="false"
+            :interactive-pick="true"
+            height="195px"
+            @pick="handleMapPick"
+          />
+        </div>
+      </div>
+
+      <!-- Primary Submit Bar -->
+      <div class="flex items-center gap-2 pt-1">
+        <NButton v-if="profile" size="large" secondary class="flex-1" @click="editingProfile = false">
+          取消
+        </NButton>
+        <NButton
+          type="primary"
+          size="large"
+          class="flex-1 font-semibold"
+          :class="!profile ? 'w-full' : ''"
+          :loading="submittingProfile"
+          @click="handleSubmit"
+        >
+          {{ profile ? '保存修改' : '确认上线，开始接单' }}
+        </NButton>
+      </div>
+    </section>
   </div>
 </template>

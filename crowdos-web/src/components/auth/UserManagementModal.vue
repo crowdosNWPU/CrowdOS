@@ -105,12 +105,12 @@ async function handleToggleEnabled(user: UserAccountView, enabled: boolean): Pro
   <NModal
     :show="props.show"
     preset="card"
-    title="👥 账号与三角色权限管理（ADMIN / REVIEWER / WORKER）"
+    title="账号与三角色权限管理（ADMIN / REVIEWER / WORKER）"
     class="max-w-2xl w-[94vw] rounded-2xl"
     @update:show="(v) => emit('update:show', v)"
   >
     <div class="space-y-4">
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+      <div class="p-4 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] space-y-2.5">
         <div class="text-xs font-semibold">新建成员账号</div>
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
           <NInput v-model:value="form.username" size="small" placeholder="登录账号/工号 *" />
@@ -131,7 +131,7 @@ async function handleToggleEnabled(user: UserAccountView, enabled: boolean): Pro
         <div
           v-for="u in users"
           :key="u.userId"
-          class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs"
+          class="p-3 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] flex items-center justify-between gap-2 text-xs"
         >
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 flex-wrap">

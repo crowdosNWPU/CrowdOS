@@ -16,6 +16,7 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import { GitBranch, Plus } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { FormFieldSpec, FormTemplate, VisibleWhenOperator } from '@/types/crowdos'
@@ -53,11 +54,11 @@ const draft = reactive<{
 })
 
 const fieldTypeOptions: SelectOption[] = [
-  { label: '📷 拍照上传 (PHOTO)', value: 'PHOTO' },
-  { label: '🔘 单选标签 (SINGLE_SELECT)', value: 'SINGLE_SELECT' },
-  { label: '☑️ 多选标签 (MULTI_SELECT)', value: 'MULTI_SELECT' },
-  { label: '📏 数值输入 (NUMBER)', value: 'NUMBER' },
-  { label: '📝 文字说明 (TEXT)', value: 'TEXT' }
+  { label: '拍照上传 (PHOTO)', value: 'PHOTO' },
+  { label: '单选标签 (SINGLE_SELECT)', value: 'SINGLE_SELECT' },
+  { label: '多选标签 (MULTI_SELECT)', value: 'MULTI_SELECT' },
+  { label: '数值输入 (NUMBER)', value: 'NUMBER' },
+  { label: '文字说明 (TEXT)', value: 'TEXT' }
 ]
 
 const categoryOptions: SelectOption[] = [
@@ -78,12 +79,12 @@ const visibleWhenOperatorOptions: SelectOption[] = [
 ]
 
 const fieldTypeBadge: Record<string, string> = {
-  PHOTO: '📷 拍照',
-  SINGLE_SELECT: '🔘 单选',
-  MULTI_SELECT: '☑️ 多选',
-  NUMBER: '📏 数值',
-  TEXT: '📝 文本',
-  LOCATION_CHECK: '📍 定位'
+  PHOTO: '拍照',
+  SINGLE_SELECT: '单选',
+  MULTI_SELECT: '多选',
+  NUMBER: '数值',
+  TEXT: '文本',
+  LOCATION_CHECK: '定位'
 }
 
 function startNew(): void {
@@ -382,28 +383,31 @@ async function handleSave(): Promise<void> {
     placement="right"
     @update:show="(v) => emit('update:show', v)"
   >
-    <NDrawerContent :title="editing ? '🛠️ 编辑采集表单模板' : '📋 采集表单模板库'" closable>
-      <div v-if="!editing" class="space-y-3">
+    <NDrawerContent :title="editing ? '编辑采集表单模板' : '采集表单模板库'" closable>
+      <div v-if="!editing" class="space-y-3.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs text-slate-500 dark:text-slate-400">
+          <span class="text-xs text-[var(--crowdos-text-muted)]">
             内置 3 套高频行业模板（AI 实景数据 / 设施巡检 / 点位核查），可一键克隆或新建自定义字段
           </span>
-          <NButton size="small" type="primary" @click="startNew">+ 新建模板</NButton>
+          <NButton size="small" type="primary" @click="startNew">
+            <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+            新建模板
+          </NButton>
         </div>
 
         <NEmpty v-if="store.formTemplates.length === 0" description="暂无采集模板" />
 
-        <div v-else class="space-y-2.5">
+        <div v-else class="space-y-3">
           <NCard
             v-for="tpl in store.formTemplates"
             :key="tpl.id"
             size="small"
-            class="rounded-xl border border-slate-200/80 dark:border-slate-700/80"
+            class="rounded-2xl border border-[var(--crowdos-border)]"
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <strong class="text-sm text-slate-900 dark:text-slate-100">{{ tpl.name }}</strong>
+                  <strong class="text-sm text-[var(--crowdos-text)]">{{ tpl.name }}</strong>
                   <NTag size="tiny" round :type="tpl.builtin ? 'info' : 'success'" :bordered="false">
                     {{ tpl.builtin ? '内置标准模板' : '自定义' }}
                   </NTag>
@@ -411,13 +415,13 @@ async function handleSave(): Promise<void> {
                     围栏 {{ Math.round(tpl.defaultGeofenceMeters) }}m
                   </NTag>
                 </div>
-                <p v-if="tpl.description" class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-2">
+                <p v-if="tpl.description" class="text-xs text-[var(--crowdos-text-muted)] mt-1 mb-2.5">
                   {{ tpl.description }}
                 </p>
               </div>
             </div>
 
-            <div class="flex flex-wrap gap-1.5 mb-2.5">
+            <div class="flex flex-wrap gap-1.5 mb-3">
               <NTag
                 v-for="f in tpl.fields"
                 :key="f.id"
@@ -459,21 +463,21 @@ async function handleSave(): Promise<void> {
       </div>
 
       <!-- Visual Form Schema Builder -->
-      <div v-else class="space-y-3">
+      <div v-else class="space-y-3.5">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <div class="text-xs text-slate-500 mb-1">模板名称 *</div>
+            <div class="text-xs text-[var(--crowdos-text-muted)] mb-1">模板名称 *</div>
             <NInput v-model:value="draft.name" size="small" placeholder="例如：街景招牌采集规范" />
           </div>
           <div>
-            <div class="text-xs text-slate-500 mb-1">行业分类</div>
+            <div class="text-xs text-[var(--crowdos-text-muted)] mb-1">行业分类</div>
             <NSelect v-model:value="draft.category" :options="categoryOptions" size="small" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <div class="text-xs text-slate-500 mb-1">默认电子围栏（米）</div>
+            <div class="text-xs text-[var(--crowdos-text-muted)] mb-1">默认电子围栏（米）</div>
             <NInputNumber
               v-model:value="draft.defaultGeofenceMeters"
               :min="10"
@@ -484,21 +488,24 @@ async function handleSave(): Promise<void> {
             />
           </div>
           <div>
-            <div class="text-xs text-slate-500 mb-1">模板说明</div>
+            <div class="text-xs text-[var(--crowdos-text-muted)] mb-1">模板说明</div>
             <NInput v-model:value="draft.description" size="small" placeholder="简述采集要求与质检重点" />
           </div>
         </div>
 
-        <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
-          <span class="text-xs font-semibold">采集字段编排（{{ draft.fields.length }} 项）</span>
-          <NButton size="tiny" type="info" secondary @click="addField">+ 添加字段</NButton>
+        <div class="flex items-center justify-between pt-2.5 border-t border-[var(--crowdos-border)]">
+          <span class="text-xs font-semibold text-[var(--crowdos-text)]">采集字段编排（{{ draft.fields.length }} 项）</span>
+          <NButton size="tiny" type="info" secondary @click="addField">
+            <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+            添加字段
+          </NButton>
         </div>
 
         <div class="space-y-2.5">
           <div
             v-for="(field, idx) in draft.fields"
             :key="idx"
-            class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 space-y-2"
+            class="p-3 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 space-y-2"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 flex-1 min-w-0">
@@ -508,7 +515,7 @@ async function handleSave(): Promise<void> {
               <NButton size="tiny" type="error" quaternary @click="removeField(idx)">移除</NButton>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--crowdos-text)]">
               <label class="inline-flex items-center gap-1.5">
                 <NSwitch v-model:value="field.required" size="small" />
                 <span>必填项</span>
@@ -563,10 +570,10 @@ async function handleSave(): Promise<void> {
               />
             </div>
 
-            <!-- v1.6.0 Conditional Skip Logic (visibleWhen) Editor -->
-            <div class="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
+            <!-- Conditional Skip Logic (visibleWhen) Editor -->
+            <div class="pt-2 border-t border-[var(--crowdos-border)]">
               <div v-if="!field.visibleWhen" class="flex items-center justify-between gap-2">
-                <span class="text-[11px] text-slate-400 crowdos-mono">ID: {{ field.id }}</span>
+                <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">ID: {{ field.id }}</span>
                 <NButton
                   size="tiny"
                   quaternary
@@ -574,18 +581,20 @@ async function handleSave(): Promise<void> {
                   :disabled="draft.fields.length < 2"
                   @click="enableVisibleWhen(field, idx)"
                 >
-                  🔀 添加条件显示 (visibleWhen)
+                  <template #icon><GitBranch class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                  添加条件显示 (visibleWhen)
                 </NButton>
               </div>
 
               <div
                 v-else
-                class="p-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-700/50 space-y-1.5"
+                class="p-2.5 rounded-xl bg-[var(--crowdos-accent-soft)] border border-blue-500/25 space-y-2"
               >
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    🔀 条件显示 (visibleWhen)
-                    <span class="font-normal text-slate-400 crowdos-mono ml-1">({{ field.id }})</span>
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--crowdos-accent)]">
+                    <GitBranch class="w-3.5 h-3.5" :stroke-width="1.8" />
+                    条件显示 (visibleWhen)
+                    <span class="font-normal text-[var(--crowdos-text-muted)] crowdos-mono">({{ field.id }})</span>
                   </span>
                   <NButton size="tiny" quaternary type="error" @click="clearVisibleWhen(field)">
                     清除条件
@@ -613,7 +622,6 @@ async function handleSave(): Promise<void> {
                 </div>
 
                 <div v-if="String(field.visibleWhen.operator || '').toUpperCase() !== 'NON_EMPTY'">
-                  <!-- IN operator with options vs free text -->
                   <template v-if="String(field.visibleWhen.operator || '').toUpperCase() === 'IN'">
                     <NSelect
                       v-if="getDependencyValueOptions(field.visibleWhen.fieldId).length > 0"
@@ -635,7 +643,6 @@ async function handleSave(): Promise<void> {
                     />
                   </template>
 
-                  <!-- EQUALS / NOT_EQUALS with dependency options -->
                   <template
                     v-else-if="
                       (String(field.visibleWhen.operator || '').toUpperCase() === 'EQUALS' ||
@@ -658,7 +665,6 @@ async function handleSave(): Promise<void> {
                     />
                   </template>
 
-                  <!-- GT / LT / CONTAINS / plain EQUALS / NOT_EQUALS -->
                   <template v-else>
                     <NInput
                       :value="field.visibleWhen.value ?? ''"
@@ -682,7 +688,7 @@ async function handleSave(): Promise<void> {
           </div>
         </div>
 
-        <NSpace justify="end" class="pt-3 border-t border-slate-200 dark:border-slate-700">
+        <NSpace justify="end" class="pt-3 border-t border-[var(--crowdos-border)]">
           <NButton size="small" secondary @click="editing = false">返回列表</NButton>
           <NButton size="small" type="primary" :loading="saving" @click="handleSave">
             保存模板
