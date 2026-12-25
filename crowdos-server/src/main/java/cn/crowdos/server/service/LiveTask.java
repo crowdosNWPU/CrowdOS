@@ -119,6 +119,8 @@ public class LiveTask extends SimpleTask {
     private Double goldNumericTolerance = V16Models.DEFAULT_GOLD_NUMERIC_TOLERANCE;
     private String goldExpectedCategory;
     private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
+    private boolean requireSecondReview;
+    private final List<String> annotationLabels = new ArrayList<>();
 
     public LiveTask(
             String id,
@@ -414,6 +416,8 @@ public class LiveTask extends SimpleTask {
         view.setGoldNumericTolerance(goldNumericTolerance);
         view.setGoldExpectedCategory(goldExpectedCategory);
         view.setMinWorkerTier(minWorkerTier);
+        view.setRequireSecondReview(requireSecondReview);
+        view.setAnnotationLabels(new ArrayList<>(annotationLabels));
         return view;
     }
 
@@ -891,6 +895,23 @@ public class LiveTask extends SimpleTask {
 
     public void setMinWorkerTier(String minWorkerTier) {
         this.minWorkerTier = V16Models.WorkerTier.fromString(minWorkerTier, V16Models.WorkerTier.TRAINEE).name();
+    }
+
+    public boolean isRequireSecondReview() {
+        return requireSecondReview;
+    }
+
+    public void setRequireSecondReview(boolean requireSecondReview) {
+        this.requireSecondReview = requireSecondReview;
+    }
+
+    public List<String> getAnnotationLabels() {
+        return Collections.unmodifiableList(new ArrayList<>(annotationLabels));
+    }
+
+    public void setAnnotationLabels(List<String> labels) {
+        annotationLabels.clear();
+        annotationLabels.addAll(sanitizeStrings(labels));
     }
 
     private static String normalizeTaskType(String raw) {

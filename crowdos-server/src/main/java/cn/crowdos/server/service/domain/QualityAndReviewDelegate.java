@@ -35,6 +35,7 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmissionReviewStatus;
 import cn.crowdos.server.model.SubmitDataRequest;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.service.FieldDeploymentService;
@@ -71,6 +72,7 @@ public class QualityAndReviewDelegate {
     private final LiveRuntimeContext ctx;
     private final CampaignAndArchiveDelegate campaignDelegate;
     private final SubmissionVerificationSupport verificationSupport;
+    private final SubmissionAnnotationAndAppealSupport annotationAndAppealSupport;
 
     public QualityAndReviewDelegate(
             LiveRuntimeContext ctx,
@@ -79,6 +81,7 @@ public class QualityAndReviewDelegate {
         this.ctx = ctx;
         this.campaignDelegate = campaignDelegate;
         this.verificationSupport = verificationSupport;
+        this.annotationAndAppealSupport = new SubmissionAnnotationAndAppealSupport(ctx, campaignDelegate);
     }
 
     public SubmissionAckResponse submitData(String taskId, SubmitDataRequest request) {
@@ -738,11 +741,28 @@ public class QualityAndReviewDelegate {
                     : null;
 
             double delta;
+            String auditDecision = decision;
+            String auditReason = reason;
+            boolean firstStageOnly = false;
             if ("APPROVE".equals(decision)) {
-                target.setReviewStatus(SubmissionReviewStatus.APPROVED.name());
-                delta = request.getCredibilityDelta() != null
-                        ? request.getCredibilityDelta().doubleValue()
-                        : 0.0;
+                if (task.isRequireSecondReview()
+                        && !SubmissionReviewStatus.PENDING_SECOND_REVIEW.name()
+                                .equalsIgnoreCase(target.getReviewStatus())) {
+                    firstStageOnly = true;
+                    target.setReviewStatus(SubmissionReviewStatus.PENDING_SECOND_REVIEW.name());
+                    target.setFirstReviewedBy(reviewer);
+                    target.setFirstReviewedAt(Long.valueOf(now));
+                    auditDecision = "FIRST_APPROVE";
+                    auditReason = reason != null
+                            ? reason
+                            : "First-stage review approved; pending second review";
+                    delta = 0.0;
+                } else {
+                    target.setReviewStatus(SubmissionReviewStatus.APPROVED.name());
+                    delta = request.getCredibilityDelta() != null
+                            ? request.getCredibilityDelta().doubleValue()
+                            : 0.0;
+                }
             } else {
                 target.setReviewStatus(SubmissionReviewStatus.REJECTED.name());
                 delta = request.getCredibilityDelta() != null
@@ -761,12 +781,12 @@ public class QualityAndReviewDelegate {
                 delta = 100.0;
             }
 
-            target.setReviewReason(reason);
+            target.setReviewReason(auditReason);
             target.setReviewedAt(Long.valueOf(now));
             target.setReviewedBy(reviewer);
 
             LiveParticipant participant = ctx.getParticipantsById().get(target.getParticipantId());
-            if (participant != null) {
+            if (participant != null && !firstStageOnly) {
                 if (Math.abs(delta) > 1e-9) {
                     int nextCred = LiveParticipant.clampCredibility(
                             (int) Math.round(participant.getCredibility() + delta)
@@ -800,8 +820,8 @@ public class QualityAndReviewDelegate {
             record.setTaskId(task.getId());
             record.setSubmissionId(targetSubId);
             record.setParticipantId(target.getParticipantId());
-            record.setDecision(decision);
-            record.setReason(reason);
+            record.setDecision(auditDecision);
+            record.setReason(auditReason);
             record.setCredibilityDelta(LiveRuntimeContext.round4(delta));
             record.setDistanceToTask(target.getDistanceToTask());
             record.setDistanceWarning(Boolean.TRUE.equals(target.getDistanceWarning()));
@@ -820,14 +840,17 @@ public class QualityAndReviewDelegate {
             data.put("taskId", task.getId());
             data.put("submissionId", targetSubId);
             data.put("participantId", target.getParticipantId());
-            data.put("decision", decision);
+            data.put("decision", auditDecision);
             data.put("reviewStatus", target.getReviewStatus());
-            data.put("reason", reason);
+            data.put("reason", auditReason);
             data.put("credibilityDelta", Double.valueOf(record.getCredibilityDelta()));
             data.put("reviewer", reviewer);
+            if (firstStageOnly) {
+                data.put("stage", "FIRST_REVIEW");
+            }
             events.add(LiveRuntimeContext.buildEvent(
                     "SUBMISSION_REVIEWED",
-                    "Reviewed submission " + targetSubId + " (" + decision + ") for task " + task.getId(),
+                    "Reviewed submission " + targetSubId + " (" + auditDecision + ") for task " + task.getId(),
                     data
             ));
         } finally {
@@ -836,6 +859,31 @@ public class QualityAndReviewDelegate {
 
         ctx.publishEvents(events);
         return record;
+    }
+
+    public TaskSubmission saveSubmissionAnnotations(
+            String taskId,
+            String submissionId,
+            V18Models.SaveAnnotationsRequest request) {
+        return annotationAndAppealSupport.saveSubmissionAnnotations(taskId, submissionId, request);
+    }
+
+    public TaskSubmission submitAppeal(
+            String taskId,
+            String submissionId,
+            V18Models.SubmitAppealRequest request) {
+        return annotationAndAppealSupport.submitAppeal(taskId, submissionId, request);
+    }
+
+    public TaskSubmission resolveAppeal(
+            String taskId,
+            String submissionId,
+            V18Models.ResolveAppealRequest request) {
+        return annotationAndAppealSupport.resolveAppeal(taskId, submissionId, request);
+    }
+
+    public V18Models.PayoutBatchRecord freezePayoutBatch(V18Models.CreatePayoutBatchRequest request) {
+        return annotationAndAppealSupport.freezePayoutBatch(request);
     }
 
     public VlmReviewModels.AiReviewResult runAiPreReview(String taskId, String submissionId) {

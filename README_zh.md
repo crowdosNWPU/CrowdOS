@@ -10,19 +10,48 @@
   <img src="https://raw.githubusercontent.com/crowdosNWPU/CrowdOS/main/src/site/resources/images/CrowdOSlogo.png" alt="CrowdOS Logo" width="420" />
 </p>
 
-# CrowdOS 1.7
+# CrowdOS 1.8
 
-**CrowdOS** 是由**西北工业大学（NWPU）CrowdOS 课题组**发起、已加入**开放原子开源基金会（OpenAtom Foundation）**的**开源自托管物理世界众包采集与核查平台**及泛在移动群智感知（MCS）操作系统。
+**CrowdOS** 是由**西北工业大学（NWPU）CrowdOS 课题组**发起、已加入**开放原子开源基金会（OpenAtom Foundation）**的**开源自托管 AI 原生物理世界众包采集与实景数据集工厂（Field-to-Dataset）**及泛在移动群智感知（MCS）操作系统。
 
 围绕 **「一核两用」** 定位打造（忠于 *IEEE TMC 2022* 原始操作系统分层架构）：
-1. **开箱即用与开放生态层（主产品 `/`、`/worker`）**：1 分钟 `docker compose up` 或单 JAR 启动即可用于 **AI 实景多模态数据集采集、园区/校园/市政设施巡检、线下点位与门店核查**——内置**模块化生产后端架构**（`LiveCrowdServiceImpl` 由 7,232 行精简至 718 行、拆分为 10 个领域委托组件；`H2RuntimeDatabase` 由 3,416 行精简至 530 行、拆分为 7 个 JDBC 仓储模块）、**Spring Boot Actuator + Micrometer Prometheus（`/actuator/prometheus`）+ 11 面板 Grafana 监控看板（`--profile monitoring`）**、**令牌桶 API 限流与 HTTP 安全响应头**、**HikariCP PostgreSQL 连接池与 DDL 专用 `WRITE_DELAY=0`**、**跨平台自动备份与防灾恢复脚本（`scripts/backup-crowdos.*` / `restore-crowdos.*`）**、**多租户项目工作空间隔离（`X-CrowdOS-Workspace`）**、**开放应用 API Key（`X-CrowdOS-Api-Key`，`crdos_live_*`）**、**官方零依赖 Python & TypeScript SDK（`sdk/python`、`sdk/typescript`）**、**可插拔 S3/MinIO 纯 JDK AWS SigV4 对象存储（`--profile minio`）**、**条件跳题动态表单（`visibleWhen`）**、**黄金标准暗桩题自动评分与工人等级自动晋升/门槛准入（`TRAINEE`/`VERIFIED`/`EXPERT` + `minWorkerTier`）**、**解耦移动端打包模板（`mobile/capacitor`、`mobile/wechat-miniprogram`）**、**全球真实 WGS84 地图**（支持 OSM / Carto / 高德矢量与卫星图切换及透明 GCJ-02 偏移补偿）、**TRAF 多边形/路线自动拆单与定时周期巡检**、**IRM 跨任务数据复用与 TSP 顺路任务打包**、**内核 `InterruptManager` SLA 超时看门狗与自动回收重派**、**外业端多模态传感采集（扫码/录音/指南针/噪声分贝）**与 **TRO 空间 IDW 热力插值面图**、**离线 PWA 工人采集端（`/worker`）**、**VLM 多模态 AI 自动预审**、**多渠道异步 Webhook 通知（通用 HMAC-SHA256 / 飞书 / 钉钉 / 企业微信）**、**三角色轻量 RBAC 权限（`ADMIN` / `REVIEWER` / `WORKER`）**、**一键导出标准数据集 `.zip` 与劳务结算单 `.csv`**、**内置 H2 Schema v7 或外置 PostgreSQL 16**、**Caddy 自动 HTTPS** 以及悬浮 3D **`CrowdBot`** 智能导游抽屉。
-2. **开发者与科研引擎层（`crowdos-kernel`、`crowdos-spring-boot-starter`、`/research`）**：基于 **JDK 17 + Spring Boot 3.3.6** 的可嵌入任务调度与质检底座，提供 OpenAPI 3.0.3、**15 项内置与 Java SPI 算法**（含 **8 项已核验顶刊顶会 `@PaperReference` 论文算法**，新增 `CCS_TA` [ACM UbiComp 2015] 与 `iCrowd` [IEEE TMC 2016]）、一键**论文实验复现与统计显著性检验套件**（配对 *t* 检验 / Wilcoxon / Cohen's *d*，`scripts/paper/run_paper_experiments.{ps1,sh}`）、独立**科研实验平台（`/research`，生产可通过 `CROWDOS_RESEARCH_ENABLED=false` 隐藏）**、**12 工具 `CrowdBot` 智能助手**（一句大白话自动建单、预检可用工人数并下发 + 截屏看图讲解）、**11 工具 Stdio MCP Server**、真实浏览器 CDP 全链路 E2E 与 500 工人并发压测套件（`scripts/e2e`、`scripts/perf`），以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)**（**`CrowdOS-VLM v2`** 多模态小模型与 `bge-m3` 混合 RAG）。
+1. **开箱即用实景数据集工厂与开放生态层（主产品 `/`、`/worker`）**：1 分钟 `docker compose up` 或单 JAR 启动即可完成物理世界数据**采集 → 2D 标注 → 双审质检 → 工人申诉 → 批次冻结结算 → 一键导出可训练 AI 数据集**全闭环——内置零依赖 **HTML5 Canvas 2D 框选标注器**、**双级复核质检（`PENDING_SECOND_REVIEW`）**、**外业工人驳回申诉与仲裁恢复闭环**、**可审计冻结结算批次（`LOCKED → PAID`，零重复结算 + UTF-8 BOM 财务 CSV）**、**5 格式训练就绪 AI 数据集导出（`STANDARD` / `YOLO` / `COCO` / `HUGGINGFACE` / `GEOPACKAGE`）**、**双 H2 / PostgreSQL 16 Schema v8（18 表）**、**官方零依赖 Python & TypeScript SDK（21 接口全对等）**、**模块化生产后端架构**（`LiveCrowdServiceImpl` 拆分为 10 个领域委托；`H2RuntimeDatabase` 拆分为 7 个 JDBC 仓储）、**Spring Boot Actuator + Prometheus（`/actuator/prometheus`）+ 11 面板 Grafana 看板（`--profile monitoring`）**、**令牌桶 API 限流与 HTTP 安全头**、**跨平台自动备份恢复脚本**、**多租户工作空间（`X-CrowdOS-Workspace`）与开放 API Key（`crdos_live_*`）**、**纯 JDK AWS SigV4 S3/MinIO 对象存储（`--profile minio`）**、**条件跳题表单（`visibleWhen`）**、**暗桩题自动评分与 `WorkerTier` 门槛准入**、**全球 WGS84 地图**（OSM / Carto / 高德自动纠偏）、**TRAF 多边形/路线自动拆单与周期巡检**、**IRM 跨任务复用与 TSP 顺路打包**、**内核 `InterruptManager` SLA 看门狗**、**离线 PWA 工人端（`/worker`）与多模态传感采集**、**VLM 视觉预审**、**多渠道 Webhook**、**三角色 RBAC**、**Caddy 自动 HTTPS** 及 **12 工具悬浮 3D `CrowdBot`**（一句大白话建单预检工人并下发 + 截屏看图讲解）。
+2. **开发者与科研引擎层（`crowdos-kernel`、`crowdos-spring-boot-starter`、`/research`）**：基于 **JDK 17 + Spring Boot 3.3.6** 的可嵌入任务调度与质检底座，提供 OpenAPI 3.0.3、**15 项内置与 Java SPI 算法**（含 **8 项已核验顶刊顶会 `@PaperReference` 论文算法**，新增 `CCS_TA` [ACM UbiComp 2015] 与 `iCrowd` [IEEE TMC 2016]）、一键**论文实验复现与统计显著性检验套件**（配对 *t* 检验 / Wilcoxon / Cohen's *d*，`scripts/paper/run_paper_experiments.{ps1,sh}`）、独立**科研实验平台（`/research`，生产可通过 `CROWDOS_RESEARCH_ENABLED=false` 隐藏）**、**11 工具 Stdio MCP Server**、**21 项真实浏览器 Chrome CDP 全链路 E2E** 与 **500 工人 / 200 任务并发压测套件**（`scripts/e2e`、`scripts/perf`），以及独立 Python 3.10 **[`crowdos-slm/`](crowdos-slm/README.md)**（**`CrowdOS-VLM v2`** 多模态小模型与 `bge-m3` 混合 RAG）。
+
+---
+
+## 实景界面一览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/ops-console-v18.png"><img src="docs/images/ops-console-v18.png" alt="CrowdOS v1.8.0 实景采集工作台" width="100%" /></a><br />
+      <b>实景采集工作台（<code>/</code>）</b> — 全球 WGS84 地图、TRAF/IRM 派单、双级复核与悬浮 3D <code>CrowdBot</code>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/field-to-dataset-v18.png"><img src="docs/images/field-to-dataset-v18.png" alt="CrowdOS v1.8.0 Field-to-Dataset 五格式 AI 数据集导出" width="100%" /></a><br />
+      <b>Field-to-Dataset 导出与冻结结算批次</b> — 一键导出 <code>STANDARD / YOLO / COCO / HUGGINGFACE / GEOPACKAGE</code> 与 Python 代码片段
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/research-15algos-v18.png"><img src="docs/images/research-15algos-v18.png" alt="CrowdOS v1.8.0 15 算法科研实验平台" width="100%" /></a><br />
+      <b>15 算法 / 8 论文科研实验平台（<code>/research</code>）</b> — 多种子横评、7 维扫参、Geo-DP 与 LaTeX/BibTeX/SVG
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/worker-mobile-v18.png"><img src="docs/images/worker-mobile-v18.png" alt="CrowdOS v1.8.0 移动端工人采集 PWA" width="52%" /></a><br />
+      <b>移动端工人采集 PWA H5（<code>/worker</code>）</b> — 离线 IndexedDB 草稿队列、多模态传感、顺路路线包与驳回申诉
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## 目录导航
 
+- [实景界面一览](#实景界面一览)
 - [快速上手（1 分钟 Docker 或单 JAR）](#快速上手)
+- [v1.8.0 Field-to-Dataset 数据集工厂、15 算法 OS 与 VLM v2](#v180-field-to-dataset-数据集工厂15-算法-os-与-vlm-v2)
 - [v1.7.0 模块化架构瘦身、生产运维加固与全链路 CI/CD](#v170-模块化架构瘦身生产运维加固与全链路-cicd)
 - [v1.6.0 开放多租户操作系统生态升级](#v160-开放多租户操作系统生态升级)
 - [v1.5.0 论文级操作系统核心能力升级](#v150-论文级操作系统核心能力升级)
@@ -45,7 +74,7 @@
 ### 方式 A：1 分钟 Docker Compose 自托管部署（推荐）
 
 ```bash
-# 1. 启动 HTTP 服务（http://localhost:8080，内置 H2 Schema v7 与磁盘原图目录，无需外置数据库）
+# 1. 启动 HTTP 服务（http://localhost:8080，内置 H2 Schema v8 与磁盘原图目录，无需外置数据库）
 docker compose up -d
 
 # 2. 或一键拉起 Caddy 2 自动 HTTPS（解决手机浏览器非 localhost 下调用真机 GPS 与摄像头限制）
@@ -68,7 +97,7 @@ docker compose --profile monitoring up -d
 - **JDK 17 LTS+**（推荐完整 JDK）
 - **Maven 3.9+**（已基于 Maven 3.9.9 验证）
 - **Node.js 20 LTS** *（仅需二次开发 `crowdos-web/` 前端时安装；生产静态资源已内嵌至 `crowdos-server`）*
-- 无需外置 MySQL 或 Redis（默认开箱启用嵌入式 **H2 Schema v7** + 磁盘原图存储；亦支持通过 `CROWDOS_STORAGE_TYPE=POSTGRES` 切换至外置 PostgreSQL，以及通过 `--crowdos.media.storage-type=S3` 切换至 S3/MinIO 对象存储）
+- 无需外置 MySQL 或 Redis（默认开箱启用嵌入式 **H2 Schema v8** + 磁盘原图存储；亦支持通过 `CROWDOS_STORAGE_TYPE=POSTGRES` 切换至外置 PostgreSQL，以及通过 `--crowdos.media.storage-type=S3` 切换至 S3/MinIO 对象存储）
 
 ```bash
 # （可选）重新构建 Vue 3 / TypeScript 生产前端至 crowdos-server 静态资源目录
@@ -77,16 +106,16 @@ cd crowdos-web && npm ci && npm run build && cd ..
 # 在 JDK 17 下编译并测试全部 8 个 Maven 模块
 mvn -B package
 
-# 启动可执行 Fat JAR（默认启用 H2 Schema v7 + 磁盘原图存储）
-java -jar crowdos-server/target/crowdos-server-1.7.0.jar
+# 启动可执行 Fat JAR（默认启用 H2 Schema v8 + 磁盘原图存储）
+java -jar crowdos-server/target/crowdos-server-1.8.0.jar
 
 # 可选：生产业务模式（开启三角色 RBAC 鉴权 + 隐藏 /research 科研页签）
-java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
   --crowdos.auth.enabled=true \
   --crowdos.ui.research-enabled=false
 
 # 可选：切换媒体原图存储至 S3 / MinIO（纯 JDK AWS SigV4 零依赖）
-java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
   --crowdos.media.storage-type=S3 \
   --crowdos.media.s3.endpoint=http://127.0.0.1:9000 \
   --crowdos.media.s3.bucket=crowdos-media \
@@ -94,7 +123,7 @@ java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
   --crowdos.media.s3.secret-key=crowdos_minio_change_me
 
 # 可选：接入 VLM 视觉预审（兼容本地 Qwen2.5-VL / OpenAI GPT-4o-mini）
-java -jar crowdos-server/target/crowdos-server-1.7.0.jar \
+java -jar crowdos-server/target/crowdos-server-1.8.0.jar \
   --crowdos.vlm.base-url=http://127.0.0.1:8000/v1 \
   --crowdos.vlm.model=Qwen2.5-VL-7B-Instruct
 ```
@@ -146,19 +175,19 @@ crowdos-server\bin\start-server-https.cmd --port 8443 --storage H2 --passcode NW
 ./crowdos-cli/bin/crowdos live action --action load_preset --params '{"preset":"HETERO_COLLAB"}'
 
 # 启动 11 工具 Stdio JSON-RPC 2.0 MCP Server（供 Antigravity / Claude Code / Cursor 调用）
-java -jar crowdos-cli/target/crowdos-cli-1.7.0.jar mcp
+java -jar crowdos-cli/target/crowdos-cli-1.8.0.jar mcp
 ```
 
 ### 4. Maven 依赖集成（嵌入式使用 `crowdos-kernel` / `crowdos-spring-boot-starter`）
 
-`crowdos-kernel` 历史 Java 8 版本（`1.0.4`）已发布至 Maven Central；基于当前 JDK 17 多模块工程可本地安装使用 `1.7.0`：
+`crowdos-kernel` 历史 Java 8 版本（`1.0.4`）已发布至 Maven Central；基于当前 JDK 17 多模块工程可本地安装使用 `1.8.0`：
 
 ```xml
 <dependencies>
     <dependency>
         <groupId>cn.crowdos</groupId>
         <artifactId>crowdos-kernel</artifactId>
-        <version>1.7.0</version>
+        <version>1.8.0</version>
     </dependency>
 </dependencies>
 ```
@@ -181,14 +210,40 @@ java -jar crowdos-cli/target/crowdos-cli-1.7.0.jar mcp
 | `ALGO/` | `crowdos-aaas` | **8 项已核验 `@PaperReference` SPI 算法**（西工大团队 6 篇 + `CCS_TA` [UbiComp 2015] + `iCrowd` [IEEE TMC 2016]）+ 2 项 M5 SPI 扩展算法（`HeteroCollab`、`StackelbergIncentive`）、`AlgorithmCatalog`、`StackelbergIncentiveMechanism`、`IncentiveEvaluator`（IR/IC 真实性审计）与 AaaS REST 服务 |
 | `SimulationSystem/` | `crowdos-simsys` | 6 套确定性合成预设（`CAMPUS_MCS`..`HETERO_COLLAB`）、GeoLife/Foursquare/Taxi 真实数据集适配器与内置样本、支持异构能耗/Geo-DP/博弈激励的 `SimulationEngine`、`MultiSeedBenchmarkRunner`、`StatisticalSignificanceAnalyzer`（配对 *t* 检验 / Wilcoxon / Cohen's *d*）、`PaperReproRunner`、7 维 `ParameterSweepRunner` 与 LaTeX/BibTeX/SVG 出版级导出 |
 | `crowdos-spring-boot-starter/` | `crowdos-spring-boot-starter` | Spring Boot 3.3.x 零配置自动装配 Starter（`crowdos.*` 含 `MEMORY`/`JSON`/`H2`/`POSTGRES` 存储枚举）、可选 `ALGO`/`DataService` 条件装配与 `CrowdOSPluginSupport` SPI 校验工具 |
-| `crowdos-cli/` | `crowdos-cli` | 可执行 Fat JAR（`crowdos-cli-1.7.0.jar`），提供确定性 CLI（`algo` / `sim` / `task` / `data` / `plugin` / `live`）、带任务记忆复用的交互式 `agent`、`LiveServerHttpClient` 与 **11 工具 Stdio MCP Server** |
-| `crowdos-server/` | `crowdos-server` | 单 JAR 开箱即用实时服务端（`crowdos-server-1.7.0.jar`），含 10 领域委托模块化服务与 7 个 JDBC 仓储、Spring Boot Actuator/Prometheus、令牌桶 API 限流与安全响应头、PostgreSQL HikariCP / 嵌入式 H2 **Schema v7**、多工作空间与开放 API Key、纯 JDK AWS SigV4 S3/MinIO 媒体存储、黄金标准暗桩题与 `WorkerTier` 准入、条件跳题表单校验、TRAF/IRM/SLA/IDW 论文级 OS 引擎、HITL/VLM 审图、离线 SVG 二维码、CrowdBot 智能导游与内置 Vue 3 SPA |
-| `crowdos-web/` | *(Vue 3 / TS SPA)* | 生产级 **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** 前端工程，构建直出至 `crowdos-server/src/main/resources/static/`（工作空间切换与 API Key 管理弹窗、暗桩题与工人等级标签、`visibleWhen` 条件跳题表单编辑器与渲染器、双工作空间 + 离线 PWA + 悬浮 3D `CrowdBot`） |
-| `sdk/` | *(Python & TS SDK)* | 官方零依赖 **[Python SDK（`sdk/python`，`crowdos-sdk`）](sdk/python/README.md)**（纯 Python 3.9+ 标准库）与 **[TypeScript SDK（`sdk/typescript`，`@crowdos/sdk`）](sdk/typescript/README.md)**（通用 `fetch` ESM，Node 18+），自动注入 `X-CrowdOS-Api-Key` 与 `X-CrowdOS-Workspace` |
+| `crowdos-cli/` | `crowdos-cli` | 可执行 Fat JAR（`crowdos-cli-1.8.0.jar`），提供确定性 CLI（`algo` / `sim` / `task` / `data` / `plugin` / `live`）、带任务记忆复用的交互式 `agent`、`LiveServerHttpClient` 与 **11 工具 Stdio MCP Server** |
+| `crowdos-server/` | `crowdos-server` | 单 JAR 开箱即用实时服务端（`crowdos-server-1.8.0.jar`），含 10 领域委托模块化服务与 7 个 JDBC 仓储、Field-to-Dataset 五格式 AI 数据集导出（`STANDARD`/`YOLO`/`COCO`/`HUGGINGFACE`/`GEOPACKAGE`）、2D 框选标注 + 双审质检 + 工人申诉引擎、可审计冻结结算批次（`crowdos_payout_batches`）、Spring Boot Actuator/Prometheus、令牌桶 API 限流与安全响应头、PostgreSQL HikariCP / 嵌入式 H2 **Schema v8（18 表）**、多工作空间与开放 API Key、纯 JDK AWS SigV4 S3/MinIO 媒体存储、暗桩题与 `WorkerTier` 准入、条件跳题表单、TRAF/IRM/SLA/IDW 论文级 OS 引擎、HITL/VLM 审图、12 工具 `CrowdBot` 智能导游与内置 Vue 3 SPA |
+| `crowdos-web/` | *(Vue 3 / TS SPA)* | 生产级 **Vue 3 + TypeScript + Vite 5 + Pinia + Naive UI + Tailwind CSS + Leaflet** 前端工程，构建直出至 `crowdos-server/src/main/resources/static/`（HTML5 Canvas 2D 框选标注器、双审与申诉仲裁台、五格式 AI 导出与冻结结算批次管理、工作空间与 API Key 管理弹窗、暗桩题与条件跳题表单、双工作空间 + 离线 PWA + 悬浮 3D `CrowdBot`） |
+| `sdk/` | *(Python & TS SDK)* | 官方零依赖 **[Python SDK（`sdk/python`，`crowdos-sdk` 1.8.0）](sdk/python/README.md)**（纯 Python 3.9+ 标准库）与 **[TypeScript SDK（`sdk/typescript`，`@crowdos/sdk` 1.8.0）](sdk/typescript/README.md)**（通用 `fetch` ESM，Node 18+），全量覆盖 21 项接口（含五格式导出、2D 标注、申诉与冻结结算批次） |
 | `mobile/` | *(原生移动容器模板)* | 独立解耦的移动端打包模板：**[Capacitor 6 Android / iOS 容器（`mobile/capacitor`）](mobile/capacitor/README.md)** 与 **[微信小程序 `<web-view>` 模板（`mobile/wechat-miniprogram`）](mobile/wechat-miniprogram/README.md)** |
 | `crowdos-plugin/` | *(AI 插件包)* | 面向 Antigravity / Claude Code / Cursor 的标准 MCP 插件包（`plugin.json`、`mcp_config.json`、`SKILL.md`、`agents/crowdos-researcher.md`、`rules/AGENTS.md`、跨平台安装脚本），详见 [crowdos-plugin/README.md](crowdos-plugin/README.md) |
-| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | 独立领域专属小模型与群智感知学术 RAG 模块（全仓源码蒸馏、arXiv 实抓 MCS 论文、`bge-m3`+BM25 混合检索、OpenAI 兼容代理、4-bit QLoRA 与 60 题 `CrowdOS-Bench`，对 Java 17 主干零侵入），详见 [crowdos-slm/README.md](crowdos-slm/README.md) |
-| `scripts/` & `deploy/` | *(发版、运维与监控)* | 跨平台本地发版打包器（`build-release.{ps1,sh}` → `dist/crowdos-1.7/`）、跨平台自动备份与核验恢复脚本（`backup-crowdos.{ps1,sh}`、`restore-crowdos.{ps1,sh}`）、Caddy TLS 配置（`deploy/Caddyfile`）、Prometheus 抓取配置（`deploy/prometheus/prometheus.yml`）及 11 面板 Grafana 监控看板（`deploy/grafana/crowdos-dashboard.json`） |
+| `crowdos-slm/` | *(Python 3.10 SLM & RAG)* | 独立领域专属小模型、**`CrowdOS-VLM v2`** 多模态看图/审图微调与群智顶刊混合 RAG 模块（对 Java 17 主干零侵入），详见 [crowdos-slm/README.md](crowdos-slm/README.md) |
+| `scripts/` & `deploy/` | *(发版、E2E、论文复现与监控)* | 跨平台发版打包器（`build-release.{ps1,sh}` → `dist/crowdos-1.8/`）、21 项 Chrome CDP E2E（`scripts/e2e`）、500w/200t 并发压测（`scripts/perf`）、一键论文复现包（`scripts/paper`）、自动备份恢复（`backup-crowdos.*` / `restore-crowdos.*`）、Caddy TLS、Prometheus 与 11 面板 Grafana 看板 |
+
+---
+
+## v1.8.0 Field-to-Dataset 数据集工厂、15 算法 OS 与 VLM v2
+
+**CrowdOS v1.8.0** 彻底打通 **外业实采 → 2D 框选标注 → 双级质检与申诉仲裁 → 冻结结算对账 → 一键导出可训练 AI 数据集（Field-to-Dataset）** 全生产闭环，并集成 M11–M14 四大工程与学术里程碑（`CrowdOS-VLM v2`、12 工具大白话 `CrowdBot`、15 算法 / 8 论文与一键论文复现包、21 项真浏览器 CDP E2E 与 500 工人压测），底层同步升级至双 H2 / PostgreSQL **Schema v8（18 表）**：
+
+- **零依赖 HTML5 Canvas 2D 框选标注器（`ImageAnnotatorModal.vue`）**：
+  - 在审图工作台直接对任意外业实景照片进行指针拖拽框选，记录归一化 `[0, 1]` 边界框（`x`、`y`、`width`、`height`），支持实时虚线预览、按类别确定性配色、任务级 `annotationLabels` 快捷类别、`Ctrl+Z` 撤销与逐框删除，持久化至 `PUT /api/v1/tasks/{taskId}/submissions/{submissionId}/annotations`（推送 `SUBMISSION_ANNOTATED` SSE）。
+- **双级复核质检（`requireSecondReview`）与外业工人申诉仲裁闭环**：
+  - 任务启用 `requireSecondReview=true` 后，首次审核通过流转至 **`PENDING_SECOND_REVIEW`**（记录 `firstReviewedBy`/`firstReviewedAt`，暂不计奖），须经二审终审通过方转为 `APPROVED` 并计入工人统计与等级。
+  - 被驳回记录在手机端 `/worker` 显示 **「⚖️ 发起申诉」**（`POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal`，推送 `SUBMISSION_APPEALED` SSE）；管理端支持 `POST .../appeal/resolve` 裁决（`UPHOLD` 改判通过并恢复 `+10` 信誉分与 `WorkerTier` 同步，或 `DENY` 维持驳回并记录仲裁备注，推送 `APPEAL_RESOLVED` SSE）。
+- **可审计冻结结算批次（`crowdos_payout_batches`，Schema v8）**：
+  - 一键将当前所有已过审未入批记录原子冻结为 `LOCKED` 结算批次（`POST /api/v1/payout-batches`，推送 `PAYOUT_BATCH_CREATED` SSE），自动回写每条提交的 `payoutBatchId` 从根源杜绝重复结算（无可冻结记录返回 HTTP `400`）。
+  - 支持导出 Excel 直开无乱码的 UTF-8 BOM 财务对账单（`GET /api/v1/payout-batches/{batchId}/export.csv`）及标记已打款（`POST /api/v1/payout-batches/{batchId}/mark-paid`，状态 `LOCKED → PAID`，推送 `PAYOUT_BATCH_PAID` SSE）。
+- **5 格式训练就绪 AI 数据集一键导出（`AiDatasetFormatExporter`）**：
+  - `GET /api/v1/campaigns/{id|current}/export/dataset.zip?format=...&onlyApproved=true&workspaceId=...` 原生流式输出：
+    - **`STANDARD`** — 标准全量审计归档包（`manifest.jsonl`、`submissions.csv`、`points.geojson`、`media/` 原图）；
+    - **`YOLO`** — Ultralytics YOLOv8 / v11 解压即训包（`images/`、归一化 `labels/*.txt` 含无框全图兜底、`classes.txt`、`data.yaml`）；
+    - **`COCO`** — 标准 COCO 1.0 实例标注包（`images/`、`annotations/instances.json` 像素级 bbox 与 categories）；
+    - **`HUGGINGFACE`** — 兼容一行 `datasets.load_dataset("imagefolder", data_dir=...)`（`train/<images>`、`train/metadata.jsonl`、`README.md`）；
+    - **`GEOPACKAGE`** — GIS 空间交付包（增强 RFC 7946 `crowdos_field_points.geojson` 含 2D 标注/AI 评分/批次号、`images/`、`metadata.json`）。
+- **Python & TypeScript SDK 21 接口全对等 + Dependabot 策略收紧**：
+  - **[`sdk/python`](sdk/python/README.md)**（`crowdos-sdk` 1.8.0）与 **[`sdk/typescript`](sdk/typescript/README.md)**（`@crowdos/sdk` 1.8.0）全面同步五格式数据集导出、2D 标注、申诉/裁决及结算批次 21 项接口；`.github/dependabot.yml` 屏蔽破坏性 semver-major 大版本 PR，仅自动跟踪兼容小版本与安全补丁。
+- **内置 M11–M14 全量成果**：
+  - **`CrowdOS-VLM v2`**（`CrowdOS-VLM-Bench` `90.3%`、`CrowdOS-NL-Dispatch-Bench` `96.3%` [10/10]、实机 `usedRemoteVlm=true` 严格 JSON 照片预审）、**12 工具大白话 `CrowdBot`**（自动串联建单 + 可用工人预检 + 派单）、**15 算法 / 8 篇核验 `@PaperReference` 论文**（新增 `CCS_TA` [ACM UbiComp 2015] 与 `iCrowd` [IEEE TMC 2016]）+ 一键论文复现包（`scripts/paper/run_paper_experiments.{ps1,sh}`），以及 **21 项 Chrome CDP E2E** 与 **500 工人 / 200 任务压测报告**（`scripts/e2e`、`scripts/perf`）。
 
 ---
 
@@ -392,7 +447,7 @@ CrowdOS 内置并自动注册 **15 项算法**，可通过 `kernel.getRegistered
 
 ### 3. `crowdos-mcp` 11 工具实景桥接与 `crowdos live` CLI
 
-`crowdos-mcp`（`java -jar crowdos-cli/target/crowdos-cli-1.7.0.jar mcp`）对外暴露 **11 个标准 Stdio JSON-RPC 2.0 MCP 工具**——在原有 8 个科研/仿真/质检/插件工具基础上新增 **3 个实时服务端联动工具**：
+`crowdos-mcp`（`java -jar crowdos-cli/target/crowdos-cli-1.8.0.jar mcp`）对外暴露 **11 个标准 Stdio JSON-RPC 2.0 MCP 工具**——在原有 8 个科研/仿真/质检/插件工具基础上新增 **3 个实时服务端联动工具**：
 
 - `crowdos_live_snapshot` — 读取运行中 `crowdos-server` 的健康状态或全量快照（支持 `CROWDOS_SERVER_URL` 与 `CROWDOS_SERVER_PASSCODE`）；
 - `crowdos_live_action` — 远程触发实时控制台动作（`load_preset`、`create_task`、`spawn_workers`、`select_algorithm`、`dispatch`、`step`、`reset`、`configure_privacy`、`evaluate_incentives`、`privacy_tradeoff`、`agent_chat`）；
@@ -402,10 +457,10 @@ Antigravity、Claude Code 与 Cursor 插件一键安装配置详见：**[crowdos
 
 ### 4. 跨平台本地发版打包（`scripts/build-release.{ps1,sh}`）
 
-一条命令在 gitignored 的 `dist/crowdos-1.7/` 下生成带校验清单的完整本地发版包：
+一条命令在 gitignored 的 `dist/crowdos-1.8/` 下生成带校验清单的完整本地发版包：
 
 ```powershell
-# Windows PowerShell 5.1+（若本机 crowdos-mcp 占用 crowdos-cli-1.7.0.jar，建议加 -NoCleanCli）
+# Windows PowerShell 5.1+（若本机 crowdos-mcp 占用 crowdos-cli-1.8.0.jar，建议加 -NoCleanCli）
 powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 ```
 
@@ -417,10 +472,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli
 产物目录结构：
 
 ```text
-dist/crowdos-1.7/
-├── crowdos-server-1.7.0.jar      # 单 JAR 嵌入式 Spring Boot 3.3.6 实时服务端 + Vue 3 SPA
-├── crowdos-cli-1.7.0.jar         # CLI + 交互式 Agent + 11 工具 MCP Server
-├── crowdos-plugin-1.7.zip        # 跨平台 Antigravity / MCP 插件压缩包
+dist/crowdos-1.8/
+├── crowdos-server-1.8.0.jar      # 单 JAR 嵌入式 Spring Boot 3.3.6 实时服务端 + Vue 3 SPA
+├── crowdos-cli-1.8.0.jar         # CLI + 交互式 Agent + 11 工具 MCP Server
+├── crowdos-plugin-1.8.zip        # 跨平台 Antigravity / MCP 插件压缩包
 ├── bin/                          # start-server.{cmd,sh}, start-server-https.{cmd,sh}, crowdos{,.cmd}
 ├── docs/                         # DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md
 ├── README.md / README_zh.md / LICENSE
@@ -513,7 +568,7 @@ kernel.submitTask(new SimpleTask(constraints, Task.TaskDistributionType.RECOMMEN
 
 ## 学术引用
 
-如果你在科研工作或论文中使用了 CrowdOS 平台或内置的 6 项论文算法，请引用 CrowdOS 平台及对应的已核验论文（与 `BibTexExporter` 运行时导出内容完全一致）：
+如果你在科研工作或论文中使用了 CrowdOS 平台或内置的 8 项已核验论文算法，请引用 CrowdOS 平台及对应的已核验论文（与 `BibTexExporter` 运行时导出内容完全一致）：
 
 ```bibtex
 @misc{crowdos_nwpu,

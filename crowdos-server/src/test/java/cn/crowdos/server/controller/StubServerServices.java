@@ -75,6 +75,7 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -176,7 +177,7 @@ final class StubServerServices {
     static SystemHealthResponse sampleHealth() {
         SystemHealthResponse health = new SystemHealthResponse();
         health.setStatus("UP");
-        health.setVersion("1.7.0");
+        health.setVersion("1.8.0");
         health.setActiveAlgorithm("STCorrelatedMTA");
         health.setRegisteredAlgorithmCount(11);
         health.setTotalTasks(4);
@@ -1015,6 +1016,65 @@ final class StubServerServices {
             r.setTitle(title);
             r.setCreatedAt(1700000006000L);
             return r;
+        }
+
+        @Override
+        public TaskSubmission saveSubmissionAnnotations(
+                String taskId, String submissionId, V18Models.SaveAnnotationsRequest request) {
+            maybeThrow();
+            TaskSubmission sub = TaskSubmission.categorical(taskId, "w-1", "annotated", 1700000006000L);
+            sub.setSubmissionId(submissionId);
+            List<Map<String, Object>> maps = new ArrayList<>();
+            if (request != null && request.getAnnotations() != null) {
+                for (V18Models.AnnotationBox box : request.getAnnotations()) {
+                    if (box != null) {
+                        maps.add(box.toMap());
+                    }
+                }
+            }
+            sub.setAnnotations(maps);
+            return sub;
+        }
+
+        @Override
+        public TaskSubmission submitAppeal(
+                String taskId, String submissionId, V18Models.SubmitAppealRequest request) {
+            maybeThrow();
+            String pid = (request != null && request.getParticipantId() != null) ? request.getParticipantId() : "w-1";
+            TaskSubmission sub = TaskSubmission.categorical(taskId, pid, "appealed", 1700000006000L);
+            sub.setSubmissionId(submissionId);
+            sub.setReviewStatus("REJECTED");
+            sub.setAppealStatus(V18Models.APPEAL_PENDING);
+            sub.setAppealReason(request != null ? request.getReason() : null);
+            sub.setAppealedAt(Long.valueOf(1700000007000L));
+            return sub;
+        }
+
+        @Override
+        public TaskSubmission resolveAppeal(
+                String taskId, String submissionId, V18Models.ResolveAppealRequest request) {
+            maybeThrow();
+            TaskSubmission sub = TaskSubmission.categorical(taskId, "w-1", "resolved", 1700000006000L);
+            sub.setSubmissionId(submissionId);
+            boolean uphold = request != null && "UPHOLD".equalsIgnoreCase(request.getDecision());
+            sub.setAppealStatus(uphold ? V18Models.APPEAL_UPHELD : V18Models.APPEAL_DENIED);
+            sub.setReviewStatus(uphold ? "APPROVED" : "REJECTED");
+            sub.setAppealResolutionNote(request != null ? request.getNote() : null);
+            sub.setAppealResolvedBy(request != null ? request.getReviewer() : "admin");
+            sub.setAppealResolvedAt(Long.valueOf(1700000008000L));
+            return sub;
+        }
+
+        @Override
+        public V18Models.PayoutBatchRecord freezePayoutBatch(V18Models.CreatePayoutBatchRequest request) {
+            maybeThrow();
+            V18Models.PayoutBatchRecord rec = new V18Models.PayoutBatchRecord();
+            rec.setBatchId("PAY-STUB-1");
+            rec.setWorkspaceId(request != null && request.getWorkspaceId() != null ? request.getWorkspaceId() : "ws-default");
+            rec.setTitle(request != null && request.getTitle() != null ? request.getTitle() : "Stub Batch");
+            rec.setStatus(V18Models.PAYOUT_STATUS_LOCKED);
+            rec.setCreatedAt(1700000009000L);
+            return rec;
         }
     }
 

@@ -19,12 +19,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Idempotent JDBC schema initializer and multi-version migrator (Schema v2 through v7) for both
+ * Idempotent JDBC schema initializer and multi-version migrator (Schema v2 through v8) for both
  * embedded H2 and PostgreSQL dialects.
  */
 public final class JdbcSchemaMigrator {
 
-    public static final int CURRENT_SCHEMA_VERSION = 7;
+    public static final int CURRENT_SCHEMA_VERSION = 8;
 
     private static final String DDL_RUNTIME_SNAPSHOT =
             "CREATE TABLE IF NOT EXISTS crowdos_runtime_snapshot ("
@@ -353,6 +353,28 @@ public final class JdbcSchemaMigrator {
     private static final String DDL_CAMPAIGNS_MIGRATE_WORKSPACE_ID =
             "ALTER TABLE crowdos_campaigns ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(64)";
 
+    private static final String DDL_PAYOUT_BATCHES =
+            "CREATE TABLE IF NOT EXISTS crowdos_payout_batches ("
+                    + "batch_id VARCHAR(64) PRIMARY KEY, "
+                    + "workspace_id VARCHAR(64) NOT NULL, "
+                    + "campaign_id VARCHAR(64), "
+                    + "title VARCHAR(255) NOT NULL, "
+                    + "notes VARCHAR(1024), "
+                    + "status VARCHAR(32) NOT NULL, "
+                    + "created_by VARCHAR(128), "
+                    + "created_at BIGINT NOT NULL, "
+                    + "paid_at BIGINT, "
+                    + "paid_by VARCHAR(128), "
+                    + "worker_count INT NOT NULL, "
+                    + "submission_count INT NOT NULL, "
+                    + "total_amount DOUBLE PRECISION NOT NULL, "
+                    + "items_json CLOB NOT NULL"
+                    + ")";
+
+    private static final String DDL_PAYOUT_BATCHES_IDX =
+            "CREATE INDEX IF NOT EXISTS idx_payout_batches_ws "
+                    + "ON crowdos_payout_batches (workspace_id, created_at DESC)";
+
     private JdbcSchemaMigrator() {
     }
 
@@ -365,7 +387,7 @@ public final class JdbcSchemaMigrator {
     }
 
     /**
-     * Initializes or idempotently migrates all 17 CrowdOS tables and indexes using
+     * Initializes or idempotently migrates all 18 CrowdOS tables and indexes using
      * {@link JdbcConnectionManager#openSchemaConnection()} (which forces {@code WRITE_DELAY=0}
      * on embedded H2 file URLs so catalog chunks flush durably on connection close).
      */
@@ -418,6 +440,8 @@ public final class JdbcSchemaMigrator {
             st.execute(adaptDdl(DDL_WORKER_PROFILES_MIGRATE_GOLD_ATTEMPTS, pg));
             st.execute(adaptDdl(DDL_WORKER_PROFILES_MIGRATE_GOLD_PASSED, pg));
             st.execute(adaptDdl(DDL_CAMPAIGNS_MIGRATE_WORKSPACE_ID, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES, pg));
+            st.execute(adaptDdl(DDL_PAYOUT_BATCHES_IDX, pg));
         } catch (SQLException ex) {
             throw new IllegalStateException(
                     "Failed to initialize runtime database schema (" + connectionManager.getDialectName()

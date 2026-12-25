@@ -85,7 +85,7 @@ import java.util.function.BooleanSupplier;
  */
 public class LiveRuntimeContext {
 
-    public static final String SERVER_VERSION = "1.7.0";
+    public static final String SERVER_VERSION = "1.8.0";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -804,7 +804,8 @@ public class LiveRuntimeContext {
                 }
                 copies.add(copySubmission(sub));
                 String status = sub.getReviewStatus();
-                if (SubmissionReviewStatus.PENDING_REVIEW.name().equalsIgnoreCase(status)) {
+                if (SubmissionReviewStatus.PENDING_REVIEW.name().equalsIgnoreCase(status)
+                        || SubmissionReviewStatus.PENDING_SECOND_REVIEW.name().equalsIgnoreCase(status)) {
                     pending++;
                 } else if (SubmissionReviewStatus.APPROVED.name().equalsIgnoreCase(status)
                         || SubmissionReviewStatus.AUTO_ACCEPTED.name().equalsIgnoreCase(status)) {
@@ -946,6 +947,16 @@ public class LiveRuntimeContext {
         copy.setGoldEvaluated(sub.getGoldEvaluated());
         copy.setGoldPassed(sub.getGoldPassed());
         copy.setGoldScore(sub.getGoldScore());
+        copy.setAnnotations(sub.getAnnotations());
+        copy.setAppealStatus(sub.getAppealStatus());
+        copy.setAppealReason(sub.getAppealReason());
+        copy.setAppealedAt(sub.getAppealedAt());
+        copy.setAppealResolutionNote(sub.getAppealResolutionNote());
+        copy.setAppealResolvedAt(sub.getAppealResolvedAt());
+        copy.setAppealResolvedBy(sub.getAppealResolvedBy());
+        copy.setFirstReviewedBy(sub.getFirstReviewedBy());
+        copy.setFirstReviewedAt(sub.getFirstReviewedAt());
+        copy.setPayoutBatchId(sub.getPayoutBatchId());
         return copy;
     }
 

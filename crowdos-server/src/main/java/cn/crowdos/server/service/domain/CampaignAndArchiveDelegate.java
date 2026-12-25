@@ -742,6 +742,8 @@ public class CampaignAndArchiveDelegate {
                     lt.setGoldNumericTolerance(tView.getGoldNumericTolerance());
                     lt.setGoldExpectedCategory(tView.getGoldExpectedCategory());
                     lt.setMinWorkerTier(tView.getMinWorkerTier());
+                    lt.setRequireSecondReview(tView.isRequireSecondReview());
+                    lt.setAnnotationLabels(tView.getAnnotationLabels());
 
                     ctx.getTasksById().put(lt.getId(), lt);
                     ctx.getSubmissionsByTask().put(lt.getId(), new ArrayList<TaskSubmission>());

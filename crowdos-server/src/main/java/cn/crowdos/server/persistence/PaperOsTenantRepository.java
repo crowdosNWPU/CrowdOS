@@ -17,6 +17,7 @@ package cn.crowdos.server.persistence;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V18Models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import org.slf4j.Logger;
@@ -35,8 +36,9 @@ import java.util.Optional;
 
 /**
  * JDBC repository managing Paper-OS task orchestration tables ({@code crowdos_task_groups},
- * {@code crowdos_task_schedules}, {@code crowdos_task_bundles}) and multi-tenant workspace /
- * developer API key tables ({@code crowdos_workspaces}, {@code crowdos_app_api_keys}).
+ * {@code crowdos_task_schedules}, {@code crowdos_task_bundles}), multi-tenant workspace /
+ * developer API key tables ({@code crowdos_workspaces}, {@code crowdos_app_api_keys}), and
+ * auditable payout batches ({@code crowdos_payout_batches}).
  */
 public class PaperOsTenantRepository {
 
@@ -812,6 +814,170 @@ public class PaperOsTenantRepository {
     }
 
     // -------------------------------------------------------------------------
+    // crowdos_payout_batches (Schema v8)
+    // -------------------------------------------------------------------------
+
+    public void savePayoutBatch(V18Models.PayoutBatchRecord batch) {
+        if (batch == null || batch.getBatchId() == null || batch.getBatchId().trim().isEmpty()) {
+            throw new IllegalArgumentException("PayoutBatchRecord with non-blank batchId is required");
+        }
+        String batchId = JdbcHelper.trimToMax(batch.getBatchId(), 64);
+        String workspaceId = JdbcHelper.trimToMax(batch.getWorkspaceId(), 64);
+        if (workspaceId == null) {
+            workspaceId = V16Models.DEFAULT_WORKSPACE_ID;
+        }
+        String campaignId = JdbcHelper.trimToMax(batch.getCampaignId(), 64);
+        String title = JdbcHelper.trimToMax(batch.getTitle(), 255);
+        if (title == null) {
+            title = batchId;
+        }
+        String notes = JdbcHelper.trimToMax(batch.getNotes(), 1024);
+        String status = JdbcHelper.trimToMax(batch.getStatus(), 32);
+        if (status == null) {
+            status = V18Models.PAYOUT_STATUS_LOCKED;
+        } else {
+            status = status.toUpperCase(Locale.ROOT);
+        }
+        String createdBy = JdbcHelper.trimToMax(batch.getCreatedBy(), 128);
+        long createdAt = batch.getCreatedAt() > 0L ? batch.getCreatedAt() : System.currentTimeMillis();
+        String paidBy = JdbcHelper.trimToMax(batch.getPaidBy(), 128);
+        int workerCount = Math.max(0, batch.getWorkerCount());
+        int submissionCount = Math.max(0, batch.getSubmissionCount());
+        double totalAmount = JdbcHelper.safeFinite(batch.getTotalAmount(), 0.0);
+        String itemsJson = JdbcHelper.serializeObject(
+                batch.getItems() == null ? Collections.emptyList() : batch.getItems()
+        );
+        if (itemsJson == null) {
+            itemsJson = "[]";
+        }
+        boolean pg = connectionManager.isPostgresDialect();
+
+        try (Connection conn = connectionManager.openConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE crowdos_payout_batches "
+                            + "SET workspace_id = ?, campaign_id = ?, title = ?, notes = ?, status = ?, "
+                            + "created_by = ?, created_at = ?, paid_at = ?, paid_by = ?, "
+                            + "worker_count = ?, submission_count = ?, total_amount = ?, items_json = ? "
+                            + "WHERE batch_id = ?")) {
+                ps.setString(1, workspaceId);
+                JdbcHelper.setNullableString(ps, 2, campaignId);
+                ps.setString(3, title);
+                JdbcHelper.setNullableString(ps, 4, notes);
+                ps.setString(5, status);
+                JdbcHelper.setNullableString(ps, 6, createdBy);
+                ps.setLong(7, createdAt);
+                JdbcHelper.setNullableLong(ps, 8, batch.getPaidAt());
+                JdbcHelper.setNullableString(ps, 9, paidBy);
+                ps.setInt(10, workerCount);
+                ps.setInt(11, submissionCount);
+                ps.setDouble(12, totalAmount);
+                JdbcHelper.setNullableClob(ps, 13, itemsJson, pg);
+                ps.setString(14, batchId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO crowdos_payout_batches "
+                                + "(batch_id, workspace_id, campaign_id, title, notes, status, created_by, "
+                                + "created_at, paid_at, paid_by, worker_count, submission_count, "
+                                + "total_amount, items_json) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, batchId);
+                    ps.setString(2, workspaceId);
+                    JdbcHelper.setNullableString(ps, 3, campaignId);
+                    ps.setString(4, title);
+                    JdbcHelper.setNullableString(ps, 5, notes);
+                    ps.setString(6, status);
+                    JdbcHelper.setNullableString(ps, 7, createdBy);
+                    ps.setLong(8, createdAt);
+                    JdbcHelper.setNullableLong(ps, 9, batch.getPaidAt());
+                    JdbcHelper.setNullableString(ps, 10, paidBy);
+                    ps.setInt(11, workerCount);
+                    ps.setInt(12, submissionCount);
+                    ps.setDouble(13, totalAmount);
+                    JdbcHelper.setNullableClob(ps, 14, itemsJson, pg);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save payout batch " + batchId + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public Optional<V18Models.PayoutBatchRecord> findPayoutBatch(String batchId) {
+        if (batchId == null || batchId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String trimmed = batchId.trim();
+        try (Connection conn = connectionManager.openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT batch_id, workspace_id, campaign_id, title, notes, status, created_by, "
+                             + "created_at, paid_at, paid_by, worker_count, submission_count, "
+                             + "total_amount, items_json "
+                             + "FROM crowdos_payout_batches WHERE batch_id = ?")) {
+            ps.setString(1, trimmed);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapPayoutBatch(rs));
+                }
+            }
+            return Optional.empty();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to find payout batch " + trimmed + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    public List<V18Models.PayoutBatchRecord> listPayoutBatches() {
+        return listPayoutBatches(null);
+    }
+
+    public List<V18Models.PayoutBatchRecord> listPayoutBatches(String workspaceId) {
+        String cleanWs = JdbcHelper.trimToMax(workspaceId, 64);
+        boolean filterWs = cleanWs != null && !"all".equalsIgnoreCase(cleanWs) && !"*".equals(cleanWs);
+        String sql = filterWs
+                ? "SELECT batch_id, workspace_id, campaign_id, title, notes, status, created_by, "
+                        + "created_at, paid_at, paid_by, worker_count, submission_count, "
+                        + "total_amount, items_json "
+                        + "FROM crowdos_payout_batches WHERE workspace_id = ? "
+                        + "ORDER BY created_at DESC, batch_id DESC"
+                : "SELECT batch_id, workspace_id, campaign_id, title, notes, status, created_by, "
+                        + "created_at, paid_at, paid_by, worker_count, submission_count, "
+                        + "total_amount, items_json "
+                        + "FROM crowdos_payout_batches "
+                        + "ORDER BY created_at DESC, batch_id DESC";
+        List<V18Models.PayoutBatchRecord> list = new ArrayList<>();
+        try (Connection conn = connectionManager.openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (filterWs) {
+                ps.setString(1, cleanWs);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapPayoutBatch(rs));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to list payout batches: " + ex.getMessage(), ex);
+        }
+    }
+
+    public boolean deletePayoutBatch(String batchId) {
+        if (batchId == null || batchId.trim().isEmpty()) {
+            return false;
+        }
+        try (Connection conn = connectionManager.openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM crowdos_payout_batches WHERE batch_id = ?")) {
+            ps.setString(1, batchId.trim());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to delete payout batch " + batchId + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Row Mappers
     // -------------------------------------------------------------------------
 
@@ -906,5 +1072,28 @@ public class PaperOsTenantRepository {
         k.setLastUsedAt(JdbcHelper.readNullableLong(rs, "last_used_at"));
         k.setExpiresAt(JdbcHelper.readNullableLong(rs, "expires_at"));
         return k;
+    }
+
+    private static V18Models.PayoutBatchRecord mapPayoutBatch(ResultSet rs) throws SQLException {
+        V18Models.PayoutBatchRecord b = new V18Models.PayoutBatchRecord();
+        b.setBatchId(rs.getString("batch_id"));
+        b.setWorkspaceId(rs.getString("workspace_id"));
+        b.setCampaignId(rs.getString("campaign_id"));
+        b.setTitle(rs.getString("title"));
+        b.setNotes(rs.getString("notes"));
+        b.setStatus(rs.getString("status"));
+        b.setCreatedBy(rs.getString("created_by"));
+        b.setCreatedAt(rs.getLong("created_at"));
+        b.setPaidAt(JdbcHelper.readNullableLong(rs, "paid_at"));
+        b.setPaidBy(rs.getString("paid_by"));
+        b.setWorkerCount(rs.getInt("worker_count"));
+        b.setSubmissionCount(rs.getInt("submission_count"));
+        b.setTotalAmount(rs.getDouble("total_amount"));
+        b.setItems(JdbcHelper.deserializeList(
+                rs.getString("items_json"),
+                new TypeReference<List<V18Models.PayoutBatchItem>>() {
+                }
+        ));
+        return b;
     }
 }

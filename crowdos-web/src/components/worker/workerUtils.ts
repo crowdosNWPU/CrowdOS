@@ -282,13 +282,23 @@ export function getWorkerTaskStatusBadge(
     return { label: '待确认', type: 'warning' }
   }
   const reviewStatus = latestSub?.reviewStatus ? String(latestSub.reviewStatus).toUpperCase() : ''
+  const appealStatus = latestSub?.appealStatus ? String(latestSub.appealStatus).toUpperCase() : ''
   if (reviewStatus === 'REJECTED') {
+    if (appealStatus === 'PENDING') {
+      return { label: '⏳ 申诉审理中', type: 'warning' }
+    }
     return { label: '❌ 已驳回，请重采', type: 'error' }
+  }
+  if (reviewStatus === 'PENDING_SECOND_REVIEW') {
+    return { label: '🔍 一审通过 · 待复核', type: 'info' }
   }
   if (reviewStatus === 'PENDING_REVIEW') {
     return { label: '待人工审核', type: 'info' }
   }
   if (reviewStatus === 'APPROVED' || reviewStatus === 'AUTO_ACCEPTED') {
+    if (appealStatus === 'UPHELD') {
+      return { label: '✅ 申诉成功已通过', type: 'success' }
+    }
     return { label: '✅ 审核已通过', type: 'success' }
   }
   return { label: '采集中', type: 'warning' }
@@ -674,7 +684,10 @@ export function isEventRelevantToWorker(
     'TASK_REASSIGNED',
     'DATA_REUSED',
     'WORKER_TIER_CHANGED',
-    'GOLD_STANDARD_EVALUATED'
+    'GOLD_STANDARD_EVALUATED',
+    'SUBMISSION_ANNOTATED',
+    'SUBMISSION_APPEALED',
+    'APPEAL_RESOLVED'
   ])
   if (taskId && myTaskIds.has(taskId) && relevantTaskTypes.has(ev.type)) {
     return true

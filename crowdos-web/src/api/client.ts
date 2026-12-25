@@ -25,9 +25,11 @@ import type {
   CloseTaskRequest,
   CreateApiKeyRequest,
   CreateApiKeyResponse,
+  CreatePayoutBatchRequest,
   CreateScheduleRequest,
   CreateTaskRequest,
   CreateWorkspaceRequest,
+  DatasetExportFormat,
   DatasetImportRequest,
   DatasetImportResponse,
   DatasetSummary,
@@ -51,6 +53,7 @@ import type {
   LiveParticipantView,
   LiveTaskView,
   ManualAssignRequest,
+  MarkPayoutBatchPaidRequest,
   MediaItemView,
   MediaStorageStatusView,
   MediaUploadRequest,
@@ -58,6 +61,7 @@ import type {
   ParameterSweepRequest,
   ParameterSweepResponse,
   ParticipantTrajectoryResponse,
+  PayoutBatchRecord,
   PolygonDecomposeRequest,
   PolylineDecomposeRequest,
   PrivacyConfigRequest,
@@ -65,8 +69,10 @@ import type {
   PrivacyTradeoffRequest,
   PrivacyTradeoffResponse,
   RegisterParticipantRequest,
+  ResolveAppealRequest,
   ReusableDataCandidate,
   ReuseDataRequest,
+  SaveAnnotationsRequest,
   SensorIngestRequest,
   SensorIngestResult,
   SensorSummary,
@@ -78,12 +84,14 @@ import type {
   SubmissionAckResponse,
   SubmissionReviewRecord,
   SubmissionReviewRequest,
+  SubmitAppealRequest,
   SubmitDataRequest,
   SystemHealthResponse,
   SystemSnapshotResponse,
   TaskBundleRecord,
   TaskGroupRecord,
   TaskScheduleRecord,
+  TaskSubmission,
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
@@ -155,7 +163,12 @@ export const SSE_NAMED_EVENTS = [
   'TASK_REASSIGNED',
   'WORKSPACE_UPDATED',
   'WORKER_TIER_CHANGED',
-  'GOLD_STANDARD_EVALUATED'
+  'GOLD_STANDARD_EVALUATED',
+  'SUBMISSION_ANNOTATED',
+  'SUBMISSION_APPEALED',
+  'APPEAL_RESOLVED',
+  'PAYOUT_BATCH_CREATED',
+  'PAYOUT_BATCH_PAID'
 ] as const
 
 export class ApiError extends Error {
@@ -805,10 +818,30 @@ export const crowdosApi = {
     }),
   getCsvTemplateUrl: () => withPasscodeQuery('/api/v1/tasks/import-template.csv'),
   getGeoJsonTemplateUrl: () => withPasscodeQuery('/api/v1/tasks/import-template.geojson'),
-  getDatasetZipUrl: (campaignId = 'current', onlyApproved = true) =>
-    withPasscodeQuery(
-      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/dataset.zip?onlyApproved=${onlyApproved ? 'true' : 'false'}`
-    ),
+  getDatasetZipUrl: (
+    campaignId = 'current',
+    onlyApprovedOrOptions:
+      | boolean
+      | { onlyApproved?: boolean; format?: DatasetExportFormat; workspaceId?: string } = true,
+    format?: DatasetExportFormat,
+    workspaceId?: string
+  ) => {
+    const opts =
+      typeof onlyApprovedOrOptions === 'object' && onlyApprovedOrOptions !== null
+        ? onlyApprovedOrOptions
+        : { onlyApproved: onlyApprovedOrOptions, format, workspaceId }
+    const query = new URLSearchParams()
+    query.set('onlyApproved', (opts.onlyApproved ?? true) ? 'true' : 'false')
+    if (opts.format) {
+      query.set('format', opts.format)
+    }
+    if (opts.workspaceId && opts.workspaceId.trim()) {
+      query.set('workspaceId', opts.workspaceId.trim())
+    }
+    return withPasscodeQuery(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/dataset.zip?${query.toString()}`
+    )
+  },
   getPayoutCsvUrl: (campaignId = 'current') =>
     withPasscodeQuery(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/payout.csv`),
 
@@ -1062,7 +1095,52 @@ export const crowdosApi = {
       { method: 'DELETE' }
     ),
   getMediaStorageStatus: () =>
-    apiRequest<MediaStorageStatusView>('/api/v1/system/media-storage')
+    apiRequest<MediaStorageStatusView>('/api/v1/system/media-storage'),
+
+  // v1.8.0 Field-to-Dataset: 2D Annotations, Dual-Review & Appeals, Payout Batches
+  saveSubmissionAnnotations: (
+    taskId: string,
+    submissionId: string,
+    payload: SaveAnnotationsRequest
+  ) =>
+    apiRequest<TaskSubmission>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/annotations`,
+      { method: 'PUT', body: payload }
+    ),
+  submitAppeal: (
+    taskId: string,
+    submissionId: string,
+    payload: SubmitAppealRequest
+  ) =>
+    apiRequest<TaskSubmission>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/appeal`,
+      { method: 'POST', body: payload }
+    ),
+  resolveAppeal: (
+    taskId: string,
+    submissionId: string,
+    payload: ResolveAppealRequest
+  ) =>
+    apiRequest<TaskSubmission>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/appeal/resolve`,
+      { method: 'POST', body: payload }
+    ),
+  listPayoutBatches: (workspaceId?: string) => {
+    const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''
+    return apiRequest<PayoutBatchRecord[]>(`/api/v1/payout-batches${qs}`)
+  },
+  createPayoutBatch: (payload: CreatePayoutBatchRequest = {}) =>
+    apiRequest<PayoutBatchRecord>('/api/v1/payout-batches', {
+      method: 'POST',
+      body: payload
+    }),
+  markPayoutBatchPaid: (batchId: string, payload: MarkPayoutBatchPaidRequest = {}) =>
+    apiRequest<PayoutBatchRecord>(
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/mark-paid`,
+      { method: 'POST', body: payload }
+    ),
+  getPayoutBatchCsvUrl: (batchId: string) =>
+    withPasscodeQuery(`/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`)
 }
 
 export interface SseClientCallbacks {

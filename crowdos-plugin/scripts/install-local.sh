@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${PLUGIN_SOURCE_DIR}/.." && pwd)"
 
-JAR_PATH="${REPO_ROOT}/crowdos-cli/target/crowdos-cli-1.7.0.jar"
+JAR_PATH="${REPO_ROOT}/crowdos-cli/target/crowdos-cli-1.8.0.jar"
 TARGET_DIR="${HOME}/.gemini/config/plugins/crowdos"
 
 usage() {
@@ -16,7 +16,7 @@ usage() {
 Usage: $(basename "$0") [--jar <path-to-crowdos-cli-jar>] [--target <plugin-install-dir>]
 
 Options:
-  --jar <path>     Override path to crowdos-cli-1.7.0.jar
+  --jar <path>     Override path to crowdos-cli-1.8.0.jar
                    (default: ${JAR_PATH})
   --target <dir>   Override destination directory
                    (default: ${TARGET_DIR})

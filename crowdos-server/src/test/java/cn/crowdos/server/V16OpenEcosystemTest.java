@@ -653,7 +653,7 @@ class V16OpenEcosystemTest {
 
         // 1. Verify OpenAPI v1.6.0 document exposes new routes and security headers
         JsonNode openApi = JSON.readTree(send("GET", base1 + "/api/v1/openapi.json", null, null).body());
-        assertEquals("1.7.0", openApi.path("info").path("version").asText());
+        assertEquals("1.8.0", openApi.path("info").path("version").asText());
         assertTrue(openApi.path("paths").has("/api/v1/workspaces"));
         assertTrue(openApi.path("paths").has("/api/v1/api-keys"));
         assertTrue(openApi.path("paths").has("/api/v1/system/media-storage"));

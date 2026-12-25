@@ -17,9 +17,13 @@ import {
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { LiveTaskView, MediaItemView, TaskSubmission } from '@/types/crowdos'
+import ImageAnnotatorModal from './ImageAnnotatorModal.vue'
 import {
+  countTaskPendingAppeals,
   countTaskPendingReviews,
+  countTaskSecondReviews,
   formatShortTime,
+  getAppealStatusMeta,
   getMinWorkerTierBadge,
   getReviewStatusMeta,
   getTaskStatusMeta,
@@ -32,7 +36,13 @@ import {
   type PhotoPreviewPayload
 } from './opsContext'
 
-type ReviewFilterKey = 'ALL' | 'PENDING' | 'AI_FLAGGED' | 'SETTLED'
+type ReviewFilterKey =
+  | 'ALL'
+  | 'PENDING'
+  | 'SECOND_REVIEW'
+  | 'APPEALS'
+  | 'AI_FLAGGED'
+  | 'SETTLED'
 
 const props = defineProps<{
   focusTaskId?: string | null
@@ -52,6 +62,21 @@ const busyKey = ref<string | null>(null)
 const selectedSubKeys = ref<string[]>([])
 const focusedFlatIndex = ref<number>(0)
 const batchBusy = ref(false)
+
+const reviewerName = computed<string>(
+  () => store.currentUser?.displayName || store.currentUser?.username || '管理员'
+)
+
+// v1.8.0 Canvas 2D Bounding-Box Annotator Modal state
+const annotatorOpen = ref(false)
+const annotatorTarget = ref<{
+  task: LiveTaskView
+  sub: TaskSubmission
+  imageUrl: string
+} | null>(null)
+
+// v1.8.0 Optional resolution note per submission appeal
+const appealNotes = reactive<Record<string, string>>({})
 
 // Reject Modal state
 const rejectModalOpen = ref(false)
@@ -98,6 +123,10 @@ const visibleTasks = computed<LiveTaskView[]>(() => {
   }
   if (reviewFilter.value === 'PENDING') {
     list = list.filter((t) => countTaskPendingReviews(t) > 0 || !t.settled)
+  } else if (reviewFilter.value === 'SECOND_REVIEW') {
+    list = list.filter((t) => countTaskSecondReviews(t) > 0)
+  } else if (reviewFilter.value === 'APPEALS') {
+    list = list.filter((t) => countTaskPendingAppeals(t) > 0)
   } else if (reviewFilter.value === 'AI_FLAGGED') {
     list = list.filter((t) =>
       (t.submissions ?? []).some(
@@ -111,8 +140,11 @@ const visibleTasks = computed<LiveTaskView[]>(() => {
   } else if (reviewFilter.value === 'SETTLED') {
     list = list.filter((t) => t.settled || isClosedOrCompletedStatus(t.status))
   }
-  // Sort: tasks with pending reviews first, then newest
+  // Sort: tasks with pending appeals/reviews first, then newest
   return [...list].sort((a, b) => {
+    const aa = countTaskPendingAppeals(a)
+    const ab = countTaskPendingAppeals(b)
+    if (aa !== ab) return ab - aa
     const pa = countTaskPendingReviews(a)
     const pb = countTaskPendingReviews(b)
     if (pa !== pb) return pb - pa
@@ -122,6 +154,8 @@ const visibleTasks = computed<LiveTaskView[]>(() => {
 
 const reviewStats = computed(() => {
   let pending = 0
+  let secondReview = 0
+  let pendingAppeals = 0
   let approved = 0
   let rejected = 0
   let distanceWarnings = 0
@@ -129,12 +163,14 @@ const reviewStats = computed(() => {
     for (const s of t.submissions ?? []) {
       const st = s.reviewStatus || 'PENDING_REVIEW'
       if (st === 'PENDING_REVIEW') pending += 1
+      else if (st === 'PENDING_SECOND_REVIEW') secondReview += 1
       else if (st === 'APPROVED' || st === 'AUTO_ACCEPTED') approved += 1
       else if (st === 'REJECTED') rejected += 1
+      if (String(s.appealStatus || '').toUpperCase() === 'PENDING') pendingAppeals += 1
       if (s.distanceWarning) distanceWarnings += 1
     }
   }
-  return { pending, approved, rejected, distanceWarnings }
+  return { pending, secondReview, pendingAppeals, approved, rejected, distanceWarnings }
 })
 
 const flatReviewableItems = computed<Array<{ key: string; task: LiveTaskView; sub: TaskSubmission }>>(() => {
@@ -249,7 +285,7 @@ function getAiStatusMeta(status?: string | null): {
 }
 
 function handleKeyboardShortcut(e: KeyboardEvent): void {
-  if (rejectModalOpen.value || closeModalOpen.value) return
+  if (rejectModalOpen.value || closeModalOpen.value || annotatorOpen.value) return
   const target = e.target as HTMLElement | null
   if (
     target &&
@@ -371,19 +407,91 @@ function openPhotoPreview(task: LiveTaskView, sub: TaskSubmission, url: string):
   })
 }
 
+function getAnnotationCount(sub: TaskSubmission): number {
+  return Array.isArray(sub.annotations) ? sub.annotations.length : 0
+}
+
+function getAnnotationLabelSummary(sub: TaskSubmission): string[] {
+  if (!Array.isArray(sub.annotations) || sub.annotations.length === 0) return []
+  const counts = new Map<string, number>()
+  for (const box of sub.annotations) {
+    const lbl = (box?.label || 'Object').trim() || 'Object'
+    counts.set(lbl, (counts.get(lbl) ?? 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .slice(0, 4)
+    .map(([lbl, cnt]) => (cnt > 1 ? `${lbl} ×${cnt}` : lbl))
+}
+
+function getNormalizedAppealStatus(sub: TaskSubmission): string {
+  return String(sub.appealStatus || 'NONE').trim().toUpperCase()
+}
+
+function openAnnotatorModal(task: LiveTaskView, sub: TaskSubmission, url: string): void {
+  if (!sub.submissionId) {
+    message.warning('该提交缺少 submissionId，无法保存 2D 标注')
+    return
+  }
+  annotatorTarget.value = { task, sub, imageUrl: url }
+  annotatorOpen.value = true
+}
+
+async function handleAnnotationsSaved(): Promise<void> {
+  await store.refreshSnapshot()
+}
+
+async function handleResolveAppeal(
+  task: LiveTaskView,
+  sub: TaskSubmission,
+  decision: 'UPHOLD' | 'DENY'
+): Promise<void> {
+  if (!sub.submissionId) {
+    message.warning('该提交缺少 submissionId，无法裁决申诉')
+    return
+  }
+  busyKey.value = `appeal-${decision}-${sub.submissionId}`
+  try {
+    const note = (appealNotes[sub.submissionId] ?? '').trim()
+    await crowdosApi.resolveAppeal(task.id, sub.submissionId, {
+      decision,
+      note: note || undefined,
+      reviewer: reviewerName.value,
+      restoreCredibility: decision === 'UPHOLD'
+    })
+    delete appealNotes[sub.submissionId]
+    await Promise.all([store.refreshSnapshot(), store.refreshWorkerProfiles()])
+    if (decision === 'UPHOLD') {
+      message.success(`✅ 已支持 ${getWorkerName(sub.participantId)} 的申诉，改判通过并恢复信誉分`)
+    } else {
+      message.info(`已裁决维持驳回 ${getWorkerName(sub.participantId)} 的提交`)
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '申诉裁决操作失败')
+  } finally {
+    busyKey.value = null
+  }
+}
+
 async function handleApproveSubmission(task: LiveTaskView, sub: TaskSubmission): Promise<void> {
   if (!sub.submissionId) {
     message.warning('该历史提交缺少 submissionId，无法单独审核')
     return
   }
+  const wasSecondReview = sub.reviewStatus === 'PENDING_SECOND_REVIEW'
   busyKey.value = `approve-${sub.submissionId}`
   try {
     await crowdosApi.reviewSubmission(task.id, sub.submissionId, {
       decision: 'APPROVE',
-      reviewer: '管理员'
+      reviewer: reviewerName.value
     })
     await Promise.all([store.refreshSnapshot(), store.refreshWorkerProfiles()])
-    message.success(`已审核通过 ${getWorkerName(sub.participantId)} 的提交`)
+    if (wasSecondReview) {
+      message.success(`✅ 二审终审通过：${getWorkerName(sub.participantId)} 的提交已生效`)
+    } else if (task.requireSecondReview) {
+      message.info(`🔍 一审已通过：${getWorkerName(sub.participantId)} 的提交已进入「待二审」复核队列`)
+    } else {
+      message.success(`已审核通过 ${getWorkerName(sub.participantId)} 的提交`)
+    }
   } catch (err) {
     message.error(err instanceof Error ? err.message : '审核通过操作失败')
   } finally {
@@ -419,7 +527,7 @@ async function handleConfirmReject(): Promise<void> {
       decision: 'REJECT',
       reason: rejectForm.reason.trim(),
       credibilityDelta: delta,
-      reviewer: '管理员'
+      reviewer: reviewerName.value
     })
     rejectModalOpen.value = false
     await Promise.all([store.refreshSnapshot(), store.refreshWorkerProfiles()])
@@ -496,11 +604,23 @@ async function handleConfirmClose(): Promise<void> {
 <template>
   <div class="space-y-3">
     <!-- Mini KPI Strip -->
-    <div class="grid grid-cols-4 gap-2 text-center">
+    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
       <div class="p-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40">
-        <div class="text-[11px] text-amber-700 dark:text-amber-300">待审提交</div>
+        <div class="text-[11px] text-amber-700 dark:text-amber-300">待初审</div>
         <div class="text-base font-bold crowdos-mono text-amber-600 dark:text-amber-300">
           {{ reviewStats.pending }}
+        </div>
+      </div>
+      <div class="p-2 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/40">
+        <div class="text-[11px] text-sky-700 dark:text-sky-300">🔍 待二审</div>
+        <div class="text-base font-bold crowdos-mono text-sky-600 dark:text-sky-300">
+          {{ reviewStats.secondReview }}
+        </div>
+      </div>
+      <div class="p-2 rounded-xl bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/70 dark:border-purple-800/40">
+        <div class="text-[11px] text-purple-700 dark:text-purple-300">⚖️ 申诉待裁</div>
+        <div class="text-base font-bold crowdos-mono text-purple-600 dark:text-purple-300">
+          {{ reviewStats.pendingAppeals }}
         </div>
       </div>
       <div class="p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/40">
@@ -528,14 +648,24 @@ async function handleConfirmClose(): Promise<void> {
       <NSpace :size="6" :wrap="true">
         <NButton
           v-for="f in [
-            { key: 'ALL', label: `全部 (${tasksWithSubmissions.length})` },
-            { key: 'PENDING', label: '待审/未结单' },
-            { key: 'AI_FLAGGED', label: '🤖 AI 预警/高风险' },
-            { key: 'SETTLED', label: '已结单/关闭' }
+            { key: 'ALL', label: `全部 (${tasksWithSubmissions.length})`, accent: 'primary' as const },
+            { key: 'PENDING', label: `待审/未结单 (${reviewStats.pending + reviewStats.secondReview})`, accent: 'primary' as const },
+            { key: 'SECOND_REVIEW', label: `🔍 待二审 (${reviewStats.secondReview})`, accent: 'info' as const },
+            { key: 'APPEALS', label: `⚖️ 申诉待裁 (${reviewStats.pendingAppeals})`, accent: 'warning' as const },
+            { key: 'AI_FLAGGED', label: '🤖 AI 预警/高风险', accent: 'primary' as const },
+            { key: 'SETTLED', label: '已结单/关闭', accent: 'primary' as const }
           ] as const"
           :key="f.key"
           size="tiny"
-          :type="reviewFilter === f.key ? 'primary' : 'default'"
+          :type="
+            reviewFilter === f.key
+              ? f.accent
+              : f.key === 'SECOND_REVIEW' && reviewStats.secondReview > 0
+                ? 'info'
+                : f.key === 'APPEALS' && reviewStats.pendingAppeals > 0
+                  ? 'warning'
+                  : 'default'
+          "
           :secondary="reviewFilter !== f.key"
           @click="reviewFilter = f.key"
         >
@@ -635,6 +765,9 @@ async function handleConfirmClose(): Promise<void> {
                 >
                   {{ getVerificationModeMeta(task.verificationMode).label }}
                 </NTag>
+                <NTag v-if="task.requireSecondReview" size="tiny" type="info" round :bordered="false">
+                  🔍 双审
+                </NTag>
                 <NTag v-if="task.goldStandard" size="tiny" type="warning" round>
                   🏆 暗桩题
                 </NTag>
@@ -709,6 +842,25 @@ async function handleConfirmClose(): Promise<void> {
                     round
                   >
                     {{ getReviewStatusMeta(sub.reviewStatus).label }}
+                  </NTag>
+                  <NTag
+                    v-if="getSubmissionPhotoUrl(task, sub)"
+                    size="tiny"
+                    round
+                    :type="getAnnotationCount(sub) > 0 ? 'info' : 'default'"
+                    :bordered="false"
+                  >
+                    🎯 {{ getAnnotationCount(sub) }} 个标注框
+                  </NTag>
+                  <NTag
+                    v-if="sub.payoutBatchId"
+                    size="tiny"
+                    round
+                    type="success"
+                    :bordered="false"
+                    class="crowdos-mono"
+                  >
+                    🔒 批次 {{ sub.payoutBatchId.slice(0, 10) }}
                   </NTag>
                   <NTag
                     v-if="isGoldGraded(sub)"
@@ -905,7 +1057,41 @@ async function handleConfirmClose(): Promise<void> {
                   >
                     上报点位：({{ sub.submittedX.toFixed(1) }}, {{ sub.submittedY.toFixed(1) }})
                   </div>
+                  <!-- v1.8.0 2D Bounding-Box Annotation Quick Strip (always available on photo submissions) -->
+                  <div
+                    v-if="getSubmissionPhotoUrl(task, sub)"
+                    class="flex flex-wrap items-center gap-1.5 pt-1"
+                  >
+                    <NButton
+                      size="tiny"
+                      type="primary"
+                      secondary
+                      @click="openAnnotatorModal(task, sub, getSubmissionPhotoUrl(task, sub)!)"
+                    >
+                      🎯 2D 框选标注
+                    </NButton>
+                    <NTag
+                      v-for="summaryChip in getAnnotationLabelSummary(sub)"
+                      :key="summaryChip"
+                      size="tiny"
+                      round
+                      type="info"
+                      :bordered="false"
+                    >
+                      {{ summaryChip }}
+                    </NTag>
+                  </div>
                 </div>
+              </div>
+
+              <!-- First-Stage Review Info Banner when awaiting Second Review -->
+              <div
+                v-if="sub.reviewStatus === 'PENDING_SECOND_REVIEW'"
+                class="text-[11px] px-2.5 py-1.5 rounded-lg bg-sky-500/12 border border-sky-400/40 text-sky-800 dark:text-sky-200"
+              >
+                🔍 一审已通过，等待二审复核终审
+                <span v-if="sub.firstReviewedBy"> · 一审人：{{ sub.firstReviewedBy }}</span>
+                <span v-if="sub.firstReviewedAt"> · {{ formatShortTime(sub.firstReviewedAt) }}</span>
               </div>
 
               <!-- Review Record Banner if already reviewed -->
@@ -928,12 +1114,99 @@ async function handleConfirmClose(): Promise<void> {
                 </div>
               </div>
 
-              <!-- Per-Submission Review Buttons (Manual Review or Pending) -->
+              <!-- v1.8.0 Worker Appeal Card & Resolution Actions -->
+              <div
+                v-if="
+                  getNormalizedAppealStatus(sub) === 'PENDING' ||
+                  getNormalizedAppealStatus(sub) === 'UPHELD' ||
+                  getNormalizedAppealStatus(sub) === 'DENIED'
+                "
+                class="p-2.5 rounded-xl border space-y-2 text-xs"
+                :class="
+                  getNormalizedAppealStatus(sub) === 'PENDING'
+                    ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-400/70 dark:border-amber-500/60'
+                    : getNormalizedAppealStatus(sub) === 'UPHELD'
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/25 border-emerald-400/60'
+                      : 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-400/60'
+                "
+              >
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <strong class="text-slate-900 dark:text-slate-100">⚖️ 采集员申诉</strong>
+                    <NTag
+                      v-if="getAppealStatusMeta(sub.appealStatus)"
+                      size="tiny"
+                      round
+                      :type="getAppealStatusMeta(sub.appealStatus)!.type"
+                    >
+                      {{ getAppealStatusMeta(sub.appealStatus)!.label }}
+                    </NTag>
+                  </div>
+                  <span v-if="sub.appealedAt" class="text-[10px] text-slate-400 crowdos-mono">
+                    申诉于 {{ formatShortTime(sub.appealedAt) }}
+                  </span>
+                </div>
+
+                <div class="text-xs text-slate-700 dark:text-slate-200 break-words">
+                  <span class="text-slate-500 dark:text-slate-400">申诉理由：</span>
+                  {{ sub.appealReason || '（未填写具体理由）' }}
+                </div>
+
+                <div
+                  v-if="getNormalizedAppealStatus(sub) !== 'PENDING'"
+                  class="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5"
+                >
+                  <div v-if="sub.appealResolutionNote">
+                    裁决说明：<strong>{{ sub.appealResolutionNote }}</strong>
+                  </div>
+                  <div class="text-[10px] text-slate-400 crowdos-mono">
+                    <span v-if="sub.appealResolvedBy">裁决人：{{ sub.appealResolvedBy }}</span>
+                    <span v-if="sub.appealResolvedAt">
+                      · {{ formatShortTime(sub.appealResolvedAt) }}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  v-if="getNormalizedAppealStatus(sub) === 'PENDING' && sub.submissionId"
+                  class="space-y-2 pt-1"
+                >
+                  <NInput
+                    v-model:value="appealNotes[sub.submissionId]"
+                    size="tiny"
+                    placeholder="可选：填写申诉裁决说明（将实时通知采集员）"
+                  />
+                  <div class="flex flex-wrap items-center gap-2">
+                    <NButton
+                      size="tiny"
+                      type="success"
+                      :loading="busyKey === `appeal-UPHOLD-${sub.submissionId}`"
+                      @click="handleResolveAppeal(task, sub, 'UPHOLD')"
+                    >
+                      ✅ 支持申诉并恢复信誉
+                    </NButton>
+                    <NButton
+                      size="tiny"
+                      type="error"
+                      secondary
+                      :loading="busyKey === `appeal-DENY-${sub.submissionId}`"
+                      @click="handleResolveAppeal(task, sub, 'DENY')"
+                    >
+                      ❌ 维持驳回
+                    </NButton>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Per-Submission Review Buttons (Manual Review, Pending, or Pending Second Review) -->
               <div
                 v-if="
                   !task.settled &&
                   !isClosedOrCompletedStatus(task.status) &&
-                  (isManualReviewTask(task) || !sub.reviewStatus || sub.reviewStatus === 'PENDING_REVIEW')
+                  (isManualReviewTask(task) ||
+                    !sub.reviewStatus ||
+                    sub.reviewStatus === 'PENDING_REVIEW' ||
+                    sub.reviewStatus === 'PENDING_SECOND_REVIEW')
                 "
                 class="flex flex-wrap items-center gap-2 pt-1"
               >
@@ -944,7 +1217,11 @@ async function handleConfirmClose(): Promise<void> {
                   :loading="busyKey === `approve-${sub.submissionId}`"
                   @click="handleApproveSubmission(task, sub)"
                 >
-                  ✅ 审核通过
+                  {{
+                    sub.reviewStatus === 'PENDING_SECOND_REVIEW'
+                      ? '✅ 二审终审通过'
+                      : '✅ 审核通过'
+                  }}
                 </NButton>
                 <NButton
                   v-if="sub.reviewStatus !== 'REJECTED'"
@@ -1249,5 +1526,15 @@ async function handleConfirmClose(): Promise<void> {
         </NSpace>
       </template>
     </NModal>
+
+    <!-- v1.8.0 Zero-Dependency Canvas 2D Image Annotator Modal -->
+    <ImageAnnotatorModal
+      v-model:show="annotatorOpen"
+      :task-id="annotatorTarget?.task.id ?? ''"
+      :submission="annotatorTarget?.sub ?? null"
+      :image-url="annotatorTarget?.imageUrl ?? null"
+      :suggested-labels="annotatorTarget?.task.annotationLabels ?? []"
+      @saved="handleAnnotationsSaved"
+    />
   </div>
 </template>

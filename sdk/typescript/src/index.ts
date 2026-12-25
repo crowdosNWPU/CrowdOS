@@ -16,9 +16,12 @@
 export const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 export const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
 export const DEFAULT_WORKSPACE_ID = 'ws-default'
-export const SDK_VERSION = '1.7.0'
+export const SDK_VERSION = '1.8.0'
 
 export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
+export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'
+export type AppealStatus = 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
+export type PayoutBatchStatus = 'LOCKED' | 'PAID'
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
@@ -99,6 +102,8 @@ export interface LiveTask {
   goldNumericTolerance?: number | null
   goldExpectedCategory?: string | null
   formTemplateId?: string | null
+  requireSecondReview?: boolean
+  annotationLabels?: string[]
   assignedParticipantIds?: string[]
   submissionCount?: number
   [key: string]: unknown
@@ -167,6 +172,8 @@ export interface CreateTaskPayload {
   openForClaim?: boolean
   slaMinutes?: number
   requireWatermark?: boolean
+  requireSecondReview?: boolean
+  annotationLabels?: string[]
   allowedNodeTypes?: string[]
   dependencyTaskIds?: string[]
   [key: string]: unknown
@@ -277,9 +284,106 @@ export interface DecomposeTaskResponse {
   [key: string]: unknown
 }
 
+export interface AnnotationBox {
+  id?: string
+  label: string
+  x: number
+  y: number
+  width: number
+  height: number
+  confidence?: number | null
+  annotatedBy?: string | null
+  annotatedAt?: number | null
+}
+
+export interface SaveAnnotationsPayload {
+  annotations: AnnotationBox[]
+  reviewer?: string
+}
+
+export interface SubmitAppealPayload {
+  participantId: string
+  reason: string
+}
+
+export interface ResolveAppealPayload {
+  decision: 'UPHOLD' | 'DENY' | string
+  note?: string
+  reviewer?: string
+  restoreCredibility?: boolean
+}
+
+export interface TaskSubmissionRecord {
+  submissionId?: string | null
+  taskId: string
+  participantId: string
+  numericValue?: number | null
+  categoryValue?: string | null
+  payload?: string | null
+  mediaId?: string | null
+  timestamp?: number
+  reviewStatus?: string | null
+  reviewReason?: string | null
+  reviewedAt?: number | null
+  reviewedBy?: string | null
+  firstReviewedBy?: string | null
+  firstReviewedAt?: number | null
+  annotations?: AnnotationBox[] | null
+  appealStatus?: AppealStatus | string | null
+  appealReason?: string | null
+  appealedAt?: number | null
+  appealResolutionNote?: string | null
+  appealResolvedAt?: number | null
+  appealResolvedBy?: string | null
+  payoutBatchId?: string | null
+  [key: string]: unknown
+}
+
+export interface PayoutBatchItem {
+  participantId: string
+  displayName: string
+  workerTier?: WorkerTier | string | null
+  approvedCount: number
+  taskIds: string[]
+  submissionIds: string[]
+  totalReward: number
+}
+
+export interface PayoutBatchRecord {
+  batchId: string
+  workspaceId: string
+  campaignId?: string | null
+  title: string
+  notes?: string | null
+  status: PayoutBatchStatus | string
+  createdBy?: string | null
+  createdAt: number
+  paidAt?: number | null
+  paidBy?: string | null
+  workerCount: number
+  submissionCount: number
+  totalAmount: number
+  items: PayoutBatchItem[]
+  [key: string]: unknown
+}
+
+export interface CreatePayoutBatchPayload {
+  title?: string
+  notes?: string
+  workspaceId?: string
+  createdBy?: string
+}
+
+export interface MarkPayoutBatchPaidPayload {
+  paidBy?: string
+  notes?: string
+}
+
 export interface DownloadDatasetOptions {
   campaignId?: string
+  format?: DatasetExportFormat
   onlyApproved?: boolean
+  workspaceId?: string
 }
 
 export interface DownloadPayoutOptions {
@@ -499,7 +603,7 @@ export class CrowdOSClient {
   }
 
   // ------------------------------------------------------------------
-  // Multi-Tenant Workspace Endpoints (v1.7.0)
+  // Multi-Tenant Workspace Endpoints (v1.8.0)
   // ------------------------------------------------------------------
 
   public listWorkspaces(): Promise<WorkspaceRecord[]> {
@@ -650,6 +754,144 @@ export class CrowdOSClient {
   }
 
   // ------------------------------------------------------------------
+  // Field-to-Dataset QA: 2D Annotations & Worker Appeals (v1.8.0)
+  // ------------------------------------------------------------------
+
+  public saveAnnotations(
+    taskId: string,
+    submissionId: string,
+    payload: SaveAnnotationsPayload
+  ): Promise<TaskSubmissionRecord>
+  public saveAnnotations(
+    taskId: string,
+    submissionId: string,
+    annotations: AnnotationBox[],
+    reviewer?: string
+  ): Promise<TaskSubmissionRecord>
+  public saveAnnotations(
+    taskId: string,
+    submissionId: string,
+    annotationsOrPayload: AnnotationBox[] | SaveAnnotationsPayload,
+    reviewer?: string
+  ): Promise<TaskSubmissionRecord> {
+    const body = Array.isArray(annotationsOrPayload)
+      ? stripUndefined({ annotations: annotationsOrPayload, reviewer })
+      : stripUndefined({
+          annotations: annotationsOrPayload.annotations,
+          reviewer: annotationsOrPayload.reviewer ?? reviewer
+        })
+    return this.requestJson<TaskSubmissionRecord>(
+      'PUT',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/annotations`,
+      { body }
+    )
+  }
+
+  public submitAppeal(
+    taskId: string,
+    submissionId: string,
+    payload: SubmitAppealPayload
+  ): Promise<TaskSubmissionRecord>
+  public submitAppeal(
+    taskId: string,
+    submissionId: string,
+    participantId: string,
+    reason: string
+  ): Promise<TaskSubmissionRecord>
+  public submitAppeal(
+    taskId: string,
+    submissionId: string,
+    payloadOrParticipantId: SubmitAppealPayload | string,
+    reason?: string
+  ): Promise<TaskSubmissionRecord> {
+    const body: SubmitAppealPayload =
+      typeof payloadOrParticipantId === 'string'
+        ? { participantId: payloadOrParticipantId, reason: reason ?? '' }
+        : {
+            participantId: payloadOrParticipantId.participantId,
+            reason: payloadOrParticipantId.reason
+          }
+    return this.requestJson<TaskSubmissionRecord>(
+      'POST',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/appeal`,
+      { body }
+    )
+  }
+
+  public resolveAppeal(
+    taskId: string,
+    submissionId: string,
+    payload: ResolveAppealPayload
+  ): Promise<TaskSubmissionRecord> {
+    const body = stripUndefined({
+      decision: String(payload.decision).trim().toUpperCase(),
+      note: payload.note ?? '',
+      reviewer: payload.reviewer,
+      restoreCredibility: payload.restoreCredibility ?? true
+    })
+    return this.requestJson<TaskSubmissionRecord>(
+      'POST',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(submissionId)}/appeal/resolve`,
+      { body }
+    )
+  }
+
+  // ------------------------------------------------------------------
+  // Auditable Worker Payout Batches (v1.8.0)
+  // ------------------------------------------------------------------
+
+  public listPayoutBatches(workspaceId?: string): Promise<PayoutBatchRecord[]> {
+    const cleanedWs = workspaceId?.trim() || undefined
+    return this.requestJson<PayoutBatchRecord[]>('GET', '/api/v1/payout-batches', {
+      query: cleanedWs !== undefined ? { workspaceId: cleanedWs } : undefined,
+      workspaceId: cleanedWs
+    })
+  }
+
+  public createPayoutBatch(
+    payload: CreatePayoutBatchPayload = {}
+  ): Promise<PayoutBatchRecord> {
+    const effectiveWs = payload.workspaceId?.trim() || this.workspaceId || undefined
+    const body = stripUndefined({
+      title: payload.title,
+      notes: payload.notes ?? '',
+      workspaceId: effectiveWs,
+      createdBy: payload.createdBy
+    })
+    return this.requestJson<PayoutBatchRecord>('POST', '/api/v1/payout-batches', {
+      body,
+      workspaceId: effectiveWs
+    })
+  }
+
+  public markPayoutBatchPaid(
+    batchId: string,
+    payload: MarkPayoutBatchPaidPayload = {}
+  ): Promise<PayoutBatchRecord> {
+    const body = stripUndefined({
+      paidBy: payload.paidBy,
+      notes: payload.notes ?? ''
+    })
+    return this.requestJson<PayoutBatchRecord>(
+      'POST',
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/mark-paid`,
+      { body }
+    )
+  }
+
+  public async downloadPayoutBatchCsv(batchId: string): Promise<string> {
+    const response = await this.requestResponse(
+      'GET',
+      `/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`,
+      {
+        accept: 'text/csv, text/plain, */*'
+      }
+    )
+    const text = await response.text()
+    return text.startsWith('\uFEFF') ? text.slice(1) : text
+  }
+
+  // ------------------------------------------------------------------
   // Deliverable Export Endpoints
   // ------------------------------------------------------------------
 
@@ -657,12 +899,19 @@ export class CrowdOSClient {
     options: DownloadDatasetOptions = {}
   ): Promise<Uint8Array> {
     const campaignId = options.campaignId ?? 'current'
-    const onlyApproved = options.onlyApproved ?? true
+    const format = options.format ?? 'STANDARD'
+    const onlyApproved = options.onlyApproved ?? false
+    const workspaceId = options.workspaceId?.trim() || undefined
     const response = await this.requestResponse(
       'GET',
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export/dataset.zip`,
       {
-        query: { onlyApproved },
+        query: {
+          format,
+          onlyApproved,
+          workspaceId
+        },
+        workspaceId,
         accept: 'application/zip, application/octet-stream, */*'
       }
     )

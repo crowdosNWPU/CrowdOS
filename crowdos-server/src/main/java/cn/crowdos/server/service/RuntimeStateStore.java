@@ -31,6 +31,7 @@ import cn.crowdos.server.model.TrajectoryPoint;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -97,6 +98,7 @@ public class RuntimeStateStore implements AutoCloseable {
     private final Map<String, V15Models.TaskBundleRecord> memoryTaskBundles = new LinkedHashMap<>();
     private final Map<String, V16Models.WorkspaceRecord> memoryWorkspaces = new LinkedHashMap<>();
     private final Map<String, V16Models.AppApiKeyRecord> memoryApiKeys = new LinkedHashMap<>();
+    private final Map<String, V18Models.PayoutBatchRecord> memoryPayoutBatches = new LinkedHashMap<>();
     private final Map<String, String> mediaStorageRefs = new LinkedHashMap<>();
     private MediaStorageProvider mediaStorageProvider;
 
@@ -1497,6 +1499,75 @@ public class RuntimeStateStore implements AutoCloseable {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // v1.8.0 Payout Batches (Schema v8, with MEMORY/JSON fallback)
+    // -------------------------------------------------------------------------
+
+    public synchronized void savePayoutBatch(V18Models.PayoutBatchRecord batch) {
+        if (batch == null || batch.getBatchId() == null || batch.getBatchId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.savePayoutBatch(batch);
+            return;
+        }
+        V18Models.PayoutBatchRecord copy = new V18Models.PayoutBatchRecord(batch);
+        if (copy.getCreatedAt() <= 0L) {
+            copy.setCreatedAt(System.currentTimeMillis());
+        }
+        memoryPayoutBatches.put(copy.getBatchId().trim(), copy);
+    }
+
+    public synchronized Optional<V18Models.PayoutBatchRecord> findPayoutBatch(String batchId) {
+        if (batchId == null || batchId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if (isDatabaseMode()) {
+            return h2Database.findPayoutBatch(batchId);
+        }
+        V18Models.PayoutBatchRecord found = memoryPayoutBatches.get(batchId.trim());
+        return found == null ? Optional.empty() : Optional.of(new V18Models.PayoutBatchRecord(found));
+    }
+
+    public synchronized List<V18Models.PayoutBatchRecord> listPayoutBatches() {
+        return listPayoutBatches(null);
+    }
+
+    public synchronized List<V18Models.PayoutBatchRecord> listPayoutBatches(String workspaceId) {
+        if (isDatabaseMode()) {
+            return h2Database.listPayoutBatches(workspaceId);
+        }
+        String cleanWs = (workspaceId == null || workspaceId.trim().isEmpty()) ? null : workspaceId.trim();
+        boolean filterWs = cleanWs != null && !"all".equalsIgnoreCase(cleanWs) && !"*".equals(cleanWs);
+        List<V18Models.PayoutBatchRecord> out = new ArrayList<>();
+        for (V18Models.PayoutBatchRecord b : memoryPayoutBatches.values()) {
+            if (filterWs && !cleanWs.equals(b.getWorkspaceId())) {
+                continue;
+            }
+            out.add(new V18Models.PayoutBatchRecord(b));
+        }
+        out.sort((a, b) -> {
+            int cmp = Long.compare(b.getCreatedAt(), a.getCreatedAt());
+            if (cmp != 0) {
+                return cmp;
+            }
+            String idA = a.getBatchId() == null ? "" : a.getBatchId();
+            String idB = b.getBatchId() == null ? "" : b.getBatchId();
+            return idB.compareTo(idA);
+        });
+        return out;
+    }
+
+    public synchronized boolean deletePayoutBatch(String batchId) {
+        if (batchId == null || batchId.trim().isEmpty()) {
+            return false;
+        }
+        if (isDatabaseMode()) {
+            return h2Database.deletePayoutBatch(batchId);
+        }
+        return memoryPayoutBatches.remove(batchId.trim()) != null;
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
         List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
@@ -1594,7 +1665,7 @@ public class RuntimeStateStore implements AutoCloseable {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 7;
+        private int schemaVersion = 8;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

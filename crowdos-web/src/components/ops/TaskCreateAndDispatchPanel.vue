@@ -4,6 +4,7 @@ import {
   NButton,
   NCollapse,
   NCollapseItem,
+  NDynamicTags,
   NEmpty,
   NInput,
   NInputNumber,
@@ -89,6 +90,12 @@ onBeforeUnmount(() => {
 
 const PRESET_SKILLS = ['photo', 'noise', 'air', 'traffic', 'temperature', 'gps', 'camera', 'wifi']
 
+const ANNOTATION_LABEL_PRESETS: Array<{ name: string; labels: string[] }> = [
+  { name: '路面病害', labels: ['Crack', 'Pothole', 'Sign', 'Manhole'] },
+  { name: '校园巡检', labels: ['Trash', 'Obstacle', 'Lamp', 'Bike'] },
+  { name: '交通目标', labels: ['Vehicle', 'Person', 'Sign', 'Cone'] }
+]
+
 const form = reactive({
   title: '',
   description: '',
@@ -113,7 +120,9 @@ const form = reactive({
   goldStandard: false,
   goldExpectedNumeric: null as number | null,
   goldNumericTolerance: 0.05 as number | null,
-  goldExpectedCategory: ''
+  goldExpectedCategory: '',
+  requireSecondReview: false,
+  annotationLabels: [] as string[]
 })
 const uploadingRefPhoto = ref(false)
 
@@ -318,6 +327,14 @@ function addCustomSkill(): void {
   customSkillInput.value = ''
 }
 
+function applyAnnotationLabelPreset(labels: string[]): void {
+  const merged = new Set(form.annotationLabels)
+  for (const lbl of labels) {
+    if (lbl.trim()) merged.add(lbl.trim())
+  }
+  form.annotationLabels = Array.from(merged)
+}
+
 const taskCounts = computed(() => {
   let pending = 0
   let inProgress = 0
@@ -446,7 +463,11 @@ async function handleCreateTask(): Promise<void> {
       goldExpectedCategory:
         form.goldStandard && form.collectionKind !== 'NUMERIC'
           ? (form.goldExpectedCategory.trim() || null)
-          : null
+          : null,
+      requireSecondReview: form.requireSecondReview,
+      annotationLabels: form.annotationLabels
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
     })
     form.title = ''
     form.description = ''
@@ -457,6 +478,8 @@ async function handleCreateTask(): Promise<void> {
     form.goldExpectedNumeric = null
     form.goldNumericTolerance = 0.05
     form.goldExpectedCategory = ''
+    form.requireSecondReview = false
+    form.annotationLabels = []
     await store.refreshSnapshot()
     message.success(`任务「${created.title}」发布成功！`)
     emit('task-created', created)
@@ -846,6 +869,54 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
             </div>
           </div>
 
+          <!-- v1.8.0 Dual-Stage Review & 2D Annotation Labels -->
+          <div
+            class="p-2.5 rounded-xl border transition-colors space-y-2"
+            :class="
+              form.requireSecondReview
+                ? 'border-sky-400/80 bg-sky-50/70 dark:bg-sky-950/30'
+                : 'border-slate-200/70 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40'
+            "
+          >
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
+                <NSwitch v-model:value="form.requireSecondReview" size="small" />
+                <span>🔍 启用双级复核 (一审 + 二审)</span>
+              </label>
+              <NTag v-if="form.requireSecondReview" size="tiny" type="info" round :bordered="false">
+                二审终审生效
+              </NTag>
+            </div>
+            <div v-if="form.requireSecondReview" class="text-[11px] text-sky-700 dark:text-sky-300">
+              一审通过后自动进入「待二审」复核队列，由二审终审通过后才计入合格交付与工人收益。
+            </div>
+
+            <div class="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/50">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="font-medium">🎯 预设标注类别（可选，用于 2D 框选与 YOLO/COCO 导出）</span>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="preset in ANNOTATION_LABEL_PRESETS"
+                    :key="preset.name"
+                    type="button"
+                    class="px-1.5 py-0.5 text-[10px] rounded border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:text-sky-500 transition-colors bg-white/80 dark:bg-slate-900/60"
+                    @click="applyAnnotationLabelPreset(preset.labels)"
+                  >
+                    + {{ preset.name }}
+                  </button>
+                  <span
+                    v-if="form.annotationLabels.length > 0"
+                    class="cursor-pointer text-sky-500 ml-1"
+                    @click="form.annotationLabels = []"
+                  >
+                    清空
+                  </span>
+                </div>
+              </div>
+              <NDynamicTags v-model:value="form.annotationLabels" size="small" />
+            </div>
+          </div>
+
           <div class="grid grid-cols-3 gap-2">
             <div>
               <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">奖励池 (¥)</div>
@@ -1033,6 +1104,24 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                   round
                 >
                   {{ getVerificationModeMeta(task.verificationMode).shortLabel }}
+                </NTag>
+                <NTag
+                  v-if="task.requireSecondReview"
+                  size="tiny"
+                  type="info"
+                  :bordered="false"
+                  round
+                >
+                  🔍 双审
+                </NTag>
+                <NTag
+                  v-if="task.annotationLabels && task.annotationLabels.length > 0"
+                  size="tiny"
+                  type="default"
+                  :bordered="false"
+                  round
+                >
+                  🎯 {{ task.annotationLabels.length }}类
                 </NTag>
                 <NTag
                   v-if="task.goldStandard"

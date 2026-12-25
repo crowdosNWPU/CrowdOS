@@ -1,6 +1,6 @@
-# CrowdOS Python SDK (`crowdos-sdk` v1.6.0)
+# CrowdOS Python SDK (`crowdos-sdk` v1.8.0)
 
-Official **zero-dependency** Python 3.9+ SDK for the CrowdOS v1.6.0 REST API. Built strictly on the Python standard library (`urllib.request`, `json`, `dataclasses`, `typing`) with first-class support for scoped API keys (`X-CrowdOS-Api-Key`), multi-tenant workspaces (`X-CrowdOS-Workspace`), gold-standard tasks, worker qualification tiers, spatial polygon decomposition, and dataset/payout deliverable exports.
+Official **zero-dependency** Python 3.9+ SDK for the CrowdOS v1.8.0 REST API. Built strictly on the Python standard library (`urllib.request`, `json`, `dataclasses`, `typing`) with first-class support for scoped API keys (`X-CrowdOS-Api-Key`), multi-tenant workspaces (`X-CrowdOS-Workspace`), gold-standard tasks, worker qualification tiers, spatial polygon decomposition, Field-to-Dataset multi-format AI dataset exports (`STANDARD`, `YOLO`, `COCO`, `HUGGINGFACE`, `GEOPACKAGE`), 2D bounding-box annotations, worker appeals, and auditable payout batches.
 
 ## Installation
 
@@ -29,7 +29,7 @@ print(csv_text.splitlines()[0])
 
 ## API Coverage
 
-| Method | CrowdOS v1.6.0 Endpoint |
+| Method | CrowdOS v1.8.0 Endpoint |
 | --- | --- |
 | `health()` | `GET /api/v1/system/health` |
 | `get_snapshot(workspace_id=None)` | `GET /api/v1/system/snapshot` |
@@ -43,8 +43,76 @@ print(csv_text.splitlines()[0])
 | `register_participant(name, x=50.0, y=50.0, abilities=None, **kwargs)` | `POST /api/v1/participants` |
 | `submit_data(task_id, participant_id, value, **kwargs)` | `POST /api/v1/tasks/{taskId}/submissions` |
 | `decompose_polygon(name, polygon, grid_rows=2, grid_cols=2, **kwargs)` | `POST /api/v1/tasks/decompose/polygon` |
-| `download_dataset_zip(output_path=None, campaign_id="current", only_approved=True)` | `GET /api/v1/campaigns/{campaignId}/export/dataset.zip` |
+| `save_annotations(task_id, submission_id, annotations, reviewer=None)` | `PUT /api/v1/tasks/{taskId}/submissions/{submissionId}/annotations` |
+| `submit_appeal(task_id, submission_id, participant_id, reason)` | `POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal` |
+| `resolve_appeal(task_id, submission_id, decision, note="", reviewer=None, restore_credibility=True)` | `POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal/resolve` |
+| `list_payout_batches(workspace_id=None)` | `GET /api/v1/payout-batches` |
+| `create_payout_batch(title, notes="", workspace_id=None, created_by=None)` | `POST /api/v1/payout-batches` |
+| `mark_payout_batch_paid(batch_id, paid_by=None, notes="")` | `POST /api/v1/payout-batches/{batchId}/mark-paid` |
+| `download_payout_batch_csv(batch_id, output_path=None)` | `GET /api/v1/payout-batches/{batchId}/export.csv` |
+| `download_dataset_zip(output_path=None, export_format="STANDARD", only_approved=False, workspace_id=None)` | `GET /api/v1/campaigns/{campaignId}/export/dataset.zip` |
 | `download_payout_csv(output_path=None, campaign_id="current")` | `GET /api/v1/campaigns/{campaignId}/export/payout.csv` |
+
+## v1.8.0 Field-to-Dataset: YOLO / Hugging Face Export & 2D Annotations
+
+```python
+from crowdos_sdk import AnnotationBox, CrowdOSClient
+
+client = CrowdOSClient("http://127.0.0.1:8080", api_key="crdos_live_your_key", workspace_id="ws-campus")
+
+# 1. Save normalized 2D bounding boxes ([0.0, 1.0]) on a field photo submission
+client.save_annotations(
+    task_id="t-100",
+    submission_id="sub-1",
+    annotations=[
+        AnnotationBox(label="road_crack", x=0.12, y=0.24, width=0.35, height=0.28, confidence=0.96),
+        {"label": "pothole", "x": 0.55, "y": 0.42, "width": 0.20, "height": 0.18},
+    ],
+    reviewer="qa-lead",
+)
+
+# 2. Download Ultralytics YOLOv8/v11 ZIP (images/, labels/*.txt, classes.txt, data.yaml)
+client.download_dataset_zip(
+    output_path="exports/campus-yolo.zip",
+    export_format="YOLO",
+    only_approved=True,
+    workspace_id="ws-campus",
+)
+
+# 3. Download Hugging Face ImageFolder ZIP (train/, train/metadata.jsonl, README.md)
+client.download_dataset_zip(
+    output_path="exports/campus-hf.zip",
+    export_format="HUGGINGFACE",
+    only_approved=True,
+)
+```
+
+## v1.8.0 Worker Appeals & Auditable Payout Batches
+
+```python
+# Worker appeals a rejected submission; reviewer upholds it and restores credibility
+client.submit_appeal("t-100", "sub-2", participant_id="p-1", reason="Photo taken at north gate entrance")
+client.resolve_appeal(
+    "t-100",
+    "sub-2",
+    decision="UPHOLD",
+    note="Verified GPS & EXIF timestamp",
+    reviewer="admin-ops",
+    restore_credibility=True,
+)
+
+# Freeze unpaid approved submissions into a locked payout batch, export CSV, then mark PAID
+batch = client.create_payout_batch(
+    title="2026-W52 Field Settlement",
+    notes="Approved urban patrol submissions",
+    workspace_id="ws-campus",
+    created_by="finance-lead",
+)
+csv_sheet = client.download_payout_batch_csv(batch["batchId"], output_path="exports/payout-batch.csv")
+print(csv_sheet.splitlines()[0])
+paid_batch = client.mark_payout_batch_paid(batch["batchId"], paid_by="finance-lead", notes="Payroll cleared")
+print("Batch status:", paid_batch["status"], "Total:", paid_batch["totalAmount"])
+```
 
 ## Quality-Gated & Gold-Standard Example
 
@@ -60,6 +128,8 @@ gold_task = client.create_task(
     gold_standard=True,
     gold_expected_numeric=22.5,
     gold_numeric_tolerance=0.5,
+    require_second_review=True,
+    annotation_labels=["road_crack", "pothole"],
     form_template_id="tpl-env-noise",
 )
 ```

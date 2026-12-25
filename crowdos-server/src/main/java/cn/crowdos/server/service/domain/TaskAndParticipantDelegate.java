@@ -285,6 +285,8 @@ public class TaskAndParticipantDelegate {
             task.setGoldNumericTolerance(request.getGoldNumericTolerance());
             task.setGoldExpectedCategory(request.getGoldExpectedCategory());
             task.setMinWorkerTier(request.getMinWorkerTier());
+            task.setRequireSecondReview(request.isRequireSecondReview());
+            task.setAnnotationLabels(request.getAnnotationLabels());
             campaignDelegate.ensureActiveCampaignInitializedLocked();
             task.setCampaignId(ctx.getActiveCampaign().getCampaignId());
 

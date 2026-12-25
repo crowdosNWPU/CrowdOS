@@ -1004,16 +1004,36 @@ watch(
       const data = ev.data || {}
       if (ev.type === 'SUBMISSION_REVIEWED') {
         const decision = String(extractEventField(data, 'decision') || '').toUpperCase()
+        const reviewStatus = String(extractEventField(data, 'reviewStatus') || '').toUpperCase()
         const reasonRaw = extractEventField(data, 'reason')
         const reason = typeof reasonRaw === 'string' ? reasonRaw : ''
         if (decision === 'REJECT') {
           const text = `❌ 你的提交被驳回：${reason || '请按要求重新拍摄提交'}`
           inlineNotice.value = { type: 'error', text }
           message.error(text, { duration: 6000 })
+        } else if (reviewStatus === 'PENDING_SECOND_REVIEW') {
+          const text = '🔍 你的提交已通过一审，正在等待管理员二审复核！'
+          inlineNotice.value = { type: 'info', text }
+          message.info(text, { duration: 5000 })
         } else {
           const text = `✅ 你的现场提交已审核通过！${reason ? ` (${reason})` : ''}`
           inlineNotice.value = { type: 'success', text }
           message.success(text, { duration: 5000 })
+        }
+      } else if (ev.type === 'APPEAL_RESOLVED') {
+        const decision = String(extractEventField(data, 'decision') || '').toUpperCase()
+        const appealStatus = String(extractEventField(data, 'appealStatus') || '').toUpperCase()
+        const noteRaw =
+          extractEventField(data, 'note') ?? extractEventField(data, 'appealResolutionNote')
+        const note = typeof noteRaw === 'string' && noteRaw ? `：${noteRaw}` : ''
+        if (decision === 'UPHOLD' || appealStatus === 'UPHELD') {
+          const text = `✅ 你的申诉已裁决支持，提交已改判通过并恢复信誉分${note}`
+          inlineNotice.value = { type: 'success', text }
+          message.success(text, { duration: 6000 })
+        } else {
+          const text = `❌ 你的申诉未通过，维持原驳回决定${note}`
+          inlineNotice.value = { type: 'warning', text }
+          message.warning(text, { duration: 6000 })
         }
       } else if (ev.type === 'TASK_MANUALLY_ASSIGNED' || ev.type === 'TASK_MANUAL_ASSIGNED') {
         const text = `📩 管理员向你指派了新任务，请在「我的任务」中确认接单！`

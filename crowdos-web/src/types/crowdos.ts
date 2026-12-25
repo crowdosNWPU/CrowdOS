@@ -28,7 +28,15 @@ export type VisibleWhenOperator =
   | 'LT'
   | 'NON_EMPTY'
 export type VerificationMode = 'MANUAL_REVIEW' | 'TRO_CONSENSUS' | 'AUTO_RULE'
-export type SubmissionReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'AUTO_ACCEPTED'
+export type SubmissionReviewStatus =
+  | 'PENDING_REVIEW'
+  | 'PENDING_SECOND_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'AUTO_ACCEPTED'
+export type AppealStatus = 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
+export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'
+export type PayoutBatchStatus = 'LOCKED' | 'PAID'
 export type AssignmentResponseStatus = 'ASSIGNED' | 'ACCEPTED' | 'DECLINED'
 export type CampaignStatus = 'ACTIVE' | 'ARCHIVED'
 export type ReviewDecision = 'APPROVE' | 'REJECT'
@@ -324,6 +332,8 @@ export interface LiveTaskView {
   goldNumericTolerance?: number | null
   goldExpectedCategory?: string | null
   minWorkerTier?: WorkerTier | string | null
+  requireSecondReview?: boolean
+  annotationLabels?: string[]
 }
 
 export interface CreateTaskRequest {
@@ -371,6 +381,8 @@ export interface CreateTaskRequest {
   goldNumericTolerance?: number | null
   goldExpectedCategory?: string | null
   minWorkerTier?: WorkerTier | string | null
+  requireSecondReview?: boolean | null
+  annotationLabels?: string[]
 }
 
 export interface LiveParticipantView {
@@ -718,6 +730,16 @@ export interface TaskSubmission {
   goldEvaluated?: boolean | null
   goldPassed?: boolean | null
   goldScore?: number | null
+  annotations?: AnnotationBox[] | null
+  appealStatus?: AppealStatus | string | null
+  appealReason?: string | null
+  appealedAt?: number | null
+  appealResolutionNote?: string | null
+  appealResolvedAt?: number | null
+  appealResolvedBy?: string | null
+  firstReviewedBy?: string | null
+  firstReviewedAt?: number | null
+  payoutBatchId?: string | null
 }
 
 export interface VlmConfigView {
@@ -1519,4 +1541,78 @@ export interface MediaStorageStatusView {
   region?: string | null
   keyPrefix?: string | null
   healthy: boolean
+}
+
+// =============================================================================
+// v1.8.0 Field-to-Dataset Contracts:
+// 2D Bounding Box Annotations, Dual-Review & Worker Appeals,
+// Multi-Format Dataset Export (YOLO/COCO/HF/GeoPackage), Payout Batches
+// =============================================================================
+
+export interface AnnotationBox {
+  id: string
+  label: string
+  x: number
+  y: number
+  width: number
+  height: number
+  confidence?: number | null
+  annotatedBy?: string | null
+  annotatedAt?: number | null
+}
+
+export interface SaveAnnotationsRequest {
+  annotations: AnnotationBox[]
+  reviewer?: string
+}
+
+export interface SubmitAppealRequest {
+  participantId: string
+  reason: string
+}
+
+export interface ResolveAppealRequest {
+  decision: 'UPHOLD' | 'DENY' | string
+  note?: string
+  reviewer?: string
+  restoreCredibility?: boolean | null
+}
+
+export interface PayoutBatchItem {
+  participantId: string
+  displayName: string
+  workerTier?: WorkerTier | string | null
+  approvedCount: number
+  taskIds: string[]
+  submissionIds: string[]
+  totalReward: number
+}
+
+export interface PayoutBatchRecord {
+  batchId: string
+  workspaceId: string
+  campaignId?: string | null
+  title: string
+  notes?: string | null
+  status: PayoutBatchStatus | string
+  createdBy?: string | null
+  createdAt: number
+  paidAt?: number | null
+  paidBy?: string | null
+  workerCount: number
+  submissionCount: number
+  totalAmount: number
+  items: PayoutBatchItem[]
+}
+
+export interface CreatePayoutBatchRequest {
+  workspaceId?: string
+  title?: string
+  notes?: string
+  createdBy?: string
+}
+
+export interface MarkPayoutBatchPaidRequest {
+  paidBy?: string
+  notes?: string
 }

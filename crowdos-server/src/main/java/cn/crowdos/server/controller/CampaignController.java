@@ -14,6 +14,7 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -40,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -162,27 +164,58 @@ public class CampaignController {
     }
 
     /**
-     * Exports a standard physical-world dataset ZIP archive ({@code README.txt}, original media
-     * files under {@code media/}, {@code manifest.jsonl}, UTF-8 BOM {@code submissions.csv}, and
-     * WGS84 {@code points.geojson}) for the active ({@code current}) or archived campaign.
+     * Exports a dataset ZIP archive in {@code STANDARD}, {@code YOLO}, {@code COCO},
+     * {@code HUGGINGFACE}, or {@code GEOPACKAGE} format for the active ({@code current}) or
+     * archived campaign. Pure read-only.
      *
      * @param campaignId   campaign identifier or {@code current}
      * @param onlyApproved if {@code true} (default), include only APPROVED / AUTO_ACCEPTED submissions
+     * @param format       export format ({@code STANDARD} default, {@code YOLO}, {@code COCO},
+     *                     {@code HUGGINGFACE}, or {@code GEOPACKAGE})
+     * @param workspaceId  optional workspace ID filter ({@code "all"} or {@code "*"} for all)
+     * @param httpRequest  servlet request for optional header / API key workspace resolution
      * @return ZIP archive response
      */
     @GetMapping(value = "/campaigns/{campaignId}/export/dataset.zip", produces = "application/zip")
     public ResponseEntity<byte[]> exportDatasetZip(
             @PathVariable("campaignId") String campaignId,
-            @RequestParam(value = "onlyApproved", required = false, defaultValue = "true") boolean onlyApproved) {
-        byte[] zipBytes = exportService.exportDatasetZip(campaignId, onlyApproved);
+            @RequestParam(value = "onlyApproved", required = false, defaultValue = "true") boolean onlyApproved,
+            @RequestParam(value = "format", required = false, defaultValue = "STANDARD") String format,
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String normalizedFormat = DeliverableExportService.normalizeExportFormat(format);
+        String explicitWorkspace = resolveOptionalWorkspaceId(workspaceId, httpRequest);
+        byte[] zipBytes = exportService.exportDatasetZip(
+                campaignId, onlyApproved, normalizedFormat, explicitWorkspace
+        );
         String safeName = (campaignId == null ? "current" : campaignId.replaceAll("[^a-zA-Z0-9_\\-]", "_"));
+        String formatSuffix = "STANDARD".equals(normalizedFormat)
+                ? ""
+                : ("-" + normalizedFormat.toLowerCase(Locale.ROOT));
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("application/zip"));
         headers.setContentLength(zipBytes.length);
         headers.set(HttpHeaders.CONTENT_DISPOSITION,
-                "attachment; filename=\"crowdos-dataset-" + safeName + ".zip\"");
+                "attachment; filename=\"crowdos-dataset-" + safeName + formatSuffix + ".zip\"");
         headers.set("X-Content-Type-Options", "nosniff");
         return new ResponseEntity<>(zipBytes, headers, HttpStatus.OK);
+    }
+
+    private static String resolveOptionalWorkspaceId(String queryWorkspaceId, HttpServletRequest request) {
+        if (queryWorkspaceId != null && !queryWorkspaceId.trim().isEmpty()) {
+            return queryWorkspaceId.trim();
+        }
+        if (request != null) {
+            String headerVal = request.getHeader(FieldPasscodeFilter.HEADER_WORKSPACE);
+            if (headerVal != null && !headerVal.trim().isEmpty()) {
+                return headerVal.trim();
+            }
+            Object attr = request.getAttribute(FieldPasscodeFilter.ATTR_API_KEY_WORKSPACE_ID);
+            if (attr instanceof String && !((String) attr).trim().isEmpty()) {
+                return ((String) attr).trim();
+            }
+        }
+        return null;
     }
 
     /**

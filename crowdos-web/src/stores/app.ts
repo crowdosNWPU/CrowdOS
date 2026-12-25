@@ -37,6 +37,7 @@ import {
   type MediaStorageStatusView,
   type NetworkInfoResponse,
   type ParticipantTrajectoryResponse,
+  type PayoutBatchRecord,
   type PrivacyConfigResponse,
   type ServerEventPayload,
   type SseConnectionState,
@@ -91,21 +92,23 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const crowdBotOpen = ref<boolean>(false)
   const crowdBotDraftPrompt = ref<string>('')
 
-  // v1.7.0 Multi-Workspace & Media Storage Status state
+  // v1.8.0 Multi-Workspace, Media Storage Status & Payout Batches state
   const workspaces = ref<WorkspaceRecord[]>([])
   const activeWorkspaceId = ref<string>(getActiveWorkspaceId() || 'ws-default')
   const mediaStorageStatus = ref<MediaStorageStatusView | null>(null)
+  const payoutBatches = ref<PayoutBatchRecord[]>([])
 
   let sseClient: CrowdOSSseClient | null = null
   let refreshTimer: number | null = null
   let pendingWorkspaceRefresh = false
   let pendingProfileRefresh = false
+  let pendingPayoutBatchRefresh = false
 
   const campusConfig = computed<CampusConfig>(() => NWPU_CAMPUSES[campus.value])
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.7.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.0'
   })
 
   const activeTaskCount = computed<number>(
@@ -395,7 +398,8 @@ export const useAppStore = defineStore('crowdos-app', () => {
       refreshCampaigns(),
       refreshTrajectories(),
       refreshWorkerProfiles(),
-      refreshFormTemplates()
+      refreshFormTemplates(),
+      refreshPayoutBatches(target)
     ])
   }
 
@@ -404,6 +408,15 @@ export const useAppStore = defineStore('crowdos-app', () => {
       mediaStorageStatus.value = await crowdosApi.getMediaStorageStatus()
     } catch {
       // Non-fatal
+    }
+  }
+
+  async function refreshPayoutBatches(workspaceId?: string): Promise<void> {
+    try {
+      const ws = workspaceId ?? (activeWorkspaceId.value || undefined)
+      payoutBatches.value = (await crowdosApi.listPayoutBatches(ws)) ?? []
+    } catch {
+      // Non-fatal (e.g., restricted role or startup)
     }
   }
 
@@ -425,9 +438,11 @@ export const useAppStore = defineStore('crowdos-app', () => {
   function scheduleDebouncedRefresh(options?: {
     workspaces?: boolean
     profiles?: boolean
+    payoutBatches?: boolean
   }): void {
     if (options?.workspaces) pendingWorkspaceRefresh = true
     if (options?.profiles) pendingProfileRefresh = true
+    if (options?.payoutBatches) pendingPayoutBatchRefresh = true
     if (typeof window === 'undefined') return
     if (refreshTimer !== null) {
       window.clearTimeout(refreshTimer)
@@ -436,8 +451,10 @@ export const useAppStore = defineStore('crowdos-app', () => {
       refreshTimer = null
       const shouldRefreshWorkspaces = pendingWorkspaceRefresh
       const shouldRefreshProfiles = pendingProfileRefresh
+      const shouldRefreshPayoutBatches = pendingPayoutBatchRefresh
       pendingWorkspaceRefresh = false
       pendingProfileRefresh = false
+      pendingPayoutBatchRefresh = false
       void refreshSnapshot()
       void refreshTrajectories()
       if (shouldRefreshWorkspaces) {
@@ -445,6 +462,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
       }
       if (shouldRefreshProfiles) {
         void refreshWorkerProfiles()
+      }
+      if (shouldRefreshPayoutBatches) {
+        void refreshPayoutBatches()
       }
     }, 280)
   }
@@ -477,11 +497,27 @@ export const useAppStore = defineStore('crowdos-app', () => {
               eventName === 'WORKER_TIER_CHANGED' ||
               resolvedType === 'WORKER_TIER_CHANGED' ||
               eventName === 'GOLD_STANDARD_EVALUATED' ||
-              resolvedType === 'GOLD_STANDARD_EVALUATED'
+              resolvedType === 'GOLD_STANDARD_EVALUATED' ||
+              eventName === 'APPEAL_RESOLVED' ||
+              resolvedType === 'APPEAL_RESOLVED'
+            const isPayoutBatchEvt =
+              eventName === 'PAYOUT_BATCH_CREATED' ||
+              resolvedType === 'PAYOUT_BATCH_CREATED' ||
+              eventName === 'PAYOUT_BATCH_PAID' ||
+              resolvedType === 'PAYOUT_BATCH_PAID'
+            const isFieldAnnotationOrAppealEvt =
+              eventName === 'SUBMISSION_ANNOTATED' ||
+              resolvedType === 'SUBMISSION_ANNOTATED' ||
+              eventName === 'SUBMISSION_APPEALED' ||
+              resolvedType === 'SUBMISSION_APPEALED'
             scheduleDebouncedRefresh({
               workspaces: isWorkspaceEvt,
-              profiles: isTierOrGoldEvt
+              profiles: isTierOrGoldEvt,
+              payoutBatches: isPayoutBatchEvt
             })
+            if (isFieldAnnotationOrAppealEvt) {
+              // Snapshot refresh already scheduled above; keeps annotations & appeals live
+            }
           }
         }
       })
@@ -524,7 +560,8 @@ export const useAppStore = defineStore('crowdos-app', () => {
         refreshExperimentRuns(),
         refreshFormTemplates(),
         refreshWorkspaces(),
-        refreshMediaStorageStatus()
+        refreshMediaStorageStatus(),
+        refreshPayoutBatches()
       ])
       initialized.value = true
       connectSse()
@@ -627,6 +664,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     workspaces,
     activeWorkspaceId,
     mediaStorageStatus,
+    payoutBatches,
     lastDispatchDiagnostics,
     crowdBotOpen,
     crowdBotDraftPrompt,
@@ -658,6 +696,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     refreshWorkspaces,
     switchWorkspace,
     refreshMediaStorageStatus,
+    refreshPayoutBatches,
     openCrowdBotWithPrompt,
     closeCrowdBot,
     consumeCrowdBotDraftPrompt,

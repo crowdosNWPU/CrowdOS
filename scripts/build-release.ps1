@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 1.7.0 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.8.0 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.7.0
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.8.0
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,10 +13,10 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.7.0".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.8.0".
 
 .PARAMETER OutputDir
-    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.7".
+    Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.8".
 
 .PARAMETER SkipTests
     Pass -DskipTests to Maven during packaging.
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.7.0.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.8.0.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,12 +37,12 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.7.0 -OutputDir dist/crowdos-1.7 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.8.0 -OutputDir dist/crowdos-1.8 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.7.0",
-    [string]$OutputDir = "dist/crowdos-1.7",
+    [string]$Version = "1.8.0",
+    [string]$OutputDir = "dist/crowdos-1.8",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
     [switch]$NoCleanCli,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.7.0.jar'
-$CliJarName = 'crowdos-cli-1.7.0.jar'
+$ServerJarName = 'crowdos-server-1.8.0.jar'
+$CliJarName = 'crowdos-cli-1.8.0.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -408,7 +408,7 @@ New-Item -ItemType Directory -Path $DocsOutDir -Force | Out-Null
 Copy-Item -LiteralPath $ServerJarSrc -Destination (Join-Path $ResolvedOutputDir $ServerJarName) -Force
 Copy-Item -LiteralPath $CliJarSrc -Destination (Join-Path $ResolvedOutputDir $CliJarName) -Force
 
-# 5. Create cross-platform forward-slash crowdos-plugin-1.7.zip
+# 5. Create cross-platform forward-slash crowdos-plugin-1.8.zip
 $PluginZipPath = Join-Path $ResolvedOutputDir $PluginZipName
 Write-Host "[STAGE] Creating cross-platform plugin archive: $PluginZipName" -ForegroundColor Cyan
 New-CrossPlatformPluginZip -SourceDir $PluginSrcDir -ZipPath $PluginZipPath -RootPrefix 'crowdos-plugin'
@@ -479,38 +479,41 @@ $ReleaseNotesLines = @(
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 1.7.0 Highlights (Modular Architecture, Production Ops & Full CI)",
+    "CrowdOS 1.8.0 Highlights (Field-to-Dataset Pipeline, 15-Algo OS & VLM v2)",
     "------------------------------------------------------------------------",
-    "- Backend Architecture Slimming (v1.7.0): LiveCrowdServiceImpl decomposed",
-    "  from 7,232 to 718 lines across 10 domain delegates (service.domain.*), and",
-    "  H2RuntimeDatabase decomposed from 3,416 to 530 lines across 7 JDBC",
-    "  repositories (persistence.*) with zero API breakage.",
-    "- Production Ops, Observability & Security (v1.7.0): Spring Boot Actuator +",
-    "  Micrometer Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard",
-    "  (--profile monitoring), HikariCP PostgreSQL pooling & DDL-only H2",
-    "  WRITE_DELAY=0, token-bucket API rate limiting & HTTP security headers",
-    "  (crowdos.ops.*), cross-platform backup/restore scripts (backup-crowdos.* /",
-    "  restore-crowdos.*), 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md),",
-    "  plus Python/TS SDK CI tests, live Fat JAR smoke check, CodeQL & Dependabot.",
-    "- Open Multi-Tenant Ecosystem (v1.6.0+, Schema v7): Multi-workspace isolation",
-    "  (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys (X-CrowdOS-Api-Key,",
-    "  SHA-256 hashed), official zero-dep Python & TypeScript SDKs (sdk/python,",
-    "  sdk/typescript), pure-JDK AWS SigV4 S3/MinIO media storage (--profile minio),",
-    "  conditional form skip logic (visibleWhen), Gold Standard auto-grading +",
-    "  WorkerTier (TRAINEE/VERIFIED/EXPERT) qualification gating, and decoupled",
-    "  Capacitor 6 & WeChat Mini Program mobile wrapper templates.",
-    "- Paper OS Core (v1.5.0): TRAF polygon/polyline task auto-decomposition &",
-    "  periodic patrol schedules, IRM cross-task data reuse & TSP route bundling,",
-    "  Kernel InterruptManager SLA watchdog, multimodal sensing & IDW heatmap.",
-    "- Modernized Stack: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6, embedded",
-    "  H2 2.2.224 / PostgreSQL 16, and Vue 3 + TypeScript + Vite + Naive UI +",
-    "  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR.",
-    "- 13 Built-in & Java SPI Algorithms: 5 kernel baselines, 6 verified NWPU",
-    "  @PaperReference algorithms (IEEE TMC 2019/2022/2023, ACM UbiComp 2016),",
-    "  and 2 SPI extensions (HeteroCollab, StackelbergIncentive).",
-    "- Research, Field Multimodal & 11-Tool MCP Bridge: GeoLife/Foursquare/Taxi",
-    "  adapters, multi-seed benchmarks, 7-dim sweeps, LaTeX/BibTeX/SVG exports,",
-    "  VLM visual pre-review, offline PWA worker, webhooks, and 11-tool crowdos-mcp.",
+    "- Field-to-Dataset & QA Workbench (v1.8.0, Schema v8): Zero-dependency HTML5",
+    "  Canvas 2D bounding-box annotator (normalized [0,1] coords + class palette),",
+    "  two-stage QA verification (requireSecondReview -> PENDING_SECOND_REVIEW ->",
+    "  APPROVED), worker rejection appeal & resolution workflow (UPHOLD/DENY +",
+    "  credibility restore), auditable frozen Payout Batches (crowdos_payout_batches,",
+    "  LOCKED -> PAID, zero double-payout, UTF-8 BOM financial CSV), 5-format AI",
+    "  training-ready dataset exports (STANDARD / YOLO / COCO / HUGGINGFACE /",
+    "  GEOPACKAGE), Python & TypeScript SDK full parity, and tightened Dependabot.",
+    "- AI Multimodal, 15-Algo OS & E2E Reliability (M11-M14): CrowdOS-VLM v2",
+    "  multimodal UI guide + strict-JSON remote VLM pre-review, 12-tool CrowdBot",
+    "  plain-language NL task dispatch & live worker pre-check, 15 built-in & Java",
+    "  SPI algorithms (8 verified @PaperReference papers incl. CCS_TA [UbiComp 2015]",
+    "  & iCrowd [IEEE TMC 2016]) + 1-click paper reproduction & statistical",
+    "  significance pack (paired t-test / Wilcoxon / Cohen's d), plus 21-item real",
+    "  Chrome CDP E2E regression suite & 500-worker / 200-task load benchmark.",
+    "- Backend Architecture Slimming & Production Ops (v1.7.0): LiveCrowdServiceImpl",
+    "  decomposed across 10 domain delegates (service.domain.*) and H2RuntimeDatabase",
+    "  across 7 JDBC repositories (persistence.*); Spring Boot Actuator + Micrometer",
+    "  Prometheus (/actuator/prometheus) + 11-panel Grafana dashboard (--profile",
+    "  monitoring); HikariCP PostgreSQL pooling & DDL-only H2 WRITE_DELAY=0; token-",
+    "  bucket API rate limiting & HTTP security headers; cross-platform backup/restore",
+    "  scripts; 2C4G Cloud VPS guide (docs/PRODUCTION_DEPLOY_GUIDE.md); CodeQL & CI.",
+    "- Open Multi-Tenant Ecosystem & Paper OS Core (v1.5.0-v1.6.0): Multi-workspace",
+    "  isolation (X-CrowdOS-Workspace), scoped crdos_live_* App API Keys, official",
+    "  zero-dep Python & TypeScript SDKs, pure-JDK AWS SigV4 S3/MinIO media storage,",
+    "  conditional visibleWhen forms, Gold Standard auto-grading + WorkerTier gating,",
+    "  TRAF polygon/polyline auto-decomposition & periodic patrol schedules, IRM",
+    "  cross-task data reuse & TSP route bundling, Kernel InterruptManager SLA",
+    "  watchdog, multimodal sensing & TRO IDW spatial heatmap.",
+    "- Modernized Stack & MCP Bridge: Eclipse Temurin JDK 17 LTS, Spring Boot 3.3.6,",
+    "  embedded H2 2.2.224 / PostgreSQL 16, Vue 3 + TypeScript + Vite + Naive UI +",
+    "  Tailwind CSS + Leaflet SPA compiled into a single zero-Node Fat JAR, plus",
+    "  GeoLife/Foursquare/Taxi adapters, offline PWA worker, webhooks & 11-tool MCP.",
     "",
     "Quick Start",
     "------------------------------------------------------------------------",

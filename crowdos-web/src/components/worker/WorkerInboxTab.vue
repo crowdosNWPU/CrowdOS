@@ -169,6 +169,36 @@ const feedItems = computed<WorkerFeedItem[]>(() => {
       badgeType = 'success'
       title = `跨任务历史数据已复用${taskId ? ` (${taskId})` : ''}`
       detail = ev.summary
+    } else if (ev.type === 'SUBMISSION_APPEALED') {
+      kind = 'info'
+      icon = '⚖️'
+      badgeText = '申诉已提交'
+      badgeType = 'warning'
+      title = `已发起提交申诉${taskId ? ` (${taskId})` : ''}`
+      detail = ev.summary
+      actionLabel = taskId ? '📋 查看状态' : undefined
+    } else if (ev.type === 'APPEAL_RESOLVED') {
+      const uphold =
+        decision === 'UPHOLD' ||
+        String(extractEventField(data, 'appealStatus') || '').toUpperCase() === 'UPHELD'
+      const noteRaw = extractEventField(data, 'note') ?? extractEventField(data, 'appealResolutionNote')
+      const note = typeof noteRaw === 'string' ? noteRaw : ''
+      kind = uphold ? 'approved' : 'rejected'
+      icon = uphold ? '✅' : '❌'
+      badgeText = uphold ? '申诉成功' : '申诉未通过'
+      badgeType = uphold ? 'success' : 'error'
+      title = uphold
+        ? `申诉成功，已改判通过${taskId ? ` (${taskId})` : ''}`
+        : `申诉未通过，维持驳回${taskId ? ` (${taskId})` : ''}`
+      detail = note ? `裁决说明：${note}` : ev.summary
+      actionLabel = taskId ? (uphold ? '📋 去查看' : '📸 去重拍') : undefined
+    } else if (ev.type === 'SUBMISSION_ANNOTATED') {
+      kind = 'info'
+      icon = '🎯'
+      badgeText = '2D 标注'
+      badgeType = 'info'
+      title = `提交照片已完成 2D 框选标注${taskId ? ` (${taskId})` : ''}`
+      detail = ev.summary
     } else if (ev.type === 'CAMPAIGN_ARCHIVED') {
       kind = 'info'
       icon = '📦'
@@ -275,6 +305,7 @@ function getSubmissionReviewTag(sub: TaskSubmission): { text: string; type: Naiv
   if (s === 'APPROVED') return { text: '✅ 已通过', type: 'success' }
   if (s === 'AUTO_ACCEPTED') return { text: '✅ 自动通过', type: 'success' }
   if (s === 'REJECTED') return { text: '❌ 已驳回', type: 'error' }
+  if (s === 'PENDING_SECOND_REVIEW') return { text: '🔍 一审通过 · 待复核', type: 'info' }
   if (s === 'PENDING_REVIEW') return { text: '⏳ 待审核', type: 'info' }
   return { text: '已提交', type: 'default' }
 }

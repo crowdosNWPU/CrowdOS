@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Zero-dependency HTTP client for CrowdOS v1.7.0 REST APIs.
+"""Zero-dependency HTTP client for CrowdOS v1.8.0 REST APIs.
 
 Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
 `json`, `dataclasses`, `typing`, `pathlib`).
@@ -49,7 +49,17 @@ _TASK_FIELD_ALIASES: Dict[str, str] = {
     "gold_expected_category": "goldExpectedCategory",
     "form_template_id": "formTemplateId",
     "workspace_id": "workspaceId",
+    "require_second_review": "requireSecondReview",
+    "annotation_labels": "annotationLabels",
 }
+
+DATASET_EXPORT_FORMATS: Tuple[str, ...] = (
+    "STANDARD",
+    "YOLO",
+    "COCO",
+    "HUGGINGFACE",
+    "GEOPACKAGE",
+)
 
 _PARTICIPANT_FIELD_ALIASES: Dict[str, str] = {
     "abilities": "skills",
@@ -131,12 +141,71 @@ def _write_bytes_if_requested(
     target.write_bytes(data)
 
 
+def _normalize_annotations(
+    annotations: Sequence[Union["AnnotationBox", Mapping[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Normalize 2D bounding-box annotations into CrowdOS JSON dicts."""
+    normalized: List[Dict[str, Any]] = []
+    for item in annotations:
+        if isinstance(item, AnnotationBox):
+            normalized.append(item.to_dict())
+        elif isinstance(item, Mapping):
+            mapped = _map_kwargs(item)
+            for coord_key in ("x", "y", "width", "height"):
+                if coord_key in mapped:
+                    mapped[coord_key] = float(mapped[coord_key])
+            if "confidence" in mapped:
+                mapped["confidence"] = float(mapped["confidence"])
+            if "annotatedAt" in mapped:
+                mapped["annotatedAt"] = int(mapped["annotatedAt"])
+            normalized.append(mapped)
+        else:
+            raise ValueError(
+                "Each annotation must be an AnnotationBox or a mapping with label/x/y/width/height"
+            )
+    return normalized
+
+
 @dataclass(frozen=True)
 class GeoPoint:
     """WGS84 geographic coordinate pair used by spatial task decomposition."""
 
     lat: float
     lng: float
+
+
+@dataclass(frozen=True)
+class AnnotationBox:
+    """Normalized 2D bounding-box annotation in image coordinates [0.0, 1.0]."""
+
+    label: str
+    x: float
+    y: float
+    width: float
+    height: float
+    id: Optional[str] = None
+    confidence: Optional[float] = None
+    annotated_by: Optional[str] = None
+    annotated_at: Optional[int] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize into a CrowdOS v1.8.0 AnnotationBox JSON dict."""
+        data: Dict[str, Any] = {
+            "label": self.label,
+            "x": float(self.x),
+            "y": float(self.y),
+            "width": float(self.width),
+            "height": float(self.height),
+        }
+        if self.id is not None:
+            data["id"] = self.id
+        if self.confidence is not None:
+            data["confidence"] = float(self.confidence)
+        if self.annotated_by is not None:
+            data["annotatedBy"] = self.annotated_by
+        if self.annotated_at is not None:
+            data["annotatedAt"] = int(self.annotated_at)
+        return data
 
 
 @dataclass(frozen=True)
@@ -160,7 +229,7 @@ class CrowdOSError(Exception):
 
 
 class CrowdOSClient:
-    """Official zero-dependency Python client for CrowdOS v1.7.0.
+    """Official zero-dependency Python client for CrowdOS v1.8.0.
 
     Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
     ``X-CrowdOS-Workspace`` headers to every request.
@@ -205,7 +274,7 @@ class CrowdOSClient:
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Accept": accept,
-            "User-Agent": "crowdos-python-sdk/1.7.0",
+            "User-Agent": "crowdos-python-sdk/1.8.0",
         }
         if has_json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -357,7 +426,7 @@ class CrowdOSClient:
         return self._request_json("GET", "/api/v1/system/media-storage")
 
     # ------------------------------------------------------------------
-    # Multi-Tenant Workspace Endpoints (v1.7.0)
+    # Multi-Tenant Workspace Endpoints (v1.8.0)
     # ------------------------------------------------------------------
 
     def list_workspaces(self) -> List[Dict[str, Any]]:
@@ -399,7 +468,8 @@ class CrowdOSClient:
             ``required_abilities`` (mapped to ``requiredSkills``),
             ``form_template_id``, ``workspace_id``, ``description``,
             ``min_submissions``, ``verification_mode``, ``open_for_claim``,
-            ``geofence_meters``, ``sla_minutes``, ``require_watermark``.
+            ``geofence_meters``, ``sla_minutes``, ``require_watermark``,
+            ``require_second_review``, ``annotation_labels``.
         """
         extra = _map_kwargs(kwargs, _TASK_FIELD_ALIASES)
         effective_ws = extra.get("workspaceId") or self.workspace_id
@@ -514,22 +584,204 @@ class CrowdOSClient:
         return self._request_json("POST", f"/api/v1/tasks/{encoded}/submissions", payload=payload)
 
     # ------------------------------------------------------------------
+    # Field-to-Dataset QA: 2D Annotations & Worker Appeals (v1.8.0)
+    # ------------------------------------------------------------------
+
+    def save_annotations(
+        self,
+        task_id: str,
+        submission_id: str,
+        annotations: Sequence[Union[AnnotationBox, Mapping[str, Any]]],
+        reviewer: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Save normalized 2D bounding-box annotations on a submission
+        (``PUT /api/v1/tasks/{taskId}/submissions/{submissionId}/annotations``).
+        """
+        encoded_task = urllib.parse.quote(str(task_id), safe="")
+        encoded_sub = urllib.parse.quote(str(submission_id), safe="")
+        payload: Dict[str, Any] = {
+            "annotations": _normalize_annotations(annotations),
+        }
+        if reviewer is not None:
+            payload["reviewer"] = reviewer
+        return self._request_json(
+            "PUT",
+            f"/api/v1/tasks/{encoded_task}/submissions/{encoded_sub}/annotations",
+            payload=payload,
+        )
+
+    def submit_appeal(
+        self,
+        task_id: str,
+        submission_id: str,
+        participant_id: str,
+        reason: str,
+    ) -> Dict[str, Any]:
+        """Submit a worker appeal for a rejected submission
+        (``POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal``).
+        """
+        encoded_task = urllib.parse.quote(str(task_id), safe="")
+        encoded_sub = urllib.parse.quote(str(submission_id), safe="")
+        payload: Dict[str, Any] = {
+            "participantId": participant_id,
+            "reason": reason,
+        }
+        return self._request_json(
+            "POST",
+            f"/api/v1/tasks/{encoded_task}/submissions/{encoded_sub}/appeal",
+            payload=payload,
+        )
+
+    def resolve_appeal(
+        self,
+        task_id: str,
+        submission_id: str,
+        decision: str,
+        note: str = "",
+        reviewer: Optional[str] = None,
+        restore_credibility: bool = True,
+    ) -> Dict[str, Any]:
+        """Resolve a pending worker appeal with ``UPHOLD`` or ``DENY``
+        (``POST /api/v1/tasks/{taskId}/submissions/{submissionId}/appeal/resolve``).
+        """
+        encoded_task = urllib.parse.quote(str(task_id), safe="")
+        encoded_sub = urllib.parse.quote(str(submission_id), safe="")
+        payload: Dict[str, Any] = {
+            "decision": str(decision).strip().upper(),
+            "note": note,
+            "restoreCredibility": bool(restore_credibility),
+        }
+        if reviewer is not None:
+            payload["reviewer"] = reviewer
+        return self._request_json(
+            "POST",
+            f"/api/v1/tasks/{encoded_task}/submissions/{encoded_sub}/appeal/resolve",
+            payload=payload,
+        )
+
+    # ------------------------------------------------------------------
+    # Auditable Worker Payout Batches (v1.8.0)
+    # ------------------------------------------------------------------
+
+    def list_payout_batches(
+        self,
+        workspace_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List auditable worker payout batches (``GET /api/v1/payout-batches``)."""
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/payout-batches",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def create_payout_batch(
+        self,
+        title: str,
+        notes: str = "",
+        workspace_id: Optional[str] = None,
+        created_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Freeze unpaid approved submissions into a locked payout batch
+        (``POST /api/v1/payout-batches``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        effective_ws = cleaned_ws or self.workspace_id
+        payload: Dict[str, Any] = {
+            "title": title,
+            "notes": notes,
+        }
+        if effective_ws:
+            payload["workspaceId"] = effective_ws
+        if created_by is not None:
+            payload["createdBy"] = created_by
+        return self._request_json(
+            "POST",
+            "/api/v1/payout-batches",
+            payload=payload,
+            workspace_id=effective_ws,
+        )
+
+    def mark_payout_batch_paid(
+        self,
+        batch_id: str,
+        paid_by: Optional[str] = None,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Mark a locked payout batch as PAID
+        (``POST /api/v1/payout-batches/{batchId}/mark-paid``).
+        """
+        encoded = urllib.parse.quote(str(batch_id), safe="")
+        payload: Dict[str, Any] = {"notes": notes}
+        if paid_by is not None:
+            payload["paidBy"] = paid_by
+        return self._request_json(
+            "POST",
+            f"/api/v1/payout-batches/{encoded}/mark-paid",
+            payload=payload,
+        )
+
+    def download_payout_batch_csv(
+        self,
+        batch_id: str,
+        output_path: Optional[Union[str, os.PathLike[str]]] = None,
+    ) -> str:
+        """Download the UTF-8 reconciliation CSV for a payout batch and optionally save it to disk
+        (``GET /api/v1/payout-batches/{batchId}/export.csv``).
+        """
+        encoded = urllib.parse.quote(str(batch_id), safe="")
+        raw = self._request_raw(
+            "GET",
+            f"/api/v1/payout-batches/{encoded}/export.csv",
+            accept="text/csv, text/plain, */*",
+        )
+        _write_bytes_if_requested(raw, output_path)
+        return raw.decode("utf-8-sig", errors="replace")
+
+    # ------------------------------------------------------------------
     # Deliverable Export Endpoints
     # ------------------------------------------------------------------
 
     def download_dataset_zip(
         self,
         output_path: Optional[Union[str, os.PathLike[str]]] = None,
+        export_format: str = "STANDARD",
+        only_approved: bool = False,
+        workspace_id: Optional[str] = None,
         campaign_id: str = "current",
-        only_approved: bool = True,
     ) -> bytes:
-        """Download the campaign dataset ZIP archive and optionally save it to disk."""
+        """Download a campaign dataset ZIP archive in STANDARD, YOLO, COCO,
+        HUGGINGFACE, or GEOPACKAGE format and optionally save it to disk.
+        """
         encoded = urllib.parse.quote(str(campaign_id), safe="")
+        normalized_format = (export_format or "STANDARD").strip().upper()
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query: Dict[str, Any] = {
+            "format": normalized_format,
+            "onlyApproved": bool(only_approved),
+        }
+        if cleaned_ws is not None:
+            query["workspaceId"] = cleaned_ws
         raw = self._request_raw(
             "GET",
             f"/api/v1/campaigns/{encoded}/export/dataset.zip",
-            query={"onlyApproved": only_approved},
+            query=query,
             accept="application/zip, application/octet-stream, */*",
+            workspace_id=cleaned_ws,
         )
         _write_bytes_if_requested(raw, output_path)
         return raw

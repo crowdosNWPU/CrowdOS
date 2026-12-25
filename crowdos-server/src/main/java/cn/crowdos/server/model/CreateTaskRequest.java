@@ -69,6 +69,8 @@ public class CreateTaskRequest {
     private Double goldNumericTolerance;
     private String goldExpectedCategory;
     private String minWorkerTier;
+    private boolean requireSecondReview;
+    private List<String> annotationLabels = new ArrayList<>();
 
     public CreateTaskRequest() {
     }
@@ -429,5 +431,23 @@ public class CreateTaskRequest {
 
     public void setMinWorkerTier(String minWorkerTier) {
         this.minWorkerTier = minWorkerTier;
+    }
+
+    public boolean isRequireSecondReview() {
+        return requireSecondReview;
+    }
+
+    public void setRequireSecondReview(boolean requireSecondReview) {
+        this.requireSecondReview = requireSecondReview;
+    }
+
+    public List<String> getAnnotationLabels() {
+        return annotationLabels;
+    }
+
+    public void setAnnotationLabels(List<String> annotationLabels) {
+        this.annotationLabels = annotationLabels == null
+                ? new ArrayList<String>()
+                : new ArrayList<>(annotationLabels);
     }
 }

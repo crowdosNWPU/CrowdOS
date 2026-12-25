@@ -219,20 +219,28 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
 
         if (role == UserRole.REVIEWER) {
             if ("GET".equals(method)) {
-                // Reviewers can view all tasks/media/campaigns/snapshots/profiles/datasets, except payout sheets
-                return !path.endsWith("/export/payout.csv");
+                // Reviewers can view all tasks/media/campaigns/snapshots/profiles/datasets, except payout sheets & payout batches
+                return !path.endsWith("/export/payout.csv")
+                        && !path.startsWith("/api/v1/payout-batches");
             }
             if ("POST".equals(method)) {
                 return (path.startsWith("/api/v1/tasks/")
-                        && (path.endsWith("/review") || path.endsWith("/ai-review")))
+                        && (path.endsWith("/review")
+                        || path.endsWith("/ai-review")
+                        || (path.contains("/submissions/") && path.endsWith("/appeal/resolve"))))
                         || path.equals("/api/v1/reviews/batch")
                         || path.equals("/api/v1/agent/chat")
                         || path.equals("/api/v1/agent/reset");
             }
+            if ("PUT".equals(method)) {
+                return path.startsWith("/api/v1/tasks/")
+                        && path.contains("/submissions/")
+                        && path.endsWith("/annotations");
+            }
             return false;
         }
 
-        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media; claim/respond/submit/upload/trajectory
+        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media; claim/respond/submit/appeal/upload/trajectory
         if ("GET".equals(method)) {
             return path.equals("/api/v1/tasks")
                     || path.equals("/api/v1/tasks/open")
@@ -251,7 +259,8 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return (path.startsWith("/api/v1/tasks/")
                     && (path.endsWith("/claim")
                     || path.endsWith("/respond")
-                    || path.endsWith("/submissions")))
+                    || path.endsWith("/submissions")
+                    || (path.contains("/submissions/") && path.endsWith("/appeal"))))
                     || (path.startsWith("/api/v1/bundles/") && path.endsWith("/claim"))
                     || path.equals("/api/v1/participants")
                     || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
