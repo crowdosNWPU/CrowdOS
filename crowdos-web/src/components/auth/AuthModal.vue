@@ -158,7 +158,7 @@ async function handlePasscodeUnlock(): Promise<void> {
   <NModal
     :show="props.show"
     preset="card"
-    :title="needsBootstrap ? '🚀 首次启动 · 初始化系统管理员' : '🔐 CrowdOS 账号登录与身份认证'"
+    :title="needsBootstrap ? '首次启动 · 初始化系统管理员' : 'CrowdOS 账号登录与身份认证'"
     class="max-w-md w-[94vw] rounded-2xl"
     :closable="closable ?? !store.authStatus.enabled"
     :mask-closable="closable ?? !store.authStatus.enabled"

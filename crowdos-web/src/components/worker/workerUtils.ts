@@ -25,20 +25,29 @@ export const PHOTO_MAX_DIMENSION = 800
 export const PHOTO_TARGET_BYTES = 220 * 1024
 export const PHOTO_CEILING_BYTES = 480 * 1024
 
+export type SkillIconKey =
+  | 'camera'
+  | 'gps'
+  | 'noise'
+  | 'air'
+  | 'traffic'
+  | 'temperature'
+  | 'wifi'
+
 export interface SkillCatalogItem {
   key: string
   label: string
-  icon: string
+  iconKey: SkillIconKey
 }
 
 export const WORKER_SKILL_CATALOG: SkillCatalogItem[] = [
-  { key: 'photo', label: '拍照', icon: '📷' },
-  { key: 'gps', label: '定位', icon: '📍' },
-  { key: 'noise', label: '噪音', icon: '🔊' },
-  { key: 'air', label: '空气', icon: '🌬' },
-  { key: 'traffic', label: '交通', icon: '🚦' },
-  { key: 'temperature', label: '温度', icon: '🌡' },
-  { key: 'wifi', label: '信号', icon: '📶' }
+  { key: 'photo', label: '拍照', iconKey: 'camera' },
+  { key: 'gps', label: '定位', iconKey: 'gps' },
+  { key: 'noise', label: '噪音', iconKey: 'noise' },
+  { key: 'air', label: '空气', iconKey: 'air' },
+  { key: 'traffic', label: '交通', iconKey: 'traffic' },
+  { key: 'temperature', label: '温度', iconKey: 'temperature' },
+  { key: 'wifi', label: '信号', iconKey: 'wifi' }
 ]
 
 export const CATEGORY_QUICK_LABELS = ['正常', '安静', '拥堵', '嘈杂', '晴朗', '异常'] as const
@@ -93,7 +102,7 @@ export interface BadgeMeta {
 export function getSkillDisplay(key: string): string {
   const norm = key.trim().toLowerCase()
   const found = WORKER_SKILL_CATALOG.find((item) => item.key === norm)
-  return found ? `${found.icon} ${found.key} ${found.label}` : `#${key}`
+  return found ? `${found.key} ${found.label}` : key
 }
 
 export function getSkillShortDisplay(key: string): string {
@@ -119,8 +128,11 @@ export function loadCachedWorkerDraft(): CachedWorkerDraft | null {
       id: typeof parsed.id === 'string' ? parsed.id : undefined,
       name: typeof parsed.name === 'string' ? parsed.name : '',
       nodeType: normalizeNodeType(parsed.nodeType),
-      bidCost: typeof parsed.bidCost === 'number' && Number.isFinite(parsed.bidCost) ? parsed.bidCost : 12,
-      skills: Array.isArray(parsed.skills) ? parsed.skills.filter((s): s is string => typeof s === 'string') : ['photo', 'gps', 'noise', 'air'],
+      bidCost:
+        typeof parsed.bidCost === 'number' && Number.isFinite(parsed.bidCost) ? parsed.bidCost : 12,
+      skills: Array.isArray(parsed.skills)
+        ? parsed.skills.filter((s): s is string => typeof s === 'string')
+        : ['photo', 'gps', 'noise', 'air'],
       x: typeof parsed.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 48,
       y: typeof parsed.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 50
     }
@@ -172,9 +184,9 @@ export function formatDistanceLabel(units: number, campus: CampusKey = 'changan'
   if (!Number.isFinite(units)) return '—'
   const meters = Math.round(campusUnitsToApproxMeters(units, campus))
   if (meters >= 1000) {
-    return `${units.toFixed(1)} 格 (约 ${(meters / 1000).toFixed(2)} km)`
+    return `${(meters / 1000).toFixed(2)} km`
   }
-  return `${units.toFixed(1)} 格 (约 ${meters} m)`
+  return `${meters} m`
 }
 
 export function gpsToCampusCoords(
@@ -185,7 +197,7 @@ export function gpsToCampusCoords(
 ): { x: number; y: number } {
   let wx: number
   let wy: number
-  if (lat >= 34.01 && lat <= 34.06 && lng >= 108.73 && lng <= 108.80) {
+  if (lat >= 34.01 && lat <= 34.06 && lng >= 108.73 && lng <= 108.8) {
     wx = ((lng - 108.756) / (108.774 - 108.756)) * 100
     wy = ((lat - 34.025) / (34.039 - 34.025)) * 100
   } else if (lat >= 34.22 && lat <= 34.27 && lng >= 108.88 && lng <= 108.94) {
@@ -209,7 +221,11 @@ export function gpsToCampusCoords(
   }
 }
 
-export function campusCoordsToGps(x: number, y: number, campus: CampusKey = 'changan'): { lat: number; lng: number } {
+export function campusCoordsToGps(
+  x: number,
+  y: number,
+  campus: CampusKey = 'changan'
+): { lat: number; lng: number } {
   const cfg = NWPU_CAMPUSES[campus]
   const cx = Math.max(0, Math.min(100, x))
   const cy = Math.max(0, Math.min(100, y))
@@ -275,7 +291,7 @@ export function getWorkerTaskStatusBadge(
     return { label: '已关闭', type: 'default' }
   }
   if (task.settled || status === 'COMPLETED') {
-    return { label: '💰 已结单发奖', type: 'success' }
+    return { label: '已结单', type: 'success' }
   }
   const resp = getMyAssignmentResponse(task, workerId)
   if (resp === 'ASSIGNED') {
@@ -285,23 +301,23 @@ export function getWorkerTaskStatusBadge(
   const appealStatus = latestSub?.appealStatus ? String(latestSub.appealStatus).toUpperCase() : ''
   if (reviewStatus === 'REJECTED') {
     if (appealStatus === 'PENDING') {
-      return { label: '⏳ 申诉审理中', type: 'warning' }
+      return { label: '申诉中', type: 'warning' }
     }
-    return { label: '❌ 已驳回，请重采', type: 'error' }
+    return { label: '已驳回', type: 'error' }
   }
   if (reviewStatus === 'PENDING_SECOND_REVIEW') {
-    return { label: '🔍 一审通过 · 待复核', type: 'info' }
+    return { label: '待二审', type: 'info' }
   }
   if (reviewStatus === 'PENDING_REVIEW') {
-    return { label: '待人工审核', type: 'info' }
+    return { label: '待审核', type: 'info' }
   }
   if (reviewStatus === 'APPROVED' || reviewStatus === 'AUTO_ACCEPTED') {
     if (appealStatus === 'UPHELD') {
-      return { label: '✅ 申诉成功已通过', type: 'success' }
+      return { label: '申诉通过', type: 'success' }
     }
-    return { label: '✅ 审核已通过', type: 'success' }
+    return { label: '已通过', type: 'success' }
   }
-  return { label: '采集中', type: 'warning' }
+  return { label: '已接单', type: 'primary' }
 }
 
 export function safeMediaUrl(rawUrl?: string | null, fallbackId?: string | null): string {
@@ -315,7 +331,11 @@ export function safeMediaUrl(rawUrl?: string | null, fallbackId?: string | null)
   return withPasscodeQuery(u)
 }
 
-export function formatPhotoSize(photo: { sizeBytes?: number | null; width?: number | null; height?: number | null }): string {
+export function formatPhotoSize(photo: {
+  sizeBytes?: number | null
+  width?: number | null
+  height?: number | null
+}): string {
   const kb = Math.max(1, Math.round((photo.sizeBytes || 0) / 1024))
   const dim = photo.width && photo.height ? ` · ${photo.width}×${photo.height}` : ''
   return `${kb} KB${dim}`
@@ -354,9 +374,9 @@ export function formatCompassBearing(deg: number): string {
 
 export function getTaskGroupTypeBadge(groupType?: string | null): BadgeMeta | null {
   const g = String(groupType || '').trim().toUpperCase()
-  if (g === 'POLYGON_AREA') return { label: '📐 区域拆单', type: 'info' }
-  if (g === 'POLYLINE_ROUTE') return { label: '🛣️ 沿线巡检', type: 'primary' }
-  if (g === 'SCHEDULED') return { label: '🔁 周期巡检', type: 'warning' }
+  if (g === 'POLYGON_AREA') return { label: '区域拆单', type: 'info' }
+  if (g === 'POLYLINE_ROUTE') return { label: '沿线巡检', type: 'primary' }
+  if (g === 'SCHEDULED') return { label: '周期巡检', type: 'warning' }
   return null
 }
 
@@ -382,16 +402,16 @@ export function formatSlaCountdown(
 ): BadgeMeta | null {
   if (expiresAt == null || !Number.isFinite(expiresAt) || expiresAt <= 0) return null
   if (isFinished) {
-    return { label: `⏱️ SLA ${formatTimeShort(expiresAt)}`, type: 'default' }
+    return { label: `SLA ${formatTimeShort(expiresAt)}`, type: 'default' }
   }
   const diffMs = expiresAt - nowMs
   if (diffMs <= 0) {
-    return { label: `⏱️ SLA 已超时 ${formatDurationCompact(-diffMs)}`, type: 'error' }
+    return { label: `SLA 超时 ${formatDurationCompact(-diffMs)}`, type: 'error' }
   }
   if (diffMs <= 10 * 60_000) {
-    return { label: `⏱️ SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'warning' }
+    return { label: `SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'warning' }
   }
-  return { label: `⏱️ SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'info' }
+  return { label: `SLA 剩 ${formatDurationCompact(diffMs)}`, type: 'info' }
 }
 
 function estimateBase64Bytes(base64Str: string): number {
@@ -405,7 +425,11 @@ function estimateBase64Bytes(base64Str: string): number {
 function loadImageElementFromFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
-    if (typeof window !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
+    if (
+      typeof window !== 'undefined' &&
+      window.URL &&
+      typeof window.URL.createObjectURL === 'function'
+    ) {
       const objUrl = window.URL.createObjectURL(file)
       img.onload = () => {
         window.URL.revokeObjectURL(objUrl)
@@ -541,7 +565,11 @@ export async function sampleAmbientNoiseDb(
     return { db: simulated, simulated: true }
   }
 
-  if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices ||
+    !navigator.mediaDevices.getUserMedia
+  ) {
     return simulateDb()
   }
   const win = window as Window & { webkitAudioContext?: typeof AudioContext }
@@ -652,14 +680,22 @@ export function isEventRelevantToWorker(
   if (Array.isArray(newAssignees) && newAssignees.includes(workerId)) return true
 
   const rewardAllocs = extractEventField(data, 'rewardAllocations')
-  if (rewardAllocs && typeof rewardAllocs === 'object' && workerId in (rewardAllocs as Record<string, unknown>)) {
+  if (
+    rewardAllocs &&
+    typeof rewardAllocs === 'object' &&
+    workerId in (rewardAllocs as Record<string, unknown>)
+  ) {
     return true
   }
 
   const edges = extractEventField(data, 'edges')
   if (Array.isArray(edges)) {
     for (const edge of edges) {
-      if (edge && typeof edge === 'object' && (edge as Record<string, unknown>).participantId === workerId) {
+      if (
+        edge &&
+        typeof edge === 'object' &&
+        (edge as Record<string, unknown>).participantId === workerId
+      ) {
         return true
       }
     }
@@ -732,7 +768,11 @@ export function getWorkerDisplayCredibility(
   participant: LiveParticipantView | null,
   persistentCredibility?: number | null
 ): number {
-  if (participant && typeof participant.credibility === 'number' && Number.isFinite(participant.credibility)) {
+  if (
+    participant &&
+    typeof participant.credibility === 'number' &&
+    Number.isFinite(participant.credibility)
+  ) {
     return Math.round(Math.max(0, Math.min(100, participant.credibility)))
   }
   if (typeof persistentCredibility === 'number' && Number.isFinite(persistentCredibility)) {
@@ -765,21 +805,42 @@ export function meetsWorkerTier(
 export function getWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta {
   const norm = normalizeWorkerTier(tier)
   if (norm === 'EXPERT') {
-    return { label: '⭐ 专家 EXPERT', type: 'warning' }
+    return { label: '专家', type: 'warning' }
   }
   if (norm === 'VERIFIED') {
-    return { label: '✅ 认证 VERIFIED', type: 'success' }
+    return { label: '认证', type: 'success' }
   }
-  return { label: '🌱 新手 TRAINEE', type: 'default' }
+  return { label: '新手', type: 'default' }
 }
 
 export function getMinWorkerTierBadge(tier?: WorkerTier | string | null): BadgeMeta | null {
   const norm = normalizeWorkerTier(tier)
   if (norm === 'EXPERT') {
-    return { label: '⭐ 仅限专家', type: 'warning' }
+    return { label: '仅限专家', type: 'warning' }
   }
   if (norm === 'VERIFIED') {
-    return { label: '✅ 认证以上', type: 'info' }
+    return { label: '认证以上', type: 'info' }
   }
   return null
+}
+
+export function getTierProgressMeta(
+  tier?: WorkerTier | string | null,
+  credibility = 60
+): { pct: number; hint: string } {
+  const norm = normalizeWorkerTier(tier)
+  const clamped = Math.max(0, Math.min(100, Math.round(credibility)))
+  if (norm === 'EXPERT') {
+    return { pct: 100, hint: '已解锁全部高阶专家任务' }
+  }
+  if (norm === 'VERIFIED') {
+    return {
+      pct: Math.max(66, Math.min(96, Math.round(60 + (clamped / 100) * 35))),
+      hint: '保持高准确度可晋升专家等级'
+    }
+  }
+  return {
+    pct: Math.max(24, Math.min(62, Math.round(20 + (clamped / 100) * 40))),
+    hint: '通过质检与高分提交可晋升认证等级'
+  }
 }

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
+import { MapPin } from 'lucide-vue-next'
 import {
-  NODE_TYPE_LABELS,
   NWPU_CAMPUSES,
   NWPU_LANDMARKS,
   type AssignmentEdge,
   type CampusKey,
   type LiveParticipantView,
   type LiveTaskView,
+  type NodeType,
   type ParticipantTrajectoryResponse
 } from '@/types/crowdos'
 
@@ -21,6 +22,7 @@ const props = withDefaults(
     trajectories?: ParticipantTrajectoryResponse[]
     selectedPoint?: { x: number; y: number } | null
     height?: string
+    showCoverage?: boolean
     showEdges?: boolean
     showTrajectories?: boolean
     interactivePick?: boolean
@@ -30,6 +32,7 @@ const props = withDefaults(
     trajectories: () => [],
     selectedPoint: null,
     height: '460px',
+    showCoverage: true,
     showEdges: true,
     showTrajectories: true,
     interactivePick: true
@@ -50,7 +53,13 @@ let baseLayerGroup: L.LayerGroup | null = null
 let overlayLayerGroup: L.LayerGroup | null = null
 let pickMarker: L.CircleMarker | null = null
 
-const TRAJECTORY_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#22d3ee']
+const TRAJECTORY_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#06b6d4']
+
+const NODE_STYLE_MAP: Record<NodeType, { label: string; tag: string; color: string }> = {
+  HUMAN: { label: '行人终端', tag: 'HUMAN', color: '#10b981' },
+  UAV: { label: '无人机', tag: 'UAV', color: '#2563eb' },
+  VEHICLE: { label: '车载节点', tag: 'VEHICLE', color: '#f59e0b' }
+}
 
 function toLatLng(x: number, y: number): [number, number] {
   const cfg = NWPU_CAMPUSES[props.campus]
@@ -97,11 +106,12 @@ function renderCampusGrid(): void {
   ]
 
   L.rectangle(bounds, {
-    color: '#38bdf8',
-    weight: 1.5,
-    dashArray: '6 4',
-    fillColor: '#0ea5e9',
-    fillOpacity: 0.04,
+    color: '#64748b',
+    weight: 1.2,
+    opacity: 0.45,
+    dashArray: '6 5',
+    fillColor: '#2563eb',
+    fillOpacity: 0.02,
     interactive: false
   }).addTo(baseLayerGroup)
 
@@ -109,18 +119,18 @@ function renderCampusGrid(): void {
   for (const lm of NWPU_LANDMARKS) {
     const pos = toLatLng(lm.x, lm.y)
     L.circleMarker(pos, {
-      radius: 4,
-      color: '#94a3b8',
-      fillColor: '#e2e8f0',
-      fillOpacity: 0.85,
-      weight: 1,
+      radius: 3.5,
+      color: '#64748b',
+      fillColor: '#ffffff',
+      fillOpacity: 0.9,
+      weight: 1.2,
       interactive: false
     })
       .bindTooltip(`${lm.name}`, {
         permanent: true,
         direction: 'right',
         offset: [6, 0],
-        opacity: 0.78
+        opacity: 0.8
       })
       .addTo(baseLayerGroup)
   }
@@ -148,8 +158,8 @@ function renderOverlays(): void {
       const color = TRAJECTORY_COLORS[idx % TRAJECTORY_COLORS.length]
       L.polyline(coords, {
         color,
-        weight: 2.5,
-        opacity: 0.75,
+        weight: 2,
+        opacity: 0.72,
         dashArray: '4 4'
       }).addTo(overlayLayerGroup!)
     })
@@ -164,56 +174,62 @@ function renderOverlays(): void {
       const from = toLatLng(worker.x, worker.y)
       const to = toLatLng(task.x, task.y)
       L.polyline([from, to], {
-        color: '#38bdf8',
-        weight: 2,
-        opacity: 0.7,
-        dashArray: '5 5'
+        color: '#2563eb',
+        weight: 1.8,
+        opacity: 0.65,
+        dashArray: '5 4'
       }).addTo(overlayLayerGroup!)
     }
   }
 
-  // 3. Tasks (radius circle + center marker)
+  // 3. Tasks (airy Kepler.gl coverage rings — stroke-only when dense to avoid alpha-stacking fog)
+  const useSubtleFill = props.tasks.length <= 5
   for (const task of props.tasks) {
     const pos = toLatLng(task.x, task.y)
     const color =
       task.status === 'COMPLETED'
         ? '#10b981'
         : task.status === 'IN_PROGRESS'
-          ? '#f59e0b'
-          : '#3b82f6'
+          ? '#d97706'
+          : '#2563eb'
 
-    L.circle(pos, {
-      radius: radiusUnitsToMeters(task.radius || 15),
-      color,
-      weight: 1.2,
-      fillColor: color,
-      fillOpacity: 0.08,
-      interactive: false
-    }).addTo(overlayLayerGroup)
+    if (props.showCoverage && (task.radius ?? 15) > 0.5) {
+      L.circle(pos, {
+        radius: radiusUnitsToMeters(task.radius || 15),
+        color,
+        weight: useSubtleFill ? 1.4 : 1.15,
+        opacity: useSubtleFill ? 0.5 : 0.36,
+        dashArray: '4 4',
+        fill: useSubtleFill,
+        fillColor: color,
+        fillOpacity: useSubtleFill ? 0.04 : 0,
+        interactive: false
+      }).addTo(overlayLayerGroup)
+    }
 
     const marker = L.circleMarker(pos, {
-      radius: 8,
+      radius: 7,
       color: '#ffffff',
       weight: 2,
       fillColor: color,
-      fillOpacity: 0.95
+      fillOpacity: 0.96
     })
     marker.bindPopup(
-      `<div style="min-width:160px;font-size:12px;">
-        <strong>${escapeHtml(task.title)}</strong><br/>
-        <span>ID: ${escapeHtml(task.id)} · 状态: ${escapeHtml(task.status)}</span><br/>
-        <span>坐标: (${task.x.toFixed(1)}, ${task.y.toFixed(1)}) · 提交: ${task.submissionCount}/${task.minSubmissions}</span>
+      `<div style="min-width:170px;font-size:12px;line-height:1.5;">
+        <div style="font-weight:600;margin-bottom:2px;">${escapeHtml(task.title)}</div>
+        <div style="color:#64748b;font-size:11px;">ID: ${escapeHtml(task.id)} · ${escapeHtml(task.status)}</div>
+        <div style="font-family:ui-monospace,monospace;font-size:11px;margin-top:2px;">(${task.x.toFixed(1)}, ${task.y.toFixed(1)}) · 提交 ${task.submissionCount}/${task.minSubmissions}</div>
       </div>`
     )
     marker.on('click', () => emit('select-task', task.id))
     marker.addTo(overlayLayerGroup)
   }
 
-  // 4. Participants + Geo-DP Perturbation Vectors
+  // 4. Participants + Crisp Cyan Geo-DP Perturbation Vectors
   for (const worker of props.participants) {
     const truePos = toLatLng(worker.x, worker.y)
-    const meta = NODE_TYPE_LABELS[worker.nodeType] ?? NODE_TYPE_LABELS.HUMAN
-    const fillColor = worker.malicious ? '#f43f5e' : meta.color
+    const meta = NODE_STYLE_MAP[worker.nodeType] ?? NODE_STYLE_MAP.HUMAN
+    const fillColor = worker.malicious ? '#e11d48' : meta.color
 
     if (
       worker.perturbedX !== null &&
@@ -223,34 +239,38 @@ function renderOverlays(): void {
     ) {
       const pertPos = toLatLng(worker.perturbedX, worker.perturbedY)
       L.polyline([truePos, pertPos], {
-        color: '#a78bfa',
+        color: '#06b6d4',
         weight: 1.5,
-        dashArray: '3 3',
+        dashArray: '4 3',
         opacity: 0.85,
         interactive: false
       }).addTo(overlayLayerGroup)
       L.circleMarker(pertPos, {
-        radius: 4.5,
-        color: '#a78bfa',
+        radius: 4.2,
+        color: '#0891b2',
         weight: 1.5,
-        fillColor: '#c4b5fd',
-        fillOpacity: 0.65,
+        fillColor: '#ecfeff',
+        fillOpacity: 0.92,
         interactive: false
       }).addTo(overlayLayerGroup)
     }
 
     const marker = L.circleMarker(truePos, {
-      radius: worker.kind === 'HUMAN' ? 7.5 : 6,
-      color: worker.kind === 'HUMAN' ? '#fef08a' : '#0f172a',
+      radius: worker.kind === 'HUMAN' ? 7 : 6,
+      color: '#ffffff',
       weight: 2,
       fillColor,
-      fillOpacity: 0.95
+      fillOpacity: 0.98
     })
     marker.bindPopup(
-      `<div style="min-width:160px;font-size:12px;">
-        <strong>${escapeHtml(meta.icon)} ${escapeHtml(worker.name)}</strong><br/>
-        <span>${worker.kind === 'HUMAN' ? '真人' : '虚拟'} · ${escapeHtml(meta.label)} · 电量 ${Math.round(worker.batteryLevel)}%</span><br/>
-        <span>坐标: (${worker.x.toFixed(1)}, ${worker.y.toFixed(1)}) · 信誉: ${worker.credibility}</span>
+      `<div style="min-width:170px;font-size:12px;line-height:1.5;">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+          <span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${fillColor};"></span>
+          <strong>${escapeHtml(worker.name)}</strong>
+          <span style="font-family:ui-monospace,monospace;font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(100,116,139,0.14);">${escapeHtml(meta.tag)}</span>
+        </div>
+        <div style="color:#64748b;font-size:11px;">${worker.kind === 'HUMAN' ? '真人节点' : '虚拟节点'} · ${escapeHtml(meta.label)} · 电量 ${Math.round(worker.batteryLevel)}%</div>
+        <div style="font-family:ui-monospace,monospace;font-size:11px;margin-top:2px;">(${worker.x.toFixed(1)}, ${worker.y.toFixed(1)}) · 信誉 ${worker.credibility}</div>
       </div>`
     )
     marker.on('click', () => emit('select-participant', worker.id))
@@ -269,11 +289,11 @@ function renderPickMarker(): void {
   if (props.selectedPoint) {
     const pos = toLatLng(props.selectedPoint.x, props.selectedPoint.y)
     pickMarker = L.circleMarker(pos, {
-      radius: 9,
-      color: '#ec4899',
-      weight: 2.5,
-      fillColor: '#f472b6',
-      fillOpacity: 0.35
+      radius: 8.5,
+      color: '#2563eb',
+      weight: 2.2,
+      fillColor: '#3b82f6',
+      fillOpacity: 0.25
     })
       .bindTooltip(
         `选中坐标 (${props.selectedPoint.x.toFixed(1)}, ${props.selectedPoint.y.toFixed(1)})`,
@@ -328,7 +348,15 @@ watch(
 )
 
 watch(
-  () => [props.tasks, props.participants, props.assignments, props.trajectories, props.showEdges, props.showTrajectories],
+  () => [
+    props.tasks,
+    props.participants,
+    props.assignments,
+    props.trajectories,
+    props.showCoverage,
+    props.showEdges,
+    props.showTrajectories
+  ],
   () => {
     renderOverlays()
   },
@@ -355,7 +383,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700/80">
+  <div class="relative rounded-2xl overflow-hidden border border-[var(--crowdos-border)]">
     <div
       ref="mapContainerRef"
       class="w-full"
@@ -363,11 +391,12 @@ onBeforeUnmount(() => {
       aria-label="西工大群智感知实景地图"
     />
     <div
-      class="absolute bottom-2 left-2 z-[400] px-2.5 py-1 rounded-md text-[11px] bg-slate-900/75 text-slate-100 backdrop-blur-sm pointer-events-none"
+      class="crowdos-glass absolute bottom-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--crowdos-text)] inline-flex items-center gap-1.5 pointer-events-none"
     >
+      <MapPin class="w-3 h-3 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
       <span>{{ NWPU_CAMPUSES[props.campus].label }}</span>
-      <span v-if="!tilesAvailable" class="ml-1.5 text-amber-300">· 离线地标网格模式</span>
-      <span v-if="props.interactivePick" class="ml-1.5 text-sky-300">· 点击地图选点</span>
+      <span v-if="!tilesAvailable" class="text-amber-600 dark:text-amber-400">· 离线地标网格模式</span>
+      <span v-if="props.interactivePick" class="text-[var(--crowdos-accent)]">· 点击地图选点</span>
     </div>
   </div>
 </template>

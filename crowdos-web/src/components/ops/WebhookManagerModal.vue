@@ -17,6 +17,7 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import { Lock, Plus, RefreshCw } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import type { WebhookDeliveryRecord, WebhookView } from '@/types/crowdos'
 
@@ -37,10 +38,10 @@ const deliveries = ref<WebhookDeliveryRecord[]>([])
 const activeTab = ref<'list' | 'deliveries'>('list')
 
 const CHANNEL_OPTIONS: SelectOption[] = [
-  { label: '🌐 通用 JSON Webhook (支持 HMAC-SHA256 签名)', value: 'GENERIC' },
-  { label: '🐦 飞书机器人 (Feishu / Lark)', value: 'FEISHU' },
-  { label: '💬 钉钉机器人 (DingTalk)', value: 'DINGTALK' },
-  { label: '💼 企业微信机器人 (WeCom)', value: 'WECOM' }
+  { label: '通用 JSON Webhook (支持 HMAC-SHA256 签名)', value: 'GENERIC' },
+  { label: '飞书机器人 (Feishu / Lark)', value: 'FEISHU' },
+  { label: '钉钉机器人 (DingTalk)', value: 'DINGTALK' },
+  { label: '企业微信机器人 (WeCom)', value: 'WECOM' }
 ]
 
 const EVENT_OPTIONS = [
@@ -167,19 +168,22 @@ function formatTime(ts?: number | null): string {
   <NModal
     :show="show"
     preset="card"
-    title="🔔 Webhook 事件推送与机器人集成"
-    class="max-w-3xl"
+    title="Webhook 事件推送与机器人集成"
+    class="max-w-3xl w-[94vw] rounded-2xl"
     :bordered="false"
     @update:show="(v) => emit('update:show', v)"
   >
-    <div class="space-y-3">
-      <NAlert type="info" :bordered="false">
+    <div class="space-y-3.5">
+      <NAlert type="info" :bordered="false" class="rounded-xl text-xs">
         所有派单、提交、审核通过/驳回、AI 预警和结单发奖事件均会异步非阻塞推送到配置的飞书 / 钉钉 / 企业微信或自定义系统，绝不拖慢业务操作。
       </NAlert>
 
       <!-- Create Form -->
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-2.5">
-        <div class="text-xs font-semibold text-slate-700 dark:text-slate-200">+ 新增 Webhook 订阅</div>
+      <div class="p-3.5 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] space-y-2.5">
+        <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+          <Plus class="w-3.5 h-3.5 text-[var(--crowdos-accent)]" :stroke-width="2" />
+          新增 Webhook 订阅
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <NInput v-model:value="form.name" size="small" placeholder="名称（如：外业质检群机器人）" />
           <NSelect v-model:value="form.channelType" size="small" :options="CHANNEL_OPTIONS" />
@@ -200,7 +204,7 @@ function formatTime(ts?: number | null): string {
           <NButton size="small" type="primary" :loading="saving" @click="handleCreate">添加</NButton>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-[11px] text-slate-500">订阅事件：</span>
+          <span class="text-[11px] text-[var(--crowdos-text-muted)]">订阅事件：</span>
           <NCheckboxGroup v-model:value="form.events">
             <NSpace size="small">
               <NCheckbox
@@ -235,7 +239,10 @@ function formatTime(ts?: number | null): string {
             最近投递记录 ({{ deliveries.length }})
           </NButton>
         </div>
-        <NButton size="tiny" quaternary :loading="loading" @click="refreshAll">↻ 刷新</NButton>
+        <NButton size="tiny" quaternary :loading="loading" @click="refreshAll">
+          <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+          刷新
+        </NButton>
       </div>
 
       <NScrollbar style="max-height: 290px">
@@ -245,13 +252,18 @@ function formatTime(ts?: number | null): string {
           <div
             v-for="hook in webhooks"
             :key="hook.id"
-            class="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-slate-900/50 space-y-1.5"
+            class="p-3 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] space-y-1.5"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-                <strong class="text-xs">{{ hook.name }}</strong>
+                <strong class="text-xs text-[var(--crowdos-text)]">{{ hook.name }}</strong>
                 <NTag size="tiny" type="info" :bordered="false">{{ hook.channelType }}</NTag>
-                <NTag v-if="hook.hasSecret" size="tiny" type="success" :bordered="false">🔐 已加签</NTag>
+                <NTag v-if="hook.hasSecret" size="tiny" type="success" :bordered="false">
+                  <span class="inline-flex items-center gap-1">
+                    <Lock class="w-3 h-3" :stroke-width="1.8" />
+                    已加签
+                  </span>
+                </NTag>
                 <NTag
                   v-if="hook.lastStatusCode != null"
                   size="tiny"
@@ -284,7 +296,7 @@ function formatTime(ts?: number | null): string {
                 </NPopconfirm>
               </div>
             </div>
-            <div class="text-[11px] crowdos-mono text-slate-500 break-all">{{ hook.url }}</div>
+            <div class="text-[11px] crowdos-mono text-[var(--crowdos-text-muted)] break-all">{{ hook.url }}</div>
             <div class="flex flex-wrap gap-1">
               <NTag v-for="ev in hook.events" :key="ev" size="tiny" :bordered="false">{{ ev }}</NTag>
             </div>
@@ -300,21 +312,21 @@ function formatTime(ts?: number | null): string {
           <div
             v-for="d in deliveries"
             :key="d.deliveryId"
-            class="p-2 rounded-lg border border-slate-200/70 dark:border-slate-700/60 text-xs flex items-center justify-between gap-2"
+            class="p-2.5 rounded-xl border border-[var(--crowdos-border)] text-xs flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <NTag size="tiny" :type="d.success ? 'success' : 'error'" :bordered="false">
                   {{ d.success ? `OK ${d.httpStatus}` : `FAIL ${d.httpStatus}` }}
                 </NTag>
-                <span class="font-semibold crowdos-mono">{{ d.eventType }}</span>
-                <span class="text-[11px] text-slate-400">{{ d.webhookId }} · {{ d.latencyMs }}ms</span>
+                <span class="font-semibold crowdos-mono text-[var(--crowdos-text)]">{{ d.eventType }}</span>
+                <span class="text-[11px] text-[var(--crowdos-text-muted)]">{{ d.webhookId }} · {{ d.latencyMs }}ms</span>
               </div>
               <div v-if="d.errorMessage" class="text-[11px] text-rose-500 truncate mt-0.5">
                 {{ d.errorMessage }}
               </div>
             </div>
-            <span class="text-[11px] text-slate-400 crowdos-mono shrink-0">
+            <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono shrink-0">
               {{ formatTime(d.deliveredAt) }}
             </span>
           </div>

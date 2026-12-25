@@ -1,23 +1,48 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, h, inject, onMounted, ref, watch, type Component } from 'vue'
 import {
   NAlert,
-  NBadge,
   NButton,
-  NCard,
   NCheckbox,
   NDropdown,
   NEmpty,
   NModal,
   NSelect,
   NSpace,
-  NTabPane,
-  NTabs,
   NTag,
   useMessage,
   type DropdownOption,
   type SelectOption
 } from 'naive-ui'
+import {
+  Archive,
+  Bell,
+  Boxes,
+  CheckSquare,
+  ChevronDown,
+  ClipboardList,
+  Clock,
+  Crosshair,
+  Database,
+  Download,
+  Eye,
+  Flame,
+  Globe,
+  Layers,
+  Map as MapIcon,
+  MapPin,
+  Package,
+  Pentagon,
+  Plus,
+  RefreshCw,
+  Route,
+  Scissors,
+  SlidersHorizontal,
+  Upload,
+  Users,
+  Wallet,
+  Zap
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import RealWorldMap, { type MapDrawMode } from '@/components/RealWorldMap.vue'
 import BulkImportModal from '@/components/ops/BulkImportModal.vue'
@@ -46,19 +71,17 @@ import {
 } from '@/components/ops/opsContext'
 import { useAppStore } from '@/stores/app'
 import type {
+  DatasetExportFormat,
   GeoPointDto,
   LiveTaskView,
   SpatialHeatmapResponse,
   TaskBundleRecord
 } from '@/types/crowdos'
 
-type OpsTabKey = 'tasks' | 'review' | 'workers' | 'archive'
-
 const store = useAppStore()
 const message = useMessage()
 const shellOpenInvite = inject(OPEN_INVITE_MODAL_KEY, null)
 
-const activeTab = ref<OpsTabKey>('tasks')
 const showEdges = ref(true)
 const showTrajectories = ref(true)
 const includeSimulatedOnMap = ref(false)
@@ -67,14 +90,17 @@ const selectedTaskId = ref<string | null>(null)
 const focusReviewTaskId = ref<string | null>(null)
 const createExpandedTrigger = ref(0)
 const dispatchingQuick = ref(false)
+
 const bulkImportOpen = ref(false)
 const exportModalOpen = ref(false)
+const exportInitialFormat = ref<DatasetExportFormat>('YOLO')
 const formDrawerOpen = ref(false)
 const vlmConfigOpen = ref(false)
 const webhookModalOpen = ref(false)
 const pickedFormTemplateId = ref<string | null>(null)
+const archivePanelRef = ref<InstanceType<typeof CampaignArchivePanel> | null>(null)
 
-// v1.5.0 TRAF Decompose, IRM Bundles/Reuse, IDW Heatmap & SLA Watchdog state
+// TRAF Decompose, IRM Bundles/Reuse, IDW Heatmap & SLA Watchdog state
 const mapRef = ref<InstanceType<typeof RealWorldMap> | null>(null)
 const mapDrawMode = ref<MapDrawMode>('none')
 const activeDrawVertices = ref<GeoPointDto[]>([])
@@ -96,10 +122,68 @@ const heatmapMetric = ref<string>('numeric')
 const heatmapGridSize = ref<number>(12)
 const sweepingSla = ref(false)
 
-const mapDrawDropdownOptions: DropdownOption[] = [
-  { label: '📐 地图框选多边形（区域自动拆单）', key: 'polygon' },
-  { label: '🛣️ 地图绘制路线（沿线自动拆单）', key: 'polyline' }
-]
+// Fallback invite modal if OpsView is rendered standalone
+const fallbackInviteOpen = ref(false)
+
+// Manual Assign Modal state
+const manualAssignOpen = ref(false)
+const manualAssignTask = ref<LiveTaskView | null>(null)
+const manualAssignPreWorkerId = ref<string | null>(null)
+
+// Quick Worker -> Pick Task Modal
+const pickTaskForWorkerOpen = ref(false)
+const pickTaskTargetWorkerId = ref<string | null>(null)
+
+// Photo Lightbox Modal state
+const photoLightboxOpen = ref(false)
+const activePhotoPayload = ref<PhotoPreviewPayload | null>(null)
+
+function renderMenuIcon(icon: Component) {
+  return () => h(icon, { class: 'w-4 h-4', strokeWidth: 1.8 })
+}
+
+const advancedToolOptions = computed<DropdownOption[]>(() => [
+  {
+    type: 'group',
+    label: '时空拆单与路线',
+    key: 'grp-spatial',
+    children: [
+      { label: '区域/路线拆单', key: 'decompose', icon: renderMenuIcon(Scissors) },
+      { label: '地图框选多边形', key: 'draw-polygon', icon: renderMenuIcon(Pentagon) },
+      { label: '地图绘制路线', key: 'draw-polyline', icon: renderMenuIcon(Route) },
+      { label: '顺路打包/复用', key: 'bundles', icon: renderMenuIcon(Package) }
+    ]
+  },
+  {
+    type: 'group',
+    label: '监控与空间分析',
+    key: 'grp-monitor',
+    children: [
+      {
+        label: showHeatmap.value ? '空间热力插值（已开启）' : '空间热力插值',
+        key: 'heatmap',
+        icon: renderMenuIcon(Flame)
+      },
+      { label: 'SLA 巡检', key: 'sla-sweep', icon: renderMenuIcon(Clock) }
+    ]
+  },
+  {
+    type: 'group',
+    label: '数据与集成配置',
+    key: 'grp-data',
+    children: [
+      { label: '批量导入点位', key: 'bulk-import', icon: renderMenuIcon(Upload) },
+      {
+        label: `采集表单库 (${store.formTemplates.length})`,
+        key: 'form-templates',
+        icon: renderMenuIcon(ClipboardList)
+      },
+      { label: '导出数据集/结算单', key: 'export', icon: renderMenuIcon(Download) },
+      { label: 'AI 视觉预审', key: 'vlm', icon: renderMenuIcon(Eye) },
+      { label: 'Webhook 推送', key: 'webhooks', icon: renderMenuIcon(Bell) }
+    ]
+  }
+])
 
 const heatmapMetricOptions: SelectOption[] = [
   { label: '默认数值读数 (numeric)', value: 'numeric' },
@@ -116,21 +200,49 @@ const heatmapGridOptions: SelectOption[] = [
   { label: '20×20 网格', value: 20 }
 ]
 
-// Fallback invite modal if OpsView is rendered standalone
-const fallbackInviteOpen = ref(false)
-
-// Manual Assign Modal state
-const manualAssignOpen = ref(false)
-const manualAssignTask = ref<LiveTaskView | null>(null)
-const manualAssignPreWorkerId = ref<string | null>(null)
-
-// Quick Worker -> Pick Task Modal (from Tab 3 "指派任务" shortcut)
-const pickTaskForWorkerOpen = ref(false)
-const pickTaskTargetWorkerId = ref<string | null>(null)
-
-// Photo Lightbox Modal state
-const photoLightboxOpen = ref(false)
-const activePhotoPayload = ref<PhotoPreviewPayload | null>(null)
+const QUICK_EXPORT_CARDS: Array<{
+  format: DatasetExportFormat
+  title: string
+  badge: string
+  desc: string
+  icon: Component
+}> = [
+  {
+    format: 'YOLO',
+    title: 'YOLO 检测包',
+    badge: 'YOLOv8 / v11',
+    desc: 'images/ + labels/*.txt + data.yaml，解压即训',
+    icon: Crosshair
+  },
+  {
+    format: 'COCO',
+    title: 'COCO 1.0 JSON',
+    badge: 'Detectron2 / MMDet',
+    desc: '像素级 bbox 与 categories 实例标注包',
+    icon: Boxes
+  },
+  {
+    format: 'HUGGINGFACE',
+    title: 'Hugging Face',
+    badge: 'imagefolder',
+    desc: 'train/metadata.jsonl，datasets 一行载入',
+    icon: Layers
+  },
+  {
+    format: 'GEOPACKAGE',
+    title: 'GeoPackage GIS',
+    badge: 'WGS84 GeoJSON',
+    desc: '含 2D 标注与影像索引，QGIS / GeoPandas 直导',
+    icon: MapIcon
+  },
+  {
+    format: 'STANDARD',
+    title: 'Standard 全量包',
+    badge: 'Manifest + CSV',
+    desc: 'manifest.jsonl + submissions.csv + 原图对账包',
+    icon: Database
+  }
+]
 
 const mapParticipants = computed(() =>
   includeSimulatedOnMap.value
@@ -176,6 +288,16 @@ const totalPaidRewards = computed<number>(() => {
   return sum
 })
 
+const totalAnnotatedBoxes = computed<number>(() => {
+  let boxes = 0
+  for (const t of store.tasks) {
+    for (const s of t.submissions ?? []) {
+      if (Array.isArray(s.annotations)) boxes += s.annotations.length
+    }
+  }
+  return boxes
+})
+
 const assignableTasks = computed<LiveTaskView[]>(() =>
   store.tasks.filter((t) => !isClosedOrCompletedStatus(t.status))
 )
@@ -188,23 +310,71 @@ function openInvite(): void {
   }
 }
 
+function openCreateTask(): void {
+  store.setActiveOpsSection('tasks')
+  createExpandedTrigger.value += 1
+}
+
+function openExportWithFormat(fmt: DatasetExportFormat = 'YOLO'): void {
+  exportInitialFormat.value = fmt
+  exportModalOpen.value = true
+}
+
+function handleAdvancedToolSelect(key: string | number): void {
+  switch (key) {
+    case 'decompose':
+      openDecomposeModal('polygon')
+      break
+    case 'draw-polygon':
+      handleStartMapDraw('polygon')
+      break
+    case 'draw-polyline':
+      handleStartMapDraw('polyline')
+      break
+    case 'bundles':
+      openBundlesAndReuse('bundles')
+      break
+    case 'heatmap':
+      handleToggleHeatmap()
+      break
+    case 'sla-sweep':
+      void handleRunSlaSweep()
+      break
+    case 'bulk-import':
+      bulkImportOpen.value = true
+      break
+    case 'form-templates':
+      formDrawerOpen.value = true
+      break
+    case 'export':
+      openExportWithFormat('YOLO')
+      break
+    case 'vlm':
+      vlmConfigOpen.value = true
+      break
+    case 'webhooks':
+      webhookModalOpen.value = true
+      break
+  }
+}
+
 function handleMapPick(pos: { x: number; y: number; lat: number; lng: number }): void {
   selectedMapPoint.value = { x: pos.x, y: pos.y, lat: pos.lat, lng: pos.lng }
-  if (activeTab.value !== 'tasks') {
-    activeTab.value = 'tasks'
+  if (store.activeOpsSection !== 'tasks') {
+    store.setActiveOpsSection('tasks')
   }
   createExpandedTrigger.value += 1
 }
 
 function handleTemplateSelectedFromDrawer(templateId: string): void {
   pickedFormTemplateId.value = templateId
-  activeTab.value = 'tasks'
+  store.setActiveOpsSection('tasks')
   createExpandedTrigger.value += 1
 }
 
 function handleMapSelectTask(taskId: string): void {
   selectedTaskId.value = taskId
-  activeTab.value = 'tasks'
+  store.setActiveOpsSection('tasks')
 }
 
 function handleOpenManualAssign(task: LiveTaskView, preWorkerId?: string): void {
@@ -215,14 +385,13 @@ function handleOpenManualAssign(task: LiveTaskView, preWorkerId?: string): void 
 
 function handleOpenReview(taskId: string): void {
   focusReviewTaskId.value = taskId
-  activeTab.value = 'review'
+  store.setActiveOpsSection('review')
 }
 
 function handleQuickAssignForWorker(participantId: string): void {
   if (assignableTasks.value.length === 0) {
     message.warning('当前没有待派单或进行中的实景任务，请先发布任务')
-    activeTab.value = 'tasks'
-    createExpandedTrigger.value += 1
+    openCreateTask()
     return
   }
   if (assignableTasks.value.length === 1) {
@@ -248,7 +417,7 @@ function handlePreviewPhoto(payload: PhotoPreviewPayload): void {
 
 async function handleRibbonQuickDispatch(): Promise<void> {
   dispatchingQuick.value = true
-  activeTab.value = 'tasks'
+  store.setActiveOpsSection('tasks')
   try {
     const res = await store.dispatchTasks({ algorithm: store.activeAlgorithm })
     const diagCount = res.unassignedDiagnostics?.length ?? 0
@@ -290,12 +459,6 @@ function handleStartMapDraw(mode: 'polygon' | 'polyline'): void {
       ? '已进入多边形选区模式：点击地图依次放置至少 3 个顶点，然后点击顶部「完成拆单」'
       : '已进入巡检路线模式：点击地图依次放置至少 2 个路径点，然后点击顶部「完成拆单」'
   )
-}
-
-function handleDrawDropdownSelect(key: string | number): void {
-  if (key === 'polygon' || key === 'polyline') {
-    handleStartMapDraw(key)
-  }
 }
 
 function handleMapDrawComplete(payload: {
@@ -381,6 +544,17 @@ async function handleRunSlaSweep(): Promise<void> {
   }
 }
 
+function triggerArchiveNewCampaign(): void {
+  archivePanelRef.value?.openArchiveModal()
+}
+
+watch(
+  () => store.createTaskDrawerTrigger,
+  () => {
+    createExpandedTrigger.value += 1
+  }
+)
+
 onMounted(() => {
   void refreshBundlesOverlay()
 })
@@ -410,267 +584,281 @@ watch(
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- Clean 4-Step Field Operations Ribbon (Zero Research Clutter) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-      <!-- Step 1 -->
-      <div
-        class="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/70 hover:border-sky-400/80 transition-all cursor-pointer flex items-center justify-between gap-2.5"
-        @click="
-          () => {
-            activeTab = 'tasks'
-            createExpandedTrigger += 1
-          }
-        "
-      >
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-5 h-5 rounded-full bg-sky-500 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
-              1
-            </span>
-            <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-              发布实景任务 / 扫码邀人
-            </span>
-          </div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            地图选点发单 · 在线真人
-            <strong class="crowdos-mono text-emerald-500">{{ store.humanWorkerCount }}</strong> 人
-          </div>
-        </div>
-        <NButton size="tiny" type="info" secondary @click.stop="openInvite">
-          📷 扫码
-        </NButton>
-      </div>
-
-      <!-- Step 2 -->
-      <div
-        class="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/70 hover:border-sky-400/80 transition-all cursor-pointer flex items-center justify-between gap-2.5"
-        @click="activeTab = 'tasks'"
-      >
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-5 h-5 rounded-full bg-blue-500 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
-              2
-            </span>
-            <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-              自动派单或手动指派
-            </span>
-          </div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            待派任务 <strong class="crowdos-mono text-sky-500">{{ pendingTaskCount }}</strong> 项 · 支持逐人诊断
-          </div>
-        </div>
-        <NButton
-          size="tiny"
-          type="primary"
-          :loading="dispatchingQuick"
-          @click.stop="handleRibbonQuickDispatch"
-        >
-          ⚡ 派单
-        </NButton>
-      </div>
-
-      <!-- Step 3 -->
-      <div
-        class="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/70 hover:border-sky-400/80 transition-all cursor-pointer flex items-center justify-between gap-2.5"
-        @click="activeTab = 'workers'"
-      >
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-5 h-5 rounded-full bg-amber-500 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
-              3
-            </span>
-            <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-              追踪真人采集
-            </span>
-          </div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            采集中 <strong class="crowdos-mono text-amber-500">{{ inProgressTaskCount }}</strong> 单 · 实时 GPS 轨迹
-          </div>
-        </div>
-        <NTag size="tiny" round type="warning" :bordered="false">
-          档案 {{ store.workerProfiles.length }}
-        </NTag>
-      </div>
-
-      <!-- Step 4 -->
-      <div
-        class="p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2.5"
-        :class="
-          totalReviewBadgeCount > 0
-            ? 'border-rose-400/80 dark:border-rose-500/70 bg-rose-50/70 dark:bg-rose-950/25'
-            : 'border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/70 hover:border-emerald-400/80'
-        "
-        @click="activeTab = 'review'"
-      >
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-5 h-5 rounded-full bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
-              4
-            </span>
-            <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-              逐份审核 / 2D 标注 / 发奖
-            </span>
-          </div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            待审 <strong class="crowdos-mono text-rose-500">{{ totalPendingReviews }}</strong>
-            <template v-if="totalPendingAppeals > 0">
-              · 申诉 <strong class="crowdos-mono text-purple-500">{{ totalPendingAppeals }}</strong>
-            </template>
-            · 已发 <strong class="crowdos-mono text-amber-500">¥{{ totalPaidRewards.toFixed(1) }}</strong>
-          </div>
-        </div>
-        <NButton
-          size="tiny"
-          :type="totalReviewBadgeCount > 0 ? 'error' : 'success'"
-          secondary
-          @click.stop="activeTab = 'review'"
-        >
-          {{ totalReviewBadgeCount > 0 ? `审图 (${totalReviewBadgeCount})` : '去验收' }}
-        </NButton>
-      </div>
-    </div>
-
-    <NAlert v-if="store.lastError" type="warning" closable class="rounded-xl">
+  <div class="space-y-5">
+    <NAlert v-if="store.lastError" type="warning" closable class="rounded-2xl">
       后端实时同步提示：{{ store.lastError }}
     </NAlert>
 
-    <!-- Main Split Workbench: Left Interactive Campus Map + Right 4 Operations Tabs -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      <!-- Left: Interactive Global Real-World Map (WGS84 + OSM/Carto/Amap GCJ-02 Switch) -->
-      <NCard
-        size="small"
-        class="lg:col-span-6 xl:col-span-7 rounded-2xl shadow-sm"
-        title="🌍 全球实景采集地图（WGS84）"
-      >
-        <template #header-extra>
-          <NSpace align="center" :size="8">
-            <NCheckbox v-model:checked="showEdges" size="small">派单连线</NCheckbox>
-            <NCheckbox v-model:checked="showTrajectories" size="small">轨迹</NCheckbox>
-            <NCheckbox
-              v-if="store.virtualWorkerCount > 0"
-              v-model:checked="includeSimulatedOnMap"
-              size="small"
-            >
-              模拟节点 ({{ store.virtualWorkerCount }})
-            </NCheckbox>
-          </NSpace>
-        </template>
-
-        <div class="flex flex-wrap items-center gap-1.5 mb-2.5">
-          <NButton size="tiny" type="primary" secondary @click="openDecomposeModal('polygon')">
-            📐 区域/路线拆单
-          </NButton>
-          <NDropdown
-            trigger="click"
-            :options="mapDrawDropdownOptions"
-            @select="handleDrawDropdownSelect"
+    <Transition name="crowdos-view" mode="out-in">
+      <!-- SECTION 1: Fulcrum Map-First Dispatch Workbench -->
+      <div v-if="store.activeOpsSection === 'tasks'" key="tasks" class="space-y-5">
+        <!-- Spacious 4-Card KPI Strip -->
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          <!-- KPI 1: Active Field Tasks -->
+          <div
+            class="crowdos-surface-card crowdos-surface-card-interactive p-4 cursor-pointer flex flex-col justify-between gap-2.5"
+            @click="openCreateTask"
           >
-            <NButton
-              size="tiny"
-              :type="mapDrawMode !== 'none' ? 'primary' : 'info'"
-              :secondary="mapDrawMode === 'none'"
-            >
-              🗺️ 地图选多边形/路线
-            </NButton>
-          </NDropdown>
-          <NButton size="tiny" type="info" secondary @click="openBundlesAndReuse('bundles')">
-            📦 顺路打包/复用
-          </NButton>
-          <NButton
-            size="tiny"
-            :type="showHeatmap ? 'warning' : 'default'"
-            :secondary="!showHeatmap"
-            :loading="loadingHeatmap"
-            @click="handleToggleHeatmap"
-          >
-            🌡️ 空间热力插值
-          </NButton>
-          <NButton
-            size="tiny"
-            type="warning"
-            secondary
-            :loading="sweepingSla"
-            @click="handleRunSlaSweep"
-          >
-            ⏱️ SLA 巡检
-          </NButton>
-          <NButton size="tiny" type="info" secondary @click="bulkImportOpen = true">
-            📥 批量导入点位
-          </NButton>
-          <NButton size="tiny" secondary @click="formDrawerOpen = true">
-            📋 采集表单库 ({{ store.formTemplates.length }})
-          </NButton>
-          <NButton size="tiny" type="success" secondary @click="exportModalOpen = true">
-            📦 导出数据集/结算单
-          </NButton>
-          <NButton size="tiny" type="warning" secondary @click="vlmConfigOpen = true">
-            🤖 AI 视觉预审
-          </NButton>
-          <NButton size="tiny" secondary @click="webhookModalOpen = true">
-            🔔 Webhook 推送
-          </NButton>
-        </div>
-
-        <!-- Compact IDW Spatial Heatmap Bar when Heatmap is Active -->
-        <div
-          v-if="showHeatmap"
-          class="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-2.5 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-600/50 text-xs"
-        >
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold text-amber-800 dark:text-amber-200">🌡️ TRO 空间 IDW 插值</span>
-            <NSelect
-              v-model:value="heatmapMetric"
-              :options="heatmapMetricOptions"
-              size="tiny"
-              class="w-44"
-              @update:value="fetchSpatialHeatmap"
-            />
-            <NSelect
-              v-model:value="heatmapGridSize"
-              :options="heatmapGridOptions"
-              size="tiny"
-              class="w-28"
-              @update:value="fetchSpatialHeatmap"
-            />
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <MapPin class="w-4 h-4" :stroke-width="1.85" />
+                </div>
+                <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
+                  活跃采集任务
+                </span>
+              </div>
+              <NButton size="tiny" secondary type="primary" class="shrink-0" @click.stop="openCreateTask">
+                <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+                发单
+              </NButton>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 pl-1">
+              <span class="text-2xl font-bold crowdos-mono text-[var(--crowdos-text)] leading-none">
+                {{ store.activeTaskCount }}
+              </span>
+              <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+                待派 {{ pendingTaskCount }} 单
+              </span>
+            </div>
           </div>
-          <NSpace :size="6" align="center">
-            <NButton size="tiny" type="warning" secondary :loading="loadingHeatmap" @click="fetchSpatialHeatmap">
-              ↻ 重新插值
-            </NButton>
-            <NButton size="tiny" quaternary @click="showHeatmap = false">隐藏</NButton>
-          </NSpace>
+
+          <!-- KPI 2: Online Human Field Workers + Quick Dispatch -->
+          <div
+            class="crowdos-surface-card crowdos-surface-card-interactive p-4 cursor-pointer flex flex-col justify-between gap-2.5"
+            @click="store.setActiveOpsSection('workers')"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Users class="w-4 h-4" :stroke-width="1.85" />
+                </div>
+                <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
+                  在线真人采集员
+                </span>
+              </div>
+              <NButton
+                size="tiny"
+                type="primary"
+                :loading="dispatchingQuick"
+                class="shrink-0"
+                @click.stop="handleRibbonQuickDispatch"
+              >
+                <template #icon><Zap class="w-3.5 h-3.5" :stroke-width="1.9" /></template>
+                一键派单
+              </NButton>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 pl-1">
+              <span class="text-2xl font-bold crowdos-mono text-[var(--crowdos-text)] leading-none">
+                {{ store.humanWorkerCount }}
+              </span>
+              <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+                采集中 {{ inProgressTaskCount }} 单
+              </span>
+            </div>
+          </div>
+
+          <!-- KPI 3: Pending Review & Appeal Queue -->
+          <div
+            class="crowdos-surface-card crowdos-surface-card-interactive p-4 cursor-pointer flex flex-col justify-between gap-2.5"
+            :class="totalReviewBadgeCount > 0 ? 'border-rose-500/35' : ''"
+            @click="store.setActiveOpsSection('review')"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div
+                  class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                  :class="
+                    totalReviewBadgeCount > 0
+                      ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  "
+                >
+                  <CheckSquare class="w-4 h-4" :stroke-width="1.85" />
+                </div>
+                <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
+                  待审核 / 申诉队列
+                </span>
+              </div>
+              <NButton
+                size="tiny"
+                :type="totalReviewBadgeCount > 0 ? 'error' : 'default'"
+                secondary
+                class="shrink-0"
+                @click.stop="store.setActiveOpsSection('review')"
+              >
+                {{ totalReviewBadgeCount > 0 ? '去审核' : '质检台' }}
+              </NButton>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 pl-1">
+              <span class="text-2xl font-bold crowdos-mono text-[var(--crowdos-text)] leading-none">
+                {{ totalReviewBadgeCount }}
+              </span>
+              <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+                待审 {{ totalPendingReviews }} · 申诉 {{ totalPendingAppeals }}
+              </span>
+            </div>
+          </div>
+
+          <!-- KPI 4: Paid Rewards & Deliverables -->
+          <div
+            class="crowdos-surface-card crowdos-surface-card-interactive p-4 cursor-pointer flex flex-col justify-between gap-2.5"
+            @click="openExportWithFormat('YOLO')"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                  <Wallet class="w-4 h-4" :stroke-width="1.85" />
+                </div>
+                <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
+                  已发奖励 / 交付物
+                </span>
+              </div>
+              <NButton size="tiny" secondary class="shrink-0" @click.stop="openExportWithFormat('YOLO')">
+                <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                导出
+              </NButton>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 pl-1">
+              <span class="text-2xl font-bold crowdos-mono text-[var(--crowdos-text)] leading-none">
+                ¥{{ totalPaidRewards.toFixed(1) }}
+              </span>
+              <span class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+                {{ totalAnnotatedBoxes }} 个标注框
+              </span>
+            </div>
+          </div>
         </div>
 
-        <RealWorldMap
-          ref="mapRef"
-          v-model:draw-mode="mapDrawMode"
-          v-model:draw-vertices="activeDrawVertices"
-          :base-map="store.baseMap"
-          :tasks="store.tasks"
-          :participants="mapParticipants"
-          :assignments="store.assignments"
-          :trajectories="mapTrajectories"
-          :bundles="activeBundles"
-          :heatmap="heatmapData"
-          :show-heatmap="showHeatmap"
-          :selected-geo-point="selectedMapPoint ? { lat: selectedMapPoint.lat, lng: selectedMapPoint.lng } : null"
-          :show-edges="showEdges"
-          :show-trajectories="showTrajectories"
-          height="540px"
-          @update:base-map="store.setBaseMap"
-          @pick="handleMapPick"
-          @select-task="handleMapSelectTask"
-          @draw-complete="handleMapDrawComplete"
-          @draw-cancel="handleMapDrawCancel"
-        />
-      </NCard>
+        <!-- Main Map-First 8/4 Split -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <!-- Left 8 cols: Fulcrum Interactive Global Map -->
+          <section class="xl:col-span-8 crowdos-surface-card p-4 sm:p-5 space-y-3.5">
+            <!-- Sleek Single Header Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <Globe class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
+                <h2 class="text-[15px] font-semibold text-[var(--crowdos-text)] m-0">
+                  全球实景采集地图
+                </h2>
+                <NTag size="tiny" round :bordered="false" class="crowdos-mono">
+                  WGS84
+                </NTag>
+              </div>
 
-      <!-- Right: 4 Clean Operations Tabs -->
-      <NCard size="small" class="lg:col-span-6 xl:col-span-5 rounded-2xl shadow-sm">
-        <NTabs v-model:value="activeTab" type="line" animated size="small">
-          <!-- Tab 1: Task Creation & Dispatch -->
-          <NTabPane name="tasks" tab="📋 任务发布与派单">
+              <div class="flex flex-wrap items-center gap-3">
+                <NSpace align="center" :size="10">
+                  <NCheckbox v-model:checked="showEdges" size="small">派单连线</NCheckbox>
+                  <NCheckbox v-model:checked="showTrajectories" size="small">轨迹</NCheckbox>
+                  <NCheckbox
+                    v-if="store.virtualWorkerCount > 0"
+                    v-model:checked="includeSimulatedOnMap"
+                    size="small"
+                  >
+                    模拟节点 ({{ store.virtualWorkerCount }})
+                  </NCheckbox>
+                </NSpace>
+
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  :options="advancedToolOptions"
+                  @select="handleAdvancedToolSelect"
+                >
+                  <NButton
+                    size="small"
+                    :type="mapDrawMode !== 'none' || showHeatmap ? 'primary' : 'default'"
+                    secondary
+                    :loading="sweepingSla || loadingHeatmap"
+                  >
+                    <template #icon>
+                      <SlidersHorizontal class="w-3.5 h-3.5" :stroke-width="1.8" />
+                    </template>
+                    高级工具
+                    <ChevronDown class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
+                  </NButton>
+                </NDropdown>
+              </div>
+            </div>
+
+            <!-- Compact IDW Spatial Heatmap Controls when Active -->
+            <div
+              v-if="showHeatmap"
+              class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--crowdos-surface-muted)] border border-amber-500/35 text-xs"
+            >
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                  <Flame class="w-3.5 h-3.5" :stroke-width="1.85" />
+                  TRO 空间 IDW 插值
+                </span>
+                <NSelect
+                  v-model:value="heatmapMetric"
+                  :options="heatmapMetricOptions"
+                  size="tiny"
+                  class="w-44"
+                  @update:value="fetchSpatialHeatmap"
+                />
+                <NSelect
+                  v-model:value="heatmapGridSize"
+                  :options="heatmapGridOptions"
+                  size="tiny"
+                  class="w-28"
+                  @update:value="fetchSpatialHeatmap"
+                />
+              </div>
+              <NSpace :size="6" align="center">
+                <NButton
+                  size="tiny"
+                  type="warning"
+                  secondary
+                  :loading="loadingHeatmap"
+                  @click="fetchSpatialHeatmap"
+                >
+                  <template #icon><RefreshCw class="w-3 h-3" :stroke-width="1.8" /></template>
+                  重新插值
+                </NButton>
+                <NButton size="tiny" quaternary @click="showHeatmap = false">隐藏</NButton>
+              </NSpace>
+            </div>
+
+            <RealWorldMap
+              ref="mapRef"
+              v-model:draw-mode="mapDrawMode"
+              v-model:draw-vertices="activeDrawVertices"
+              :base-map="store.baseMap"
+              :tasks="store.tasks"
+              :participants="mapParticipants"
+              :assignments="store.assignments"
+              :trajectories="mapTrajectories"
+              :bundles="activeBundles"
+              :heatmap="heatmapData"
+              :show-heatmap="showHeatmap"
+              :selected-geo-point="selectedMapPoint ? { lat: selectedMapPoint.lat, lng: selectedMapPoint.lng } : null"
+              :show-edges="showEdges"
+              :show-trajectories="showTrajectories"
+              height="590px"
+              @update:base-map="store.setBaseMap"
+              @pick="handleMapPick"
+              @select-task="handleMapSelectTask"
+              @draw-complete="handleMapDrawComplete"
+              @draw-cancel="handleMapDrawCancel"
+            />
+          </section>
+
+          <!-- Right 4 cols: Task Creation & Dispatch Panel -->
+          <section class="xl:col-span-4 crowdos-surface-card p-4 sm:p-5 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <ClipboardList class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
+                <h2 class="text-[15px] font-semibold text-[var(--crowdos-text)] m-0">
+                  任务列表与派单
+                </h2>
+              </div>
+              <NTag size="tiny" round :bordered="false" class="crowdos-mono">
+                {{ store.tasks.length }} 项
+              </NTag>
+            </div>
+
             <TaskCreateAndDispatchPanel
               :selected-map-point="selectedMapPoint"
               :selected-task-id="selectedTaskId"
@@ -684,46 +872,90 @@ watch(
               @open-data-reuse="(tid) => openBundlesAndReuse('reuse', tid)"
               @select-task="(id) => (selectedTaskId = id)"
             />
-          </NTabPane>
+          </section>
+        </div>
+      </div>
 
-          <!-- Tab 2: Manual Review & Settlement -->
-          <NTabPane name="review">
-            <template #tab>
-              <span class="inline-flex items-center gap-1.5">
-                <span>🔍 人工审核与结单</span>
-                <NBadge
-                  v-if="totalReviewBadgeCount > 0"
-                  :value="totalReviewBadgeCount"
-                  :max="99"
-                  type="error"
-                />
-              </span>
-            </template>
-            <SubmissionReviewPanel
-              :focus-task-id="focusReviewTaskId"
-              @clear-focus="focusReviewTaskId = null"
-              @preview-photo="handlePreviewPhoto"
-              @open-vlm-config="vlmConfigOpen = true"
-            />
-          </NTabPane>
+      <!-- SECTION 2: Full-Width Scale AI / Roboflow 3-Panel Review & 2D Annotation Studio -->
+      <div v-else-if="store.activeOpsSection === 'review'" key="review" class="w-full">
+        <SubmissionReviewPanel
+          :focus-task-id="focusReviewTaskId"
+          @clear-focus="focusReviewTaskId = null"
+          @preview-photo="handlePreviewPhoto"
+          @open-vlm-config="vlmConfigOpen = true"
+        />
+      </div>
 
-          <!-- Tab 3: Human Worker Profiles & Leaderboard -->
-          <NTabPane name="workers" :tab="`👥 真人档案与榜单 (${store.humanWorkerCount})`">
-            <WorkerProfilesPanel
-              @quick-assign-worker="handleQuickAssignForWorker"
-              @open-invite="openInvite"
-            />
-          </NTabPane>
+      <!-- SECTION 3: Full-Width Worker Profiles & Leaderboard -->
+      <div v-else-if="store.activeOpsSection === 'workers'" key="workers" class="w-full">
+        <WorkerProfilesPanel
+          @quick-assign-worker="handleQuickAssignForWorker"
+          @open-invite="openInvite"
+        />
+      </div>
 
-          <!-- Tab 4: Campaign Archive -->
-          <NTabPane name="archive" tab="📦 场次历史归档">
-            <CampaignArchivePanel @preview-photo="handlePreviewPhoto" />
-          </NTabPane>
-        </NTabs>
-      </NCard>
-    </div>
+      <!-- SECTION 4: Full-Width Datasets, Payout Batches & Campaign Archive -->
+      <div v-else key="archive" class="space-y-5 w-full">
+        <!-- Clean Header + Quick Actions -->
+        <div class="crowdos-surface-card p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <Package class="w-5 h-5 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+              <h2 class="text-base font-semibold text-[var(--crowdos-text)] m-0">
+                Field-to-Dataset 数据集交付、劳务结算与场次归档
+              </h2>
+            </div>
+            <p class="m-0 text-xs text-[var(--crowdos-text-muted)]">
+              一键导出 5 种标准 AI 训练与 GIS 数据集，冻结防重复财务结算批次，或安全归档当前场次开启新一轮外业采集。
+            </p>
+          </div>
+          <NSpace :size="10">
+            <NButton size="small" secondary type="primary" @click="openExportWithFormat('YOLO')">
+              <template #icon><Download class="w-4 h-4" :stroke-width="1.8" /></template>
+              导出数据集 / 结算批次
+            </NButton>
+            <NButton size="small" type="primary" @click="triggerArchiveNewCampaign">
+              <template #icon><Archive class="w-4 h-4" :stroke-width="1.8" /></template>
+              归档当前场次
+            </NButton>
+          </NSpace>
+        </div>
 
-    <!-- Shared Modals -->
+        <!-- 5-Format Quick Export Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <button
+            v-for="card in QUICK_EXPORT_CARDS"
+            :key="card.format"
+            type="button"
+            class="crowdos-surface-card crowdos-surface-card-interactive p-4 text-left space-y-2 cursor-pointer"
+            @click="openExportWithFormat(card.format)"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="w-9 h-9 rounded-xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0">
+                <component :is="card.icon" class="w-4 h-4" :stroke-width="1.85" />
+              </div>
+              <NTag size="tiny" round :bordered="false" class="crowdos-mono">
+                {{ card.badge }}
+              </NTag>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-[var(--crowdos-text)]">{{ card.title }}</div>
+              <p class="m-0 mt-1 text-[11px] text-[var(--crowdos-text-muted)] leading-relaxed">
+                {{ card.desc }}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        <!-- Full-Width Campaign Archive & Inspector Panel -->
+        <CampaignArchivePanel
+          ref="archivePanelRef"
+          @preview-photo="handlePreviewPhoto"
+        />
+      </div>
+    </Transition>
+
+    <!-- Shared Modals & Drawers -->
     <ManualAssignModal
       v-model:show="manualAssignOpen"
       :task="manualAssignTask"
@@ -737,19 +969,19 @@ watch(
 
     <InviteWorkerModal v-if="!shellOpenInvite" v-model:show="fallbackInviteOpen" />
 
-    <!-- v1.3.0 Bulk Import, Deliverables Export & Form Schema Builder -->
     <BulkImportModal v-model:show="bulkImportOpen" />
-    <ExportDeliverablesModal v-model:show="exportModalOpen" />
+    <ExportDeliverablesModal
+      v-model:show="exportModalOpen"
+      :initial-format="exportInitialFormat"
+    />
     <FormTemplateDrawer
       v-model:show="formDrawerOpen"
       @select-template="handleTemplateSelectedFromDrawer"
     />
 
-    <!-- v1.4.0 VLM Visual Pre-Review & Multi-Channel Webhooks -->
     <VlmConfigModal v-model:show="vlmConfigOpen" />
     <WebhookManagerModal v-model:show="webhookModalOpen" />
 
-    <!-- v1.5.0 TRAF Complex Task Decomposition, Schedules, IRM Bundles & Data Reuse -->
     <ComplexTaskDecomposeModal
       v-model:show="decomposeModalOpen"
       v-model:polygon-vertices="polygonVertices"
@@ -770,8 +1002,8 @@ watch(
     <NModal
       v-model:show="pickTaskForWorkerOpen"
       preset="card"
-      :title="`📌 为 ${pickTaskTargetWorkerId ? resolveWorkerDisplayName(pickTaskTargetWorkerId, store.participants, store.workerProfiles) : '采集员'} 选择任务`"
-      class="max-w-md w-[92vw]"
+      :title="`为 ${pickTaskTargetWorkerId ? resolveWorkerDisplayName(pickTaskTargetWorkerId, store.participants, store.workerProfiles) : '采集员'} 选择任务`"
+      class="max-w-md w-[92vw] rounded-2xl"
     >
       <NEmpty
         v-if="assignableTasks.length === 0"
@@ -782,12 +1014,12 @@ watch(
         <div
           v-for="task in assignableTasks"
           :key="task.id"
-          class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-sky-400 cursor-pointer flex items-center justify-between gap-2"
+          class="p-3 rounded-xl border border-[var(--crowdos-border)] hover:border-[var(--crowdos-accent)] cursor-pointer flex items-center justify-between gap-2 transition-colors"
           @click="handlePickedTaskForWorker(task)"
         >
           <div class="min-w-0">
-            <div class="text-xs font-semibold truncate">{{ task.title }}</div>
-            <div class="text-[11px] text-slate-400 crowdos-mono">
+            <div class="text-xs font-semibold text-[var(--crowdos-text)] truncate">{{ task.title }}</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
               {{ task.id }} · 奖励池 ¥{{ task.rewardPool }}
             </div>
           </div>

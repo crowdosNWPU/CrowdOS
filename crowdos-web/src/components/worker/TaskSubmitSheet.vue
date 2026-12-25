@@ -10,6 +10,19 @@ import {
   NTag,
   useMessage
 } from 'naive-ui'
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Eye,
+  Image as ImageIcon,
+  Info,
+  LocateFixed,
+  Mic,
+  Send,
+  ShieldCheck,
+  X
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import DynamicFormRenderer from '@/components/worker/DynamicFormRenderer.vue'
@@ -55,7 +68,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', val: boolean): void
-  (e: 'submitted', payload: { task: LiveTaskView; ack: SubmissionAckResponse; uploadedMedia: MediaItemView | null }): void
+  (
+    e: 'submitted',
+    payload: {
+      task: LiveTaskView
+      ack: SubmissionAckResponse
+      uploadedMedia: MediaItemView | null
+    }
+  ): void
   (e: 'offline-queued', payload: { task: LiveTaskView; draftId: string }): void
   (e: 'request-gps'): void
   (e: 'preview-media', payload: MediaPreviewPayload): void
@@ -202,7 +222,7 @@ async function handleFileChange(event: Event): Promise<void> {
     const compressed = await compressImageFile(file, activeWatermarkOptions.value)
     pendingPhoto.value = compressed
     message.success(
-      `📷 照片已压缩${watermarkEnabled.value ? '并叠加现场水印' : ''}：${formatPhotoSize(compressed)}`
+      `照片已压缩${watermarkEnabled.value ? '并叠加现场水印' : ''}：${formatPhotoSize(compressed)}`
     )
   } catch (err) {
     message.error(err instanceof Error ? err.message : '照片处理失败，请重试')
@@ -268,10 +288,9 @@ async function handleSubmit(): Promise<void> {
   }
 
   submitting.value = true
-  const gpsFallback =
-    isValidLatLng(props.worker.latitude, props.worker.longitude)
-      ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
-      : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
+  const gpsFallback = isValidLatLng(props.worker.latitude, props.worker.longitude)
+    ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
+    : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
   const submittedLat = props.currentLatLng?.lat ?? gpsFallback.lat
   const submittedLng = props.currentLatLng?.lng ?? gpsFallback.lng
   const noteTrimmed = textNote.value.trim()
@@ -290,32 +309,33 @@ async function handleSubmit(): Promise<void> {
     Object.keys(freshSensorMap).length > 0 ? freshSensorMap : null
 
   const saveToOfflineQueue = async (reasonMsg?: string): Promise<void> => {
-    const queuedPhotos: OfflineQueuedPhoto[] = capturedFormPhotos.length > 0
-      ? capturedFormPhotos.map((p) => ({
-          fieldId: p.fieldId,
-          fileName: p.fileName,
-          contentType: p.contentType,
-          dataBase64: p.dataBase64,
-          width: p.width,
-          height: p.height,
-          sizeBytes: p.sizeBytes,
-          caption: `${props.worker!.name} · ${p.fieldId}`,
-          fileLastModified: p.fileLastModified ?? null
-        }))
-      : pendingPhoto.value
-        ? [
-            {
-              fileName: pendingPhoto.value.fileName,
-              contentType: pendingPhoto.value.contentType,
-              dataBase64: pendingPhoto.value.dataBase64,
-              width: pendingPhoto.value.width,
-              height: pendingPhoto.value.height,
-              sizeBytes: pendingPhoto.value.sizeBytes,
-              caption: captionTrimmed || `${props.worker!.name} 现场实拍`,
-              fileLastModified: Date.now()
-            }
-          ]
-        : []
+    const queuedPhotos: OfflineQueuedPhoto[] =
+      capturedFormPhotos.length > 0
+        ? capturedFormPhotos.map((p) => ({
+            fieldId: p.fieldId,
+            fileName: p.fileName,
+            contentType: p.contentType,
+            dataBase64: p.dataBase64,
+            width: p.width,
+            height: p.height,
+            sizeBytes: p.sizeBytes,
+            caption: `${props.worker!.name} · ${p.fieldId}`,
+            fileLastModified: p.fileLastModified ?? null
+          }))
+        : pendingPhoto.value
+          ? [
+              {
+                fileName: pendingPhoto.value.fileName,
+                contentType: pendingPhoto.value.contentType,
+                dataBase64: pendingPhoto.value.dataBase64,
+                width: pendingPhoto.value.width,
+                height: pendingPhoto.value.height,
+                sizeBytes: pendingPhoto.value.sizeBytes,
+                caption: captionTrimmed || `${props.worker!.name} 现场实拍`,
+                fileLastModified: Date.now()
+              }
+            ]
+          : []
 
     const offlinePayload: Omit<WorkerOfflineSubmissionDraft, 'id' | 'createdAt' | 'retryCount'> = {
       taskId: props.task!.id,
@@ -344,7 +364,7 @@ async function handleSubmit(): Promise<void> {
     const draft = await enqueueOfflineSubmission(
       offlinePayload as Omit<OfflineSubmissionDraft, 'id' | 'createdAt' | 'retryCount'>
     )
-    message.warning('📦 当前离线或弱网，已自动存入本机离线草稿箱，恢复网络后将自动同步！')
+    message.warning('当前离线或弱网，已自动存入本机离线草稿箱，恢复网络后将自动同步')
     emit('offline-queued', { task: props.task!, draftId: draft.id })
     emit('update:show', false)
   }
@@ -363,7 +383,7 @@ async function handleSubmit(): Promise<void> {
     let uploadedMedia: MediaItemView | null = null
     const uploadedMediaIds: string[] = []
     let clientTakenAt: number | null = null
-    let formAnswers: Record<string, unknown> | null = capturedFormAnswers
+    const formAnswers: Record<string, unknown> | null = capturedFormAnswers
 
     if (activeFormTemplate.value && dynamicFormRef.value) {
       for (let i = 0; i < capturedFormPhotos.length; i++) {
@@ -415,8 +435,14 @@ async function handleSubmit(): Promise<void> {
 
     const ack = await crowdosApi.submitTaskData(props.task.id, {
       participantId: props.worker.id,
-      numericValue: !activeFormTemplate.value && !isCategorical.value && numericValue.value !== null ? numericValue.value : null,
-      categoryValue: !activeFormTemplate.value && isCategorical.value && categoryValue.value.trim() ? categoryValue.value.trim() : null,
+      numericValue:
+        !activeFormTemplate.value && !isCategorical.value && numericValue.value !== null
+          ? numericValue.value
+          : null,
+      categoryValue:
+        !activeFormTemplate.value && isCategorical.value && categoryValue.value.trim()
+          ? categoryValue.value.trim()
+          : null,
       payload: payloadNote ?? null,
       mediaId: uploadedMedia?.id ?? null,
       mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : null,
@@ -464,71 +490,93 @@ async function handleSubmit(): Promise<void> {
     @update:show="(v) => emit('update:show', v)"
   >
     <template #header>
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="text-base font-bold">📸 提交采集结果</span>
-        <NTag v-if="task" size="tiny" round :type="verificationBadge.type">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <span
+          class="w-8 h-8 rounded-xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] inline-flex items-center justify-center shrink-0"
+        >
+          <Camera class="w-4 h-4" :stroke-width="1.85" />
+        </span>
+        <span class="text-[15px] font-bold text-[var(--crowdos-text)]">提交采集结果</span>
+        <NTag v-if="task" size="tiny" round :type="verificationBadge.type" :bordered="false">
           {{ verificationBadge.label }}
         </NTag>
       </div>
     </template>
 
-    <div v-if="task && worker" class="space-y-3.5">
+    <div v-if="task && worker" class="space-y-4">
       <!-- Task Summary Strip -->
-      <div class="rounded-xl p-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
-        <div class="font-semibold text-sm text-slate-900 dark:text-slate-100">{{ task.title }}</div>
-        <div class="text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
-          <span v-if="task.latitude != null && task.longitude != null">
-            WGS84 ({{ task.latitude.toFixed(5) }}, {{ task.longitude.toFixed(5) }})
-          </span>
-          <span v-else>任务点 ({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }})</span>
-          <span>奖励池 ¥{{ task.rewardPool }}</span>
-          <span v-if="task.geofenceMeters">电子围栏 {{ formatMeters(task.geofenceMeters) }}</span>
-          <span v-else>范围半径 {{ task.radius }}</span>
+      <div
+        class="rounded-2xl p-3.5 bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] flex items-start justify-between gap-3"
+      >
+        <div class="min-w-0">
+          <div class="font-semibold text-sm text-[var(--crowdos-text)] leading-snug">
+            {{ task.title }}
+          </div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+            <span v-if="task.latitude != null && task.longitude != null">
+              WGS84 ({{ task.latitude.toFixed(5) }}, {{ task.longitude.toFixed(5) }})
+            </span>
+            <span v-else>任务点 ({{ task.x.toFixed(1) }}, {{ task.y.toFixed(1) }})</span>
+            <span v-if="task.geofenceMeters">电子围栏 {{ formatMeters(task.geofenceMeters) }}</span>
+            <span v-else>范围半径 {{ task.radius }}</span>
+          </div>
+        </div>
+        <div class="text-lg font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+          ¥{{ task.rewardPool }}
         </div>
       </div>
 
-      <!-- Red Re-Submission Reminder if previously rejected -->
-      <NAlert v-if="rejectedReason" type="error" class="rounded-xl text-xs">
+      <!-- Re-Submission Reminder if previously rejected -->
+      <NAlert v-if="rejectedReason" type="error" class="rounded-2xl text-xs">
         <strong>上次提交被驳回：</strong>{{ rejectedReason }}。请按要求重新拍摄或补正后提交。
       </NAlert>
 
       <!-- Live GPS Attachment & Distance Check -->
       <div
-        class="rounded-xl p-2.5 border text-xs flex flex-wrap items-center justify-between gap-2"
+        class="rounded-2xl p-3 border text-xs flex items-center justify-between gap-2.5"
         :class="
           isOutOfRadius
-            ? 'bg-amber-500/10 border-amber-400/50 text-amber-800 dark:text-amber-200'
-            : 'bg-emerald-500/10 border-emerald-400/40 text-emerald-800 dark:text-emerald-200'
+            ? 'bg-amber-500/10 border-amber-500/35 text-amber-800 dark:text-amber-200'
+            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
         "
       >
-        <div class="space-y-0.5">
-          <div class="font-medium">
-            {{ isOutOfRadius ? '⚠️ 当前坐标超出任务电子围栏' : '✅ 定位已就绪，将随本次提交自动核验防作弊' }}
-          </div>
-          <div class="crowdos-mono text-[11px] opacity-90">
-            <template v-if="realDistanceMeters !== null">
-              实测距任务点 {{ formatMeters(realDistanceMeters) }}
-            </template>
-            <template v-else>
-              我的位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
-              <span v-if="distanceUnits !== null"> · 距任务 {{ formatDistanceLabel(distanceUnits, campus) }}</span>
-            </template>
+        <div class="flex items-start gap-2 min-w-0">
+          <AlertTriangle v-if="isOutOfRadius" class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" :stroke-width="1.85" />
+          <CheckCircle2 v-else class="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" :stroke-width="1.85" />
+          <div class="min-w-0 space-y-0.5">
+            <div class="font-semibold">
+              {{ isOutOfRadius ? '当前坐标超出电子围栏' : '定位已就绪，将随提交自动核验' }}
+            </div>
+            <div class="crowdos-mono text-[11px] opacity-90">
+              <template v-if="realDistanceMeters !== null">
+                实测距任务点 {{ formatMeters(realDistanceMeters) }}
+              </template>
+              <template v-else>
+                我的位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
+                <span v-if="distanceUnits !== null">
+                  · 距任务 {{ formatDistanceLabel(distanceUnits, campus) }}
+                </span>
+              </template>
+            </div>
           </div>
         </div>
-        <NButton size="tiny" secondary @click="emit('request-gps')">
-          📍 刷新定位
+        <NButton size="tiny" secondary class="shrink-0" @click="emit('request-gps')">
+          <template #icon>
+            <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.85" />
+          </template>
+          刷新定位
         </NButton>
       </div>
 
-      <!-- Reference Sample Photo Card (v1.4.0) -->
+      <!-- Reference Sample Photo Card -->
       <div
         v-if="referencePhotoSrc"
-        class="rounded-xl p-2.5 border border-sky-400/40 bg-sky-500/8 flex items-center gap-3"
+        class="rounded-2xl p-3 border border-blue-500/25 bg-blue-500/[0.05] flex items-center gap-3"
       >
         <img
           :src="referencePhotoSrc"
           alt="拍摄示范样张"
-          class="w-16 h-14 rounded-lg object-cover border border-sky-400/50 cursor-pointer shrink-0"
+          class="w-16 h-14 rounded-xl object-cover border border-[var(--crowdos-border)] cursor-pointer shrink-0"
           @click="
             emit('preview-media', {
               url: referencePhotoSrc,
@@ -538,27 +586,31 @@ async function handleSubmit(): Promise<void> {
           "
         />
         <div class="min-w-0 flex-1 space-y-0.5">
-          <div class="text-xs font-semibold text-sky-700 dark:text-sky-300">
-            📷 标准拍摄示范样张（点击放大）
+          <div class="inline-flex items-center gap-1 text-xs font-semibold text-[var(--crowdos-accent)]">
+            <Eye class="w-3.5 h-3.5" :stroke-width="1.85" />
+            <span>标准拍摄示范样张（点击放大）</span>
           </div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400">
-            请尽量参考样张构图与拍摄主体角度，可大幅提高一次性通过率。
+          <div class="text-[11px] text-[var(--crowdos-text-muted)] leading-snug">
+            参考样张构图与拍摄角度，可大幅提高一次性通过率。
           </div>
         </div>
       </div>
 
-      <!-- Optional Field Watermark Toggle (v1.4.0) -->
-      <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 text-xs">
-        <span class="text-slate-700 dark:text-slate-200">
-          🔏 现场防伪水印（时间 + WGS84 + 工号）
-          <NTag v-if="task.requireWatermark" size="tiny" type="warning" :bordered="false" class="ml-1">
-            任务要求
+      <!-- Optional Field Watermark Toggle -->
+      <div
+        class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-xs"
+      >
+        <span class="inline-flex items-center gap-1.5 text-[var(--crowdos-text)] font-medium">
+          <ShieldCheck class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+          <span>现场防伪水印（时间 + WGS84 + 工号）</span>
+          <NTag v-if="task.requireWatermark" size="tiny" type="warning" round :bordered="false">
+            要求
           </NTag>
         </span>
         <NSwitch v-model:value="watermarkEnabled" size="small" />
       </div>
 
-      <!-- Dynamic Form Schema Capture (v1.3.0 + v1.4.0 Watermark) -->
+      <!-- Dynamic Form Schema Capture -->
       <DynamicFormRenderer
         v-if="activeFormTemplate"
         ref="dynamicFormRef"
@@ -567,153 +619,174 @@ async function handleSubmit(): Promise<void> {
         @change="dynamicDirtyTick++"
       />
 
-      <!-- Legacy Free-Form Capture when no template is attached -->
+      <!-- Free-Form Capture when no template is attached -->
       <template v-else>
-      <!-- Section 1: Camera / Photo Capture (Pure Photo-Only Supported!) -->
-      <div class="rounded-xl p-3 border border-dashed border-sky-400/60 bg-sky-500/5 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            📷 现场拍照 / 上传图片（支持纯照片直接提交）
-          </span>
-          <span class="text-[10px] text-slate-400">自动压缩 ≤480KB</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2">
-          <label
-            class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
-          >
-            <span>📷 立即拍照</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              class="hidden"
-              :disabled="compressing || submitting"
-              @change="handleFileChange"
-            />
-          </label>
-          <label
-            class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:border-sky-400 text-slate-700 dark:text-slate-200 text-xs font-medium cursor-pointer active:scale-[0.98] transition-transform"
-          >
-            <span>🖼 相册选图</span>
-            <input
-              type="file"
-              accept="image/*"
-              class="hidden"
-              :disabled="compressing || submitting"
-              @change="handleFileChange"
-            />
-          </label>
-        </div>
-
-        <div v-if="compressing" class="text-xs text-sky-500 text-center py-1">
-          ⏳ 正在客户端压缩图片...
-        </div>
-
+        <!-- Spacious Dashed Camera Upload Zone -->
         <div
-          v-if="pendingPhoto"
-          class="flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700"
+          class="rounded-2xl p-4 border-2 border-dashed border-blue-500/35 bg-blue-500/[0.04] space-y-3"
         >
-          <img
-            :src="pendingPhoto.dataUrl"
-            alt="压缩照片预览"
-            class="w-16 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700 cursor-pointer shrink-0"
-            @click="previewPendingPhoto"
-          />
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <NTag size="tiny" type="success" round>已压缩 {{ formatPhotoSize(pendingPhoto) }}</NTag>
-            </div>
-            <div class="text-[11px] text-slate-500 truncate">{{ pendingPhoto.fileName }}</div>
-            <NInput
-              v-model:value="photoCaption"
-              size="tiny"
-              placeholder="照片说明（选填，例如：南门入口实景）"
-              maxlength="120"
-            />
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+              <Camera class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.85" />
+              现场拍照 / 上传图片
+            </span>
+            <span class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">
+              自动压缩 ≤480KB
+            </span>
           </div>
-          <NButton size="tiny" quaternary type="error" @click="clearPhoto">✕</NButton>
-        </div>
-      </div>
 
-      <!-- Section 2: Optional Measurement / Category / Note -->
-      <div class="space-y-2.5">
-        <div class="text-xs font-medium text-slate-500 dark:text-slate-400">
-          {{
-            pendingPhoto
-              ? '补充测量数据 / 说明（已附照片，以下均为选填）'
-              : isCategorical
-                ? '选择或输入分类观测值（如已拍照可留空）'
-                : '输入数值测量或麦克风采样（如已拍照可留空）'
-          }}
-        </div>
-
-        <template v-if="isCategorical">
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="lbl in CATEGORY_QUICK_LABELS"
-              :key="lbl"
-              type="button"
-              class="px-2.5 py-1 rounded-lg text-xs border transition-colors"
-              :class="
-                categoryValue === lbl
-                  ? 'bg-sky-500 text-white border-sky-500'
-                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-              "
-              @click="categoryValue = lbl"
+          <div class="grid grid-cols-2 gap-2.5">
+            <label
+              class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-all shadow-sm"
             >
-              {{ lbl }}
+              <Camera class="w-4 h-4" :stroke-width="1.85" />
+              <span>立即拍照</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                class="hidden"
+                :disabled="compressing || submitting"
+                @change="handleFileChange"
+              />
+            </label>
+            <label
+              class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl border border-[var(--crowdos-border-strong)] bg-[var(--crowdos-surface)] hover:border-blue-500/50 text-[var(--crowdos-text)] text-xs font-medium cursor-pointer active:scale-[0.98] transition-all"
+            >
+              <ImageIcon class="w-4 h-4 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
+              <span>相册选图</span>
+              <input
+                type="file"
+                accept="image/*"
+                class="hidden"
+                :disabled="compressing || submitting"
+                @change="handleFileChange"
+              />
+            </label>
+          </div>
+
+          <div v-if="compressing" class="text-xs text-[var(--crowdos-accent)] text-center py-1 font-medium">
+            正在压缩现场图片...
+          </div>
+
+          <div
+            v-if="pendingPhoto"
+            class="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]"
+          >
+            <img
+              :src="pendingPhoto.dataUrl"
+              alt="压缩照片预览"
+              class="w-16 h-16 rounded-xl object-cover border border-[var(--crowdos-border)] cursor-pointer shrink-0"
+              @click="previewPendingPhoto"
+            />
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <NTag size="tiny" type="success" round :bordered="false">
+                  已压缩 {{ formatPhotoSize(pendingPhoto) }}
+                </NTag>
+              </div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] truncate">
+                {{ pendingPhoto.fileName }}
+              </div>
+              <NInput
+                v-model:value="photoCaption"
+                size="tiny"
+                placeholder="照片说明（选填，例如：南门入口实景）"
+                maxlength="120"
+              />
+            </div>
+            <button
+              type="button"
+              aria-label="移除照片"
+              class="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[var(--crowdos-text-muted)] hover:text-rose-500 hover:bg-rose-500/10 border-0 bg-transparent cursor-pointer shrink-0 transition-colors"
+              @click="clearPhoto"
+            >
+              <X class="w-4 h-4" :stroke-width="2" />
             </button>
           </div>
-          <NInput
-            v-model:value="categoryValue"
-            size="medium"
-            placeholder="分类标签（可选，例如：正常 / 拥堵）"
-          />
-        </template>
+        </div>
 
-        <template v-else>
-          <div class="flex items-center gap-2">
-            <NInputNumber
-              v-model:value="numericValue"
-              size="medium"
-              class="flex-1"
-              :step="0.5"
-              placeholder="观测数值（可选，例如噪音 56.5）"
-            />
-            <NButton
-              size="medium"
-              secondary
-              type="info"
-              :loading="samplingMic"
-              @click="handleMicSample"
-            >
-              🎤 测音量
-            </NButton>
+        <!-- Optional Measurement / Category / Note -->
+        <div class="space-y-3">
+          <div class="text-xs font-medium text-[var(--crowdos-text-muted)]">
+            {{
+              pendingPhoto
+                ? '补充测量数据或备注（已附照片，以下选填）'
+                : isCategorical
+                  ? '选择或输入分类观测值（已拍照可留空）'
+                  : '输入观测数值或麦克风采样（已拍照可留空）'
+            }}
           </div>
-          <div
-            v-if="samplingMic || micLevel > 0"
-            class="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
-          >
+
+          <template v-if="isCategorical">
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="lbl in CATEGORY_QUICK_LABELS"
+                :key="lbl"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition-colors"
+                :class="
+                  categoryValue === lbl
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text)]'
+                "
+                @click="categoryValue = lbl"
+              >
+                {{ lbl }}
+              </button>
+            </div>
+            <NInput
+              v-model:value="categoryValue"
+              size="medium"
+              placeholder="分类标签（可选，例如：正常 / 拥堵）"
+            />
+          </template>
+
+          <template v-else>
+            <div class="flex items-center gap-2">
+              <NInputNumber
+                v-model:value="numericValue"
+                size="medium"
+                class="flex-1"
+                :step="0.5"
+                placeholder="观测数值（可选，例如噪音 56.5）"
+              />
+              <NButton
+                size="medium"
+                secondary
+                type="info"
+                :loading="samplingMic"
+                @click="handleMicSample"
+              >
+                <template #icon>
+                  <Mic class="w-4 h-4" :stroke-width="1.85" />
+                </template>
+                测音量
+              </NButton>
+            </div>
             <div
-              class="h-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-all duration-100"
-              :style="{ width: `${Math.round(micLevel)}%` }"
-            />
-          </div>
-        </template>
+              v-if="samplingMic || micLevel > 0"
+              class="h-2 rounded-full bg-[var(--crowdos-surface-muted)] overflow-hidden"
+            >
+              <div
+                class="h-full bg-gradient-to-r from-emerald-500 via-blue-500 to-amber-500 transition-all duration-100"
+                :style="{ width: `${Math.round(micLevel)}%` }"
+              />
+            </div>
+          </template>
 
-        <NInput
-          v-model:value="textNote"
-          type="textarea"
-          :autosize="{ minRows: 2, maxRows: 3 }"
-          size="small"
-          placeholder="现场文字备注（选填，例如：天气晴朗，人流较少）"
-          maxlength="300"
-        />
-      </div>
+          <NInput
+            v-model:value="textNote"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 3 }"
+            size="medium"
+            placeholder="现场文字备注（选填，例如：天气晴朗，人流较少）"
+            maxlength="300"
+          />
+        </div>
       </template>
 
-      <!-- Multimodal Terminal Sensing Suite (v1.5.0: Works for BOTH dynamic forms & free-form tasks) -->
+      <!-- Multimodal Terminal Sensing Suite -->
       <MultimodalSensorBar
         ref="sensorBarRef"
         :disabled="submitting"
@@ -721,30 +794,33 @@ async function handleSubmit(): Promise<void> {
         @noise-sampled="handleMultimodalNoiseSampled"
       />
 
-      <!-- Mode Explanation -->
-      <div class="text-[11px] text-slate-500 dark:text-slate-400">
-        <template v-if="isManualReview">
-          🔍 本任务为<strong>人工审核</strong>模式：提交后将进入「待人工审核」，管理员核验通过并结单后自动发放奖励。
-        </template>
-        <template v-else-if="String(task.verificationMode).toUpperCase() === 'AUTO_RULE'">
-          ⚡ 本任务为<strong>规则自动验收</strong>模式：满足任务约束后自动通过。
-        </template>
-        <template v-else>
-          📊 本任务为<strong>群体真值</strong>模式：集齐多人提交后由平台聚合真值并结算奖励。
-        </template>
+      <!-- Verification Mode Explanation -->
+      <div class="flex items-start gap-2 text-[11px] text-[var(--crowdos-text-muted)] leading-relaxed">
+        <Info class="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+        <span>
+          <template v-if="isManualReview">
+            本任务为<strong>人工审核</strong>模式：提交后进入待审核状态，核验通过并结单后发放奖励。
+          </template>
+          <template v-else-if="String(task.verificationMode).toUpperCase() === 'AUTO_RULE'">
+            本任务为<strong>规则自动验收</strong>模式：满足任务约束后自动通过。
+          </template>
+          <template v-else>
+            本任务为<strong>群体真值</strong>模式：集齐多人提交后由平台聚合真值并结算奖励。
+          </template>
+        </span>
       </div>
     </div>
 
     <template #footer>
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs text-slate-400 truncate">
+        <span class="text-xs text-[var(--crowdos-text-muted)] truncate">
           {{
             submitStageText ||
             (sensorReadingsCount > 0
               ? `已附 ${sensorReadingsCount} 项传感读数${pendingPhoto ? ' + 现场照片' : ''}`
               : pendingPhoto
                 ? '已附照片，可直接提交'
-                : '支持纯照片 / 数值 / 传感 / 备注提交')
+                : '支持照片 / 数值 / 传感 / 备注提交')
           }}
         </span>
         <div class="flex items-center gap-2 shrink-0">
@@ -754,11 +830,15 @@ async function handleSubmit(): Promise<void> {
           <NButton
             type="primary"
             size="medium"
+            class="font-semibold"
             :disabled="!canSubmit"
             :loading="submitting"
             @click="handleSubmit"
           >
-            📤 确认提交
+            <template #icon>
+              <Send class="w-4 h-4" :stroke-width="1.85" />
+            </template>
+            确认提交
           </NButton>
         </div>
       </div>

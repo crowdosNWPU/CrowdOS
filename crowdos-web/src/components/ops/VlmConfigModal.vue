@@ -11,6 +11,7 @@ import {
   NTag,
   useMessage
 } from 'naive-ui'
+import { Globe, ShieldCheck } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import type { VlmConfigView } from '@/types/crowdos'
 
@@ -114,25 +115,29 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
   <NModal
     :show="show"
     preset="card"
-    title="🤖 VLM 多模态视觉自动预审配置"
-    class="max-w-xl"
+    title="VLM 多模态视觉自动预审配置"
+    class="max-w-xl w-[94vw] rounded-2xl"
     :bordered="false"
     @update:show="(v) => emit('update:show', v)"
   >
-    <div class="space-y-3">
+    <div class="space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs text-slate-500 dark:text-slate-400">当前模式：</span>
+          <span class="text-xs text-[var(--crowdos-text-muted)]">当前模式：</span>
           <NTag
             size="small"
             round
             :type="currentConfig?.mode === 'REMOTE_VLM' ? 'success' : 'info'"
           >
-            {{
-              currentConfig?.mode === 'REMOTE_VLM'
-                ? `🌐 远程多模态 VLM (${currentConfig.model})`
-                : '🛡️ 内置防作弊启发式预审（零配置离线）'
-            }}
+            <span class="inline-flex items-center gap-1">
+              <Globe v-if="currentConfig?.mode === 'REMOTE_VLM'" class="w-3.5 h-3.5" :stroke-width="1.8" />
+              <ShieldCheck v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
+              {{
+                currentConfig?.mode === 'REMOTE_VLM'
+                  ? `远程多模态 VLM (${currentConfig.model})`
+                  : '内置防作弊启发式预审（零配置离线）'
+              }}
+            </span>
           </NTag>
         </div>
         <div class="flex items-center gap-1">
@@ -142,22 +147,22 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
         </div>
       </div>
 
-      <NAlert type="info" :bordered="false">
+      <NAlert type="info" :bordered="false" class="rounded-xl text-xs">
         兼容任意 OpenAI Vision 接口（GPT-4o-mini、本地 vLLM / Ollama 部署的 Qwen2.5-VL 等）。未填写地址或远程超时时，自动无缝降级为内置防作弊 + 画质预审，绝不阻塞采集提交；API Key 仅驻留内存，绝不落盘。
       </NAlert>
 
       <div class="grid grid-cols-2 gap-3 pt-1">
-        <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60">
+        <div class="flex items-center justify-between p-3 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)]">
           <div>
-            <div class="text-xs font-semibold">启用 AI 预审</div>
-            <div class="text-[11px] text-slate-500">开启视觉与防作弊评分</div>
+            <div class="text-xs font-semibold text-[var(--crowdos-text)]">启用 AI 预审</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">开启视觉与防作弊评分</div>
           </div>
           <NSwitch v-model:value="form.enabled" />
         </div>
-        <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60">
+        <div class="flex items-center justify-between p-3 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)]">
           <div>
-            <div class="text-xs font-semibold">提交即自动预审</div>
-            <div class="text-[11px] text-slate-500">工人上报后立即打分标注</div>
+            <div class="text-xs font-semibold text-[var(--crowdos-text)]">提交即自动预审</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">工人上报后立即打分标注</div>
           </div>
           <NSwitch v-model:value="form.autoReviewOnSubmit" :disabled="!form.enabled" />
         </div>
@@ -165,7 +170,9 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">OpenAI 兼容 Vision Base URL</label>
+          <label class="block text-xs font-medium text-[var(--crowdos-text-muted)] mb-1">
+            OpenAI 兼容 Vision Base URL
+          </label>
           <NInput
             v-model:value="form.baseUrl"
             size="small"
@@ -173,7 +180,9 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
           />
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">多模态模型名称 (Model)</label>
+          <label class="block text-xs font-medium text-[var(--crowdos-text-muted)] mb-1">
+            多模态模型名称 (Model)
+          </label>
           <NInput
             v-model:value="form.model"
             size="small"
@@ -184,9 +193,9 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">
+          <label class="block text-xs font-medium text-[var(--crowdos-text-muted)] mb-1">
             API Key（仅存内存）
-            <span v-if="currentConfig?.hasApiKey" class="text-emerald-500 ml-1">· 已配置</span>
+            <span v-if="currentConfig?.hasApiKey" class="text-emerald-600 dark:text-emerald-400 ml-1">· 已配置</span>
           </label>
           <div class="flex gap-1.5">
             <NInput
@@ -208,7 +217,9 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
           </div>
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">推荐通过分数线（0-100）</label>
+          <label class="block text-xs font-medium text-[var(--crowdos-text-muted)] mb-1">
+            推荐通过分数线（0-100）
+          </label>
           <NInputNumber
             v-model:value="form.minPassScore"
             size="small"
@@ -221,7 +232,9 @@ function fillPreset(preset: 'qwen-local' | 'openai' | 'offline'): void {
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-slate-500 mb-1">系统审核提示词（System Prompt）</label>
+        <label class="block text-xs font-medium text-[var(--crowdos-text-muted)] mb-1">
+          系统审核提示词（System Prompt）
+        </label>
         <NInput
           v-model:value="form.promptTemplate"
           type="textarea"

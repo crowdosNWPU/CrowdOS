@@ -19,6 +19,18 @@ import {
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  BarChart3,
+  Clock,
+  Map as MapIcon,
+  Pentagon,
+  Play,
+  Plus,
+  RefreshCw,
+  Route,
+  Scissors,
+  Sparkles
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { formatMeters, haversineMeters } from '@/utils/geo'
@@ -148,9 +160,9 @@ const verificationModeOptions: SelectOption[] = [
 ]
 
 const scheduleModeOptions: SelectOption[] = [
-  { label: '📍 单点定时巡检任务', value: 'SINGLE' },
-  { label: '📐 定时多边形区域拆单', value: 'POLYGON' },
-  { label: '🛣️ 定时路线沿线拆单', value: 'POLYLINE' }
+  { label: '单点定时巡检任务', value: 'SINGLE' },
+  { label: '定时多边形区域拆单', value: 'POLYGON' },
+  { label: '定时路线沿线拆单', value: 'POLYLINE' }
 ]
 
 const estimatedPolylineLength = computed(() => {
@@ -272,7 +284,7 @@ async function submitPolygonDecompose(): Promise<void> {
     return
   }
   if (localPolygonVertices.value.length < 3) {
-    message.warning('多边形至少需要 3 个 WGS84 顶点，可点击「在地图上框选」或「一键填入示范区」')
+    message.warning('多边形至少需要 3 个 WGS84 顶点，可点击「地图选多边形」或「填入示范区」')
     return
   }
   submittingPolygon.value = true
@@ -312,7 +324,7 @@ async function submitPolylineDecompose(): Promise<void> {
     return
   }
   if (localPolylineWaypoints.value.length < 2) {
-    message.warning('巡检路线至少需要 2 个 WGS84 路径点，可点击「在地图上画线」或「一键填入示范路线」')
+    message.warning('巡检路线至少需要 2 个 WGS84 路径点，可点击「地图画巡检路线」或「填入示范路线」')
     return
   }
   submittingPolyline.value = true
@@ -471,9 +483,9 @@ async function handleDeleteSchedule(schedule: TaskScheduleRecord): Promise<void>
 }
 
 function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
-  if (schedule.polygonRequest) return '📐 多边形巡检'
-  if (schedule.polylineRequest) return '🛣️ 路线巡检'
-  return '📍 单点巡检'
+  if (schedule.polygonRequest) return '多边形巡检'
+  if (schedule.polylineRequest) return '路线巡检'
+  return '单点巡检'
 }
 </script>
 
@@ -481,29 +493,31 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
   <NModal
     :show="props.show"
     preset="card"
-    title="📐 TRAF 复杂时空拆单与周期巡检中心"
+    title="TRAF 复杂时空拆单与周期巡检中心"
     class="max-w-4xl w-[95vw] rounded-2xl"
     :segmented="{ content: true }"
     @update:show="(v) => emit('update:show', v)"
   >
     <NTabs v-model:value="activeTab" type="segment" size="small" animated>
       <!-- Tab 1: Polygon Area Auto-Decomposition -->
-      <NTabPane name="polygon" tab="📐 多边形区域自动拆单">
-        <div class="space-y-3 pt-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-700/50">
-            <div class="text-xs text-slate-700 dark:text-slate-200">
+      <NTabPane name="polygon" tab="多边形区域自动拆单">
+        <div class="space-y-3.5 pt-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--crowdos-accent-soft)] border border-blue-500/20">
+            <div class="text-xs text-[var(--crowdos-text)]">
               当前已选 WGS84 多边形顶点：
-              <strong class="crowdos-mono text-indigo-600 dark:text-indigo-300">
+              <strong class="crowdos-mono text-[var(--crowdos-accent)]">
                 {{ localPolygonVertices.length }}
               </strong>
               个（至少 3 个）
             </div>
             <NSpace :size="6">
               <NButton size="tiny" type="primary" secondary @click="handleStartMapDraw('polygon')">
-                🗺️ 地图选多边形
+                <template #icon><Pentagon class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                地图选多边形
               </NButton>
               <NButton size="tiny" type="info" secondary @click="fillDemoCampusRectangle">
-                ✨ 一键填入校园矩形示范区
+                <template #icon><Sparkles class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                填入校园矩形示范区
               </NButton>
               <NButton
                 size="tiny"
@@ -516,7 +530,6 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </NSpace>
           </div>
 
-          <!-- Vertex Pills -->
           <div v-if="localPolygonVertices.length > 0" class="flex flex-wrap gap-1.5">
             <NTag
               v-for="(v, idx) in localPolygonVertices"
@@ -531,7 +544,7 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </NTag>
           </div>
           <NAlert v-else type="warning" :bordered="false" class="text-xs rounded-xl">
-            尚未选择多边形顶点。点击右上角「🗺️ 地图选多边形」直接在实景地图框选，或点「✨ 一键填入校园矩形示范区」立即体验。
+            尚未选择多边形顶点。点击「地图选多边形」直接在实景地图框选，或点「填入校园矩形示范区」立即体验。
           </NAlert>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -547,36 +560,36 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             />
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">网格列数 (cols)</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">网格列数 (cols)</div>
               <NInputNumber v-model:value="polygonForm.gridCols" size="small" :min="1" :max="10" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">网格行数 (rows)</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">网格行数 (rows)</div>
               <NInputNumber v-model:value="polygonForm.gridRows" size="small" :min="1" :max="10" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">单点围栏（米）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">单点围栏（米）</div>
               <NInputNumber v-model:value="polygonForm.geofenceMeters" size="small" :min="15" :max="5000" :step="10" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">单子任务奖励（¥）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">单子任务奖励（¥）</div>
               <NInputNumber v-model:value="polygonForm.rewardPerTask" size="small" :min="0" :step="5" class="w-full" />
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">采集表单模板</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">采集表单模板</div>
               <NSelect v-model:value="polygonForm.formTemplateId" size="small" :options="formTemplateOptions" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">验收方式</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">验收方式</div>
               <NSelect v-model:value="polygonForm.verificationMode" size="small" :options="verificationModeOptions" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">SLA 超时分钟（可选）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">SLA 超时分钟（可选）</div>
               <NInputNumber
                 v-model:value="polygonForm.slaMinutes"
                 size="small"
@@ -589,16 +602,16 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
             <NInputNumber v-model:value="polygonForm.minSubmissions" size="small" :min="1" :max="20">
-              <template #prefix><span class="text-[11px] text-slate-400">每点份数</span></template>
+              <template #prefix><span class="text-[11px] text-[var(--crowdos-text-muted)]">每点份数</span></template>
             </NInputNumber>
             <NInput
               v-model:value="polygonForm.skillsText"
               size="small"
               placeholder="技能标签，逗号分隔如 photo,noise"
             />
-            <div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+            <div class="flex items-center gap-3 text-xs text-[var(--crowdos-text-muted)]">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <NSwitch v-model:value="polygonForm.openForClaim" size="small" />
                 <span>公开抢单</span>
@@ -610,8 +623,8 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
-            <span class="text-[11px] text-slate-500">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--crowdos-border)]">
+            <span class="text-[11px] text-[var(--crowdos-text-muted)]">
               预计拆分上限：<strong>{{ polygonForm.gridCols }} × {{ polygonForm.gridRows }} = {{ polygonForm.gridCols * polygonForm.gridRows }}</strong> 个子网格（内核自动裁剪多边形外网格）
             </span>
             <NButton
@@ -621,14 +634,15 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
               :disabled="localPolygonVertices.length < 3"
               @click="submitPolygonDecompose"
             >
-              📐 执行多边形自动拆单
+              <template #icon><Scissors class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+              执行多边形自动拆单
             </NButton>
           </div>
 
           <NAlert v-if="polygonResult" type="success" class="rounded-xl text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <strong>✅ 拆单成功：</strong>任务组 <code>{{ polygonResult.group.groupId }}</code>（{{ polygonResult.group.name }}）共生成
+                <strong>拆单成功：</strong>任务组 <code>{{ polygonResult.group.groupId }}</code>（{{ polygonResult.group.name }}）共生成
                 <strong>{{ polygonResult.createdTasks.length }}</strong> 个子任务，当前覆盖率
                 <strong>{{ normalizeCoveragePercent(polygonResult.group) }}%</strong>
                 （{{ polygonResult.group.completedTasks }}/{{ polygonResult.group.totalTasks }}）。
@@ -642,25 +656,27 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
       </NTabPane>
 
       <!-- Tab 2: Polyline Route Auto-Decomposition -->
-      <NTabPane name="polyline" tab="🛣️ 巡检路线沿线拆单">
-        <div class="space-y-3 pt-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-700/50">
-            <div class="text-xs text-slate-700 dark:text-slate-200">
+      <NTabPane name="polyline" tab="巡检路线沿线拆单">
+        <div class="space-y-3.5 pt-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--crowdos-accent-soft)] border border-blue-500/20">
+            <div class="text-xs text-[var(--crowdos-text)]">
               当前已选路径点：
-              <strong class="crowdos-mono text-sky-600 dark:text-sky-300">
+              <strong class="crowdos-mono text-[var(--crowdos-accent)]">
                 {{ localPolylineWaypoints.length }}
               </strong>
               个
-              <span v-if="localPolylineWaypoints.length >= 2" class="text-slate-500 ml-1">
+              <span v-if="localPolylineWaypoints.length >= 2" class="text-[var(--crowdos-text-muted)] ml-1">
                 · 总长约 <strong class="crowdos-mono">{{ formatMeters(estimatedPolylineLength) }}</strong>
               </span>
             </div>
             <NSpace :size="6">
               <NButton size="tiny" type="primary" secondary @click="handleStartMapDraw('polyline')">
-                🗺️ 地图画巡检路线
+                <template #icon><MapIcon class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                地图画巡检路线
               </NButton>
               <NButton size="tiny" type="info" secondary @click="fillDemoPatrolRoute">
-                ✨ 一键填入示范巡检路线
+                <template #icon><Sparkles class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                填入示范巡检路线
               </NButton>
               <NButton
                 size="tiny"
@@ -687,7 +703,7 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </NTag>
           </div>
           <NAlert v-else type="warning" :bordered="false" class="text-xs rounded-xl">
-            尚未选择巡检路径点。点击右上角「🗺️ 地图画巡检路线」在地图上连点成线，或点「✨ 一键填入示范巡检路线」。
+            尚未选择巡检路径点。点击「地图画巡检路线」在地图上连点成线，或点「填入示范巡检路线」。
           </NAlert>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -703,36 +719,36 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             />
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">分段间隔（米）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">分段间隔（米）</div>
               <NInputNumber v-model:value="polylineForm.segmentLengthMeters" size="small" :min="20" :max="5000" :step="25" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">最大分段数</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">最大分段数</div>
               <NInputNumber v-model:value="polylineForm.maxSegments" size="small" :min="1" :max="50" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">单点围栏（米）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">单点围栏（米）</div>
               <NInputNumber v-model:value="polylineForm.geofenceMeters" size="small" :min="15" :max="5000" :step="10" class="w-full" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">单子任务奖励（¥）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">单子任务奖励（¥）</div>
               <NInputNumber v-model:value="polylineForm.rewardPerTask" size="small" :min="0" :step="5" class="w-full" />
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">采集表单模板</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">采集表单模板</div>
               <NSelect v-model:value="polylineForm.formTemplateId" size="small" :options="formTemplateOptions" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">验收方式</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">验收方式</div>
               <NSelect v-model:value="polylineForm.verificationMode" size="small" :options="verificationModeOptions" />
             </div>
             <div>
-              <div class="text-[11px] text-slate-500 mb-0.5">SLA 超时分钟（可选）</div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] mb-1">SLA 超时分钟（可选）</div>
               <NInputNumber
                 v-model:value="polylineForm.slaMinutes"
                 size="small"
@@ -745,16 +761,16 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
             <NInputNumber v-model:value="polylineForm.minSubmissions" size="small" :min="1" :max="20">
-              <template #prefix><span class="text-[11px] text-slate-400">每点份数</span></template>
+              <template #prefix><span class="text-[11px] text-[var(--crowdos-text-muted)]">每点份数</span></template>
             </NInputNumber>
             <NInput
               v-model:value="polylineForm.skillsText"
               size="small"
               placeholder="技能标签，逗号分隔如 photo,traffic"
             />
-            <div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+            <div class="flex items-center gap-3 text-xs text-[var(--crowdos-text-muted)]">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <NSwitch v-model:value="polylineForm.openForClaim" size="small" />
                 <span>公开抢单</span>
@@ -766,8 +782,8 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
-            <span class="text-[11px] text-slate-500">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--crowdos-border)]">
+            <span class="text-[11px] text-[var(--crowdos-text-muted)]">
               按 <strong>{{ polylineForm.segmentLengthMeters }}m</strong> 等距采样，最多生成 <strong>{{ polylineForm.maxSegments }}</strong> 个巡检点
             </span>
             <NButton
@@ -777,14 +793,15 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
               :disabled="localPolylineWaypoints.length < 2"
               @click="submitPolylineDecompose"
             >
-              🛣️ 执行巡检路线拆单
+              <template #icon><Route class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+              执行巡检路线拆单
             </NButton>
           </div>
 
           <NAlert v-if="polylineResult" type="success" class="rounded-xl text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <strong>✅ 沿线拆单成功：</strong>任务组 <code>{{ polylineResult.group.groupId }}</code>（{{ polylineResult.group.name }}）共生成
+                <strong>沿线拆单成功：</strong>任务组 <code>{{ polylineResult.group.groupId }}</code>（{{ polylineResult.group.name }}）共生成
                 <strong>{{ polylineResult.createdTasks.length }}</strong> 个巡检子任务，当前覆盖率
                 <strong>{{ normalizeCoveragePercent(polylineResult.group) }}%</strong>。
               </div>
@@ -797,22 +814,24 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
       </NTabPane>
 
       <!-- Tab 3: Periodic Schedules & Task Group Coverage -->
-      <NTabPane name="schedules" tab="🔁 定时周期巡检计划 & 任务组覆盖率">
+      <NTabPane name="schedules" tab="定时周期巡检计划 & 任务组覆盖率">
         <div class="space-y-4 pt-2">
           <!-- Task Groups Coverage List -->
           <div class="space-y-2">
             <div class="flex items-center justify-between">
-              <div class="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                📊 任务组覆盖率看板 ({{ taskGroups.length }})
+              <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+                <BarChart3 class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+                任务组覆盖率看板 ({{ taskGroups.length }})
               </div>
               <NButton size="tiny" quaternary :loading="loadingOverview" @click="refreshGroupsAndSchedules">
-                ↻ 刷新
+                <template #icon><RefreshCw class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                刷新
               </NButton>
             </div>
 
             <NEmpty
               v-if="taskGroups.length === 0"
-              description="暂无拆单任务组，前往「多边形拆单」或「路线拆单」创建一个吧"
+              description="暂无拆单任务组，前往「多边形拆单」或「路线拆单」创建一个"
               class="py-4"
             />
             <NScrollbar v-else class="max-h-[175px] pr-1">
@@ -820,11 +839,11 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                 <div
                   v-for="group in taskGroups"
                   :key="group.groupId"
-                  class="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5"
+                  class="p-3 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 space-y-1.5"
                 >
                   <div class="flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                      <strong class="text-xs truncate">{{ group.name }}</strong>
+                      <strong class="text-xs truncate text-[var(--crowdos-text)]">{{ group.name }}</strong>
                       <NTag
                         v-if="getTaskGroupTypeMeta(group.groupType)"
                         size="tiny"
@@ -832,13 +851,12 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                         :bordered="false"
                         round
                       >
-                        {{ getTaskGroupTypeMeta(group.groupType)!.icon }}
                         {{ getTaskGroupTypeMeta(group.groupType)!.label }}
                       </NTag>
-                      <span class="crowdos-mono text-[10px] text-slate-400">{{ group.groupId }}</span>
+                      <span class="crowdos-mono text-[10px] text-[var(--crowdos-text-muted)]">{{ group.groupId }}</span>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                      <span class="text-[11px] crowdos-mono text-slate-600 dark:text-slate-300">
+                      <span class="text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">
                         {{ group.completedTasks }}/{{ group.totalTasks }} 完成 ·
                         <strong class="text-emerald-600 dark:text-emerald-400">
                           {{ normalizeCoveragePercent(group) }}%
@@ -856,7 +874,7 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                     type="line"
                     :percentage="normalizeCoveragePercent(group)"
                     :status="normalizeCoveragePercent(group) >= 100 ? 'success' : 'default'"
-                    :height="8"
+                    :height="6"
                     :show-indicator="false"
                   />
                 </div>
@@ -865,38 +883,39 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
           </div>
 
           <!-- Create Periodic Patrol Schedule -->
-          <div class="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-2.5">
-            <div class="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              ➕ 新建周期巡检计划（TRAF Periodic Scheduler）
+          <div class="p-3.5 rounded-2xl bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] space-y-2.5">
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+              <Plus class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="2" />
+              新建周期巡检计划（TRAF Periodic Scheduler）
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <NInput v-model:value="scheduleForm.name" size="small" placeholder="计划名称（如：每小时校园空气巡检）" />
               <NSelect v-model:value="scheduleForm.mode" size="small" :options="scheduleModeOptions" />
               <NInputNumber v-model:value="scheduleForm.intervalMinutes" size="small" :min="1" :max="10080">
-                <template #prefix><span class="text-[11px] text-slate-400">间隔</span></template>
-                <template #suffix><span class="text-[11px] text-slate-400">分钟</span></template>
+                <template #prefix><span class="text-[11px] text-[var(--crowdos-text-muted)]">间隔</span></template>
+                <template #suffix><span class="text-[11px] text-[var(--crowdos-text-muted)]">分钟</span></template>
               </NInputNumber>
             </div>
 
             <div v-if="scheduleForm.mode === 'SINGLE'" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <NInput v-model:value="scheduleForm.singleTitle" size="small" placeholder="单点任务标题" />
               <NInputNumber v-model:value="scheduleForm.singleLat" size="small" :step="0.0005" :precision="6">
-                <template #prefix><span class="text-[10px] text-slate-400">纬</span></template>
+                <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">纬</span></template>
               </NInputNumber>
               <NInputNumber v-model:value="scheduleForm.singleLng" size="small" :step="0.0005" :precision="6">
-                <template #prefix><span class="text-[10px] text-slate-400">经</span></template>
+                <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">经</span></template>
               </NInputNumber>
               <NInputNumber v-model:value="scheduleForm.singleRewardPool" size="small" :min="0">
-                <template #prefix><span class="text-[10px] text-slate-400">¥</span></template>
+                <template #prefix><span class="text-[10px] text-[var(--crowdos-text-muted)]">¥</span></template>
               </NInputNumber>
             </div>
-            <div v-else class="text-[11px] text-slate-500 dark:text-slate-400">
+            <div v-else class="text-[11px] text-[var(--crowdos-text-muted)]">
               将复用「{{ scheduleForm.mode === 'POLYGON' ? '多边形区域拆单' : '巡检路线沿线拆单' }}」页签的几何与参数配置（若未选点将自动使用示范校园几何）。
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <label class="inline-flex items-center gap-2 text-xs text-[var(--crowdos-text-muted)] cursor-pointer">
                 <NSwitch v-model:value="scheduleForm.enabled" size="small" />
                 <span>创建后立即启用定时调度</span>
               </label>
@@ -906,15 +925,17 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                 :loading="creatingSchedule"
                 @click="handleCreateSchedule"
               >
-                ➕ 创建周期计划
+                <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+                创建周期计划
               </NButton>
             </div>
           </div>
 
           <!-- Existing Schedules List -->
           <div class="space-y-2">
-            <div class="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              🔁 已配置的周期巡检计划 ({{ schedules.length }})
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--crowdos-text)]">
+              <Clock class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+              已配置的周期巡检计划 ({{ schedules.length }})
             </div>
             <NEmpty v-if="schedules.length === 0" description="暂无定时周期巡检计划" class="py-4" />
             <NScrollbar v-else class="max-h-[210px] pr-1">
@@ -922,18 +943,18 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                 <div
                   v-for="sched in schedules"
                   :key="sched.scheduleId"
-                  class="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-slate-900/50 space-y-1.5"
+                  class="p-3 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] space-y-1.5"
                 >
                   <div class="flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-                      <strong class="text-xs">{{ sched.name }}</strong>
+                      <strong class="text-xs text-[var(--crowdos-text)]">{{ sched.name }}</strong>
                       <NTag size="tiny" type="info" :bordered="false" round>
                         {{ getScheduleKindLabel(sched) }}
                       </NTag>
                       <NTag size="tiny" :type="sched.enabled ? 'success' : 'default'" :bordered="false">
                         每 {{ sched.intervalMinutes }} 分钟
                       </NTag>
-                      <span class="crowdos-mono text-[11px] text-slate-400">
+                      <span class="crowdos-mono text-[11px] text-[var(--crowdos-text-muted)]">
                         已执行 {{ sched.runCount }} 次
                       </span>
                     </div>
@@ -950,7 +971,8 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                         :loading="triggeringScheduleId === sched.scheduleId"
                         @click="handleTriggerSchedule(sched)"
                       >
-                        ▶ 立即触发一次
+                        <template #icon><Play class="w-3 h-3" :stroke-width="2" /></template>
+                        立即触发一次
                       </NButton>
                       <NPopconfirm @positive-click="handleDeleteSchedule(sched)">
                         <template #trigger>
@@ -960,7 +982,7 @@ function getScheduleKindLabel(schedule: TaskScheduleRecord): string {
                       </NPopconfirm>
                     </div>
                   </div>
-                  <div class="text-[11px] text-slate-500 crowdos-mono flex flex-wrap gap-x-3">
+                  <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-x-3">
                     <span>ID: {{ sched.scheduleId }}</span>
                     <span>上次触发: {{ formatShortTime(sched.lastTriggeredAt) }}</span>
                     <span>下次计划: {{ formatShortTime(sched.nextRunAt) }}</span>

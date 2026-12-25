@@ -1,0 +1,133 @@
+/* CrowdOS v1.8.1 Silky Spring Motion System */
+
+:root {
+  --crowdos-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --crowdos-ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --crowdos-dur-fast: 180ms;
+  --crowdos-dur-base: 260ms;
+  --crowdos-dur-panel: 320ms;
+}
+
+/* View & section cross-fade + gentle lift */
+.crowdos-view-enter-active {
+  transition:
+    opacity var(--crowdos-dur-base) var(--crowdos-ease-spring),
+    transform var(--crowdos-dur-base) var(--crowdos-ease-spring);
+}
+
+.crowdos-view-leave-active {
+  transition: opacity 150ms ease;
+}
+
+.crowdos-view-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.crowdos-view-leave-to {
+  opacity: 0;
+}
+
+/* Right slide-over floating detail card / drawer */
+.crowdos-slide-right-enter-active,
+.crowdos-slide-right-leave-active {
+  transition:
+    transform var(--crowdos-dur-panel) var(--crowdos-ease-spring),
+    opacity 220ms var(--crowdos-ease-spring);
+}
+
+.crowdos-slide-right-enter-from,
+.crowdos-slide-right-leave-to {
+  transform: translateX(28px);
+  opacity: 0;
+}
+
+/* Mobile bottom sheet spring glide */
+.crowdos-sheet-up-enter-active,
+.crowdos-sheet-up-leave-active {
+  transition:
+    transform var(--crowdos-dur-panel) var(--crowdos-ease-spring),
+    opacity 220ms var(--crowdos-ease-spring);
+}
+
+.crowdos-sheet-up-enter-from,
+.crowdos-sheet-up-leave-to {
+  transform: translateY(20px);
+  opacity: 0;
+}
+
+/* Subtle review photo canvas swap */
+.crowdos-stage-swap-enter-active {
+  transition:
+    opacity 240ms var(--crowdos-ease-spring),
+    transform 240ms var(--crowdos-ease-spring);
+}
+
+.crowdos-stage-swap-leave-active {
+  transition: opacity 120ms ease;
+}
+
+.crowdos-stage-swap-enter-from {
+  opacity: 0.35;
+  transform: scale(0.985);
+}
+
+.crowdos-stage-swap-leave-to {
+  opacity: 0;
+}
+
+/* Sidebar width collapse animation */
+.crowdos-sidebar-rail {
+  transition:
+    width 300ms var(--crowdos-ease-spring),
+    background-color 240ms var(--crowdos-ease-spring),
+    border-color 240ms var(--crowdos-ease-spring);
+}
+
+/* Interactive surface card tactile polish */
+.crowdos-surface-card {
+  background: var(--crowdos-surface);
+  border: 1px solid var(--crowdos-border);
+  border-radius: 18px;
+  box-shadow: var(--crowdos-shadow-sm);
+  transition:
+    border-color var(--crowdos-dur-fast) var(--crowdos-ease-spring),
+    box-shadow var(--crowdos-dur-base) var(--crowdos-ease-spring),
+    transform var(--crowdos-dur-fast) var(--crowdos-ease-spring);
+}
+
+.crowdos-surface-card-interactive:hover {
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: var(--crowdos-shadow-md);
+  transform: translateY(-1px);
+}
+
+html.dark .crowdos-surface-card-interactive:hover {
+  border-color: rgba(59, 130, 246, 0.38);
+}
+
+/* Frosted glass floating controls over map */
+.crowdos-glass {
+  background: var(--crowdos-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--crowdos-border);
+  box-shadow: var(--crowdos-shadow-md);
+}
+
+/* Respect accessibility preference */
+@media (prefers-reduced-motion: reduce) {
+  .crowdos-view-enter-active,
+  .crowdos-view-leave-active,
+  .crowdos-slide-right-enter-active,
+  .crowdos-slide-right-leave-active,
+  .crowdos-sheet-up-enter-active,
+  .crowdos-sheet-up-leave-active,
+  .crowdos-stage-swap-enter-active,
+  .crowdos-stage-swap-leave-active,
+  .crowdos-sidebar-rail,
+  .crowdos-surface-card {
+    transition: none !important;
+    animation: none !important;
+  }
+}

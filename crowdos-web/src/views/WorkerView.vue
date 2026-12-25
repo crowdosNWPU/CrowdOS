@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { NAlert, NButton, NInput, NModal, NTag, useMessage } from 'naive-ui'
 import {
-  NAlert,
-  NBadge,
-  NButton,
-  NCard,
-  NInput,
-  NModal,
-  NTag,
-  useMessage
-} from 'naive-ui'
+  Bell,
+  Camera,
+  ClipboardCheck,
+  CloudUpload,
+  Compass,
+  KeyRound,
+  Monitor,
+  Moon,
+  Radio,
+  Sun,
+  Trash2,
+  Unlock,
+  User,
+  WifiOff
+} from 'lucide-vue-next'
 import {
   ApiError,
   capturePasscodeFromUrl,
@@ -111,7 +118,9 @@ const activeTab = ref<WorkerTabKey>('my-tasks')
 const highlightedTaskId = ref<string | null>(null)
 const unreadInboxCount = ref(0)
 const seenEventIds = new Set<string>()
-const inlineNotice = ref<{ type: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null)
+const inlineNotice = ref<{ type: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(
+  null
+)
 
 // Submission Sheet & Photo Lightbox State
 const submitSheetVisible = ref(false)
@@ -185,7 +194,7 @@ async function flushOfflineQueue(silent = false): Promise<void> {
     }
     await refreshOfflineDrafts()
     if (synced > 0) {
-      message.success(`☁️ 已自动同步 ${synced} 份离线采集草稿！`)
+      message.success(`已自动同步 ${synced} 份离线采集草稿`)
       await refreshAllWorkerData(true)
     } else if (!silent) {
       message.warning('离线草稿暂未能同步，请稍后重试')
@@ -202,13 +211,13 @@ async function handleDeleteOfflineDraft(id: string): Promise<void> {
 
 const handleBrowserOnline = (): void => {
   isOnline.value = true
-  message.info('🌐 网络已恢复，正在检查离线草稿队列...')
+  message.info('网络已恢复，正在检查离线草稿队列...')
   void flushOfflineQueue(true)
 }
 
 const handleBrowserOffline = (): void => {
   isOnline.value = false
-  message.warning('📴 网络已断开：可继续拍照填表，提交将自动暂存本机离线草稿箱')
+  message.warning('网络已断开：可继续拍照填表，提交将自动暂存本机离线草稿箱')
 }
 
 const onboardingRef = ref<InstanceType<typeof WorkerOnboarding> | null>(null)
@@ -219,12 +228,12 @@ const needsPasscodeScreen = computed(
 
 const sseBadgeMeta = computed(() => {
   if (store.sseState === 'connected') {
-    return { label: '实时在线', type: 'success' as const, dotClass: 'bg-emerald-400 sse-pulse' }
+    return { label: '实时在线', dotClass: 'bg-emerald-500 sse-pulse' }
   }
   if (store.sseState === 'connecting') {
-    return { label: '连接中', type: 'warning' as const, dotClass: 'bg-amber-400 sse-pulse' }
+    return { label: '连接中', dotClass: 'bg-amber-400 sse-pulse' }
   }
-  return { label: '重连中', type: 'error' as const, dotClass: 'bg-rose-400' }
+  return { label: '重连中', dotClass: 'bg-rose-500' }
 })
 
 const persistentProfile = computed<WorkerProfileResponse | null>(() => {
@@ -243,6 +252,12 @@ const headerTierBadge = computed(() =>
     ? getWorkerTierBadge(profile.value.workerTier ?? persistentProfile.value?.workerTier)
     : null
 )
+
+const avatarInitial = computed<string>(() => {
+  const name = profile.value?.name?.trim()
+  if (!name) return ''
+  return name.charAt(0).toUpperCase()
+})
 
 const myTaskIds = computed<Set<string>>(() => {
   const set = new Set<string>()
@@ -337,12 +352,10 @@ const relevantEvents = computed<ServerEventPayload[]>(() =>
 
 /* ================= Auth & Passcode Sync ================= */
 async function initPasscodeTransport(): Promise<boolean> {
-  // 1. Capture ?passcode=... from URL query (via api/client.ts)
   const fromUrlOrSession = capturePasscodeFromUrl()
   if (fromUrlOrSession) {
     saveLocalPasscode(fromUrlOrSession)
   } else {
-    // 2. Restore from localStorage if sessionStorage was empty (mobile browser reopened)
     const fromLocal = loadLocalPasscode()
     if (fromLocal) {
       setStoredPasscode(fromLocal)
@@ -351,7 +364,6 @@ async function initPasscodeTransport(): Promise<boolean> {
 
   const ok = await store.checkAuth()
   if (!ok) {
-    // Clear stale invalid local passcode if auth rejected it
     if (getStoredPasscode()) {
       passcodeError.value = '缓存或链接中的外场口令已失效，请重新输入'
     }
@@ -376,7 +388,7 @@ async function handlePasscodeUnlock(): Promise<void> {
     } else {
       saveLocalPasscode(code)
       passcodeInput.value = ''
-      message.success('🔓 外场口令验证通过，已解锁采集端')
+      message.success('外场口令验证通过，已解锁采集端')
       await initializeWorkerSession()
     }
   } finally {
@@ -424,7 +436,7 @@ async function refreshMyTasks(silent = true): Promise<void> {
         // Ignore
       }
       rejoinBannerText.value = prevName
-        ? `服务端已开启新场次或已重置，已自动保留「${prevName}」的技能与位置配置，点击下方「确认上线」即可一键恢复！`
+        ? `服务端已开启新场次或已重置，已保留「${prevName}」的技能与位置配置，点击下方「确认上线」即可一键恢复。`
         : '原采集身份已过期或服务端已开启新场次，请重新确认上线。'
     } else if (!silent) {
       message.error(err instanceof Error ? err.message : '拉取我的任务失败')
@@ -520,7 +532,6 @@ async function initializeWorkerSession(): Promise<void> {
     }
   }
 
-  // Seed seenEventIds with already loaded historical events so we don't spam toasts on page load
   for (const ev of store.recentEvents) {
     seenEventIds.add(ev.eventId)
   }
@@ -558,8 +569,6 @@ async function handleSaveProfile(payload: {
       saveCachedWorkerDraft(nextDraft)
       message.success('个人档案与校园坐标已更新')
     } else {
-      // Omit reliability so backend applies M9 newcomer default (credibility 60 / reliability 0.60)
-      // or restores persisted cross-campaign credibility from crowdos_worker_profiles.
       const rejoinId =
         rejoinBannerText.value &&
         cachedDraft.value?.id &&
@@ -588,7 +597,7 @@ async function handleSaveProfile(payload: {
       } catch {
         // Ignore storage errors
       }
-      message.success(`🚀 上线成功！欢迎 ${created.name}（初始信誉 ${created.credibility} 分）`)
+      message.success(`上线成功：欢迎 ${created.name}（初始信誉 ${created.credibility} 分）`)
     }
     await Promise.all([refreshAllWorkerData(true), store.refreshSnapshot()])
   } catch (err) {
@@ -603,7 +612,7 @@ async function handleToggleStatus(status: 'AVAILABLE' | 'BUSY'): Promise<void> {
   try {
     profile.value = await crowdosApi.updateParticipant(workerId.value, { status })
     await store.refreshSnapshot()
-    message.info(status === 'AVAILABLE' ? '🟢 已切换为接单中' : '⏸ 已暂停接单')
+    message.info(status === 'AVAILABLE' ? '已切换为接单中' : '已暂停接单')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '切换状态失败')
   }
@@ -614,7 +623,7 @@ async function handleRecharge(): Promise<void> {
   recharging.value = true
   try {
     profile.value = await crowdosApi.rechargeParticipant(workerId.value, 100)
-    message.success(`⚡ 电量已充满 (${Math.round(profile.value.batteryLevel)}%)`)
+    message.success(`电量已充满 (${Math.round(profile.value.batteryLevel)}%)`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '充电失败')
   } finally {
@@ -692,7 +701,7 @@ function handleLocateGps(): void {
     return
   }
 
-  gpsStatusText.value = '📍 正在获取真实 GPS 坐标...'
+  gpsStatusText.value = '正在获取真实 GPS 坐标...'
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       const lat = pos.coords.latitude
@@ -704,7 +713,7 @@ function handleLocateGps(): void {
       }
       const mapped = gpsToCampusCoords(lat, lng, fallbackPos, gpsAnchorRef)
       onboardingRef.value?.syncExternalCoords(mapped.x, mapped.y)
-      gpsStatusText.value = `🛰 已获取 GPS (${lat.toFixed(5)}, ${lng.toFixed(5)}) → 校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`
+      gpsStatusText.value = `已获取 GPS (${lat.toFixed(5)}, ${lng.toFixed(5)}) -> 校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`
 
       if (workerId.value && profile.value) {
         try {
@@ -713,20 +722,22 @@ function handleLocateGps(): void {
             y: mapped.y,
             lat,
             lng,
-            accuracy: Number.isFinite(pos.coords.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : undefined,
+            accuracy: Number.isFinite(pos.coords.accuracy)
+              ? Number(pos.coords.accuracy.toFixed(1))
+              : undefined,
             speed:
               pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
                 ? Number(pos.coords.speed.toFixed(2))
                 : undefined,
             source: 'GPS'
           })
-          message.success(`📍 真实 GPS 定位已同步 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
+          message.success(`真实 GPS 定位已同步 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
           return
         } catch {
           // Fall through to local confirmation
         }
       }
-      message.success(`📍 已定位至校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
+      message.success(`已定位至校园坐标 (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)})`)
     },
     () => {
       gpsStatusText.value = ''
@@ -764,14 +775,14 @@ function handleToggleGpsWatch(): void {
     return
   }
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    message.warning('当前浏览器不支持连续 GPS，可使用「🚶 校园漫步」上报轨迹')
+    message.warning('当前浏览器不支持连续 GPS，可使用「校园漫步」上报轨迹')
     return
   }
   stopGpsTracking(true)
   gpsTracking.value = true
   lastGpsSendAt = 0
-  gpsStatusText.value = '🛰 连续 GPS 追踪已开启（每 ≥3 秒节流自动上报）...'
-  message.success('🛰 已开启连续 GPS 轨迹追踪')
+  gpsStatusText.value = '连续 GPS 追踪已开启（每 3 秒节流自动上报）...'
+  message.success('已开启连续 GPS 轨迹追踪')
 
   gpsWatchId = navigator.geolocation.watchPosition(
     async (pos) => {
@@ -793,16 +804,18 @@ function handleToggleGpsWatch(): void {
           y: mapped.y,
           lat,
           lng,
-          accuracy: Number.isFinite(pos.coords.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : undefined,
+          accuracy: Number.isFinite(pos.coords.accuracy)
+            ? Number(pos.coords.accuracy.toFixed(1))
+            : undefined,
           speed:
             pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
               ? Number(pos.coords.speed.toFixed(2))
               : undefined,
           source: 'GPS'
         })
-        gpsStatusText.value = `🛰 实时追踪中 · (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)}) · 已录 ${total ?? trajectoryPoints.value.length} 点`
+        gpsStatusText.value = `实时追踪中 · (${mapped.x.toFixed(1)}, ${mapped.y.toFixed(1)}) · 已录 ${total ?? trajectoryPoints.value.length} 点`
       } catch (err) {
-        gpsStatusText.value = `⚠️ 轨迹上报异常：${err instanceof Error ? err.message : '网络错误'}`
+        gpsStatusText.value = `轨迹上报异常：${err instanceof Error ? err.message : '网络错误'}`
       } finally {
         gpsPostInFlight = false
       }
@@ -811,9 +824,9 @@ function handleToggleGpsWatch(): void {
       if (!gpsTracking.value) return
       if (err.code === 1) {
         stopGpsTracking(true)
-        message.warning('GPS 权限被拒绝或非 HTTPS 环境，请使用「🚶 校园漫步」记录轨迹')
+        message.warning('GPS 权限被拒绝或非 HTTPS 环境，请使用「校园漫步」记录轨迹')
       } else {
-        gpsStatusText.value = '⚠️ 卫星信号弱，可移至室外或使用「🚶 校园漫步」'
+        gpsStatusText.value = '卫星信号弱，可移至室外或使用「校园漫步」'
       }
     },
     { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
@@ -841,8 +854,12 @@ async function handleSimulateWalk(): Promise<void> {
       dist = Math.max(0.01, Math.hypot(dx, dy))
     }
     const step = Math.min(dist, 4.5 + Math.random() * 2.5)
-    const nx = Number(Math.max(4, Math.min(96, curX + (dx / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2))
-    const ny = Number(Math.max(4, Math.min(96, curY + (dy / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2))
+    const nx = Number(
+      Math.max(4, Math.min(96, curX + (dx / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2)
+    )
+    const ny = Number(
+      Math.max(4, Math.min(96, curY + (dy / dist) * step + (Math.random() - 0.5) * 1.2)).toFixed(2)
+    )
     const gps = campusCoordsToGps(nx, ny, store.campus)
     currentLatLng.value = gps
 
@@ -856,8 +873,8 @@ async function handleSimulateWalk(): Promise<void> {
       source: 'SIMULATED'
     })
     const aimName = NWPU_LANDMARKS[simWalkTargetIdx.value % NWPU_LANDMARKS.length].name
-    gpsStatusText.value = `🚶 模拟漫步朝向${aimName} (${nx.toFixed(1)}, ${ny.toFixed(1)}) · 累计 ${total ?? trajectoryPoints.value.length} 点`
-    message.success(`🚶 已记录漫步轨迹点 #${total ?? trajectoryPoints.value.length}（朝向${aimName}）`)
+    gpsStatusText.value = `模拟漫步朝向${aimName} (${nx.toFixed(1)}, ${ny.toFixed(1)}) · 累计 ${total ?? trajectoryPoints.value.length} 点`
+    message.success(`已记录漫步轨迹点 #${total ?? trajectoryPoints.value.length}（朝向${aimName}）`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '模拟漫步上报失败')
   } finally {
@@ -879,15 +896,18 @@ async function handleSubmitted(payload: {
 }): Promise<void> {
   const { task, ack, uploadedMedia } = payload
   if (uploadedMedia) {
-    workerMedia.value = [uploadedMedia, ...workerMedia.value.filter((m) => m.id !== uploadedMedia.id)]
+    workerMedia.value = [
+      uploadedMedia,
+      ...workerMedia.value.filter((m) => m.id !== uploadedMedia.id)
+    ]
   }
   const isManual = String(task.verificationMode || '').toUpperCase() === 'MANUAL_REVIEW'
   if (isManual) {
-    message.success(`📤 「${task.title}」已提交，进入待人工审核状态！`)
+    message.success(`「${task.title}」已提交，进入待人工审核状态`)
   } else if (ack.autoEvaluated) {
-    message.success(`🎉 「${task.title}」提交成功并已完成自动结算！`)
+    message.success(`「${task.title}」提交成功并已完成自动结算`)
   } else {
-    message.success(`📤 「${task.title}」提交成功（当前第 ${ack.taskSubmissionCount} 份）`)
+    message.success(`「${task.title}」提交成功（当前第 ${ack.taskSubmissionCount} 份）`)
   }
   await Promise.all([refreshAllWorkerData(true), store.refreshSnapshot()])
 }
@@ -895,7 +915,12 @@ async function handleSubmitted(payload: {
 async function handleTaskClaimed(claimed: LiveTaskView): Promise<void> {
   highlightedTaskId.value = claimed.id
   activeTab.value = 'my-tasks'
-  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), refreshBundles(true), store.refreshSnapshot()])
+  await Promise.all([
+    refreshMyTasks(true),
+    refreshOpenHall(true),
+    refreshBundles(true),
+    store.refreshSnapshot()
+  ])
   window.setTimeout(() => {
     if (highlightedTaskId.value === claimed.id) {
       highlightedTaskId.value = null
@@ -907,7 +932,12 @@ async function handleBundleClaimed(bundle: TaskBundleRecord): Promise<void> {
   const firstStopId = bundle.orderedStops?.[0]?.taskId ?? bundle.taskIds?.[0] ?? null
   highlightedTaskId.value = firstStopId
   activeTab.value = 'my-tasks'
-  await Promise.all([refreshMyTasks(true), refreshOpenHall(true), refreshBundles(true), store.refreshSnapshot()])
+  await Promise.all([
+    refreshMyTasks(true),
+    refreshOpenHall(true),
+    refreshBundles(true),
+    store.refreshSnapshot()
+  ])
   if (firstStopId) {
     window.setTimeout(() => {
       if (highlightedTaskId.value === firstStopId) {
@@ -939,6 +969,7 @@ function switchTab(next: WorkerTabKey): void {
 }
 
 function scrollToOnboarding(): void {
+  activeTab.value = 'my-tasks'
   if (typeof window !== 'undefined') {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -980,9 +1011,9 @@ watch(
         if (ev.type === 'CAMPAIGN_ARCHIVED') {
           inlineNotice.value = {
             type: 'info',
-            text: '📦 管理员已归档上一场次并开启新场次，你的个人档案、累计信誉与收益已永久保留！'
+            text: '管理员已归档上一场次并开启新场次，你的个人档案、累计信誉与收益已永久保留。'
           }
-          message.info('📦 已进入新采集场次，累计信誉与收益已保留')
+          message.info('已进入新采集场次，累计信誉与收益已保留')
         }
         continue
       }
@@ -1008,15 +1039,15 @@ watch(
         const reasonRaw = extractEventField(data, 'reason')
         const reason = typeof reasonRaw === 'string' ? reasonRaw : ''
         if (decision === 'REJECT') {
-          const text = `❌ 你的提交被驳回：${reason || '请按要求重新拍摄提交'}`
+          const text = `你的提交被驳回：${reason || '请按要求重新拍摄提交'}`
           inlineNotice.value = { type: 'error', text }
           message.error(text, { duration: 6000 })
         } else if (reviewStatus === 'PENDING_SECOND_REVIEW') {
-          const text = '🔍 你的提交已通过一审，正在等待管理员二审复核！'
+          const text = '你的提交已通过一审，正在等待管理员二审复核'
           inlineNotice.value = { type: 'info', text }
           message.info(text, { duration: 5000 })
         } else {
-          const text = `✅ 你的现场提交已审核通过！${reason ? ` (${reason})` : ''}`
+          const text = `你的现场提交已审核通过${reason ? `（${reason}）` : ''}`
           inlineNotice.value = { type: 'success', text }
           message.success(text, { duration: 5000 })
         }
@@ -1027,55 +1058,60 @@ watch(
           extractEventField(data, 'note') ?? extractEventField(data, 'appealResolutionNote')
         const note = typeof noteRaw === 'string' && noteRaw ? `：${noteRaw}` : ''
         if (decision === 'UPHOLD' || appealStatus === 'UPHELD') {
-          const text = `✅ 你的申诉已裁决支持，提交已改判通过并恢复信誉分${note}`
+          const text = `你的申诉已裁决支持，提交已改判通过并恢复信誉分${note}`
           inlineNotice.value = { type: 'success', text }
           message.success(text, { duration: 6000 })
         } else {
-          const text = `❌ 你的申诉未通过，维持原驳回决定${note}`
+          const text = `你的申诉未通过，维持原驳回决定${note}`
           inlineNotice.value = { type: 'warning', text }
           message.warning(text, { duration: 6000 })
         }
       } else if (ev.type === 'TASK_MANUALLY_ASSIGNED' || ev.type === 'TASK_MANUAL_ASSIGNED') {
-        const text = `📩 管理员向你指派了新任务，请在「我的任务」中确认接单！`
+        const text = '管理员向你指派了新任务，请在「我的任务」中确认接单'
         inlineNotice.value = { type: 'info', text }
         message.info(text, { duration: 5000 })
       } else if (ev.type === 'TASKS_DISPATCHED' || ev.type === 'DISPATCH_COMPLETED') {
-        const text = '📩 收到新派单！请前往「我的任务」查看并确认接单'
+        const text = '收到新派单，请前往「我的任务」查看并确认接单'
         inlineNotice.value = { type: 'info', text }
         message.info(text, { duration: 4500 })
       } else if (ev.type === 'TASK_INTERRUPTED') {
         const reasonRaw = extractEventField(data, 'reason')
         const reasonText = typeof reasonRaw === 'string' && reasonRaw ? `（${reasonRaw}）` : ''
-        const text = `⚠️ 任务已触发中断/SLA 回收${reasonText}，列表已同步更新`
+        const text = `任务已触发中断/SLA 回收${reasonText}，列表已同步更新`
         inlineNotice.value = { type: 'warning', text }
         message.warning(text, { duration: 5000 })
       } else if (ev.type === 'TASK_REASSIGNED') {
-        const text = '🔄 收到中断重派任务，请前往「我的任务」查看并确认接单！'
+        const text = '收到中断重派任务，请前往「我的任务」查看并确认接单'
         inlineNotice.value = { type: 'info', text }
         message.info(text, { duration: 5000 })
       } else if (ev.type === 'TASK_SETTLED' || ev.type === 'REWARDS_SETTLED') {
-        const allocs = extractEventField(data, 'rewardAllocations') as Record<string, number> | undefined
-        const myPay = allocs && typeof allocs[workerId.value] === 'number' ? allocs[workerId.value] : null
+        const allocs = extractEventField(data, 'rewardAllocations') as
+          | Record<string, number>
+          | undefined
+        const myPay =
+          allocs && typeof allocs[workerId.value] === 'number' ? allocs[workerId.value] : null
         const text =
           myPay !== null
-            ? `💰 任务已结单！获得奖励 ¥${myPay.toFixed(2)}`
-            : '💰 任务已结单并发放奖励，请查看最新收益！'
+            ? `任务已结单，获得奖励 ¥${myPay.toFixed(2)}`
+            : '任务已结单并发放奖励，请查看最新收益'
         inlineNotice.value = { type: 'success', text }
         message.success(text, { duration: 5000 })
       } else if (ev.type === 'WORKER_TIER_CHANGED') {
         const newTierRaw =
           extractEventField(data, 'newTier') ?? extractEventField(data, 'workerTier')
         const badge = getWorkerTierBadge(typeof newTierRaw === 'string' ? newTierRaw : undefined)
-        const text = `🎖️ 你的采集员等级已更新为「${badge.label}」！`
+        const text = `你的采集员等级已更新为「${badge.label}」`
         inlineNotice.value = { type: 'success', text }
         message.success(text, { duration: 5500 })
       } else if (ev.type === 'GOLD_STANDARD_EVALUATED') {
-        const passed = Boolean(extractEventField(data, 'goldPassed') ?? extractEventField(data, 'passed'))
+        const passed = Boolean(
+          extractEventField(data, 'goldPassed') ?? extractEventField(data, 'passed')
+        )
         const scoreRaw = extractEventField(data, 'goldScore') ?? extractEventField(data, 'score')
         const score = typeof scoreRaw === 'number' ? Math.round(scoreRaw) : passed ? 100 : 0
         const text = passed
-          ? `🏆 质检暗桩题自动评定通过（${score}分），暗桩准确度已更新！`
-          : `❌ 质检暗桩题未通过（${score}分），请认真核对现场数据后再提交`
+          ? `质检暗桩题自动评定通过（${score}分），暗桩准确度已更新`
+          : `质检暗桩题未通过（${score}分），请认真核对现场数据后再提交`
         inlineNotice.value = { type: passed ? 'success' : 'warning', text }
         if (passed) message.success(text, { duration: 5000 })
         else message.warning(text, { duration: 5500 })
@@ -1146,87 +1182,90 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="max-w-xl mx-auto pb-24 sm:pb-8 space-y-3">
-    <!-- Compact Mobile H5 Top Header -->
+  <div class="max-w-lg mx-auto min-h-screen flex flex-col bg-[var(--crowdos-bg)] text-[var(--crowdos-text)]">
+    <!-- Sticky 56px Single-Row Frosted-Glass Native Mobile Top Bar -->
     <header
-      class="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/90 px-3.5 py-2.5 shadow-sm backdrop-blur-md"
+      class="sticky top-0 z-30 h-14 px-4 flex items-center justify-between gap-2 crowdos-glass border-x-0 border-t-0 rounded-none"
     >
-      <div class="flex items-center justify-between gap-2">
-        <div class="min-w-0 flex items-center gap-2">
+      <!-- Left: Crisp Circular Avatar + Nickname / Brand + Tier Pill + Live SSE Dot -->
+      <button
+        type="button"
+        class="min-w-0 flex items-center gap-2.5 text-left bg-transparent border-0 p-0 cursor-pointer"
+        @click="scrollToOnboarding"
+      >
+        <div class="relative shrink-0">
           <div
-            class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white flex items-center justify-center text-lg shrink-0 shadow-sm"
+            class="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center text-sm font-bold shadow-sm"
           >
-            📡
+            <span v-if="avatarInitial">{{ avatarInitial }}</span>
+            <Radio v-else class="w-4 h-4" :stroke-width="1.9" />
           </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 m-0 truncate">
-                CrowdOS 真人采集端
-              </h1>
-              <NTag
-                v-if="store.activeCampaign?.name"
-                size="tiny"
-                round
-                type="info"
-                :bordered="false"
-                class="max-w-[120px] truncate"
-              >
-                {{ store.activeCampaign.name }}
-              </NTag>
-            </div>
-            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              <span class="inline-flex items-center gap-1">
-                <span class="w-1.5 h-1.5 rounded-full inline-block" :class="sseBadgeMeta.dotClass" />
-                <span>{{ sseBadgeMeta.label }}</span>
-              </span>
-              <span>·</span>
-              <span class="truncate">
-                {{
-                  profile
-                    ? `${profile.name} (${profile.status === 'AVAILABLE' ? '接单中' : '暂停'})`
-                    : '未上线'
-                }}
-              </span>
-              <NTag
-                v-if="headerTierBadge"
-                size="tiny"
-                round
-                :type="headerTierBadge.type"
-                :bordered="false"
-              >
-                {{ headerTierBadge.label }}
-              </NTag>
-            </div>
-          </div>
+          <span
+            class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--crowdos-surface)]"
+            :class="sseBadgeMeta.dotClass"
+            :title="sseBadgeMeta.label"
+          />
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-          <NButton
-            size="tiny"
-            :type="store.currentUser ? 'success' : 'info'"
-            secondary
-            @click="workerAuthModalOpen = true"
-          >
-            {{ store.currentUser ? `👤 ${store.currentUser.displayName}` : '🔐 账号绑定' }}
-          </NButton>
-          <NButton
-            size="tiny"
-            secondary
-            class="hidden sm:inline-flex"
-            @click="router.push('/')"
-          >
-            🖥 PC 控制台
-          </NButton>
-          <NButton
-            size="tiny"
-            quaternary
-            class="sm:hidden"
-            title="返回 PC 控制台"
-            @click="router.push('/')"
-          >
-            🖥
-          </NButton>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[15px] font-semibold text-[var(--crowdos-text)] truncate leading-tight">
+              {{ profile ? profile.name : 'CrowdOS 采集端' }}
+            </span>
+            <NTag
+              v-if="headerTierBadge"
+              size="tiny"
+              round
+              :type="headerTierBadge.type"
+              :bordered="false"
+              class="shrink-0"
+            >
+              {{ headerTierBadge.label }}
+            </NTag>
+          </div>
+          <div class="text-[11px] text-[var(--crowdos-text-muted)] truncate leading-tight mt-0.5">
+            <span>{{ sseBadgeMeta.label }}</span>
+            <span v-if="store.activeCampaign?.name"> · {{ store.activeCampaign.name }}</span>
+          </div>
         </div>
+      </button>
+
+      <!-- Right: Auth + Theme Toggle + PC Console -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          class="relative h-9 px-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-xs font-medium text-[var(--crowdos-text)] inline-flex items-center gap-1.5 cursor-pointer hover:border-blue-500/40 transition-colors"
+          :title="store.currentUser ? `已绑定：${store.currentUser.displayName}` : '账号登录 / 绑定'"
+          :aria-label="store.currentUser ? `已绑定账号 ${store.currentUser.displayName}` : '账号绑定'"
+          @click="workerAuthModalOpen = true"
+        >
+          <User v-if="store.currentUser" class="w-4 h-4 text-emerald-500 shrink-0" :stroke-width="1.85" />
+          <KeyRound v-else class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+          <span class="max-w-[64px] truncate hidden min-[370px]:inline">
+            {{ store.currentUser ? store.currentUser.displayName : '账号' }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          class="w-9 h-9 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
+          :title="store.theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
+          :aria-label="store.theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
+          @click="store.toggleTheme()"
+        >
+          <Sun v-if="store.theme === 'dark'" class="w-4 h-4" :stroke-width="1.85" />
+          <Moon v-else class="w-4 h-4" :stroke-width="1.85" />
+        </button>
+
+        <button
+          type="button"
+          class="w-9 h-9 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
+          title="切换至 PC 控制台"
+          aria-label="切换至 PC 控制台"
+          @click="router.push('/')"
+        >
+          <Monitor class="w-4 h-4" :stroke-width="1.85" />
+        </button>
       </div>
     </header>
 
@@ -1237,27 +1276,27 @@ onBeforeUnmount(() => {
       @authenticated="initializeWorkerSession"
     />
 
-    <!-- Dedicated Passcode Unlock Screen (when server requires field passcode) -->
-    <NCard
-      v-if="needsPasscodeScreen"
-      class="rounded-2xl shadow-md border-slate-200 dark:border-slate-700"
-    >
-      <div class="py-3 space-y-4 text-center">
-        <div class="text-4xl">🔐</div>
-        <div class="space-y-1">
-          <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100 m-0">
-            外场实采访问口令验证
-          </h2>
-          <p class="text-xs text-slate-500 dark:text-slate-400 m-0">
-            请输入现场管理员提供的访问口令（或扫描大屏带口令二维码）解锁真人采集端。
+    <!-- Spacious Mobile Content Body -->
+    <main class="flex-1 px-4 pt-4 pb-24 space-y-4">
+      <!-- Dedicated Passcode Unlock Screen -->
+      <section v-if="needsPasscodeScreen" class="crowdos-surface-card p-6 space-y-5 text-center mt-6">
+        <div
+          class="w-14 h-14 mx-auto rounded-2xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center"
+        >
+          <KeyRound class="w-7 h-7" :stroke-width="1.75" />
+        </div>
+        <div class="space-y-1.5">
+          <h1 class="text-lg font-bold text-[var(--crowdos-text)] m-0">外场实采访问口令验证</h1>
+          <p class="text-xs text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
+            请输入现场管理员提供的访问口令，或扫描大屏带口令二维码解锁采集端。
           </p>
         </div>
 
-        <NAlert v-if="passcodeError" type="error" class="text-left rounded-xl text-xs">
+        <NAlert v-if="passcodeError" type="error" class="text-left rounded-2xl text-xs">
           {{ passcodeError }}
         </NAlert>
 
-        <div class="space-y-2.5 text-left">
+        <div class="space-y-3 text-left">
           <NInput
             v-model:value="passcodeInput"
             type="password"
@@ -1269,279 +1308,270 @@ onBeforeUnmount(() => {
           <NButton
             type="primary"
             size="large"
-            class="w-full"
+            class="w-full font-semibold"
             :loading="unlocking"
             @click="handlePasscodeUnlock"
           >
-            🔓 验证并进入采集端
+            <template #icon>
+              <Unlock class="w-4 h-4" :stroke-width="1.85" />
+            </template>
+            验证并进入采集端
           </NButton>
         </div>
-      </div>
-    </NCard>
+      </section>
 
-    <!-- Main Authenticated H5 Workspace -->
-    <template v-else>
-      <!-- Offline PWA Network Status & Pending Draft Sync Queue (v1.4.0) -->
-      <div
-        v-if="!isOnline || offlineDrafts.length > 0"
-        class="rounded-2xl p-3 border space-y-2 text-xs shadow-sm"
-        :class="
-          !isOnline
-            ? 'bg-amber-500/12 border-amber-400/60 text-amber-800 dark:text-amber-200'
-            : 'bg-sky-500/10 border-sky-400/50 text-sky-800 dark:text-sky-200'
-        "
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-semibold">
-            {{
-              !isOnline
-                ? '📴 离线外业模式：拍照与表单将自动保存至本机 IndexedDB，有网自动续传'
-                : `📦 离线草稿箱中有 ${offlineDrafts.length} 份待同步提交`
-            }}
-          </div>
-          <NButton
-            v-if="offlineDrafts.length > 0"
-            size="tiny"
-            type="primary"
-            :disabled="!isOnline"
-            :loading="syncingOffline"
-            @click="flushOfflineQueue(false)"
-          >
-            ☁️ 立即同步 ({{ offlineDrafts.length }})
-          </NButton>
-        </div>
-        <div v-if="offlineDrafts.length > 0" class="space-y-1">
-          <div
-            v-for="d in offlineDrafts"
-            :key="d.id"
-            class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-900/60"
-          >
-            <div class="min-w-0 truncate">
-              <strong>{{ d.taskTitle }}</strong>
-              <span class="ml-1 opacity-75">({{ d.photos.length }} 图)</span>
-              <span
-                v-if="d.sensorReadings && Object.keys(d.sensorReadings).length > 0"
-                class="ml-1 text-indigo-600 dark:text-indigo-300"
-              >
-                · +{{ Object.keys(d.sensorReadings).length }} 传感
-              </span>
-              <span v-if="d.lastError" class="ml-1 text-rose-500">· {{ d.lastError }}</span>
+      <!-- Main Authenticated Native Mobile Workspace -->
+      <template v-else>
+        <!-- Offline PWA Network Status & Pending Draft Sync Queue -->
+        <div
+          v-if="!isOnline || offlineDrafts.length > 0"
+          class="rounded-2xl p-3.5 border space-y-2.5 text-xs shadow-sm"
+          :class="
+            !isOnline
+              ? 'bg-amber-500/10 border-amber-500/40 text-amber-900 dark:text-amber-200'
+              : 'bg-blue-500/10 border-blue-500/35 text-blue-900 dark:text-blue-200'
+          "
+        >
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="flex items-start gap-2 min-w-0">
+              <WifiOff v-if="!isOnline" class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" :stroke-width="1.85" />
+              <CloudUpload v-else class="w-4 h-4 shrink-0 mt-0.5 text-blue-500" :stroke-width="1.85" />
+              <div class="font-semibold leading-snug">
+                {{
+                  !isOnline
+                    ? '离线外业模式：拍照与表单将自动保存至本机 IndexedDB，有网自动续传'
+                    : `离线草稿箱中有 ${offlineDrafts.length} 份待同步提交`
+                }}
+              </div>
             </div>
-            <NButton size="tiny" quaternary type="error" @click="handleDeleteOfflineDraft(d.id)">
-              删
+            <NButton
+              v-if="offlineDrafts.length > 0"
+              size="tiny"
+              type="primary"
+              class="shrink-0"
+              :disabled="!isOnline"
+              :loading="syncingOffline"
+              @click="flushOfflineQueue(false)"
+            >
+              立即同步 ({{ offlineDrafts.length }})
             </NButton>
           </div>
+
+          <div v-if="offlineDrafts.length > 0" class="space-y-1.5">
+            <div
+              v-for="d in offlineDrafts"
+              :key="d.id"
+              class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]"
+            >
+              <div class="min-w-0 truncate text-[var(--crowdos-text)]">
+                <strong>{{ d.taskTitle }}</strong>
+                <span class="ml-1 text-[var(--crowdos-text-muted)]">({{ d.photos.length }} 图)</span>
+                <span
+                  v-if="d.sensorReadings && Object.keys(d.sensorReadings).length > 0"
+                  class="ml-1 text-[var(--crowdos-accent)]"
+                >
+                  · +{{ Object.keys(d.sensorReadings).length }} 传感
+                </span>
+                <span v-if="d.lastError" class="ml-1 text-rose-500">· {{ d.lastError }}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="删除离线草稿"
+                class="w-6 h-6 rounded-lg inline-flex items-center justify-center text-[var(--crowdos-text-muted)] hover:text-rose-500 border-0 bg-transparent cursor-pointer shrink-0"
+                @click="handleDeleteOfflineDraft(d.id)"
+              >
+                <Trash2 class="w-3.5 h-3.5" :stroke-width="1.85" />
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <!-- Real-Time Inline Alert Banner (Approval / Rejection / Dispatch / Settlement) -->
-      <NAlert
-        v-if="inlineNotice"
-        :type="inlineNotice.type"
-        closable
-        class="rounded-2xl shadow-sm text-xs"
-        @close="inlineNotice = null"
-      >
-        {{ inlineNotice.text }}
-      </NAlert>
+        <!-- Real-Time Inline Alert Banner -->
+        <NAlert
+          v-if="inlineNotice"
+          :type="inlineNotice.type"
+          closable
+          class="rounded-2xl shadow-sm text-xs"
+          @close="inlineNotice = null"
+        >
+          {{ inlineNotice.text }}
+        </NAlert>
 
-      <!-- 3-Step Newcomer Onboarding & Persistent Profile Card -->
-      <WorkerOnboarding
-        ref="onboardingRef"
-        :campus="store.campus"
-        :profile="profile"
-        :persistent-profile="persistentProfile"
-        :assigned-tasks="mergedAssignedTasks"
-        :approved-count="localApprovedCount"
-        :rejected-count="localRejectedCount"
-        :trajectory-points="trajectoryPoints"
-        :trajectory-total-points="trajectoryTotalPoints"
-        :gps-tracking="gpsTracking"
-        :gps-status-text="gpsStatusText"
-        :current-lat-lng="currentLatLng"
-        :walking="walking"
-        :recharging="recharging"
-        :submitting-profile="submittingProfile"
-        :rejoin-banner-text="rejoinBannerText"
-        :cached-draft="cachedDraft"
-        :privacy-config="store.privacyConfig"
-        :has-submissions="recentSubmissions.length > 0"
-        @save-profile="handleSaveProfile"
-        @toggle-status="handleToggleStatus"
-        @switch-account="handleSwitchAccount"
-        @recharge="handleRecharge"
-        @locate-gps="handleLocateGps"
-        @toggle-gps-watch="handleToggleGpsWatch"
-        @simulate-walk="handleSimulateWalk"
-      />
+        <!-- Onboarding / Compact Wallet Hero Card (shown before registration OR on My Tasks) -->
+        <WorkerOnboarding
+          v-if="!profile || activeTab === 'my-tasks'"
+          ref="onboardingRef"
+          :campus="store.campus"
+          :profile="profile"
+          :persistent-profile="persistentProfile"
+          :assigned-tasks="mergedAssignedTasks"
+          :approved-count="localApprovedCount"
+          :rejected-count="localRejectedCount"
+          :trajectory-points="trajectoryPoints"
+          :trajectory-total-points="trajectoryTotalPoints"
+          :gps-tracking="gpsTracking"
+          :gps-status-text="gpsStatusText"
+          :current-lat-lng="currentLatLng"
+          :walking="walking"
+          :recharging="recharging"
+          :submitting-profile="submittingProfile"
+          :rejoin-banner-text="rejoinBannerText"
+          :cached-draft="cachedDraft"
+          :privacy-config="store.privacyConfig"
+          :has-submissions="recentSubmissions.length > 0"
+          @save-profile="handleSaveProfile"
+          @toggle-status="handleToggleStatus"
+          @switch-account="handleSwitchAccount"
+          @recharge="handleRecharge"
+          @locate-gps="handleLocateGps"
+          @toggle-gps-watch="handleToggleGpsWatch"
+          @simulate-walk="handleSimulateWalk"
+        />
 
-      <!-- Segmented Tabs Bar (Visible on both desktop & mobile top of task area) -->
-      <div
-        class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-slate-200/75 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70"
-        role="tablist"
-        aria-label="采集端功能分区"
-      >
+        <!-- Smooth Cross-Fade Tab Views -->
+        <Transition name="crowdos-view" mode="out-in">
+          <MyTasksTab
+            v-if="activeTab === 'my-tasks'"
+            key="my-tasks"
+            :worker="profile"
+            :tasks="mergedAssignedTasks"
+            :bundles="bundles"
+            :recent-submissions="recentSubmissions"
+            :campus="store.campus"
+            :current-lat-lng="currentLatLng"
+            :highlighted-task-id="highlightedTaskId"
+            :loading="loadingTasks"
+            @refresh="refreshAllWorkerData(false)"
+            @go-open-hall="switchTab('open-hall')"
+            @open-submit="openSubmitSheet"
+            @responded="refreshAllWorkerData(true)"
+            @preview-media="(m) => (lightboxMedia = m)"
+          />
+
+          <OpenHallTab
+            v-else-if="activeTab === 'open-hall'"
+            key="open-hall"
+            :worker="profile"
+            :persistent-profile="persistentProfile"
+            :tasks="openTasks"
+            :bundles="bundles"
+            :campus="store.campus"
+            :current-lat-lng="currentLatLng"
+            :loading="loadingOpenHall"
+            @refresh="handleRefreshOpenHall"
+            @claimed="handleTaskClaimed"
+            @bundle-claimed="handleBundleClaimed"
+            @need-login="scrollToOnboarding"
+          />
+
+          <WorkerInboxTab
+            v-else
+            key="inbox"
+            :worker="profile"
+            :events="relevantEvents"
+            :assigned-tasks="mergedAssignedTasks"
+            :recent-submissions="recentSubmissions"
+            :worker-media="workerMedia"
+            :loading="loadingTasks"
+            @refresh="refreshAllWorkerData(false)"
+            @jump-task="handleJumpToTask"
+            @preview-media="(m) => (lightboxMedia = m)"
+          />
+        </Transition>
+      </template>
+    </main>
+
+    <!-- Fixed Frosted-Glass Native Bottom Tab Bar -->
+    <nav
+      v-if="!needsPasscodeScreen"
+      class="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--crowdos-border)] crowdos-glass border-x-0 border-b-0 rounded-none"
+      style="padding-bottom: env(safe-area-inset-bottom, 0px)"
+      role="tablist"
+      aria-label="采集端底部导航"
+    >
+      <div class="max-w-lg mx-auto h-16 grid grid-cols-3 px-2">
         <button
           type="button"
           role="tab"
           :aria-selected="activeTab === 'my-tasks'"
-          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          class="relative flex flex-col items-center justify-center gap-1 bg-transparent border-0 cursor-pointer transition-colors"
           :class="
             activeTab === 'my-tasks'
-              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-[var(--crowdos-accent)] font-semibold'
+              : 'text-[var(--crowdos-text-muted)] font-medium hover:text-[var(--crowdos-text)]'
           "
           @click="switchTab('my-tasks')"
         >
-          <span>📋 我的任务</span>
-          <NBadge v-if="myActionBadgeCount > 0" :value="myActionBadgeCount" :max="99" type="warning" />
+          <span
+            class="relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors"
+            :class="activeTab === 'my-tasks' ? 'bg-[var(--crowdos-accent-soft)]' : ''"
+          >
+            <ClipboardCheck class="w-[19px] h-[19px]" :stroke-width="1.85" />
+            <span
+              v-if="myActionBadgeCount > 0"
+              class="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold crowdos-mono flex items-center justify-center leading-none"
+            >
+              {{ myActionBadgeCount > 99 ? '99+' : myActionBadgeCount }}
+            </span>
+          </span>
+          <span class="text-[11px] leading-none">我的任务</span>
         </button>
 
         <button
           type="button"
           role="tab"
           :aria-selected="activeTab === 'open-hall'"
-          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          class="relative flex flex-col items-center justify-center gap-1 bg-transparent border-0 cursor-pointer transition-colors"
           :class="
             activeTab === 'open-hall'
-              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-[var(--crowdos-accent)] font-semibold'
+              : 'text-[var(--crowdos-text-muted)] font-medium hover:text-[var(--crowdos-text)]'
           "
           @click="switchTab('open-hall')"
         >
-          <span>📢 公开大厅</span>
-          <NBadge v-if="openTasks.length > 0" :value="openTasks.length" :max="99" type="info" />
+          <span
+            class="relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors"
+            :class="activeTab === 'open-hall' ? 'bg-[var(--crowdos-accent-soft)]' : ''"
+          >
+            <Compass class="w-[19px] h-[19px]" :stroke-width="1.85" />
+            <span
+              v-if="openTasks.length > 0"
+              class="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold crowdos-mono flex items-center justify-center leading-none"
+            >
+              {{ openTasks.length > 99 ? '99+' : openTasks.length }}
+            </span>
+          </span>
+          <span class="text-[11px] leading-none">公开大厅</span>
         </button>
 
         <button
           type="button"
           role="tab"
           :aria-selected="activeTab === 'inbox'"
-          class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all"
+          class="relative flex flex-col items-center justify-center gap-1 bg-transparent border-0 cursor-pointer transition-colors"
           :class="
             activeTab === 'inbox'
-              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-[var(--crowdos-accent)] font-semibold'
+              : 'text-[var(--crowdos-text-muted)] font-medium hover:text-[var(--crowdos-text)]'
           "
           @click="switchTab('inbox')"
         >
-          <span>🔔 审核消息</span>
-          <NBadge v-if="unreadInboxCount > 0" :value="unreadInboxCount" :max="99" type="error" />
-        </button>
-      </div>
-
-      <!-- Tab Panels -->
-      <MyTasksTab
-        v-if="activeTab === 'my-tasks'"
-        :worker="profile"
-        :tasks="mergedAssignedTasks"
-        :bundles="bundles"
-        :recent-submissions="recentSubmissions"
-        :campus="store.campus"
-        :current-lat-lng="currentLatLng"
-        :highlighted-task-id="highlightedTaskId"
-        :loading="loadingTasks"
-        @refresh="refreshAllWorkerData(false)"
-        @go-open-hall="switchTab('open-hall')"
-        @open-submit="openSubmitSheet"
-        @responded="refreshAllWorkerData(true)"
-        @preview-media="(m) => (lightboxMedia = m)"
-      />
-
-      <OpenHallTab
-        v-else-if="activeTab === 'open-hall'"
-        :worker="profile"
-        :persistent-profile="persistentProfile"
-        :tasks="openTasks"
-        :bundles="bundles"
-        :campus="store.campus"
-        :current-lat-lng="currentLatLng"
-        :loading="loadingOpenHall"
-        @refresh="handleRefreshOpenHall"
-        @claimed="handleTaskClaimed"
-        @bundle-claimed="handleBundleClaimed"
-        @need-login="scrollToOnboarding"
-      />
-
-      <WorkerInboxTab
-        v-else
-        :worker="profile"
-        :events="relevantEvents"
-        :assigned-tasks="mergedAssignedTasks"
-        :recent-submissions="recentSubmissions"
-        :worker-media="workerMedia"
-        @jump-task="handleJumpToTask"
-        @preview-media="(m) => (lightboxMedia = m)"
-      />
-
-      <!-- Sticky Mobile Bottom Tab Navigation (visible on < sm screens for 375px thumb ergonomics) -->
-      <nav
-        class="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
-        aria-label="移动端底部导航"
-      >
-        <div class="grid grid-cols-3 gap-1 max-w-md mx-auto">
-          <button
-            type="button"
-            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
-            :class="
-              activeTab === 'my-tasks'
-                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
-                : 'text-slate-500 dark:text-slate-400'
-            "
-            @click="switchTab('my-tasks')"
+          <span
+            class="relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors"
+            :class="activeTab === 'inbox' ? 'bg-[var(--crowdos-accent-soft)]' : ''"
           >
-            <span class="text-lg leading-none">📋</span>
-            <span class="text-[11px] mt-0.5">我的任务</span>
-            <span
-              v-if="myActionBadgeCount > 0"
-              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center"
-            >
-              {{ myActionBadgeCount }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
-            :class="
-              activeTab === 'open-hall'
-                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
-                : 'text-slate-500 dark:text-slate-400'
-            "
-            @click="switchTab('open-hall')"
-          >
-            <span class="text-lg leading-none">📢</span>
-            <span class="text-[11px] mt-0.5">公开大厅</span>
-            <span
-              v-if="openTasks.length > 0"
-              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-sky-500 text-white text-[10px] font-bold flex items-center justify-center"
-            >
-              {{ openTasks.length }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="relative flex flex-col items-center justify-center py-1 rounded-xl transition-colors"
-            :class="
-              activeTab === 'inbox'
-                ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10 font-semibold'
-                : 'text-slate-500 dark:text-slate-400'
-            "
-            @click="switchTab('inbox')"
-          >
-            <span class="text-lg leading-none">🔔</span>
-            <span class="text-[11px] mt-0.5">审核消息</span>
+            <Bell class="w-[19px] h-[19px]" :stroke-width="1.85" />
             <span
               v-if="unreadInboxCount > 0"
-              class="absolute top-0.5 right-5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center"
+              class="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold crowdos-mono flex items-center justify-center leading-none"
             >
-              {{ unreadInboxCount }}
+              {{ unreadInboxCount > 99 ? '99+' : unreadInboxCount }}
             </span>
-          </button>
-        </div>
-      </nav>
-    </template>
+          </span>
+          <span class="text-[11px] leading-none">审核消息</span>
+        </button>
+      </div>
+    </nav>
 
     <!-- Photo / Data Submission Sheet -->
     <TaskSubmitSheet
@@ -1561,19 +1591,35 @@ onBeforeUnmount(() => {
     <NModal
       :show="Boolean(lightboxMedia)"
       preset="card"
-      class="max-w-xl w-[94vw] rounded-2xl"
-      :title="`📷 ${lightboxMedia?.caption || '现场照片预览'}`"
-      @update:show="(v) => { if (!v) lightboxMedia = null }"
+      class="max-w-lg w-[94vw] rounded-2xl"
+      @update:show="
+        (v) => {
+          if (!v) lightboxMedia = null
+        }
+      "
     >
+      <template #header>
+        <div class="flex items-center gap-2 min-w-0">
+          <Camera class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+          <span class="text-sm font-semibold truncate">
+            {{ lightboxMedia?.caption || '现场照片预览' }}
+          </span>
+        </div>
+      </template>
+
       <div v-if="lightboxMedia" class="space-y-2.5">
-        <div class="rounded-xl overflow-hidden bg-slate-950/80 flex items-center justify-center max-h-[65vh]">
+        <div
+          class="rounded-2xl overflow-hidden bg-slate-950/90 flex items-center justify-center max-h-[65vh]"
+        >
           <img
             :src="lightboxMedia.dataUrl || safeMediaUrl(lightboxMedia.url, lightboxMedia.id)"
             :alt="lightboxMedia.caption || '现场照片大图'"
             class="max-h-[65vh] w-auto object-contain"
           />
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 crowdos-mono">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--crowdos-text-muted)] crowdos-mono"
+        >
           <span>
             {{ lightboxMedia.taskId ? `任务 ${lightboxMedia.taskId}` : '现场照片' }}
             <span v-if="lightboxMedia.sizeBytes"> · {{ formatPhotoSize(lightboxMedia) }}</span>

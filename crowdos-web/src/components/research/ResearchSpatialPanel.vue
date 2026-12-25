@@ -2,22 +2,31 @@
 import { computed, reactive, ref, watch } from 'vue'
 import {
   NButton,
-  NCard,
   NCheckbox,
   NInputNumber,
   NSelect,
   NSlider,
-  NSpace,
   NSwitch,
   NTag,
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  Compass,
+  Download,
+  Map as MapIcon,
+  Microscope,
+  Save,
+  Shield,
+  Sparkles,
+  TrendingUp,
+  X
+} from 'lucide-vue-next'
 import CampusMap from '@/components/CampusMap.vue'
+import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import {
-  NODE_TYPE_LABELS,
   NWPU_LANDMARKS,
   type CampusKey,
   type EvaluateTaskResponse,
@@ -29,6 +38,7 @@ import {
 import {
   buildCompactPayload,
   downloadTextFile,
+  RESEARCH_NODE_META,
   sanitizeSvg,
   type PaperAnalysisContext
 } from './researchUtils'
@@ -59,6 +69,16 @@ const layers = reactive({
   sensingRange: false
 })
 
+const viewModeOptions: SegmentedOption[] = [
+  { value: 'map', label: '西工大实景地图', icon: MapIcon },
+  { value: 'canvas2d', label: '科研 2D 矢量图', icon: Compass }
+]
+
+const tradeoffViewOptions: SegmentedOption[] = [
+  { value: 'interactive', label: '交互曲线' },
+  { value: 'pubsvg', label: '出版级原图' }
+]
+
 // Geo-DP privacy state
 const privacyForm = reactive({
   enabled: store.privacyConfig?.enabled ?? false,
@@ -72,7 +92,6 @@ const tradeoffResult = ref<PrivacyTradeoffResponse | null>(null)
 const tradeoffChartView = ref<'interactive' | 'pubsvg'>('interactive')
 const hoveredTradeoffIdx = ref<number | null>(null)
 
-// Sync from store privacyConfig when loaded
 watch(
   () => store.privacyConfig,
   (cfg) => {
@@ -110,12 +129,6 @@ const nodeBreakdown = computed(() => {
     else human += 1
   }
   return { human, uav, vehicle }
-})
-
-// Filtered props for CampusMap so layer toggles & Geo-DP comparison work smoothly
-const mapTasks = computed<LiveTaskView[]>(() => {
-  if (layers.radius) return store.tasks
-  return store.tasks.map((t) => ({ ...t, radius: 0.05 }))
 })
 
 const mapParticipants = computed<LiveParticipantView[]>(() => {
@@ -177,9 +190,14 @@ function sr(r: number): number {
 
 function taskColor(status: string): string {
   if (status === 'COMPLETED') return '#10b981'
-  if (status === 'IN_PROGRESS') return '#f59e0b'
+  if (status === 'IN_PROGRESS') return '#d97706'
   if (status === 'CLOSED') return '#64748b'
-  return '#3b82f6'
+  return '#2563eb'
+}
+
+function nodeColor(nodeType: LiveParticipantView['nodeType'], malicious: boolean): string {
+  if (malicious) return '#e11d48'
+  return RESEARCH_NODE_META[nodeType]?.color ?? '#10b981'
 }
 
 // Geo-DP actions
@@ -295,703 +313,715 @@ const tradeoffGeometry = computed(() => {
 </script>
 
 <template>
-  <NCard size="small" class="rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
-    <div class="space-y-3">
-      <!-- Map Header & Layer Toggles -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
-            <button
-              type="button"
-              class="px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="
-                viewMode === 'map'
-                  ? 'bg-sky-600 text-white'
-                  : 'bg-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              "
-              @click="viewMode = 'map'"
-            >
-              🗺 西工大实景地图
-            </button>
-            <button
-              type="button"
-              class="px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="
-                viewMode === 'canvas2d'
-                  ? 'bg-sky-600 text-white'
-                  : 'bg-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              "
-              @click="viewMode = 'canvas2d'"
-            >
-              📐 科研 2D 矢量图
-            </button>
-          </div>
+  <section class="crowdos-surface-card p-5 space-y-4">
+    <!-- Top Spatial Toolbar: View Switch + Campus + Node Telemetry + Layer Toggles -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <GlidingSegmented
+          :model-value="viewMode"
+          :options="viewModeOptions"
+          size="sm"
+          aria-label="空间视图模式切换"
+          @update:model-value="(val) => (viewMode = val as 'map' | 'canvas2d')"
+        />
 
-          <NSelect
-            :value="store.campus"
-            :options="campusOptions"
-            size="small"
-            class="w-40"
-            @update:value="(val: CampusKey) => store.setCampus(val)"
-          />
+        <NSelect
+          :value="store.campus"
+          :options="campusOptions"
+          size="small"
+          class="w-40"
+          @update:value="(val: CampusKey) => store.setCampus(val)"
+        />
 
-          <NSpace :size="6" :wrap="true" align="center" class="text-xs">
-            <NTag size="small" :bordered="false" class="crowdos-mono">
-              🚶{{ nodeBreakdown.human }} · 🚁{{ nodeBreakdown.uav }} · 🚗{{ nodeBreakdown.vehicle }}
-            </NTag>
-            <NTag size="small" type="info" :bordered="false" class="crowdos-mono">
-              连线 {{ store.assignments.length }}
-            </NTag>
-          </NSpace>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3 text-xs">
-          <NCheckbox v-model:checked="layers.radius">覆盖圈</NCheckbox>
-          <NCheckbox v-model:checked="layers.edges">派单连线</NCheckbox>
-          <NCheckbox v-model:checked="layers.trajectories">轨迹线</NCheckbox>
-          <NCheckbox v-model:checked="layers.geoDp">Geo-DP 扰动对比</NCheckbox>
-          <template v-if="viewMode === 'canvas2d'">
-            <NCheckbox v-model:checked="layers.dag">DAG 依赖</NCheckbox>
-            <NCheckbox v-model:checked="layers.sensingRange">感知圈</NCheckbox>
-          </template>
+        <div
+          class="inline-flex items-center gap-3 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
+        >
+          <span class="inline-flex items-center gap-1.5">
+            <i class="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+            <span>HUMAN <strong class="text-[var(--crowdos-text)]">{{ nodeBreakdown.human }}</strong></span>
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <i class="w-2 h-2 rounded-full bg-blue-600 inline-block" />
+            <span>UAV <strong class="text-[var(--crowdos-text)]">{{ nodeBreakdown.uav }}</strong></span>
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <i class="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+            <span>VEHICLE <strong class="text-[var(--crowdos-text)]">{{ nodeBreakdown.vehicle }}</strong></span>
+          </span>
+          <span class="w-px h-3 bg-[var(--crowdos-border)]" />
+          <span>连线 <strong class="text-[var(--crowdos-text)]">{{ store.assignments.length }}</strong></span>
         </div>
       </div>
 
-      <!-- Geo-DP Location Privacy Control Bar -->
-      <div
-        class="p-2.5 rounded-xl border border-violet-200/80 dark:border-violet-800/50 bg-violet-50/50 dark:bg-violet-950/20 flex flex-wrap items-center justify-between gap-3"
-      >
-        <div class="flex flex-wrap items-center gap-3">
-          <NSwitch v-model:value="privacyForm.enabled" size="small">
-            <template #checked>🛡 Geo-DP 开启</template>
-            <template #unchecked>🛡 Geo-DP 关闭</template>
-          </NSwitch>
+      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
+        <NCheckbox v-model:checked="layers.radius">覆盖圈</NCheckbox>
+        <NCheckbox v-model:checked="layers.edges">派单连线</NCheckbox>
+        <NCheckbox v-model:checked="layers.trajectories">轨迹线</NCheckbox>
+        <NCheckbox v-model:checked="layers.geoDp">Geo-DP 扰动</NCheckbox>
+        <template v-if="viewMode === 'canvas2d'">
+          <NCheckbox v-model:checked="layers.dag">DAG 依赖</NCheckbox>
+          <NCheckbox v-model:checked="layers.sensingRange">感知圈</NCheckbox>
+        </template>
+      </div>
+    </div>
 
-          <div class="flex items-center gap-2 min-w-[230px]">
-            <span class="text-xs font-semibold text-violet-700 dark:text-violet-300 crowdos-mono shrink-0">
-              ε = {{ privacyForm.epsilon.toFixed(2) }}
-            </span>
-            <NSlider
-              v-model:value="privacyForm.epsilon"
-              :min="0.1"
-              :max="5.0"
-              :step="0.05"
-              class="w-32 sm:w-36"
-            />
-            <NInputNumber
-              v-model:value="privacyForm.epsilon"
-              size="tiny"
-              :min="0.1"
-              :max="5.0"
-              :step="0.05"
-              :show-button="false"
-              class="w-16 crowdos-mono"
-            />
-          </div>
+    <!-- Single-Row Frosted/Subtle Geo-DP Epsilon Control Strip -->
+    <div
+      class="px-3.5 py-2.5 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/75 flex flex-wrap items-center justify-between gap-3"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="inline-flex items-center gap-2">
+          <Shield class="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" :stroke-width="1.85" />
+          <span class="text-xs font-semibold text-[var(--crowdos-text)]">Geo-DP</span>
+          <NSwitch v-model:value="privacyForm.enabled" size="small" />
+        </div>
 
-          <NTag size="small" type="warning" round class="crowdos-mono" title="平面拉普拉斯机制理论平均扰动距离 E[r] = 2 / ε">
-            E[r] = 2/ε = {{ expectedPerturbation.toFixed(2) }}
-          </NTag>
+        <span class="hidden sm:inline-block w-px h-4 bg-[var(--crowdos-border)]" />
 
-          <NTag
+        <div class="flex items-center gap-2.5">
+          <span class="text-xs font-semibold crowdos-mono text-[var(--crowdos-text)] shrink-0">
+            ε = {{ privacyForm.epsilon.toFixed(2) }}
+          </span>
+          <NSlider
+            v-model:value="privacyForm.epsilon"
+            :min="0.1"
+            :max="5.0"
+            :step="0.05"
+            class="w-28 sm:w-36"
+          />
+          <NInputNumber
+            v-model:value="privacyForm.epsilon"
+            size="tiny"
+            :min="0.1"
+            :max="5.0"
+            :step="0.05"
+            :show-button="false"
+            class="w-16 crowdos-mono"
+          />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-[11px] crowdos-mono">
+          <span
+            class="px-2 py-0.5 rounded-md bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
+            title="平面拉普拉斯机制理论平均扰动距离 E[r] = 2 / ε"
+          >
+            E[r]=2/ε = <strong class="text-[var(--crowdos-text)]">{{ expectedPerturbation.toFixed(2) }}</strong>
+          </span>
+          <span
             v-if="store.privacyConfig?.enabled"
-            size="small"
-            type="info"
-            round
-            class="crowdos-mono"
+            class="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300"
             title="当前所有在线节点实测平均位置扰动距离"
           >
-            实测 Δd̄ = {{ store.privacyConfig.meanPerturbationDistance.toFixed(2) }}
+            实测 Δd̄ = <strong>{{ store.privacyConfig.meanPerturbationDistance.toFixed(2) }}</strong>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <NSelect
+          v-model:value="privacyViewMode"
+          :options="privacyViewOptions"
+          size="tiny"
+          class="w-36"
+        />
+        <NButton
+          size="tiny"
+          secondary
+          :loading="savingPrivacy"
+          @click="handleSavePrivacy"
+        >
+          <template #icon>
+            <Save class="w-3 h-3" :stroke-width="1.85" />
+          </template>
+          保存 Geo-DP 配置
+        </NButton>
+        <NButton
+          size="tiny"
+          secondary
+          :loading="runningTradeoff"
+          @click="handleRunPrivacyTradeoff"
+        >
+          <template #icon>
+            <TrendingUp class="w-3 h-3" :stroke-width="1.85" />
+          </template>
+          隐私-效用权衡曲线
+        </NButton>
+      </div>
+    </div>
+
+    <!-- Spatial Stage: Kepler.gl CampusMap OR Crisp 2D Research Vector Canvas -->
+    <CampusMap
+      v-if="viewMode === 'map'"
+      :campus="store.campus"
+      :tasks="store.tasks"
+      :participants="mapParticipants"
+      :assignments="store.assignments"
+      :trajectories="store.trajectories"
+      :show-coverage="layers.radius"
+      :show-edges="layers.edges"
+      :show-trajectories="layers.trajectories"
+      :interactive-pick="false"
+      height="400px"
+      @select-task="(id) => emit('select-task', id)"
+      @select-participant="(id) => emit('select-participant', id)"
+    />
+
+    <div
+      v-else
+      class="relative rounded-2xl border border-[var(--crowdos-border)] bg-[#0d1117] overflow-hidden"
+    >
+      <svg
+        :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
+        class="w-full h-[400px] block select-none"
+        role="img"
+        aria-label="CrowdOS 2D 科研空间坐标视图"
+      >
+        <defs>
+          <marker id="dagArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <polygon points="0 0, 7 3.5, 0 7" fill="#ec4899" />
+          </marker>
+        </defs>
+
+        <!-- Scientific Dark Slate Coordinate Grid -->
+        <rect x="0" y="0" :width="SVG_W" :height="SVG_H" fill="#0d1117" />
+        <g stroke="rgba(148,163,184,0.12)" stroke-width="1">
+          <line
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
+            :key="`vx-${tick}`"
+            :x1="sx(tick)"
+            :y1="SVG_PAD"
+            :x2="sx(tick)"
+            :y2="SVG_H - SVG_PAD"
+          />
+          <line
+            v-for="tick in [0, 20, 40, 60, 80, 100]"
+            :key="`hy-${tick}`"
+            :x1="SVG_PAD"
+            :y1="sy(tick)"
+            :x2="SVG_W - SVG_PAD"
+            :y2="sy(tick)"
+          />
+        </g>
+        <g fill="#64748b" font-size="10" class="crowdos-mono">
+          <text
+            v-for="tick in [0, 25, 50, 75, 100]"
+            :key="`lx-${tick}`"
+            :x="sx(tick)"
+            :y="SVG_H - 12"
+            text-anchor="middle"
+          >
+            {{ tick }}
+          </text>
+          <text
+            v-for="tick in [0, 25, 50, 75, 100]"
+            :key="`ly-${tick}`"
+            :x="SVG_PAD - 8"
+            :y="sy(tick) + 3"
+            text-anchor="end"
+          >
+            {{ tick }}
+          </text>
+        </g>
+
+        <!-- NWPU Landmarks -->
+        <g opacity="0.65">
+          <g v-for="lm in NWPU_LANDMARKS" :key="lm.name">
+            <circle :cx="sx(lm.x)" :cy="sy(lm.y)" r="2.2" fill="#94a3b8" />
+            <text :x="sx(lm.x) + 5" :y="sy(lm.y) + 3" fill="#94a3b8" font-size="9.5">
+              {{ lm.name }}
+            </text>
+          </g>
+        </g>
+
+        <!-- Trajectories -->
+        <g v-if="layers.trajectories">
+          <polyline
+            v-for="(traj, idx) in store.trajectories"
+            :key="traj.participantId"
+            :points="traj.points.map((pt) => `${sx(pt.x).toFixed(1)},${sy(pt.y).toFixed(1)}`).join(' ')"
+            fill="none"
+            :stroke="['#38bdf8', '#10b981', '#f59e0b', '#6366f1', '#ec4899'][idx % 5]"
+            stroke-width="1.6"
+            stroke-dasharray="4 3"
+            opacity="0.7"
+          />
+        </g>
+
+        <!-- DAG Task Dependencies -->
+        <g v-if="layers.dag">
+          <template v-for="task in store.tasks" :key="`dag-${task.id}`">
+            <line
+              v-for="depId in task.dependencyTaskIds"
+              :key="`dag-${depId}-${task.id}`"
+              v-show="taskMap.has(depId)"
+              :x1="sx(taskMap.get(depId)?.x ?? 0)"
+              :y1="sy(taskMap.get(depId)?.y ?? 0)"
+              :x2="sx(task.x)"
+              :y2="sy(task.y)"
+              stroke="#ec4899"
+              stroke-width="1.3"
+              stroke-dasharray="3 3"
+              opacity="0.72"
+              marker-end="url(#dagArrow)"
+            />
+          </template>
+        </g>
+
+        <!-- Dispatch Assignment Edges -->
+        <g v-if="layers.edges">
+          <template v-for="edge in store.assignments" :key="`${edge.taskId}-${edge.participantId}`">
+            <line
+              v-if="taskMap.has(edge.taskId) && participantMap.has(edge.participantId)"
+              :x1="sx(participantMap.get(edge.participantId)!.x)"
+              :y1="sy(participantMap.get(edge.participantId)!.y)"
+              :x2="sx(taskMap.get(edge.taskId)!.x)"
+              :y2="sy(taskMap.get(edge.taskId)!.y)"
+              stroke="#3b82f6"
+              stroke-width="1.5"
+              stroke-dasharray="5 4"
+              opacity="0.68"
+            />
+          </template>
+        </g>
+
+        <!-- Tasks (Ultra-airy Kepler.gl coverage circles) -->
+        <g>
+          <g
+            v-for="task in store.tasks"
+            :key="task.id"
+            class="cursor-pointer"
+            @click="emit('select-task', task.id)"
+          >
+            <circle
+              v-if="layers.radius"
+              :cx="sx(task.x)"
+              :cy="sy(task.y)"
+              :r="Math.max(8, sr(task.radius || 15))"
+              :fill="taskColor(task.status)"
+              fill-opacity="0.06"
+              :stroke="taskColor(task.status)"
+              stroke-opacity="0.45"
+              stroke-width="1.2"
+              stroke-dasharray="4 4"
+            />
+            <circle
+              :cx="sx(task.x)"
+              :cy="sy(task.y)"
+              :r="props.selectedTaskId === task.id ? 8 : 6"
+              :fill="taskColor(task.status)"
+              :stroke="props.selectedTaskId === task.id ? '#fde047' : '#ffffff'"
+              :stroke-width="props.selectedTaskId === task.id ? 2.4 : 1.6"
+            />
+            <title>
+              {{ task.title }} ({{ task.id }}) · {{ task.status }} · 提交 {{ task.submissionCount }}/{{ task.minSubmissions }}
+            </title>
+          </g>
+        </g>
+
+        <!-- Participants + Sensing Radius + Crisp Cyan Geo-DP Vectors -->
+        <g>
+          <g
+            v-for="worker in store.participants"
+            :key="worker.id"
+            class="cursor-pointer"
+            @click="emit('select-participant', worker.id)"
+          >
+            <circle
+              v-if="layers.sensingRange"
+              :cx="sx(worker.x)"
+              :cy="sy(worker.y)"
+              :r="Math.max(6, sr(worker.sensingRadius || 12))"
+              :stroke="nodeColor(worker.nodeType, worker.malicious)"
+              fill="none"
+              stroke-width="1"
+              stroke-dasharray="2 3"
+              opacity="0.4"
+            />
+            <!-- Geo-DP vector (crisp cyan) -->
+            <template
+              v-if="
+                layers.geoDp &&
+                privacyViewMode !== 'true' &&
+                worker.perturbedX != null &&
+                worker.perturbedY != null
+              "
+            >
+              <line
+                v-if="privacyViewMode === 'both'"
+                :x1="sx(worker.x)"
+                :y1="sy(worker.y)"
+                :x2="sx(worker.perturbedX)"
+                :y2="sy(worker.perturbedY)"
+                stroke="#06b6d4"
+                stroke-width="1.5"
+                stroke-dasharray="4 3"
+                opacity="0.85"
+              />
+              <circle
+                :cx="sx(worker.perturbedX)"
+                :cy="sy(worker.perturbedY)"
+                r="4"
+                fill="#ecfeff"
+                fill-opacity="0.9"
+                stroke="#06b6d4"
+                stroke-width="1.5"
+              />
+            </template>
+
+            <!-- True node marker -->
+            <template v-if="privacyViewMode !== 'perturbed' || worker.perturbedX == null">
+              <circle
+                :cx="sx(worker.x)"
+                :cy="sy(worker.y)"
+                :r="worker.kind === 'HUMAN' ? 6.2 : 5.2"
+                :fill="nodeColor(worker.nodeType, worker.malicious)"
+                stroke="#ffffff"
+                stroke-width="1.7"
+              />
+              <!-- Mini battery bar -->
+              <rect
+                :x="sx(worker.x) - 8"
+                :y="sy(worker.y) + 8"
+                width="16"
+                height="2.4"
+                rx="1"
+                fill="rgba(15,23,42,0.85)"
+              />
+              <rect
+                :x="sx(worker.x) - 8"
+                :y="sy(worker.y) + 8"
+                :width="Math.max(1, (Math.min(100, Math.max(0, worker.batteryLevel)) / 100) * 16)"
+                height="2.4"
+                rx="1"
+                :fill="worker.batteryLevel < 30 ? '#f43f5e' : worker.batteryLevel < 60 ? '#f59e0b' : '#10b981'"
+              />
+            </template>
+            <title>
+              {{ worker.name }} ({{ worker.nodeType }}) · 电量 {{ Math.round(worker.batteryLevel) }}% · 位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
+            </title>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Clean Minimal Spatial Legend -->
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-[var(--crowdos-text-muted)]">
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />待派单任务</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-600 inline-block" />采集中</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />已完成</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20 inline-block" />行人 HUMAN</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-500/20 inline-block" />无人机 UAV</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-amber-500/20 inline-block" />车载 VEHICLE</span>
+      <span class="inline-flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" />恶意节点</span>
+      <span class="inline-flex items-center gap-1.5">
+        <i class="w-4 border-t-2 border-dashed border-cyan-500 inline-block" />
+        Geo-DP 扰动向量
+      </span>
+    </div>
+
+    <!-- Inline TRO Truth Discovery Preview Panel -->
+    <div
+      v-if="props.troPreview"
+      class="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/5 space-y-3"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <Microscope class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" :stroke-width="1.8" />
+          <strong class="text-xs font-semibold text-[var(--crowdos-text)]">
+            TRO 真值发现试算结果 · {{ selectedTaskObj?.title || props.troPreview.taskId }}
+          </strong>
+          <NTag size="tiny" type="info" :bordered="false">{{ props.troPreview.method }}</NTag>
+          <NTag v-if="props.troPreview.previewOnly" size="tiny" type="warning" :bordered="false">
+            仅试算预览 · 未结单发奖
           </NTag>
+        </div>
+        <NButton size="tiny" quaternary @click="emit('clear-tro-preview')">
+          <template #icon>
+            <X class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          收起
+        </NButton>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">聚合真值</div>
+          <div class="text-sm font-semibold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+            {{
+              props.troPreview.qualityReport.aggregatedNumericTruth != null
+                ? props.troPreview.qualityReport.aggregatedNumericTruth.toFixed(3)
+                : props.troPreview.qualityReport.aggregatedCategoryTruth ?? 'N/A'
+            }}
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">基准真值 / 误差</div>
+          <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
+            <template
+              v-if="
+                selectedTaskObj?.trueValue != null &&
+                props.troPreview.qualityReport.aggregatedNumericTruth != null
+              "
+            >
+              {{ selectedTaskObj.trueValue.toFixed(2) }} (|Δ|={{
+                Math.abs(
+                  props.troPreview.qualityReport.aggregatedNumericTruth - selectedTaskObj.trueValue
+                ).toFixed(2)
+              }})
+            </template>
+            <template v-else>—</template>
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">置信度 / 样本量</div>
+          <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
+            {{ (props.troPreview.qualityReport.confidence * 100).toFixed(1) }}% ·
+            {{ props.troPreview.qualityReport.submissionCount }} 份
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)]">
+          <div class="text-[11px] text-[var(--crowdos-text-muted)]">检出异常/造假节点</div>
+          <div
+            class="text-sm font-semibold crowdos-mono mt-0.5"
+            :class="
+              props.troPreview.qualityReport.anomalyParticipantIds.length > 0
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+            "
+          >
+            {{
+              props.troPreview.qualityReport.anomalyParticipantIds.length > 0
+                ? props.troPreview.qualityReport.anomalyParticipantIds.join(', ')
+                : '0 (无异常)'
+            }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inline Geo-DP Privacy-Utility Tradeoff Curve Card -->
+    <div
+      v-if="tradeoffResult"
+      class="p-4 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 space-y-4"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-start gap-2">
+          <TrendingUp class="w-4 h-4 text-[var(--crowdos-accent)] mt-0.5 shrink-0" :stroke-width="1.8" />
+          <div>
+            <div class="text-xs font-semibold text-[var(--crowdos-text)]">
+              Geo-DP 隐私-效用权衡曲线 · {{ tradeoffResult.algorithm }}
+              <span class="crowdos-mono font-normal text-[var(--crowdos-text-muted)]">
+                ({{ tradeoffResult.preset }}, {{ tradeoffResult.seedsPerPoint }} 种子/点)
+              </span>
+            </div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)] mt-0.5">
+              横轴隐私预算 ε（越大隐私越弱、扰动越小）· 左轴完成率 (%) · 右轴平均偏移 Δd̄ 与路程增幅 (%)
+            </div>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <NSelect
-            v-model:value="privacyViewMode"
-            :options="privacyViewOptions"
-            size="tiny"
-            class="w-36"
+          <GlidingSegmented
+            :model-value="tradeoffChartView"
+            :options="tradeoffViewOptions"
+            size="sm"
+            aria-label="权衡曲线视图切换"
+            @update:model-value="(val) => (tradeoffChartView = val as 'interactive' | 'pubsvg')"
           />
-          <NButton
-            size="tiny"
-            type="primary"
-            :loading="savingPrivacy"
-            @click="handleSavePrivacy"
-          >
-            💾 保存 Geo-DP 配置
+          <NButton size="tiny" secondary @click="handleDownloadTradeoffSvg">
+            <template #icon>
+              <Download class="w-3 h-3" :stroke-width="1.8" />
+            </template>
+            下载 SVG
           </NButton>
-          <NButton
-            size="tiny"
-            type="info"
-            secondary
-            :loading="runningTradeoff"
-            @click="handleRunPrivacyTradeoff"
-          >
-            📈 运行隐私-效用权衡曲线
+          <NButton size="tiny" type="primary" secondary @click="handleAnalyzeTradeoff">
+            <template #icon>
+              <Sparkles class="w-3 h-3" :stroke-width="1.8" />
+            </template>
+            AI 解读实验结论
+          </NButton>
+          <NButton size="tiny" quaternary @click="tradeoffResult = null">
+            <template #icon>
+              <X class="w-3.5 h-3.5" :stroke-width="1.8" />
+            </template>
           </NButton>
         </div>
       </div>
 
-      <!-- Spatial Stage: CampusMap OR Interactive 2D Vector Research Canvas -->
-      <CampusMap
-        v-if="viewMode === 'map'"
-        :campus="store.campus"
-        :tasks="mapTasks"
-        :participants="mapParticipants"
-        :assignments="store.assignments"
-        :trajectories="store.trajectories"
-        :show-edges="layers.edges"
-        :show-trajectories="layers.trajectories"
-        :interactive-pick="false"
-        height="390px"
-        @select-task="(id) => emit('select-task', id)"
-        @select-participant="(id) => emit('select-participant', id)"
-      />
-
+      <!-- Inline Clean Interactive Dual-Axis Okabe-Ito SVG Curve -->
       <div
-        v-else
-        class="relative rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-950 overflow-hidden"
+        v-if="tradeoffChartView === 'interactive' && tradeoffGeometry"
+        class="rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] p-3.5 space-y-2"
       >
-        <svg
-          :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
-          class="w-full h-[390px] block select-none"
-          role="img"
-          aria-label="CrowdOS 2D 科研空间坐标视图"
+        <div
+          v-if="hoveredTradeoffIdx !== null && tradeoffPoints[hoveredTradeoffIdx]"
+          class="flex flex-wrap items-center gap-3 px-2.5 py-1.5 rounded-lg bg-[var(--crowdos-surface-muted)] text-[11px] crowdos-mono text-[var(--crowdos-text)]"
         >
-          <defs>
-            <marker id="dagArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-              <polygon points="0 0, 7 3.5, 0 7" fill="#f472b6" />
-            </marker>
-          </defs>
-
-          <!-- Background Coordinate Grid -->
-          <rect x="0" y="0" :width="SVG_W" :height="SVG_H" fill="#0b1222" />
-          <g stroke="rgba(148,163,184,0.12)" stroke-width="1">
+          <strong>ε = {{ tradeoffPoints[hoveredTradeoffIdx].epsilon.toFixed(2) }}</strong>
+          <span class="text-emerald-600 dark:text-emerald-400">
+            完成率 {{ (tradeoffPoints[hoveredTradeoffIdx].completionRate * 100).toFixed(1) }}%
+          </span>
+          <span class="text-cyan-600 dark:text-cyan-400">
+            Δd̄ = {{ tradeoffPoints[hoveredTradeoffIdx].meanPerturbationDistance.toFixed(2) }}
+          </span>
+          <span class="text-amber-600 dark:text-amber-400">
+            路程增幅 {{ (tradeoffPoints[hoveredTradeoffIdx].travelOverheadRatio * 100).toFixed(1) }}%
+          </span>
+        </div>
+        <svg
+          :viewBox="`0 0 ${TD_W} ${TD_H}`"
+          class="w-full h-auto block"
+          role="img"
+          aria-label="Geo-DP 隐私-效用权衡曲线"
+        >
+          <g stroke="rgba(148,163,184,0.22)" stroke-width="1">
             <line
-              v-for="tick in [0, 20, 40, 60, 80, 100]"
-              :key="`vx-${tick}`"
-              :x1="sx(tick)"
-              :y1="SVG_PAD"
-              :x2="sx(tick)"
-              :y2="SVG_H - SVG_PAD"
-            />
-            <line
-              v-for="tick in [0, 20, 40, 60, 80, 100]"
-              :key="`hy-${tick}`"
-              :x1="SVG_PAD"
-              :y1="sy(tick)"
-              :x2="SVG_W - SVG_PAD"
-              :y2="sy(tick)"
+              v-for="f in [0, 0.25, 0.5, 0.75, 1]"
+              :key="f"
+              :x1="TD_PAD_L"
+              :y1="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH"
+              :x2="TD_W - TD_PAD_R"
+              :y2="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH"
+              stroke-dasharray="3 3"
             />
           </g>
-          <g fill="#64748b" font-size="10" class="crowdos-mono">
+
+          <g fill="#009E73" font-size="10" class="crowdos-mono">
             <text
-              v-for="tick in [0, 25, 50, 75, 100]"
-              :key="`lx-${tick}`"
-              :x="sx(tick)"
-              :y="SVG_H - 12"
-              text-anchor="middle"
-            >
-              {{ tick }}
-            </text>
-            <text
-              v-for="tick in [0, 25, 50, 75, 100]"
-              :key="`ly-${tick}`"
-              :x="SVG_PAD - 8"
-              :y="sy(tick) + 3"
+              v-for="f in [0, 0.5, 1]"
+              :key="`yl-${f}`"
+              :x="TD_PAD_L - 8"
+              :y="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH + 3"
               text-anchor="end"
             >
-              {{ tick }}
+              {{ (f * 100).toFixed(0) }}%
             </text>
           </g>
 
-          <!-- NWPU Landmarks -->
-          <g opacity="0.65">
-            <g v-for="lm in NWPU_LANDMARKS" :key="lm.name">
-              <circle :cx="sx(lm.x)" :cy="sy(lm.y)" r="2.5" fill="#94a3b8" />
-              <text :x="sx(lm.x) + 5" :y="sy(lm.y) + 3" fill="#94a3b8" font-size="9.5">
-                {{ lm.name }}
-              </text>
-            </g>
+          <g fill="#0072B2" font-size="10" class="crowdos-mono">
+            <text
+              v-for="f in [0, 0.5, 1]"
+              :key="`yr-${f}`"
+              :x="TD_W - TD_PAD_R + 8"
+              :y="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH + 3"
+              text-anchor="start"
+            >
+              {{ (f * tradeoffGeometry.rightMax).toFixed(1) }}
+            </text>
           </g>
 
-          <!-- Trajectories -->
-          <g v-if="layers.trajectories">
-            <polyline
-              v-for="(traj, idx) in store.trajectories"
-              :key="traj.participantId"
-              :points="traj.points.map((pt) => `${sx(pt.x).toFixed(1)},${sy(pt.y).toFixed(1)}`).join(' ')"
-              fill="none"
-              :stroke="['#38bdf8', '#34d399', '#fbbf24', '#a78bfa', '#fb7185'][idx % 5]"
-              stroke-width="1.8"
-              stroke-dasharray="4 3"
-              opacity="0.72"
+          <path :d="tradeoffGeometry.completionPath" fill="none" stroke="#009E73" stroke-width="2.4" />
+          <path :d="tradeoffGeometry.perturbPath" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-dasharray="5 3" />
+          <path :d="tradeoffGeometry.overheadPath" fill="none" stroke="#E69F00" stroke-width="2" />
+
+          <g v-for="(n, idx) in tradeoffGeometry.nodes" :key="n.point.epsilon">
+            <line
+              v-if="hoveredTradeoffIdx === idx"
+              :x1="n.x"
+              :y1="TD_PAD_T"
+              :x2="n.x"
+              :y2="TD_H - TD_PAD_B"
+              stroke="rgba(37,99,235,0.4)"
+              stroke-width="1.2"
             />
-          </g>
-
-          <!-- DAG Task Dependencies -->
-          <g v-if="layers.dag">
-            <template v-for="task in store.tasks" :key="`dag-${task.id}`">
-              <line
-                v-for="depId in task.dependencyTaskIds"
-                :key="`dag-${depId}-${task.id}`"
-                v-show="taskMap.has(depId)"
-                :x1="sx(taskMap.get(depId)?.x ?? 0)"
-                :y1="sy(taskMap.get(depId)?.y ?? 0)"
-                :x2="sx(task.x)"
-                :y2="sy(task.y)"
-                stroke="#f472b6"
-                stroke-width="1.3"
-                stroke-dasharray="3 3"
-                opacity="0.75"
-                marker-end="url(#dagArrow)"
-              />
-            </template>
-          </g>
-
-          <!-- Dispatch Assignment Edges -->
-          <g v-if="layers.edges">
-            <template v-for="edge in store.assignments" :key="`${edge.taskId}-${edge.participantId}`">
-              <line
-                v-if="taskMap.has(edge.taskId) && participantMap.has(edge.participantId)"
-                :x1="sx(participantMap.get(edge.participantId)!.x)"
-                :y1="sy(participantMap.get(edge.participantId)!.y)"
-                :x2="sx(taskMap.get(edge.taskId)!.x)"
-                :y2="sy(taskMap.get(edge.taskId)!.y)"
-                stroke="#38bdf8"
-                stroke-width="1.6"
-                stroke-dasharray="5 4"
-                opacity="0.7"
-              />
-            </template>
-          </g>
-
-          <!-- Tasks -->
-          <g>
-            <g
-              v-for="task in store.tasks"
-              :key="task.id"
+            <circle
+              :cx="n.x"
+              :cy="n.yComp"
+              r="4"
+              fill="#009E73"
+              stroke="#fff"
+              stroke-width="1.3"
               class="cursor-pointer"
-              @click="emit('select-task', task.id)"
+              @mouseenter="hoveredTradeoffIdx = idx"
+              @mouseleave="hoveredTradeoffIdx = null"
+            />
+            <circle
+              :cx="n.x"
+              :cy="n.yPert"
+              r="3.8"
+              fill="#0072B2"
+              stroke="#fff"
+              stroke-width="1.3"
+              class="cursor-pointer"
+              @mouseenter="hoveredTradeoffIdx = idx"
+              @mouseleave="hoveredTradeoffIdx = null"
+            />
+            <circle
+              :cx="n.x"
+              :cy="n.yOver"
+              r="3.5"
+              fill="#E69F00"
+              stroke="#fff"
+              stroke-width="1.3"
+              class="cursor-pointer"
+              @mouseenter="hoveredTradeoffIdx = idx"
+              @mouseleave="hoveredTradeoffIdx = null"
+            />
+            <text
+              :x="n.x"
+              :y="TD_H - TD_PAD_B + 16"
+              text-anchor="middle"
+              font-size="10.5"
+              fill="#64748b"
+              class="crowdos-mono"
             >
-              <circle
-                v-if="layers.radius"
-                :cx="sx(task.x)"
-                :cy="sy(task.y)"
-                :r="Math.max(8, sr(task.radius || 15))"
-                :fill="taskColor(task.status)"
-                fill-opacity="0.08"
-                :stroke="taskColor(task.status)"
-                stroke-width="1"
-                stroke-dasharray="4 3"
-              />
-              <circle
-                :cx="sx(task.x)"
-                :cy="sy(task.y)"
-                :r="props.selectedTaskId === task.id ? 8.5 : 6.5"
-                :fill="taskColor(task.status)"
-                :stroke="props.selectedTaskId === task.id ? '#fde047' : '#ffffff'"
-                :stroke-width="props.selectedTaskId === task.id ? 2.5 : 1.5"
-              />
-              <title>
-                {{ task.title }} ({{ task.id }}) · {{ task.status }} · 提交 {{ task.submissionCount }}/{{ task.minSubmissions }}
-              </title>
-            </g>
+              ε={{ n.point.epsilon }}
+            </text>
           </g>
 
-          <!-- Participants + Sensing Radius + Geo-DP Perturbation Vectors -->
-          <g>
-            <g
-              v-for="worker in store.participants"
-              :key="worker.id"
-              class="cursor-pointer"
-              @click="emit('select-participant', worker.id)"
-            >
-              <circle
-                v-if="layers.sensingRange"
-                :cx="sx(worker.x)"
-                :cy="sy(worker.y)"
-                :r="Math.max(6, sr(worker.sensingRadius || 12))"
-                :stroke="NODE_TYPE_LABELS[worker.nodeType]?.color ?? '#34d399'"
-                fill="none"
-                stroke-width="1"
-                stroke-dasharray="2 3"
-                opacity="0.45"
-              />
-              <!-- Geo-DP vector -->
-              <template
-                v-if="
-                  layers.geoDp &&
-                  privacyViewMode !== 'true' &&
-                  worker.perturbedX != null &&
-                  worker.perturbedY != null
-                "
-              >
-                <line
-                  v-if="privacyViewMode === 'both'"
-                  :x1="sx(worker.x)"
-                  :y1="sy(worker.y)"
-                  :x2="sx(worker.perturbedX)"
-                  :y2="sy(worker.perturbedY)"
-                  stroke="#a78bfa"
-                  stroke-width="1.5"
-                  stroke-dasharray="3 2"
-                />
-                <circle
-                  :cx="sx(worker.perturbedX)"
-                  :cy="sy(worker.perturbedY)"
-                  r="4.5"
-                  fill="#c4b5fd"
-                  fill-opacity="0.7"
-                  stroke="#8b5cf6"
-                  stroke-width="1.4"
-                />
-              </template>
-
-              <!-- True node marker -->
-              <template v-if="privacyViewMode !== 'perturbed' || worker.perturbedX == null">
-                <circle
-                  :cx="sx(worker.x)"
-                  :cy="sy(worker.y)"
-                  :r="worker.kind === 'HUMAN' ? 6.5 : 5.2"
-                  :fill="worker.malicious ? '#f43f5e' : (NODE_TYPE_LABELS[worker.nodeType]?.color ?? '#34d399')"
-                  :stroke="worker.kind === 'HUMAN' ? '#fef08a' : '#0f172a'"
-                  stroke-width="1.8"
-                />
-                <!-- Mini battery bar -->
-                <rect
-                  :x="sx(worker.x) - 8"
-                  :y="sy(worker.y) + 8"
-                  width="16"
-                  height="2.6"
-                  rx="1"
-                  fill="rgba(15,23,42,0.8)"
-                />
-                <rect
-                  :x="sx(worker.x) - 8"
-                  :y="sy(worker.y) + 8"
-                  :width="Math.max(1, (Math.min(100, Math.max(0, worker.batteryLevel)) / 100) * 16)"
-                  height="2.6"
-                  rx="1"
-                  :fill="worker.batteryLevel < 30 ? '#f43f5e' : worker.batteryLevel < 60 ? '#f59e0b' : '#10b981'"
-                />
-              </template>
-              <title>
-                {{ worker.name }} ({{ worker.nodeType }}) · 电量 {{ Math.round(worker.batteryLevel) }}% · 位置 ({{ worker.x.toFixed(1) }}, {{ worker.y.toFixed(1) }})
-              </title>
-            </g>
+          <g font-size="10.5">
+            <rect :x="TD_PAD_L" y="6" width="12" height="3" rx="1.5" fill="#009E73" />
+            <text :x="TD_PAD_L + 16" y="11" fill="#009E73">完成率 (%)</text>
+            <rect :x="TD_PAD_L + 110" y="6" width="12" height="3" rx="1.5" fill="#0072B2" />
+            <text :x="TD_PAD_L + 126" y="11" fill="#0072B2">实测平均扰动 Δd̄</text>
+            <rect :x="TD_PAD_L + 250" y="6" width="12" height="3" rx="1.5" fill="#E69F00" />
+            <text :x="TD_PAD_L + 266" y="11" fill="#E69F00">路程开销增幅 (%)</text>
           </g>
         </svg>
       </div>
 
-      <!-- Compact Spatial Legend -->
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />待派单任务</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />采集中</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />已完成</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" />行人 HUMAN</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block" />无人机 UAV</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />车载 VEHICLE</span>
-        <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />恶意节点</span>
-        <span class="inline-flex items-center gap-1"><i class="w-3 h-0.5 bg-violet-400 inline-block" />Geo-DP 偏移向量</span>
-      </div>
-
-      <!-- Inline TRO Truth Discovery Preview Panel -->
       <div
-        v-if="props.troPreview"
-        class="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/25 space-y-2"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <strong class="text-xs text-emerald-800 dark:text-emerald-200">
-              🔬 TRO 真值发现试算结果 · {{ selectedTaskObj?.title || props.troPreview.taskId }}
-            </strong>
-            <NTag size="tiny" type="info">{{ props.troPreview.method }}</NTag>
-            <NTag v-if="props.troPreview.previewOnly" size="tiny" type="warning">
-              仅试算预览 · 未结单发奖
-            </NTag>
-          </div>
-          <NButton size="tiny" quaternary @click="emit('clear-tro-preview')">✕ 收起</NButton>
-        </div>
+        v-else-if="tradeoffResult.svg"
+        class="crowdos-svg-stage bg-white rounded-xl p-3 border border-[var(--crowdos-border)]"
+        v-html="sanitizeSvg(tradeoffResult.svg)"
+      />
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <div class="p-2 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-            <div class="text-[11px] text-slate-500">聚合真值</div>
-            <div class="font-bold crowdos-mono text-emerald-600 dark:text-emerald-400">
-              {{
-                props.troPreview.qualityReport.aggregatedNumericTruth != null
-                  ? props.troPreview.qualityReport.aggregatedNumericTruth.toFixed(3)
-                  : props.troPreview.qualityReport.aggregatedCategoryTruth ?? 'N/A'
-              }}
-            </div>
-          </div>
-          <div class="p-2 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-            <div class="text-[11px] text-slate-500">基准真值 / 误差</div>
-            <div class="font-bold crowdos-mono">
-              <template
-                v-if="
-                  selectedTaskObj?.trueValue != null &&
-                  props.troPreview.qualityReport.aggregatedNumericTruth != null
-                "
-              >
-                {{ selectedTaskObj.trueValue.toFixed(2) }} (|Δ|={{
-                  Math.abs(
-                    props.troPreview.qualityReport.aggregatedNumericTruth - selectedTaskObj.trueValue
-                  ).toFixed(2)
-                }})
-              </template>
-              <template v-else>—</template>
-            </div>
-          </div>
-          <div class="p-2 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-            <div class="text-[11px] text-slate-500">置信度 / 样本量</div>
-            <div class="font-bold crowdos-mono">
-              {{ (props.troPreview.qualityReport.confidence * 100).toFixed(1) }}% ·
-              {{ props.troPreview.qualityReport.submissionCount }} 份
-            </div>
-          </div>
-          <div class="p-2 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-            <div class="text-[11px] text-slate-500">检出异常/造假节点</div>
-            <div
-              class="font-bold crowdos-mono"
-              :class="
-                props.troPreview.qualityReport.anomalyParticipantIds.length > 0
-                  ? 'text-rose-500'
-                  : 'text-emerald-500'
-              "
+      <!-- Right-Aligned Tabular Numeric Data Table -->
+      <div class="overflow-x-auto rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)]">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]">
+              <th class="py-2.5 px-3 text-left font-medium">ε</th>
+              <th class="py-2.5 px-3 text-right font-medium">理论 E[r]</th>
+              <th class="py-2.5 px-3 text-right font-medium">实测平均偏移</th>
+              <th class="py-2.5 px-3 text-right font-medium">完成率</th>
+              <th class="py-2.5 px-3 text-right font-medium">总路程</th>
+              <th class="py-2.5 px-3 text-right font-medium">路程增幅</th>
+            </tr>
+          </thead>
+          <tbody class="crowdos-mono">
+            <tr
+              v-for="(pt, idx) in tradeoffPoints"
+              :key="pt.epsilon"
+              class="border-b border-[var(--crowdos-border)] last:border-b-0 transition-colors"
+              :class="{ 'bg-blue-500/5': hoveredTradeoffIdx === idx }"
             >
-              {{
-                props.troPreview.qualityReport.anomalyParticipantIds.length > 0
-                  ? props.troPreview.qualityReport.anomalyParticipantIds.join(', ')
-                  : '0 (无异常)'
-              }}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Inline Geo-DP Privacy-Utility Tradeoff Curve Card -->
-      <div
-        v-if="tradeoffResult"
-        class="p-3.5 rounded-xl border border-violet-200 dark:border-violet-800/60 bg-slate-50/80 dark:bg-slate-900/60 space-y-3"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-bold text-slate-800 dark:text-slate-100">
-              📈 Geo-DP 隐私-效用权衡曲线 · {{ tradeoffResult.algorithm }} ({{ tradeoffResult.preset }}, {{ tradeoffResult.seedsPerPoint }} 种子/点)
-            </div>
-            <div class="text-[11px] text-slate-500">
-              横轴隐私预算 ε（越大隐私越弱、扰动越小）· 左轴完成率 (%) · 右轴平均偏移 Δd̄ 与路程增幅 (%)
-            </div>
-          </div>
-          <NSpace :size="6" :wrap="true">
-            <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden">
-              <button
-                type="button"
-                class="px-2 py-0.5 text-[11px]"
-                :class="tradeoffChartView === 'interactive' ? 'bg-violet-600 text-white' : 'text-slate-500'"
-                @click="tradeoffChartView = 'interactive'"
-              >
-                交互曲线
-              </button>
-              <button
-                type="button"
-                class="px-2 py-0.5 text-[11px]"
-                :class="tradeoffChartView === 'pubsvg' ? 'bg-violet-600 text-white' : 'text-slate-500'"
-                @click="tradeoffChartView = 'pubsvg'"
-              >
-                出版级原图
-              </button>
-            </div>
-            <NButton size="tiny" secondary @click="handleDownloadTradeoffSvg">🖼 下载 SVG</NButton>
-            <NButton size="tiny" type="primary" secondary @click="handleAnalyzeTradeoff">
-              📝 AI 论文结论
-            </NButton>
-            <NButton size="tiny" quaternary @click="tradeoffResult = null">✕</NButton>
-          </NSpace>
-        </div>
-
-        <!-- Inline Clean Interactive Dual-Axis SVG Curve -->
-        <div
-          v-if="tradeoffChartView === 'interactive' && tradeoffGeometry"
-          class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2 space-y-1.5"
-        >
-          <div
-            v-if="hoveredTradeoffIdx !== null && tradeoffPoints[hoveredTradeoffIdx]"
-            class="flex flex-wrap items-center gap-3 px-2 py-1 rounded-md bg-violet-500/10 text-[11px] crowdos-mono text-slate-700 dark:text-slate-200"
-          >
-            <strong>ε = {{ tradeoffPoints[hoveredTradeoffIdx].epsilon.toFixed(2) }}</strong>
-            <span class="text-emerald-600 dark:text-emerald-400">
-              完成率 {{ (tradeoffPoints[hoveredTradeoffIdx].completionRate * 100).toFixed(1) }}%
-            </span>
-            <span class="text-violet-600 dark:text-violet-300">
-              Δd̄ = {{ tradeoffPoints[hoveredTradeoffIdx].meanPerturbationDistance.toFixed(2) }}
-            </span>
-            <span class="text-amber-600 dark:text-amber-300">
-              路程增幅 {{ (tradeoffPoints[hoveredTradeoffIdx].travelOverheadRatio * 100).toFixed(1) }}%
-            </span>
-          </div>
-          <svg
-            :viewBox="`0 0 ${TD_W} ${TD_H}`"
-            class="w-full h-auto block"
-            role="img"
-            aria-label="Geo-DP 隐私-效用权衡曲线"
-          >
-            <!-- Gridlines -->
-            <g stroke="rgba(148,163,184,0.22)" stroke-width="1">
-              <line
-                v-for="f in [0, 0.25, 0.5, 0.75, 1]"
-                :key="f"
-                :x1="TD_PAD_L"
-                :y1="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH"
-                :x2="TD_W - TD_PAD_R"
-                :y2="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH"
-                stroke-dasharray="3 3"
-              />
-            </g>
-
-            <!-- Left Y Axis (Completion Rate %) -->
-            <g fill="#009E73" font-size="10" class="crowdos-mono">
-              <text
-                v-for="f in [0, 0.5, 1]"
-                :key="`yl-${f}`"
-                :x="TD_PAD_L - 8"
-                :y="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH + 3"
-                text-anchor="end"
-              >
-                {{ (f * 100).toFixed(0) }}%
-              </text>
-            </g>
-
-            <!-- Right Y Axis (Perturbation / Overhead) -->
-            <g fill="#CC79A7" font-size="10" class="crowdos-mono">
-              <text
-                v-for="f in [0, 0.5, 1]"
-                :key="`yr-${f}`"
-                :x="TD_W - TD_PAD_R + 8"
-                :y="TD_PAD_T + (1 - f) * tradeoffGeometry.plotH + 3"
-                text-anchor="start"
-              >
-                {{ (f * tradeoffGeometry.rightMax).toFixed(1) }}
-              </text>
-            </g>
-
-            <!-- Curves -->
-            <path :d="tradeoffGeometry.completionPath" fill="none" stroke="#009E73" stroke-width="2.4" />
-            <path :d="tradeoffGeometry.perturbPath" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-dasharray="5 3" />
-            <path :d="tradeoffGeometry.overheadPath" fill="none" stroke="#E69F00" stroke-width="2" />
-
-            <!-- Data Nodes & X Labels -->
-            <g v-for="(n, idx) in tradeoffGeometry.nodes" :key="n.point.epsilon">
-              <line
-                v-if="hoveredTradeoffIdx === idx"
-                :x1="n.x"
-                :y1="TD_PAD_T"
-                :x2="n.x"
-                :y2="TD_H - TD_PAD_B"
-                stroke="rgba(56,189,248,0.45)"
-                stroke-width="1.2"
-              />
-              <circle
-                :cx="n.x"
-                :cy="n.yComp"
-                r="4"
-                fill="#009E73"
-                stroke="#fff"
-                stroke-width="1.2"
-                class="cursor-pointer"
-                @mouseenter="hoveredTradeoffIdx = idx"
-                @mouseleave="hoveredTradeoffIdx = null"
-              />
-              <circle
-                :cx="n.x"
-                :cy="n.yPert"
-                r="3.8"
-                fill="#CC79A7"
-                stroke="#fff"
-                stroke-width="1.2"
-                class="cursor-pointer"
-                @mouseenter="hoveredTradeoffIdx = idx"
-                @mouseleave="hoveredTradeoffIdx = null"
-              />
-              <circle
-                :cx="n.x"
-                :cy="n.yOver"
-                r="3.5"
-                fill="#E69F00"
-                stroke="#fff"
-                stroke-width="1.2"
-                class="cursor-pointer"
-                @mouseenter="hoveredTradeoffIdx = idx"
-                @mouseleave="hoveredTradeoffIdx = null"
-              />
-              <text
-                :x="n.x"
-                :y="TD_H - TD_PAD_B + 16"
-                text-anchor="middle"
-                font-size="10.5"
-                fill="currentColor"
-                class="crowdos-mono text-slate-500"
-              >
-                ε={{ n.point.epsilon }}
-              </text>
-            </g>
-
-            <!-- Legend -->
-            <g font-size="10.5">
-              <rect :x="TD_PAD_L" y="6" width="12" height="3" fill="#009E73" />
-              <text :x="TD_PAD_L + 16" y="11" fill="#009E73">完成率 (%)</text>
-              <rect :x="TD_PAD_L + 110" y="6" width="12" height="3" fill="#CC79A7" />
-              <text :x="TD_PAD_L + 126" y="11" fill="#CC79A7">实测平均扰动 Δd̄</text>
-              <rect :x="TD_PAD_L + 250" y="6" width="12" height="3" fill="#E69F00" />
-              <text :x="TD_PAD_L + 266" y="11" fill="#E69F00">路程开销增幅 (%)</text>
-            </g>
-          </svg>
-        </div>
-
-        <div
-          v-else-if="tradeoffResult.svg"
-          class="crowdos-svg-stage bg-white rounded-lg p-2 border border-slate-200"
-          v-html="sanitizeSvg(tradeoffResult.svg)"
-        />
-
-        <!-- Compact Data Table -->
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500">
-                <th class="py-1.5 px-2">ε</th>
-                <th class="py-1.5 px-2">理论 E[r]</th>
-                <th class="py-1.5 px-2">实测平均偏移</th>
-                <th class="py-1.5 px-2">完成率</th>
-                <th class="py-1.5 px-2">总路程</th>
-                <th class="py-1.5 px-2">路程增幅</th>
-              </tr>
-            </thead>
-            <tbody class="crowdos-mono">
-              <tr
-                v-for="(pt, idx) in tradeoffPoints"
-                :key="pt.epsilon"
-                class="border-b border-slate-100 dark:border-slate-800/70"
-                :class="{ 'bg-violet-500/10': hoveredTradeoffIdx === idx }"
-              >
-                <td class="py-1.5 px-2 font-semibold">{{ pt.epsilon.toFixed(2) }}</td>
-                <td class="py-1.5 px-2">{{ pt.theoreticalMeanPerturbation.toFixed(2) }}</td>
-                <td class="py-1.5 px-2 text-violet-500 font-medium">
-                  {{ pt.meanPerturbationDistance.toFixed(2) }}
-                </td>
-                <td class="py-1.5 px-2 text-emerald-500 font-semibold">
-                  {{ (pt.completionRate * 100).toFixed(1) }}%
-                </td>
-                <td class="py-1.5 px-2">{{ pt.totalTravelDistance.toFixed(2) }}</td>
-                <td class="py-1.5 px-2">
-                  {{ pt.travelOverheadRatio >= 0 ? '+' : '' }}{{ (pt.travelOverheadRatio * 100).toFixed(1) }}%
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+              <td class="py-2 px-3 text-left font-semibold text-[var(--crowdos-text)]">{{ pt.epsilon.toFixed(2) }}</td>
+              <td class="py-2 px-3 text-right text-[var(--crowdos-text-muted)]">{{ pt.theoreticalMeanPerturbation.toFixed(2) }}</td>
+              <td class="py-2 px-3 text-right text-cyan-600 dark:text-cyan-400 font-medium">
+                {{ pt.meanPerturbationDistance.toFixed(2) }}
+              </td>
+              <td class="py-2 px-3 text-right text-emerald-600 dark:text-emerald-400 font-semibold">
+                {{ (pt.completionRate * 100).toFixed(1) }}%
+              </td>
+              <td class="py-2 px-3 text-right text-[var(--crowdos-text)]">{{ pt.totalTravelDistance.toFixed(2) }}</td>
+              <td class="py-2 px-3 text-right text-[var(--crowdos-text-muted)]">
+                {{ pt.travelOverheadRatio >= 0 ? '+' : '' }}{{ (pt.travelOverheadRatio * 100).toFixed(1) }}%
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
-  </NCard>
+  </section>
 </template>

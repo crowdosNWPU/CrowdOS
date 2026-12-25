@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Zero-dependency HTTP client for CrowdOS v1.8.0 REST APIs.
+"""Zero-dependency HTTP client for CrowdOS v1.8.1 REST APIs.
 
 Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
 `json`, `dataclasses`, `typing`, `pathlib`).
@@ -229,7 +229,7 @@ class CrowdOSError(Exception):
 
 
 class CrowdOSClient:
-    """Official zero-dependency Python client for CrowdOS v1.8.0.
+    """Official zero-dependency Python client for CrowdOS v1.8.1.
 
     Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
     ``X-CrowdOS-Workspace`` headers to every request.
@@ -274,7 +274,7 @@ class CrowdOSClient:
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Accept": accept,
-            "User-Agent": "crowdos-python-sdk/1.8.0",
+            "User-Agent": "crowdos-python-sdk/1.8.1",
         }
         if has_json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"

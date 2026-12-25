@@ -1,7 +1,7 @@
 {
   "name": "@crowdos/sdk",
-  "version": "1.8.0",
-  "description": "Official zero-dependency TypeScript/ESM SDK for CrowdOS v1.8.0 REST APIs",
+  "version": "1.8.1",
+  "description": "Official zero-dependency TypeScript/ESM SDK for CrowdOS v1.8.1 REST APIs",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

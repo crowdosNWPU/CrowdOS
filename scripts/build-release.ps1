@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Builds and assembles a clean local release bundle for CrowdOS 1.8.0 on Windows.
+    Builds and assembles a clean local release bundle for CrowdOS 1.8.1 on Windows.
 
 .DESCRIPTION
-    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.8.0
+    Windows PowerShell 5.1+ compatible local release packager for CrowdOS 1.8.1
     (JDK 17 LTS + Spring Boot 3.3.6 + Vue 3 / TypeScript / Vite).
     Builds the Vue 3 frontend (crowdos-web via npm ci + npm run build) into
     crowdos-server/src/main/resources/static/, builds crowdos-server and crowdos-cli
@@ -13,7 +13,7 @@
     computes + verifies deterministic SHA256SUMS.txt.
 
 .PARAMETER Version
-    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.8.0".
+    Release version label embedded into RELEASE_NOTES.txt and summary output. Default: "1.8.1".
 
 .PARAMETER OutputDir
     Target release directory (relative to repo root or absolute). Default: "dist/crowdos-1.8".
@@ -26,7 +26,7 @@
 
 .PARAMETER NoCleanCli
     Build crowdos-server cleanly (-pl crowdos-server -am) and reuse existing
-    crowdos-cli/target/crowdos-cli-1.8.0.jar (or package crowdos-cli without clean) to
+    crowdos-cli/target/crowdos-cli-1.8.1.jar (or package crowdos-cli without clean) to
     avoid failing when an active crowdos-mcp process locks crowdos-cli on Windows.
 
 .PARAMETER Offline
@@ -37,11 +37,11 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -NoCleanCli -SkipTests
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.8.0 -OutputDir dist/crowdos-1.8 -NoCleanCli -Offline
+    powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 1.8.1 -OutputDir dist/crowdos-1.8 -NoCleanCli -Offline
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.8.0",
+    [string]$Version = "1.8.1",
     [string]$OutputDir = "dist/crowdos-1.8",
     [switch]$SkipTests,
     [switch]$SkipFrontend,
@@ -52,8 +52,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ServerJarName = 'crowdos-server-1.8.0.jar'
-$CliJarName = 'crowdos-cli-1.8.0.jar'
+$ServerJarName = 'crowdos-server-1.8.1.jar'
+$CliJarName = 'crowdos-cli-1.8.1.jar'
 
 function Write-Utf8NoBomFile {
     param(
@@ -479,8 +479,15 @@ $ReleaseNotesLines = @(
     "- docs/               : DATASETS_GUIDE.md, FIELD_DEPLOY_GUIDE.md, PLUGIN_GUIDE.md, PRODUCTION_DEPLOY_GUIDE.md",
     "- README.md / README_zh.md / LICENSE / SHA256SUMS.txt",
     "",
-    "CrowdOS 1.8.0 Highlights (Field-to-Dataset Pipeline, 15-Algo OS & VLM v2)",
+    "CrowdOS 1.8.1 Highlights (UI Overhaul v2, Field-to-Dataset, 15-Algo OS & VLM v2)",
     "------------------------------------------------------------------------",
+    "- Frontend UI/UX Overhaul (v1.8.1): Spacious airy Light-first + matched Dark",
+    "  design system (unified Naive UI + Tailwind tokens, lucide-vue-next vector",
+    "  icons with zero emoji clutter, spring motion transitions & gliding pill",
+    "  controls); Fulcrum-style collapsible sidebar + Map-First dispatch with",
+    "  advanced tools menu & docked CrowdBot; Scale AI-style full-width 3-panel",
+    "  Review & inline 2D BBox Annotation Studio; Premise-style standalone mobile",
+    "  /worker App shell; and W&B + Kepler.gl crisp Research Lab.",
     "- Field-to-Dataset & QA Workbench (v1.8.0, Schema v8): Zero-dependency HTML5",
     "  Canvas 2D bounding-box annotator (normalized [0,1] coords + class palette),",
     "  two-stage QA verification (requireSecondReview -> PENDING_SECOND_REVIEW ->",

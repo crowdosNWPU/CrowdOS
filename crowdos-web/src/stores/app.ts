@@ -51,11 +51,17 @@ import {
 
 const THEME_STORAGE_KEY = 'crowdos_theme'
 const BASEMAP_STORAGE_KEY = 'crowdos_basemap'
+const SIDEBAR_STORAGE_KEY = 'crowdos_sidebar_collapsed'
+
+export type OpsSectionKey = 'tasks' | 'review' | 'workers' | 'archive'
 
 export const useAppStore = defineStore('crowdos-app', () => {
   const theme = ref<ThemeMode>(loadInitialTheme())
   const campus = ref<CampusKey>('changan')
   const baseMap = ref<BaseMapId>(loadInitialBaseMap())
+  const sidebarCollapsed = ref<boolean>(loadSidebarCollapsed())
+  const activeOpsSection = ref<OpsSectionKey>('tasks')
+  const createTaskDrawerTrigger = ref<number>(0)
 
   const sseState = ref<SseConnectionState>('connecting')
   const loading = ref(false)
@@ -108,7 +114,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.0'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.1'
   })
 
   const activeTaskCount = computed<number>(
@@ -154,8 +160,39 @@ export const useAppStore = defineStore('crowdos-app', () => {
     }
   }
 
+  function loadSidebarCollapsed(): boolean {
+    if (typeof window === 'undefined') return false
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarCollapsed.value = collapsed
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0')
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  function toggleSidebar(): void {
+    setSidebarCollapsed(!sidebarCollapsed.value)
+  }
+
+  function setActiveOpsSection(section: OpsSectionKey): void {
+    activeOpsSection.value = section
+  }
+
+  function requestOpenCreateTask(): void {
+    activeOpsSection.value = 'tasks'
+    createTaskDrawerTrigger.value += 1
+  }
+
   function loadInitialTheme(): ThemeMode {
-    if (typeof window === 'undefined') return 'dark'
+    if (typeof window === 'undefined') return 'light'
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY)
       if (saved === 'light' || saved === 'dark') {
@@ -164,7 +201,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
     } catch {
       // Ignore storage access errors
     }
-    return 'dark'
+    return 'light'
   }
 
   function applyThemeDom(mode: ThemeMode): void {
@@ -632,6 +669,9 @@ export const useAppStore = defineStore('crowdos-app', () => {
     theme,
     campus,
     baseMap,
+    sidebarCollapsed,
+    activeOpsSection,
+    createTaskDrawerTrigger,
     campusConfig,
     versionTag,
     sseState,
@@ -673,6 +713,10 @@ export const useAppStore = defineStore('crowdos-app', () => {
     virtualWorkerCount,
     setTheme,
     toggleTheme,
+    setSidebarCollapsed,
+    toggleSidebar,
+    setActiveOpsSection,
+    requestOpenCreateTask,
     setCampus,
     setBaseMap,
     canvasToLatLng,

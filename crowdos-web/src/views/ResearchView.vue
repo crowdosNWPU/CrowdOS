@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { NTabPane, NTabs } from 'naive-ui'
+import {
+  BarChart3,
+  BookOpen,
+  History,
+  Scale,
+  SlidersHorizontal
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type { DatasetSummary, EvaluateTaskResponse } from '@/types/crowdos'
@@ -56,8 +63,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- 1. Top Research Simulation Toolbar & Collapsible Real Dataset Importer -->
+  <div class="space-y-5">
+    <!-- 1. Airy W&B Academic Control Deck & Collapsible Dataset Importer -->
     <ResearchToolbar
       :datasets="datasets"
       :selected-task-id="selectedTaskId"
@@ -65,7 +72,7 @@ onMounted(async () => {
       @dataset-imported="troPreview = null"
     />
 
-    <!-- 2. Interactive Spatial & Geo-DP Privacy Map Panel -->
+    <!-- 2. Kepler.gl Spatial Stage & Geo-DP Privacy Workbench -->
     <ResearchSpatialPanel
       :selected-task-id="selectedTaskId"
       :tro-preview="troPreview"
@@ -74,44 +81,82 @@ onMounted(async () => {
       @clear-tro-preview="troPreview = null"
     />
 
-    <!-- 3. Structured Research Workbench Tabs -->
-    <NTabs v-model:value="activeTab" type="segment" animated>
-      <NTabPane name="benchmark" :tab="`📊 ${store.algorithms.length || 15} 算法多种子横评`">
-        <div class="mt-3">
-          <BenchmarkPanel
-            :datasets="datasets"
-            @open-analysis="handleOpenAnalysis"
-          />
-        </div>
-      </NTabPane>
+    <!-- 3. Structured W&B Research Workbench Tabs -->
+    <section class="space-y-4">
+      <NTabs
+        v-model:value="activeTab"
+        type="line"
+        animated
+        size="medium"
+        class="research-wb-tabs"
+      >
+        <NTabPane name="benchmark">
+          <template #tab>
+            <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
+              <BarChart3 class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+              <span>{{ store.algorithms.length || 15 }} 算法多种子横评</span>
+            </span>
+          </template>
+          <div class="pt-4">
+            <BenchmarkPanel
+              :datasets="datasets"
+              @open-analysis="handleOpenAnalysis"
+            />
+          </div>
+        </NTabPane>
 
-      <NTabPane name="sweep" tab="📈 多维参数扫描">
-        <div class="mt-3">
-          <SweepPanel
-            :datasets="datasets"
-            @open-analysis="handleOpenAnalysis"
-          />
-        </div>
-      </NTabPane>
+        <NTabPane name="sweep">
+          <template #tab>
+            <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
+              <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+              <span>多维参数扫描</span>
+            </span>
+          </template>
+          <div class="pt-4">
+            <SweepPanel
+              :datasets="datasets"
+              @open-analysis="handleOpenAnalysis"
+            />
+          </div>
+        </NTabPane>
 
-      <NTabPane name="hetero-incentive" tab="🚁 异构协同与激励审计">
-        <div class="mt-3">
-          <HeteroIncentivePanel @open-analysis="handleOpenAnalysis" />
-        </div>
-      </NTabPane>
+        <NTabPane name="hetero-incentive">
+          <template #tab>
+            <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
+              <Scale class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+              <span>异构协同与激励审计</span>
+            </span>
+          </template>
+          <div class="pt-4">
+            <HeteroIncentivePanel @open-analysis="handleOpenAnalysis" />
+          </div>
+        </NTabPane>
 
-      <NTabPane name="history" tab="🗂️ 实验历史留档">
-        <div class="mt-3">
-          <ExperimentHistoryPanel />
-        </div>
-      </NTabPane>
+        <NTabPane name="history">
+          <template #tab>
+            <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
+              <History class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+              <span>实验历史留档</span>
+            </span>
+          </template>
+          <div class="pt-4">
+            <ExperimentHistoryPanel />
+          </div>
+        </NTabPane>
 
-      <NTabPane name="catalog" :tab="`📚 ${store.algorithms.length || 15} 算法与论文目录`">
-        <div class="mt-3">
-          <AlgorithmCatalogPanel />
-        </div>
-      </NTabPane>
-    </NTabs>
+        <NTabPane name="catalog">
+          <template #tab>
+            <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
+              <BookOpen class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
+              <span>{{ store.algorithms.length || 15 }} 算法与论文目录</span>
+            </span>
+          </template>
+          <div class="pt-4">
+            <AlgorithmCatalogPanel />
+          </div>
+        </NTabPane>
+      </NTabs>
+    </section>
 
     <!-- 4. Reusable AI Paper Conclusion Modal (CN / EN) -->
     <PaperAnalysisModal

@@ -3,18 +3,33 @@ import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   NAlert,
   NButton,
-  NCard,
   NCheckbox,
   NInput,
   NInputNumber,
   NPopover,
   NSelect,
-  NSpace,
   NTag,
   useMessage,
   type SelectGroupOption,
   type SelectOption
 } from 'naive-ui'
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Database,
+  FastForward,
+  FlaskConical,
+  Layers,
+  Microscope,
+  Pause,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  Zap
+} from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import type {
@@ -22,7 +37,11 @@ import type {
   DatasetSummary,
   EvaluateTaskResponse
 } from '@/types/crowdos'
-import { buildScenarioSelectGroups, SYNTHETIC_PRESETS } from './researchUtils'
+import {
+  buildScenarioSelectGroups,
+  formatShortVenue,
+  SYNTHETIC_PRESETS
+} from './researchUtils'
 
 const props = defineProps<{
   datasets: DatasetSummary[]
@@ -74,11 +93,15 @@ const importForm = reactive({
 
 const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets))
 
+const paperAlgorithmCount = computed(
+  () => store.algorithms.filter((a) => a.hasPaperReference).length || 8
+)
+
 const spawnNodeOptions: SelectOption[] = [
   { label: '混合平台 (MIXED)', value: 'MIXED' },
-  { label: '🚶 行人终端 (HUMAN)', value: 'HUMAN' },
-  { label: '🚁 无人机 (UAV)', value: 'UAV' },
-  { label: '🚗 车载节点 (VEHICLE)', value: 'VEHICLE' }
+  { label: '行人终端 (HUMAN)', value: 'HUMAN' },
+  { label: '无人机 (UAV)', value: 'UAV' },
+  { label: '车载节点 (VEHICLE)', value: 'VEHICLE' }
 ]
 
 const datasetFormatOptions: SelectOption[] = [
@@ -96,10 +119,10 @@ const algorithmSelectOptions = computed<SelectGroupOption[]>(() => {
   if (paperAlgos.length > 0) {
     groups.push({
       type: 'group',
-      label: `★ 西工大顶会/顶刊论文算法 (${paperAlgos.length})`,
+      label: `西工大核验顶刊/顶会论文算法 (${paperAlgos.length})`,
       key: 'paper',
       children: paperAlgos.map((a) => ({
-        label: `★ ${a.name} · ${a.venue} ${a.year}`,
+        label: `${a.name} · ${formatShortVenue(a.venue, a.year)}`,
         value: a.name
       }))
     })
@@ -300,7 +323,7 @@ function toggleAutoStep(): void {
 async function handleTroPreview(): Promise<void> {
   const candidates = store.tasks.filter((t) => t.submissionCount > 0)
   if (candidates.length === 0) {
-    message.warning('暂无已收到上报数据的任务，请先执行「⚡ 一键派单」与「▶ 模拟上报 1 轮」')
+    message.warning('暂无已收到上报数据的任务，请先执行「一键派单」与「模拟上报 1 轮」')
     return
   }
   const target =
@@ -459,363 +482,423 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NCard size="small" class="rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
-    <div class="space-y-3">
-      <!-- Top Title & Mode Distinction Strip -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800">
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <span class="text-base font-bold text-slate-900 dark:text-slate-100">
-            🔬 科研实验与仿真沙盒平台
-          </span>
-          <NTag size="small" type="info" round :bordered="false">
-            与实景采集工作台彻底隔离
-          </NTag>
-          <NTag size="small" type="success" round :bordered="false" class="crowdos-mono">
-            {{ store.algorithms.length || 15 }} 算法 · {{ store.algorithms.filter((a) => a.hasPaperReference).length || 8 }} 篇顶刊论文
-          </NTag>
+  <section class="crowdos-surface-card p-5 space-y-4">
+    <!-- Row 1: Academic Header & Subtle Monochrome Status Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[var(--crowdos-border)]">
+      <div class="flex items-center gap-3 flex-wrap">
+        <div
+          class="w-9 h-9 rounded-xl bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0"
+        >
+          <FlaskConical class="w-[18px] h-[18px]" :stroke-width="1.8" />
         </div>
-        <NSpace :size="6" align="center" :wrap="true">
-          <NTag size="small" :bordered="false" class="crowdos-mono">
-            任务 {{ store.activeTaskCount }}/{{ store.tasks.length }}
-          </NTag>
-          <NTag size="small" :bordered="false" class="crowdos-mono">
-            节点 {{ store.participants.length }} (虚{{ store.virtualWorkerCount }}/真{{ store.humanWorkerCount }})
-          </NTag>
-          <NButton
-            size="tiny"
-            :type="importerExpanded ? 'primary' : 'default'"
-            secondary
-            @click="importerExpanded = !importerExpanded"
-          >
-            📂 {{ importerExpanded ? '收起真实数据导入' : '导入真实数据集 (.plt/.tsv/.csv/.json)' }}
-          </NButton>
-        </NSpace>
-      </div>
-
-      <!-- Row 1: Synthetic Preset Loader + Heterogeneous Virtual Node Generator -->
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-2.5 items-center">
-        <div class="xl:col-span-7 flex flex-wrap items-center gap-2">
-          <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-            ① 场景预设
-          </span>
-          <NSelect
-            v-model:value="selectedPreset"
-            :options="scenarioOptions"
-            size="small"
-            class="w-64 sm:w-72"
-            :title="selectedPresetHint"
-          />
-          <NInputNumber
-            v-model:value="scenarioSeed"
-            size="small"
-            class="w-28"
-            :min="1"
-            :step="1"
-          >
-            <template #prefix>Seed</template>
-          </NInputNumber>
-          <NPopover trigger="click" placement="bottom">
-            <template #trigger>
-              <NButton size="small" quaternary title="自定义任务数与节点数规模">
-                ⚙ 规模
-              </NButton>
-            </template>
-            <div class="space-y-2 w-56 p-1">
-              <div class="text-xs font-semibold">自定义场景规模（留空使用预设默认）</div>
-              <NInputNumber
-                v-model:value="customTaskCount"
-                size="small"
-                clearable
-                :min="2"
-                :max="200"
-                placeholder="任务数 (默认)"
-              >
-                <template #prefix>任务:</template>
-              </NInputNumber>
-              <NInputNumber
-                v-model:value="customParticipantCount"
-                size="small"
-                clearable
-                :min="2"
-                :max="200"
-                placeholder="节点数 (默认)"
-              >
-                <template #prefix>节点:</template>
-              </NInputNumber>
-            </div>
-          </NPopover>
-          <NButton
-            size="small"
-            type="primary"
-            secondary
-            :loading="loadingPreset"
-            @click="handleLoadPreset"
-          >
-            📦 加载场景
-          </NButton>
-          <NButton
-            size="small"
-            quaternary
-            type="error"
-            :loading="resetting"
-            title="仅清空仿真画布，不删除历史归档与实验记录"
-            @click="handleResetSandbox"
-          >
-            清空
-          </NButton>
-        </div>
-
-        <div class="xl:col-span-5 flex flex-wrap items-center xl:justify-end gap-2">
-          <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-            ② 异构节点注入
-          </span>
-          <NSelect
-            v-model:value="spawnNodeType"
-            :options="spawnNodeOptions"
-            size="small"
-            class="w-44"
-          />
-          <NButton
-            size="small"
-            secondary
-            type="info"
-            :loading="spawningWorkers"
-            @click="handleSpawnVirtual"
-          >
-            +5 虚拟节点
-          </NButton>
-        </div>
-      </div>
-
-      <!-- Row 2: Algorithm Selector with @PaperReference Tooltip + Dispatch / Step / Continuous / TRO -->
-      <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-            ③ 算法与仿真控制
-          </span>
-          <NSelect
-            :value="store.activeAlgorithm"
-            :options="algorithmSelectOptions"
-            size="small"
-            filterable
-            class="w-64 sm:w-72"
-            @update:value="handleSelectAlgorithm"
-          />
-
-          <!-- @PaperReference Badge + Rich Tooltip -->
-          <NPopover v-if="currentAlgoMeta" trigger="hover" placement="bottom-start" :max-width="380">
-            <template #trigger>
-              <NTag
-                size="small"
-                round
-                :type="currentAlgoMeta.hasPaperReference ? 'warning' : 'default'"
-                class="cursor-help font-medium"
-              >
-                <template v-if="currentAlgoMeta.hasPaperReference">
-                  ★ @PaperReference · {{ currentAlgoMeta.venue }} {{ currentAlgoMeta.year }}
-                </template>
-                <template v-else>
-                  {{ currentAlgoMeta.builtIn ? '内置基线' : 'SPI 扩展' }} · {{ currentAlgoMeta.category }}
-                </template>
-              </NTag>
-            </template>
-            <div class="space-y-1.5 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <strong class="text-sm">{{ currentAlgoMeta.name }}</strong>
-                <NTag
-                  size="tiny"
-                  :type="currentAlgoMeta.hasPaperReference ? 'warning' : 'info'"
-                >
-                  {{
-                    currentAlgoMeta.hasPaperReference
-                      ? `${currentAlgoMeta.venue} ${currentAlgoMeta.year}`
-                      : currentAlgoMeta.category || 'Baseline'
-                  }}
-                </NTag>
-              </div>
-              <div v-if="currentAlgoMeta.hasPaperReference" class="font-semibold text-sky-600 dark:text-sky-300 leading-snug">
-                {{ currentAlgoMeta.paperTitle }}
-              </div>
-              <div v-if="currentAlgoMeta.hasPaperReference && currentAlgoMeta.authors" class="text-[11px] text-slate-500 dark:text-slate-400">
-                作者：{{ currentAlgoMeta.authors }}
-              </div>
-              <p class="m-0 text-slate-600 dark:text-slate-300 leading-relaxed">
-                {{ currentAlgoMeta.summary }}
-              </p>
-              <div v-if="currentAlgoMeta.supportedConstraints?.length" class="flex flex-wrap gap-1 pt-1">
-                <NTag
-                  v-for="c in currentAlgoMeta.supportedConstraints"
-                  :key="c"
-                  size="tiny"
-                  :bordered="false"
-                >
-                  {{ c }}
-                </NTag>
-              </div>
-            </div>
-          </NPopover>
-        </div>
-
-        <NSpace :size="8" :wrap="true" align="center">
-          <NButton
-            size="small"
-            type="primary"
-            :loading="dispatching"
-            @click="handleDispatch"
-          >
-            ⚡ 一键派单
-          </NButton>
-          <NButton
-            size="small"
-            secondary
-            type="info"
-            :loading="stepping"
-            @click="handleStepOnce"
-          >
-            ▶ 模拟上报 1 轮
-          </NButton>
-          <NButton
-            size="small"
-            :type="autoStepping ? 'warning' : 'default'"
-            secondary
-            @click="toggleAutoStep"
-          >
-            {{ autoStepping ? `⏸ 停止连续跑 (#${autoStepRounds})` : '⏩ 连续跑' }}
-          </NButton>
-          <NButton
-            size="small"
-            secondary
-            type="success"
-            :loading="evaluatingTro"
-            :title="
-              tasksWithSubmissionsCount > 0
-                ? `可试算 ${tasksWithSubmissionsCount} 个已有上报的任务（仅预览不结单）`
-                : '需先模拟上报数据后试算 TRO 真值'
-            "
-            @click="handleTroPreview"
-          >
-            🔬 试算 TRO 真值
-          </NButton>
-        </NSpace>
-      </div>
-
-      <!-- Collapsible Real-World Dataset Importer Panel -->
-      <div
-        v-if="importerExpanded"
-        class="pt-3 mt-1 border-t border-dashed border-slate-200 dark:border-slate-700/80 space-y-3"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span class="text-xs font-bold text-slate-800 dark:text-slate-100">
-              📂 真实公开数据集导入器 (GeoLife / Foursquare / Urban Taxi / CSV-JSON)
-            </span>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 m-0 mt-0.5">
-              支持一键加载内置公开样本，或上传/粘贴本地 .plt / .tsv / .csv / .json 轨迹与签到文本直接映射至仿真地图
-            </p>
-          </div>
-          <NSpace :size="6" :wrap="true">
-            <NButton
-              v-for="ds in props.datasets"
-              :key="ds.id"
-              size="tiny"
-              type="info"
-              secondary
-              :loading="importingDataset"
-              @click="handleQuickImportSample(ds.id)"
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+              科研实验与仿真沙盒平台
+            </h1>
+            <span
+              class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
             >
-              📍 {{ ds.name }} ({{ ds.participantCount }}人/{{ ds.taskCount }}任务)
-            </NButton>
-          </NSpace>
+              {{ store.algorithms.length || 15 }} 算法 · {{ paperAlgorithmCount }} 篇核验顶刊论文
+            </span>
+          </div>
+          <p class="text-xs text-[var(--crowdos-text-muted)] m-0">
+            确定性可复现仿真沙盒 · 与实景采集工作台数据隔离
+          </p>
         </div>
+      </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div class="md:col-span-4">
-            <label class="block text-[11px] text-slate-500 mb-1">数据集格式</label>
-            <NSelect v-model:value="importForm.format" :options="datasetFormatOptions" size="small" />
-          </div>
-          <div class="md:col-span-4">
-            <label class="block text-[11px] text-slate-500 mb-1">自定义场景名（可选）</label>
-            <NInput
-              v-model:value="importForm.scenarioName"
-              size="small"
-              placeholder="例如：beijing-haidian-exp"
-            />
-          </div>
-          <div class="md:col-span-4">
-            <label class="block text-[11px] text-slate-500 mb-1">本地文件上传 (.plt/.tsv/.csv/.json)</label>
-            <div class="flex items-center gap-2">
-              <input
-                type="file"
-                accept=".plt,.tsv,.csv,.json,.txt"
-                class="text-xs text-slate-600 dark:text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-sky-500/15 file:text-sky-600 dark:file:text-sky-300 hover:file:bg-sky-500/25 cursor-pointer w-full"
-                @change="handleFileSelected"
-              />
-            </div>
-            <div v-if="importFileName" class="text-[11px] text-emerald-500 mt-0.5 crowdos-mono truncate">
-              {{ importFileName }}
-            </div>
-          </div>
-
-          <div class="md:col-span-12">
-            <NInput
-              v-model:value="importForm.rawContent"
-              type="textarea"
-              :rows="3"
-              size="small"
-              class="crowdos-mono"
-              placeholder="粘贴 GeoLife (.plt)、Foursquare (.tsv)、Urban Taxi (.csv) 原始文本，或 JSON 轨迹数组 [{ id, lat, lng, timestamp }]..."
-            />
-          </div>
-
-          <div class="md:col-span-12 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <NInputNumber v-model:value="importForm.maxParticipants" size="small" class="w-32" :min="2" :max="200">
-                <template #prefix>工人≤</template>
-              </NInputNumber>
-              <NInputNumber v-model:value="importForm.maxTasks" size="small" class="w-32" :min="2" :max="200">
-                <template #prefix>任务≤</template>
-              </NInputNumber>
-              <NInputNumber v-model:value="importForm.timeSlots" size="small" class="w-28" :min="1" :max="10">
-                <template #prefix>时段</template>
-              </NInputNumber>
-              <NInputNumber v-model:value="importForm.taskRadius" size="small" class="w-28" :min="5" :max="80">
-                <template #prefix>半径</template>
-              </NInputNumber>
-              <NInputNumber v-model:value="importForm.seed" size="small" class="w-28" :min="1">
-                <template #prefix>Seed</template>
-              </NInputNumber>
-              <NCheckbox v-model:checked="importForm.clearExisting">覆盖当前画布</NCheckbox>
-            </div>
-            <NSpace :size="6">
-              <NButton
-                size="small"
-                quaternary
-                @click="
-                  () => {
-                    importForm.rawContent = ''
-                    importFileName = ''
-                    importBanner = ''
-                  }
-                "
-              >
-                清空文本
-              </NButton>
-              <NButton
-                size="small"
-                type="primary"
-                :loading="importingDataset"
-                @click="handleImportCustomDataset"
-              >
-                🗺 解析并导入到地图
-              </NButton>
-            </NSpace>
-          </div>
-        </div>
-
-        <NAlert v-if="importBanner" type="success" :bordered="false" class="text-xs">
-          {{ importBanner }}
-        </NAlert>
+      <div class="flex flex-wrap items-center gap-2">
+        <span
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
+        >
+          <span>任务</span>
+          <strong class="text-[var(--crowdos-text)]">{{ store.activeTaskCount }}/{{ store.tasks.length }}</strong>
+        </span>
+        <span
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] border border-[var(--crowdos-border)]"
+        >
+          <span>节点</span>
+          <strong class="text-[var(--crowdos-text)]">{{ store.participants.length }}</strong>
+          <span class="opacity-75">(虚{{ store.virtualWorkerCount }}/真{{ store.humanWorkerCount }})</span>
+        </span>
+        <NButton
+          size="small"
+          :type="importerExpanded ? 'primary' : 'default'"
+          secondary
+          @click="importerExpanded = !importerExpanded"
+        >
+          <template #icon>
+            <Upload class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          <span>导入真实数据集</span>
+          <ChevronUp v-if="importerExpanded" class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
+          <ChevronDown v-else class="w-3.5 h-3.5 ml-1" :stroke-width="1.8" />
+        </NButton>
       </div>
     </div>
-  </NCard>
+
+    <!-- Row 2: Unified Academic Control Bar (Calm Monochrome + Single Primary CTA) -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <!-- Left: Scenario + Seed + Algorithm Selector -->
+      <div class="flex flex-wrap items-center gap-2">
+        <NSelect
+          v-model:value="selectedPreset"
+          :options="scenarioOptions"
+          size="small"
+          class="w-60 sm:w-64"
+          :title="selectedPresetHint"
+        />
+        <NInputNumber
+          v-model:value="scenarioSeed"
+          size="small"
+          class="w-28 crowdos-mono"
+          :min="1"
+          :step="1"
+        >
+          <template #prefix>
+            <span class="text-[11px] text-[var(--crowdos-text-muted)]">Seed</span>
+          </template>
+        </NInputNumber>
+        <NPopover trigger="click" placement="bottom">
+          <template #trigger>
+            <NButton size="small" quaternary title="自定义任务数与节点数规模">
+              <template #icon>
+                <SlidersHorizontal class="w-3.5 h-3.5" :stroke-width="1.8" />
+              </template>
+              规模
+            </NButton>
+          </template>
+          <div class="space-y-2.5 w-56 p-1">
+            <div class="text-xs font-semibold text-[var(--crowdos-text)]">
+              自定义场景规模（留空使用预设默认）
+            </div>
+            <NInputNumber
+              v-model:value="customTaskCount"
+              size="small"
+              clearable
+              :min="2"
+              :max="200"
+              placeholder="任务数 (默认)"
+            >
+              <template #prefix>任务:</template>
+            </NInputNumber>
+            <NInputNumber
+              v-model:value="customParticipantCount"
+              size="small"
+              clearable
+              :min="2"
+              :max="200"
+              placeholder="节点数 (默认)"
+            >
+              <template #prefix>节点:</template>
+            </NInputNumber>
+          </div>
+        </NPopover>
+
+        <span class="hidden lg:inline-block w-px h-5 bg-[var(--crowdos-border)] mx-0.5" />
+
+        <NSelect
+          :value="store.activeAlgorithm"
+          :options="algorithmSelectOptions"
+          size="small"
+          filterable
+          class="w-60 sm:w-64"
+          @update:value="handleSelectAlgorithm"
+        />
+
+        <!-- @PaperReference Hover Citation Popover -->
+        <NPopover v-if="currentAlgoMeta" trigger="hover" placement="bottom-start" :max-width="380">
+          <template #trigger>
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-help border transition-colors"
+              :class="
+                currentAlgoMeta.hasPaperReference
+                  ? 'bg-blue-500/10 border-blue-500/35 text-blue-700 dark:text-blue-300'
+                  : 'bg-[var(--crowdos-surface-muted)] border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]'
+              "
+            >
+              <BookOpen class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+              <span v-if="currentAlgoMeta.hasPaperReference" class="crowdos-mono">
+                {{ formatShortVenue(currentAlgoMeta.venue, currentAlgoMeta.year) }}
+              </span>
+              <span v-else>{{ currentAlgoMeta.builtIn ? 'Baseline' : 'SPI' }}</span>
+            </span>
+          </template>
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-sm text-[var(--crowdos-text)]">{{ currentAlgoMeta.name }}</strong>
+              <NTag
+                size="tiny"
+                :bordered="false"
+                :type="currentAlgoMeta.hasPaperReference ? 'info' : 'default'"
+              >
+                {{
+                  currentAlgoMeta.hasPaperReference
+                    ? `${currentAlgoMeta.venue} ${currentAlgoMeta.year}`
+                    : currentAlgoMeta.category || 'Baseline'
+                }}
+              </NTag>
+            </div>
+            <div
+              v-if="currentAlgoMeta.hasPaperReference"
+              class="font-semibold text-[var(--crowdos-accent)] leading-snug"
+            >
+              {{ currentAlgoMeta.paperTitle }}
+            </div>
+            <div
+              v-if="currentAlgoMeta.hasPaperReference && currentAlgoMeta.authors"
+              class="text-[11px] text-[var(--crowdos-text-muted)]"
+            >
+              {{ currentAlgoMeta.authors }}
+            </div>
+            <p class="m-0 text-[var(--crowdos-text-muted)] leading-relaxed">
+              {{ currentAlgoMeta.summary }}
+            </p>
+            <div v-if="currentAlgoMeta.supportedConstraints?.length" class="flex flex-wrap gap-1 pt-1">
+              <NTag
+                v-for="c in currentAlgoMeta.supportedConstraints"
+                :key="c"
+                size="tiny"
+                :bordered="false"
+              >
+                {{ c }}
+              </NTag>
+            </div>
+          </div>
+        </NPopover>
+      </div>
+
+      <!-- Right: Primary Dispatch CTA + Calm Secondary Execution Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <NButton
+          size="small"
+          type="primary"
+          :loading="dispatching"
+          @click="handleDispatch"
+        >
+          <template #icon>
+            <Zap class="w-3.5 h-3.5" :stroke-width="1.85" />
+          </template>
+          一键派单
+        </NButton>
+
+        <NButton
+          size="small"
+          secondary
+          :loading="loadingPreset"
+          @click="handleLoadPreset"
+        >
+          <template #icon>
+            <Layers class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          加载场景
+        </NButton>
+
+        <NButton
+          size="small"
+          secondary
+          :loading="stepping"
+          @click="handleStepOnce"
+        >
+          <template #icon>
+            <Play class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          模拟上报 1 轮
+        </NButton>
+
+        <NButton
+          size="small"
+          :type="autoStepping ? 'warning' : 'default'"
+          secondary
+          @click="toggleAutoStep"
+        >
+          <template #icon>
+            <Pause v-if="autoStepping" class="w-3.5 h-3.5" :stroke-width="1.8" />
+            <FastForward v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          {{ autoStepping ? `停止连续跑 (#${autoStepRounds})` : '连续跑' }}
+        </NButton>
+
+        <NButton
+          size="small"
+          secondary
+          :loading="evaluatingTro"
+          :title="
+            tasksWithSubmissionsCount > 0
+              ? `可试算 ${tasksWithSubmissionsCount} 个已有上报的任务（仅预览不结单）`
+              : '需先模拟上报数据后试算 TRO 真值'
+          "
+          @click="handleTroPreview"
+        >
+          <template #icon>
+            <Microscope class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          试算 TRO 真值
+        </NButton>
+
+        <span class="hidden xl:inline-block w-px h-5 bg-[var(--crowdos-border)] mx-0.5" />
+
+        <NSelect
+          v-model:value="spawnNodeType"
+          :options="spawnNodeOptions"
+          size="small"
+          class="w-36"
+        />
+
+        <NButton
+          size="small"
+          secondary
+          :loading="spawningWorkers"
+          @click="handleSpawnVirtual"
+        >
+          <template #icon>
+            <Plus class="w-3.5 h-3.5" :stroke-width="1.85" />
+          </template>
+          +5 虚拟节点
+        </NButton>
+
+        <NButton
+          size="small"
+          quaternary
+          :loading="resetting"
+          title="仅清空仿真画布，不删除历史归档与实验记录"
+          @click="handleResetSandbox"
+        >
+          <template #icon>
+            <Trash2 class="w-3.5 h-3.5" :stroke-width="1.8" />
+          </template>
+          清空
+        </NButton>
+      </div>
+    </div>
+
+    <!-- Collapsible Real-World Dataset Importer Drawer -->
+    <div
+      v-if="importerExpanded"
+      class="pt-4 border-t border-[var(--crowdos-border)] space-y-3.5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2">
+          <Database class="w-4 h-4 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+          <div>
+            <div class="text-xs font-semibold text-[var(--crowdos-text)]">
+              真实公开数据集导入器 (GeoLife / Foursquare / Urban Taxi / CSV-JSON)
+            </div>
+            <p class="text-[11px] text-[var(--crowdos-text-muted)] m-0 mt-0.5">
+              一键加载内置公开样本，或上传/粘贴本地 .plt / .tsv / .csv / .json 轨迹与签到文本映射至仿真地图
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <NButton
+            v-for="ds in props.datasets"
+            :key="ds.id"
+            size="tiny"
+            secondary
+            :loading="importingDataset"
+            @click="handleQuickImportSample(ds.id)"
+          >
+            {{ ds.name }} ({{ ds.participantCount }}人/{{ ds.taskCount }}任务)
+          </NButton>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="md:col-span-4">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
+            数据集格式
+          </label>
+          <NSelect v-model:value="importForm.format" :options="datasetFormatOptions" size="small" />
+        </div>
+        <div class="md:col-span-4">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
+            自定义场景名（可选）
+          </label>
+          <NInput
+            v-model:value="importForm.scenarioName"
+            size="small"
+            placeholder="例如：beijing-haidian-exp"
+          />
+        </div>
+        <div class="md:col-span-4">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1">
+            本地文件上传 (.plt / .tsv / .csv / .json)
+          </label>
+          <input
+            type="file"
+            accept=".plt,.tsv,.csv,.json,.txt"
+            class="text-xs text-[var(--crowdos-text-muted)] file:mr-2.5 file:py-1 file:px-3 file:rounded-lg file:border file:border-[var(--crowdos-border)] file:text-xs file:font-medium file:bg-[var(--crowdos-surface-muted)] file:text-[var(--crowdos-text)] hover:file:border-blue-500/40 cursor-pointer w-full"
+            @change="handleFileSelected"
+          />
+          <div v-if="importFileName" class="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 crowdos-mono truncate">
+            {{ importFileName }}
+          </div>
+        </div>
+
+        <div class="md:col-span-12">
+          <NInput
+            v-model:value="importForm.rawContent"
+            type="textarea"
+            :rows="3"
+            size="small"
+            class="crowdos-mono"
+            placeholder="粘贴 GeoLife (.plt)、Foursquare (.tsv)、Urban Taxi (.csv) 原始文本，或 JSON 轨迹数组 [{ id, lat, lng, timestamp }]..."
+          />
+        </div>
+
+        <div class="md:col-span-12 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <NInputNumber v-model:value="importForm.maxParticipants" size="small" class="w-32 crowdos-mono" :min="2" :max="200">
+              <template #prefix>工人≤</template>
+            </NInputNumber>
+            <NInputNumber v-model:value="importForm.maxTasks" size="small" class="w-32 crowdos-mono" :min="2" :max="200">
+              <template #prefix>任务≤</template>
+            </NInputNumber>
+            <NInputNumber v-model:value="importForm.timeSlots" size="small" class="w-28 crowdos-mono" :min="1" :max="10">
+              <template #prefix>时段</template>
+            </NInputNumber>
+            <NInputNumber v-model:value="importForm.taskRadius" size="small" class="w-28 crowdos-mono" :min="5" :max="80">
+              <template #prefix>半径</template>
+            </NInputNumber>
+            <NInputNumber v-model:value="importForm.seed" size="small" class="w-28 crowdos-mono" :min="1">
+              <template #prefix>Seed</template>
+            </NInputNumber>
+            <NCheckbox v-model:checked="importForm.clearExisting">覆盖当前画布</NCheckbox>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <NButton
+              size="small"
+              quaternary
+              @click="
+                () => {
+                  importForm.rawContent = ''
+                  importFileName = ''
+                  importBanner = ''
+                }
+              "
+            >
+              清空文本
+            </NButton>
+            <NButton
+              size="small"
+              type="primary"
+              :loading="importingDataset"
+              @click="handleImportCustomDataset"
+            >
+              <template #icon>
+                <Upload class="w-3.5 h-3.5" :stroke-width="1.8" />
+              </template>
+              解析并导入到地图
+            </NButton>
+          </div>
+        </div>
+      </div>
+
+      <NAlert v-if="importBanner" type="success" :bordered="false" class="text-xs">
+        {{ importBanner }}
+      </NAlert>
+    </div>
+  </section>
 </template>

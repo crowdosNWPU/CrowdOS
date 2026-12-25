@@ -37,7 +37,7 @@ from crowdos_sdk import AnnotationBox, CrowdOSClient, CrowdOSError, GeoPoint
 def _build_sample_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.txt", "CrowdOS v1.8.0 dataset export\n")
+        zf.writestr("README.txt", "CrowdOS v1.8.1 dataset export\n")
         zf.writestr("manifest.jsonl", '{"taskId":"t-1","numericValue":46.5}\n')
     return buf.getvalue()
 
@@ -103,9 +103,9 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/system/health":
-            self._send_json(200, {"status": "UP", "version": "1.8.0", "totalTasks": 2})
+            self._send_json(200, {"status": "UP", "version": "1.8.1", "totalTasks": 2})
         elif path == "/api/v1/system/snapshot":
-            self._send_json(200, {"health": {"status": "UP", "version": "1.8.0"}, "tasks": [], "participants": []})
+            self._send_json(200, {"health": {"status": "UP", "version": "1.8.1"}, "tasks": [], "participants": []})
         elif path == "/api/v1/system/media-storage":
             self._send_json(
                 200,
@@ -335,7 +335,7 @@ class CrowdOSClientTest(unittest.TestCase):
 
     def test_headers_and_system_endpoints(self) -> None:
         health = self.client.health()
-        self.assertEqual(health["version"], "1.8.0")
+        self.assertEqual(health["version"], "1.8.1")
         self.assertEqual(self.state.requests[-1]["api_key"], "crdos_live_test_secret")
         self.assertEqual(self.state.requests[-1]["workspace"], "ws-lab")
 

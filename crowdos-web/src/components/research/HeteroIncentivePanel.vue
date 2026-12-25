@@ -1,28 +1,37 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, type Component } from 'vue'
 import {
   NAlert,
   NButton,
-  NCard,
   NEmpty,
   NInputNumber,
   NSelect,
-  NSpace,
   NTag,
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  BatteryCharging,
+  Car,
+  CheckCircle2,
+  Cpu,
+  Download,
+  Navigation,
+  Plus,
+  Scale,
+  Sparkles,
+  User,
+  XCircle
+} from 'lucide-vue-next'
+import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
-import {
-  NODE_TYPE_LABELS,
-  type IncentiveEvaluateResponse,
-  type NodeType
-} from '@/types/crowdos'
+import type { IncentiveEvaluateResponse, NodeType } from '@/types/crowdos'
 import {
   buildCompactPayload,
   downloadTextFile,
   INCENTIVE_MECHANISM_LABELS,
+  RESEARCH_NODE_META,
   sanitizeSvg,
   type PaperAnalysisContext
 } from './researchUtils'
@@ -43,6 +52,24 @@ const spawningType = ref<NodeType | null>(null)
 const runningAudit = ref(false)
 const auditResult = ref<IncentiveEvaluateResponse | null>(null)
 const chartView = ref<'interactive' | 'pubsvg'>('interactive')
+
+const NODE_ICON_MAP: Record<NodeType, Component> = {
+  HUMAN: User,
+  UAV: Navigation,
+  VEHICLE: Car
+}
+
+const chartViewOptions: SegmentedOption[] = [
+  { value: 'interactive', label: '交互对比图' },
+  { value: 'pubsvg', label: '出版级 SVG' }
+]
+
+const nodeFilterOptions = computed<SegmentedOption[]>(() => [
+  { value: 'ALL', label: `全部 (${store.participants.length})` },
+  { value: 'HUMAN', label: 'HUMAN' },
+  { value: 'UAV', label: 'UAV' },
+  { value: 'VEHICLE', label: 'VEHICLE' }
+])
 
 const incentiveForm = reactive({
   budgetLimit: 60,
@@ -68,8 +95,9 @@ const taskSelectOptions = computed<SelectOption[]>(() => [
 interface NodeTypeStat {
   nodeType: NodeType
   label: string
-  icon: string
   color: string
+  softBg: string
+  iconComp: Component
   count: number
   sharePct: number
   avgBattery: number
@@ -90,7 +118,7 @@ const heteroStats = computed<NodeTypeStat[]>(() => {
   const types: NodeType[] = ['HUMAN', 'UAV', 'VEHICLE']
 
   return types.map((nt) => {
-    const meta = NODE_TYPE_LABELS[nt]
+    const meta = RESEARCH_NODE_META[nt]
     const list = store.participants.filter((p) => (p.nodeType || 'HUMAN') === nt)
     const count = list.length
     const avg = (fn: (p: (typeof list)[number]) => number) =>
@@ -107,8 +135,9 @@ const heteroStats = computed<NodeTypeStat[]>(() => {
     return {
       nodeType: nt,
       label: meta.label,
-      icon: meta.icon,
       color: meta.color,
+      softBg: meta.softBg,
+      iconComp: NODE_ICON_MAP[nt],
       count,
       sharePct: store.participants.length === 0 ? 0 : (count / total) * 100,
       avgBattery: avg((p) => p.batteryLevel ?? 100),
@@ -149,12 +178,12 @@ const fleetSummary = computed(() => {
   }
 })
 
-// Inline SVG Grouped Bar Chart for Incentive Mechanisms
+// Inline SVG Grouped Bar Chart for Incentive Mechanisms (Okabe-Ito palette)
 const INC_W = 680
-const INC_PAD_L = 185
-const INC_PAD_R = 72
+const INC_PAD_L = 188
+const INC_PAD_R = 76
 const INC_TOP = 30
-const INC_ROW_H = 56
+const INC_ROW_H = 58
 
 const incentiveChart = computed(() => {
   const mechs = auditResult.value?.mechanisms ?? []
@@ -168,7 +197,7 @@ const incentiveChart = computed(() => {
     ])
   )
   const barMaxW = INC_W - INC_PAD_L - INC_PAD_R
-  const svgH = INC_TOP + mechs.length * INC_ROW_H + 28
+  const svgH = INC_TOP + mechs.length * INC_ROW_H + 26
   return {
     svgH,
     items: mechs.map((m, idx) => {
@@ -216,7 +245,7 @@ async function handleQuickSpawn(nodeType: NodeType): Promise<void> {
   try {
     const spawned = await crowdosApi.spawnWorkers({ count: 3, nodeType })
     await Promise.all([store.refreshSnapshot(), store.refreshPrivacy()])
-    message.success(`已快速注入 ${spawned.length} 个 ${NODE_TYPE_LABELS[nodeType].label}`)
+    message.success(`已快速注入 ${spawned.length} 个 ${RESEARCH_NODE_META[nodeType].label}`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '注入异构节点失败')
   } finally {
@@ -268,448 +297,521 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-5">
     <!-- Section A: Heterogeneous Node Breakdown (HUMAN / UAV / VEHICLE) -->
-    <NCard size="small" class="rounded-xl">
-      <div class="space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    <section class="crowdos-surface-card p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0 mt-0.5">
+            <Cpu class="w-4 h-4" :stroke-width="1.8" />
+          </div>
           <div>
-            <h3 class="text-sm font-bold m-0">🚁 人-机-物异构协同节点剖析 (HUMAN · UAV · VEHICLE)</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
+            <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+              人-机-物异构协同节点剖析 (HUMAN · UAV · VEHICLE)
+            </h3>
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
               实时监控三类异构节点的电量健康度、单位距离能耗、报价成本与任务覆盖率
             </p>
           </div>
-          <NSpace :size="6" :wrap="true" align="center">
-            <NTag size="small" type="info" :bordered="false" class="crowdos-mono">
-              任务覆盖 {{ fleetSummary.assignedTasks }}/{{ fleetSummary.totalTasks }} ({{ fleetSummary.coveragePct.toFixed(0) }}%)
-            </NTag>
-            <NTag size="small" :bordered="false" class="crowdos-mono">
-              池总报价 ¥{{ fleetSummary.totalBid.toFixed(1) }}
-            </NTag>
-            <NButton
-              size="tiny"
-              secondary
-              :loading="spawningType === 'UAV'"
-              @click="handleQuickSpawn('UAV')"
-            >
-              +3 🚁 UAV
-            </NButton>
-            <NButton
-              size="tiny"
-              secondary
-              :loading="spawningType === 'VEHICLE'"
-              @click="handleQuickSpawn('VEHICLE')"
-            >
-              +3 🚗 车载
-            </NButton>
-          </NSpace>
         </div>
 
-        <!-- 3 Node-Type KPI Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div
-            v-for="stat in heteroStats"
-            :key="stat.nodeType"
-            class="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5"
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class="px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
           >
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-lg">{{ stat.icon }}</span>
-                <div>
-                  <div class="text-xs font-bold">{{ stat.label }}</div>
-                  <div class="text-[11px] text-slate-500 crowdos-mono">{{ stat.nodeType }}</div>
-                </div>
-              </div>
-              <div class="text-right">
-                <div class="text-base font-bold crowdos-mono" :style="{ color: stat.color }">
-                  {{ stat.count }} <span class="text-[11px] font-normal text-slate-500">节点</span>
-                </div>
-                <div class="text-[11px] text-slate-400 crowdos-mono">
-                  占比 {{ stat.sharePct.toFixed(0) }}%
-                </div>
-              </div>
-            </div>
-
-            <!-- Battery Bar -->
-            <div class="space-y-1">
-              <div class="flex items-center justify-between text-[11px]">
-                <span class="text-slate-500">平均电量</span>
-                <span class="crowdos-mono font-semibold">
-                  {{ stat.avgBattery.toFixed(0) }}%
-                  <span v-if="stat.lowBatteryCount > 0" class="text-rose-500 ml-1">
-                    ({{ stat.lowBatteryCount }} 低电)
-                  </span>
-                </span>
-              </div>
-              <div class="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  class="h-full rounded-full transition-all"
-                  :style="{
-                    width: `${Math.min(100, Math.max(0, stat.avgBattery))}%`,
-                    backgroundColor:
-                      stat.avgBattery < 30 ? '#f43f5e' : stat.avgBattery < 60 ? '#f59e0b' : stat.color
-                  }"
-                />
-              </div>
-            </div>
-
-            <!-- Energy / Mobility / Cost / Coverage KPIs -->
-            <div class="grid grid-cols-2 gap-1.5 text-[11px] crowdos-mono text-slate-600 dark:text-slate-300">
-              <div>航速: {{ stat.avgSpeed.toFixed(0) }} · 感知: {{ stat.avgSensingRadius.toFixed(0) }}</div>
-              <div>能耗: {{ stat.avgEnergyPerDist.toFixed(2) }}/距</div>
-              <div>均报价: ¥{{ stat.avgBidCost.toFixed(1) }}</div>
-              <div>覆盖任务: {{ stat.coveredTaskCount }}/{{ stat.allowedTaskCount }}</div>
-            </div>
-          </div>
+            任务覆盖 <strong class="text-[var(--crowdos-text)]">{{ fleetSummary.assignedTasks }}/{{ fleetSummary.totalTasks }}</strong>
+            ({{ fleetSummary.coveragePct.toFixed(0) }}%)
+          </span>
+          <span
+            class="px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
+          >
+            总报价 <strong class="text-[var(--crowdos-text)]">¥{{ fleetSummary.totalBid.toFixed(1) }}</strong>
+          </span>
+          <NButton
+            size="tiny"
+            secondary
+            :loading="spawningType === 'UAV'"
+            @click="handleQuickSpawn('UAV')"
+          >
+            <template #icon><Plus class="w-3 h-3" :stroke-width="1.85" /></template>
+            3 UAV
+          </NButton>
+          <NButton
+            size="tiny"
+            secondary
+            :loading="spawningType === 'VEHICLE'"
+            @click="handleQuickSpawn('VEHICLE')"
+          >
+            <template #icon><Plus class="w-3 h-3" :stroke-width="1.85" /></template>
+            3 车载
+          </NButton>
         </div>
+      </div>
 
-        <!-- Compact Fleet Table with Quick Recharge -->
-        <div v-if="store.participants.length > 0" class="space-y-2 pt-1">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span class="font-medium text-slate-600 dark:text-slate-300">
-              异构节点明细（点击可一键充满电量）
-            </span>
-            <div class="flex gap-1.5">
-              <button
-                v-for="tab in (['ALL', 'HUMAN', 'UAV', 'VEHICLE'] as const)"
-                :key="tab"
-                type="button"
-                class="px-2 py-0.5 rounded-md border text-[11px]"
-                :class="
-                  nodeTypeFilter === tab
-                    ? 'bg-sky-600 text-white border-sky-500'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                "
-                @click="nodeTypeFilter = tab"
+      <!-- 3 Heterogeneous Fleet Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div
+          v-for="stat in heteroStats"
+          :key="stat.nodeType"
+          class="p-4 rounded-2xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/55 space-y-3"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div
+                class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                :style="{ backgroundColor: stat.softBg, color: stat.color }"
               >
-                {{ tab === 'ALL' ? `全部 (${store.participants.length})` : NODE_TYPE_LABELS[tab].label }}
-              </button>
+                <component :is="stat.iconComp" class="w-4 h-4" :stroke-width="1.85" />
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-[var(--crowdos-text)]">{{ stat.label }}</div>
+                <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono">{{ stat.nodeType }}</div>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-lg font-bold crowdos-mono leading-none" :style="{ color: stat.color }">
+                {{ stat.count }}
+                <span class="text-[11px] font-normal text-[var(--crowdos-text-muted)]">节点</span>
+              </div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono mt-1">
+                占比 {{ stat.sharePct.toFixed(0) }}%
+              </div>
             </div>
           </div>
 
-          <div class="overflow-x-auto max-h-52 overflow-y-auto border border-slate-200/80 dark:border-slate-800 rounded-lg">
-            <table class="w-full text-xs text-left border-collapse">
-              <thead class="sticky top-0 bg-slate-50 dark:bg-slate-900 z-10">
-                <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500">
-                  <th class="py-1.5 px-2">节点</th>
-                  <th class="py-1.5 px-2">类型</th>
-                  <th class="py-1.5 px-2">电量</th>
-                  <th class="py-1.5 px-2">能耗/距</th>
-                  <th class="py-1.5 px-2">报价</th>
-                  <th class="py-1.5 px-2">已派任务</th>
-                  <th class="py-1.5 px-2 text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="p in filteredParticipants.slice(0, 30)"
-                  :key="p.id"
-                  class="border-b border-slate-100 dark:border-slate-800/70"
-                >
-                  <td class="py-1.5 px-2 font-medium">
-                    {{ p.name }}
-                    <NTag v-if="p.malicious" size="tiny" type="error" :bordered="false" class="ml-1">恶意</NTag>
-                  </td>
-                  <td class="py-1.5 px-2">
-                    <NTag size="tiny" :bordered="false">
-                      {{ NODE_TYPE_LABELS[p.nodeType]?.icon }} {{ p.nodeType }}
-                    </NTag>
-                  </td>
-                  <td
-                    class="py-1.5 px-2 crowdos-mono font-semibold"
-                    :class="p.batteryLevel < 30 ? 'text-rose-500' : p.batteryLevel < 60 ? 'text-amber-500' : 'text-emerald-500'"
-                  >
-                    {{ Math.round(p.batteryLevel) }}%
-                  </td>
-                  <td class="py-1.5 px-2 crowdos-mono">{{ p.energyPerDistance.toFixed(2) }}</td>
-                  <td class="py-1.5 px-2 crowdos-mono">¥{{ p.bidCost.toFixed(1) }}</td>
-                  <td class="py-1.5 px-2 crowdos-mono">{{ p.assignedTaskIds.length }}</td>
-                  <td class="py-1.5 px-2 text-right">
-                    <NButton
-                      size="tiny"
-                      :type="p.batteryLevel < 30 ? 'warning' : 'default'"
-                      secondary
-                      :loading="rechargingId === p.id"
-                      @click="handleRecharge(p.id, p.name)"
-                    >
-                      ⚡ 充电
-                    </NButton>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <!-- Battery Progress Bar -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-[var(--crowdos-text-muted)]">平均电量</span>
+              <span class="crowdos-mono font-semibold text-[var(--crowdos-text)]">
+                {{ stat.avgBattery.toFixed(0) }}%
+                <span v-if="stat.lowBatteryCount > 0" class="text-rose-600 dark:text-rose-400 ml-1">
+                  ({{ stat.lowBatteryCount }} 低电)
+                </span>
+              </span>
+            </div>
+            <div class="h-1.5 w-full rounded-full bg-[var(--crowdos-border)] overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all duration-300"
+                :style="{
+                  width: `${Math.min(100, Math.max(0, stat.avgBattery))}%`,
+                  backgroundColor:
+                    stat.avgBattery < 30 ? '#e11d48' : stat.avgBattery < 60 ? '#f59e0b' : stat.color
+                }"
+              />
+            </div>
+          </div>
+
+          <!-- Mobility / Energy / Cost / Coverage Telemetry -->
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">
+            <div class="flex justify-between">
+              <span>航速/感知</span>
+              <strong class="text-[var(--crowdos-text)]">{{ stat.avgSpeed.toFixed(0) }}/{{ stat.avgSensingRadius.toFixed(0) }}</strong>
+            </div>
+            <div class="flex justify-between">
+              <span>能耗/距</span>
+              <strong class="text-[var(--crowdos-text)]">{{ stat.avgEnergyPerDist.toFixed(2) }}</strong>
+            </div>
+            <div class="flex justify-between">
+              <span>均报价</span>
+              <strong class="text-[var(--crowdos-text)]">¥{{ stat.avgBidCost.toFixed(1) }}</strong>
+            </div>
+            <div class="flex justify-between">
+              <span>覆盖任务</span>
+              <strong class="text-[var(--crowdos-text)]">{{ stat.coveredTaskCount }}/{{ stat.allowedTaskCount }}</strong>
+            </div>
           </div>
         </div>
       </div>
-    </NCard>
+
+      <!-- Compact Fleet Table with Quick Recharge -->
+      <div v-if="store.participants.length > 0" class="space-y-3 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-medium text-[var(--crowdos-text)]">
+            异构节点明细（支持单节点一键充满电量）
+          </span>
+          <GlidingSegmented
+            :model-value="nodeTypeFilter"
+            :options="nodeFilterOptions"
+            size="sm"
+            aria-label="异构节点类型筛选"
+            @update:model-value="(val) => (nodeTypeFilter = val as 'ALL' | NodeType)"
+          />
+        </div>
+
+        <div class="overflow-x-auto max-h-56 overflow-y-auto border border-[var(--crowdos-border)] rounded-xl">
+          <table class="w-full text-xs border-collapse">
+            <thead class="sticky top-0 bg-[var(--crowdos-surface-muted)] z-10">
+              <tr class="border-b border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]">
+                <th class="py-2 px-3 text-left font-medium">节点</th>
+                <th class="py-2 px-3 text-left font-medium">类型</th>
+                <th class="py-2 px-3 text-right font-medium">电量</th>
+                <th class="py-2 px-3 text-right font-medium">能耗/距</th>
+                <th class="py-2 px-3 text-right font-medium">报价</th>
+                <th class="py-2 px-3 text-right font-medium">已派任务</th>
+                <th class="py-2 px-3 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="p in filteredParticipants.slice(0, 30)"
+                :key="p.id"
+                class="border-b border-[var(--crowdos-border)] last:border-b-0 hover:bg-[var(--crowdos-surface-muted)]/40"
+              >
+                <td class="py-2 px-3 font-medium text-[var(--crowdos-text)]">
+                  <span>{{ p.name }}</span>
+                  <NTag v-if="p.malicious" size="tiny" type="error" :bordered="false" class="ml-1.5">
+                    恶意
+                  </NTag>
+                </td>
+                <td class="py-2 px-3">
+                  <span
+                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text)]"
+                  >
+                    <i
+                      class="w-1.5 h-1.5 rounded-full inline-block"
+                      :style="{ backgroundColor: RESEARCH_NODE_META[p.nodeType]?.color ?? '#10b981' }"
+                    />
+                    {{ p.nodeType }}
+                  </span>
+                </td>
+                <td
+                  class="py-2 px-3 text-right crowdos-mono font-semibold"
+                  :class="
+                    p.batteryLevel < 30
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : p.batteryLevel < 60
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                  "
+                >
+                  {{ Math.round(p.batteryLevel) }}%
+                </td>
+                <td class="py-2 px-3 text-right crowdos-mono text-[var(--crowdos-text-muted)]">
+                  {{ p.energyPerDistance.toFixed(2) }}
+                </td>
+                <td class="py-2 px-3 text-right crowdos-mono text-[var(--crowdos-text)]">
+                  ¥{{ p.bidCost.toFixed(1) }}
+                </td>
+                <td class="py-2 px-3 text-right crowdos-mono text-[var(--crowdos-text)]">
+                  {{ p.assignedTaskIds.length }}
+                </td>
+                <td class="py-2 px-3 text-right">
+                  <NButton
+                    size="tiny"
+                    :type="p.batteryLevel < 30 ? 'warning' : 'default'"
+                    secondary
+                    :loading="rechargingId === p.id"
+                    @click="handleRecharge(p.id, p.name)"
+                  >
+                    <template #icon><BatteryCharging class="w-3 h-3" :stroke-width="1.8" /></template>
+                    充电
+                  </NButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
     <!-- Section B: Stackelberg / Myerson / FirstPrice IR-IC Incentive Audit -->
-    <NCard size="small" class="rounded-xl">
-      <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    <section class="crowdos-surface-card p-5 space-y-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0 mt-0.5">
+            <Scale class="w-4 h-4" :stroke-width="1.8" />
+          </div>
           <div>
-            <h3 class="text-sm font-bold m-0">⚖️ Stackelberg / Myerson 博弈激励与 IR-IC 真实性审计</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
+            <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+              Stackelberg / Myerson 博弈激励与 IR-IC 真实性审计
+            </h3>
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
               同台对比 Stackelberg 标价、PrivacyTruthfulAuction 临界支付与 FirstPriceBaseline 对照组的个体理性 (IR) 及防抬价激励相容性 (DSIC/IC)
             </p>
           </div>
-          <NButton
-            type="primary"
+        </div>
+        <NButton
+          type="primary"
+          size="small"
+          :loading="runningAudit"
+          @click="handleRunIncentiveAudit"
+        >
+          <template #icon><Scale class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+          运行 IR/IC 博弈审计
+        </NButton>
+      </div>
+
+      <!-- Audit Parameters Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5">
+        <div class="lg:col-span-3">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
+            平台激励预算上限 (¥)
+          </label>
+          <NInputNumber v-model:value="incentiveForm.budgetLimit" size="small" class="crowdos-mono" :min="5" :max="10000" :step="10" />
+        </div>
+        <div class="lg:col-span-3">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
+            投标参与者来源
+          </label>
+          <NSelect v-model:value="incentiveForm.source" :options="sourceOptions" size="small" />
+        </div>
+        <div class="lg:col-span-2">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
+            合成/回退人数
+          </label>
+          <NInputNumber v-model:value="incentiveForm.participantCount" size="small" class="crowdos-mono" :min="3" :max="100" />
+        </div>
+        <div class="lg:col-span-2">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
+            随机种子
+          </label>
+          <NInputNumber v-model:value="incentiveForm.seed" size="small" class="crowdos-mono" :min="1" />
+        </div>
+        <div class="lg:col-span-2">
+          <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
+            目标任务估值
+          </label>
+          <NSelect
+            :value="incentiveForm.taskId ?? '__ALL__'"
+            :options="taskSelectOptions"
             size="small"
-            :loading="runningAudit"
-            @click="handleRunIncentiveAudit"
-          >
-            ⚖️ 运行 IR/IC 博弈审计
-          </NButton>
+            @update:value="(v: string) => (incentiveForm.taskId = v === '__ALL__' ? null : v)"
+          />
         </div>
+      </div>
 
-        <!-- Audit Parameters -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-          <div class="lg:col-span-3">
-            <label class="block text-[11px] text-slate-500 mb-1">平台激励预算上限 (¥)</label>
-            <NInputNumber v-model:value="incentiveForm.budgetLimit" size="small" :min="5" :max="10000" :step="10" />
-          </div>
-          <div class="lg:col-span-3">
-            <label class="block text-[11px] text-slate-500 mb-1">投标参与者来源</label>
-            <NSelect v-model:value="incentiveForm.source" :options="sourceOptions" size="small" />
-          </div>
-          <div class="lg:col-span-2">
-            <label class="block text-[11px] text-slate-500 mb-1">合成/回退人数</label>
-            <NInputNumber v-model:value="incentiveForm.participantCount" size="small" :min="3" :max="100" />
-          </div>
-          <div class="lg:col-span-2">
-            <label class="block text-[11px] text-slate-500 mb-1">随机种子</label>
-            <NInputNumber v-model:value="incentiveForm.seed" size="small" :min="1" />
-          </div>
-          <div class="lg:col-span-2">
-            <label class="block text-[11px] text-slate-500 mb-1">目标任务估值</label>
-            <NSelect
-              :value="incentiveForm.taskId ?? '__ALL__'"
-              :options="taskSelectOptions"
-              size="small"
-              @update:value="(v: string) => (incentiveForm.taskId = v === '__ALL__' ? null : v)"
-            />
-          </div>
-        </div>
-
+      <div v-if="!auditResult" class="py-8">
         <NEmpty
-          v-if="!auditResult"
           description="配置预算上限与投标池后点击「运行 IR/IC 博弈审计」，生成个体理性与防抬价真实性审计报告"
-          class="py-8"
+        />
+      </div>
+
+      <template v-else>
+        <!-- Audit Summary Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[var(--crowdos-border)]">
+          <div class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
+            预算 B = ¥{{ auditResult.budgetLimit.toFixed(1) }} · 投标人数 = {{ auditResult.bidderCount }} ·
+            来源 = {{ auditResult.source }}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <GlidingSegmented
+              :model-value="chartView"
+              :options="chartViewOptions"
+              size="sm"
+              aria-label="激励审计视图切换"
+              @update:model-value="(val) => (chartView = val as 'interactive' | 'pubsvg')"
+            />
+            <NButton size="tiny" secondary @click="handleDownloadSvg">
+              <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
+              下载 SVG
+            </NButton>
+            <NButton size="tiny" type="primary" secondary @click="triggerPaperAnalysis('zh')">
+              <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
+              AI 解读实验结论
+            </NButton>
+            <NButton size="tiny" secondary @click="triggerPaperAnalysis('en')">
+              EN
+            </NButton>
+          </div>
+        </div>
+
+        <!-- IR & DSIC Pass/Fail Audit Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div
+            v-for="m in auditResult.mechanisms"
+            :key="m.mechanismName"
+            class="p-4 rounded-2xl border space-y-3"
+            :class="
+              m.incentiveCompatible && m.irSatisfactionRate >= 0.999
+                ? 'border-emerald-500/35 bg-emerald-500/[0.04]'
+                : 'border-rose-500/35 bg-rose-500/[0.04]'
+            "
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-sm font-semibold text-[var(--crowdos-text)]">
+                  {{ mechanismZh(m.mechanismName) }}
+                </div>
+                <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono mt-0.5">
+                  {{ m.mechanismName }}
+                </div>
+              </div>
+              <span
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 border"
+                :class="
+                  m.incentiveCompatible
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                "
+              >
+                <CheckCircle2 v-if="m.incentiveCompatible" class="w-3 h-3" :stroke-width="2" />
+                <XCircle v-else class="w-3 h-3" :stroke-width="2" />
+                <span>{{ m.incentiveCompatible ? 'DSIC 通过' : '非真实对照' }}</span>
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <NTag size="tiny" :bordered="false" :type="m.irSatisfactionRate >= 0.999 ? 'success' : 'error'">
+                IR {{ (m.irSatisfactionRate * 100).toFixed(0) }}% ({{ m.irSatisfactionRate >= 0.999 ? 'PASS' : 'FAIL' }})
+              </NTag>
+              <NTag size="tiny" :bordered="false" :type="m.budgetFeasible ? 'success' : 'error'">
+                预算可行 {{ m.budgetFeasible ? 'PASS' : 'FAIL' }}
+              </NTag>
+              <NTag size="tiny" :bordered="false" type="info" class="crowdos-mono">
+                最大遗憾 {{ m.maxTruthfulnessRegret.toFixed(4) }}
+              </NTag>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs crowdos-mono">
+              <div class="text-[var(--crowdos-text-muted)]">
+                胜出人数: <strong class="text-[var(--crowdos-text)]">{{ m.winnerCount }}</strong>
+              </div>
+              <div class="text-[var(--crowdos-text-muted)]">
+                总支付: <strong class="text-[var(--crowdos-text)]">¥{{ m.totalPayment.toFixed(2) }}</strong>
+              </div>
+              <div class="text-blue-600 dark:text-blue-400">平台效用 U₀: {{ m.platformUtility.toFixed(2) }}</div>
+              <div class="text-emerald-600 dark:text-emerald-400">工人效用 Uw: {{ m.totalWorkerUtility.toFixed(2) }}</div>
+            </div>
+
+            <p class="text-[11px] text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
+              {{ mechanismDesc(m.mechanismName) }}
+            </p>
+          </div>
+        </div>
+
+        <!-- Inline Okabe-Ito SVG Comparison Chart -->
+        <div
+          v-if="chartView === 'interactive' && incentiveChart"
+          class="rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/40 p-4 overflow-x-auto"
+        >
+          <svg
+            :viewBox="`0 0 ${INC_W} ${incentiveChart.svgH}`"
+            class="w-full min-w-[520px] h-auto block"
+            role="img"
+            aria-label="博弈激励机制效用与支付对比图"
+          >
+            <g font-size="10.5">
+              <rect :x="INC_PAD_L" y="8" width="10" height="10" rx="2.5" fill="#0072B2" />
+              <text :x="INC_PAD_L + 14" y="17" fill="#0072B2">平台效用 (U₀)</text>
+              <rect :x="INC_PAD_L + 110" y="8" width="10" height="10" rx="2.5" fill="#009E73" />
+              <text :x="INC_PAD_L + 124" y="17" fill="#009E73">工人总效用 (Uw)</text>
+              <rect :x="INC_PAD_L + 235" y="8" width="10" height="10" rx="2.5" fill="#E69F00" />
+              <text :x="INC_PAD_L + 249" y="17" fill="#E69F00">总支付 (Pay)</text>
+            </g>
+
+            <g v-for="item in incentiveChart.items" :key="item.m.mechanismName">
+              <text
+                :x="INC_PAD_L - 12"
+                :y="item.y + 18"
+                text-anchor="end"
+                font-size="11.5"
+                font-weight="700"
+                fill="currentColor"
+                class="text-[var(--crowdos-text)]"
+              >
+                {{ item.m.mechanismName }}
+              </text>
+              <text
+                :x="INC_PAD_L - 12"
+                :y="item.y + 34"
+                text-anchor="end"
+                font-size="10"
+                font-weight="600"
+                :fill="item.m.incentiveCompatible ? '#009E73' : '#D55E00'"
+              >
+                {{
+                  item.m.incentiveCompatible
+                    ? `IC PASS · IR ${(item.m.irSatisfactionRate * 100).toFixed(0)}%`
+                    : `IC FAIL (reg=${item.m.maxTruthfulnessRegret.toFixed(2)})`
+                }}
+              </text>
+
+              <rect :x="INC_PAD_L" :y="item.y + 3" :width="item.u0W" height="12" rx="3" fill="#0072B2" />
+              <text :x="INC_PAD_L + item.u0W + 6" :y="item.y + 13" font-size="10" fill="#0072B2" class="crowdos-mono">
+                {{ item.u0.toFixed(2) }}
+              </text>
+
+              <rect :x="INC_PAD_L" :y="item.y + 19" :width="item.uwW" height="12" rx="3" fill="#009E73" />
+              <text :x="INC_PAD_L + item.uwW + 6" :y="item.y + 29" font-size="10" fill="#009E73" class="crowdos-mono">
+                {{ item.uw.toFixed(2) }}
+              </text>
+
+              <rect :x="INC_PAD_L" :y="item.y + 35" :width="item.payW" height="12" rx="3" fill="#E69F00" />
+              <text :x="INC_PAD_L + item.payW + 6" :y="item.y + 45" font-size="10" fill="#d97706" class="crowdos-mono">
+                ¥{{ item.pay.toFixed(2) }}
+              </text>
+            </g>
+          </svg>
+        </div>
+
+        <div
+          v-else-if="auditResult.svg"
+          class="crowdos-svg-stage bg-white rounded-xl p-4 border border-[var(--crowdos-border)]"
+          v-html="sanitizeSvg(auditResult.svg)"
         />
 
-        <template v-else>
-          <!-- Audit Summary Bar -->
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <div class="text-xs text-slate-500 crowdos-mono">
-              预算 B = ¥{{ auditResult.budgetLimit.toFixed(1) }} · 投标人数 = {{ auditResult.bidderCount }} ·
-              数据来源 = {{ auditResult.source }}
-            </div>
-            <NSpace :size="6" :wrap="true">
-              <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px]">
-                <button
-                  type="button"
-                  class="px-2 py-0.5"
-                  :class="chartView === 'interactive' ? 'bg-sky-600 text-white' : 'text-slate-500'"
-                  @click="chartView = 'interactive'"
+        <!-- Right-Aligned Detailed Utility & Payment Table -->
+        <div class="overflow-x-auto rounded-xl border border-[var(--crowdos-border)]">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 text-[var(--crowdos-text-muted)]">
+                <th class="py-2.5 px-3 text-left font-medium">机制名称</th>
+                <th class="py-2.5 px-3 text-right font-medium">中标数</th>
+                <th class="py-2.5 px-3 text-right font-medium">总支付 (预算利用率)</th>
+                <th class="py-2.5 px-3 text-right font-medium">总感知价值</th>
+                <th class="py-2.5 px-3 text-right font-medium">平台效用 U₀</th>
+                <th class="py-2.5 px-3 text-right font-medium">工人总/均效用</th>
+                <th class="py-2.5 px-3 text-right font-medium">IR 满足率</th>
+                <th class="py-2.5 px-3 text-right font-medium">最大 IC 遗憾</th>
+                <th class="py-2.5 px-3 text-left font-medium">审计结论</th>
+              </tr>
+            </thead>
+            <tbody class="crowdos-mono">
+              <tr
+                v-for="m in auditResult.mechanisms"
+                :key="`tbl-${m.mechanismName}`"
+                class="border-b border-[var(--crowdos-border)] last:border-b-0 hover:bg-[var(--crowdos-surface-muted)]/40"
+              >
+                <td class="py-2.5 px-3 text-left font-sans font-semibold text-[var(--crowdos-text)]">
+                  {{ mechanismZh(m.mechanismName) }}
+                </td>
+                <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">{{ m.winnerCount }}</td>
+                <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">
+                  ¥{{ m.totalPayment.toFixed(2) }}
+                  <span class="text-[var(--crowdos-text-muted)]">({{ (m.budgetUtilization * 100).toFixed(1) }}%)</span>
+                </td>
+                <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">{{ m.totalValue.toFixed(2) }}</td>
+                <td class="py-2.5 px-3 text-right text-blue-600 dark:text-blue-400 font-semibold">
+                  {{ m.platformUtility.toFixed(2) }}
+                </td>
+                <td class="py-2.5 px-3 text-right text-emerald-600 dark:text-emerald-400">
+                  {{ m.totalWorkerUtility.toFixed(2) }} / {{ m.avgWorkerUtility.toFixed(2) }}
+                </td>
+                <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">
+                  {{ (m.irSatisfactionRate * 100).toFixed(1) }}%
+                </td>
+                <td
+                  class="py-2.5 px-3 text-right"
+                  :class="m.maxTruthfulnessRegret > 1e-6 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-emerald-600 dark:text-emerald-400'"
                 >
-                  交互对比图
-                </button>
-                <button
-                  type="button"
-                  class="px-2 py-0.5"
-                  :class="chartView === 'pubsvg' ? 'bg-sky-600 text-white' : 'text-slate-500'"
-                  @click="chartView = 'pubsvg'"
-                >
-                  出版级 SVG
-                </button>
-              </div>
-              <NButton size="tiny" secondary @click="handleDownloadSvg">🖼 下载 SVG</NButton>
-              <NButton size="tiny" type="primary" @click="triggerPaperAnalysis('zh')">
-                📝 AI 论文结论 (中)
-              </NButton>
-              <NButton size="tiny" type="primary" secondary @click="triggerPaperAnalysis('en')">
-                📝 AI (EN)
-              </NButton>
-            </NSpace>
-          </div>
+                  {{ m.maxTruthfulnessRegret.toFixed(5) }}
+                </td>
+                <td class="py-2.5 px-3 text-left font-sans">
+                  <NTag size="tiny" :bordered="false" :type="m.incentiveCompatible ? 'success' : 'error'">
+                    {{ m.incentiveCompatible ? 'IR + DSIC 通过' : '存在虚报套利' }}
+                  </NTag>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-          <!-- IR & IC Pass/Fail Audit Cards -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div
-              v-for="m in auditResult.mechanisms"
-              :key="m.mechanismName"
-              class="p-3.5 rounded-xl border space-y-2.5"
-              :class="
-                m.incentiveCompatible && m.irSatisfactionRate >= 0.999
-                  ? 'border-emerald-300/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20'
-                  : 'border-rose-300/80 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20'
-              "
-            >
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="text-sm font-bold">{{ mechanismZh(m.mechanismName) }}</div>
-                  <div class="text-[11px] text-slate-500 crowdos-mono">{{ m.mechanismName }}</div>
-                </div>
-                <NTag
-                  size="small"
-                  round
-                  :type="m.incentiveCompatible ? 'success' : 'error'"
-                  class="font-semibold shrink-0"
-                >
-                  {{ m.incentiveCompatible ? '✅ DSIC 通过' : '❌ 非真实对照' }}
-                </NTag>
-              </div>
-
-              <div class="flex flex-wrap gap-1.5">
-                <NTag size="tiny" :type="m.irSatisfactionRate >= 0.999 ? 'success' : 'error'">
-                  IR {{ (m.irSatisfactionRate * 100).toFixed(0) }}% ({{ m.irSatisfactionRate >= 0.999 ? 'PASS' : 'FAIL' }})
-                </NTag>
-                <NTag size="tiny" :type="m.budgetFeasible ? 'success' : 'error'">
-                  预算可行 {{ m.budgetFeasible ? 'PASS' : 'FAIL' }}
-                </NTag>
-                <NTag size="tiny" type="info" class="crowdos-mono">
-                  最大遗憾 {{ m.maxTruthfulnessRegret.toFixed(4) }}
-                </NTag>
-              </div>
-
-              <div class="grid grid-cols-2 gap-1.5 text-xs crowdos-mono">
-                <div>胜出人数: <strong>{{ m.winnerCount }}</strong></div>
-                <div>总支付: <strong>¥{{ m.totalPayment.toFixed(2) }}</strong></div>
-                <div class="text-sky-600 dark:text-sky-400">平台效用 U₀: {{ m.platformUtility.toFixed(2) }}</div>
-                <div class="text-emerald-600 dark:text-emerald-400">工人效用 Uw: {{ m.totalWorkerUtility.toFixed(2) }}</div>
-              </div>
-
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 m-0 leading-relaxed">
-                {{ mechanismDesc(m.mechanismName) }}
-              </p>
-            </div>
-          </div>
-
-          <!-- Inline SVG Comparison Chart -->
-          <div
-            v-if="chartView === 'interactive' && incentiveChart"
-            class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 overflow-x-auto"
-          >
-            <svg
-              :viewBox="`0 0 ${INC_W} ${incentiveChart.svgH}`"
-              class="w-full min-w-[520px] h-auto block"
-              role="img"
-              aria-label="博弈激励机制效用与支付对比图"
-            >
-              <g font-size="10.5">
-                <rect :x="INC_PAD_L" y="8" width="10" height="10" rx="2" fill="#0072B2" />
-                <text :x="INC_PAD_L + 14" y="17" fill="#0072B2">平台效用 (U₀)</text>
-                <rect :x="INC_PAD_L + 110" y="8" width="10" height="10" rx="2" fill="#009E73" />
-                <text :x="INC_PAD_L + 124" y="17" fill="#009E73">工人总效用 (Uw)</text>
-                <rect :x="INC_PAD_L + 235" y="8" width="10" height="10" rx="2" fill="#E69F00" />
-                <text :x="INC_PAD_L + 249" y="17" fill="#E69F00">总支付 (Pay)</text>
-              </g>
-
-              <g v-for="item in incentiveChart.items" :key="item.m.mechanismName">
-                <text
-                  :x="INC_PAD_L - 12"
-                  :y="item.y + 18"
-                  text-anchor="end"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="currentColor"
-                  class="text-slate-800 dark:text-slate-100"
-                >
-                  {{ item.m.mechanismName }}
-                </text>
-                <text
-                  :x="INC_PAD_L - 12"
-                  :y="item.y + 34"
-                  text-anchor="end"
-                  font-size="10"
-                  font-weight="600"
-                  :fill="item.m.incentiveCompatible ? '#009E73' : '#D55E00'"
-                >
-                  {{
-                    item.m.incentiveCompatible
-                      ? `IC PASS · IR ${(item.m.irSatisfactionRate * 100).toFixed(0)}%`
-                      : `IC FAIL (reg=${item.m.maxTruthfulnessRegret.toFixed(2)})`
-                  }}
-                </text>
-
-                <rect :x="INC_PAD_L" :y="item.y + 3" :width="item.u0W" height="12" rx="2" fill="#0072B2" />
-                <text :x="INC_PAD_L + item.u0W + 6" :y="item.y + 13" font-size="10" fill="#0072B2" class="crowdos-mono">
-                  {{ item.u0.toFixed(2) }}
-                </text>
-
-                <rect :x="INC_PAD_L" :y="item.y + 19" :width="item.uwW" height="12" rx="2" fill="#009E73" />
-                <text :x="INC_PAD_L + item.uwW + 6" :y="item.y + 29" font-size="10" fill="#009E73" class="crowdos-mono">
-                  {{ item.uw.toFixed(2) }}
-                </text>
-
-                <rect :x="INC_PAD_L" :y="item.y + 35" :width="item.payW" height="12" rx="2" fill="#E69F00" />
-                <text :x="INC_PAD_L + item.payW + 6" :y="item.y + 45" font-size="10" fill="#d97706" class="crowdos-mono">
-                  ¥{{ item.pay.toFixed(2) }}
-                </text>
-              </g>
-            </svg>
-          </div>
-
-          <div
-            v-else-if="auditResult.svg"
-            class="crowdos-svg-stage bg-white rounded-xl p-3 border border-slate-200"
-            v-html="sanitizeSvg(auditResult.svg)"
-          />
-
-          <!-- Detailed Utility & Payment Table -->
-          <div class="overflow-x-auto">
-            <table class="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500">
-                  <th class="py-2 px-2">机制名称</th>
-                  <th class="py-2 px-2">中标数</th>
-                  <th class="py-2 px-2">总支付 (预算利用率)</th>
-                  <th class="py-2 px-2">总感知价值</th>
-                  <th class="py-2 px-2">平台效用 U₀</th>
-                  <th class="py-2 px-2">工人总/均效用</th>
-                  <th class="py-2 px-2">IR 满足率</th>
-                  <th class="py-2 px-2">最大 IC 遗憾</th>
-                  <th class="py-2 px-2">审计结论</th>
-                </tr>
-              </thead>
-              <tbody class="crowdos-mono">
-                <tr
-                  v-for="m in auditResult.mechanisms"
-                  :key="`tbl-${m.mechanismName}`"
-                  class="border-b border-slate-100 dark:border-slate-800/70"
-                >
-                  <td class="py-2 px-2 font-sans font-semibold">{{ mechanismZh(m.mechanismName) }}</td>
-                  <td class="py-2 px-2">{{ m.winnerCount }}</td>
-                  <td class="py-2 px-2">
-                    ¥{{ m.totalPayment.toFixed(2) }}
-                    <span class="text-slate-400">({{ (m.budgetUtilization * 100).toFixed(1) }}%)</span>
-                  </td>
-                  <td class="py-2 px-2">{{ m.totalValue.toFixed(2) }}</td>
-                  <td class="py-2 px-2 text-sky-500 font-semibold">{{ m.platformUtility.toFixed(2) }}</td>
-                  <td class="py-2 px-2 text-emerald-500">
-                    {{ m.totalWorkerUtility.toFixed(2) }} / {{ m.avgWorkerUtility.toFixed(2) }}
-                  </td>
-                  <td class="py-2 px-2">{{ (m.irSatisfactionRate * 100).toFixed(1) }}%</td>
-                  <td class="py-2 px-2" :class="m.maxTruthfulnessRegret > 1e-6 ? 'text-rose-500 font-bold' : 'text-emerald-500'">
-                    {{ m.maxTruthfulnessRegret.toFixed(5) }}
-                  </td>
-                  <td class="py-2 px-2 font-sans">
-                    <NTag size="tiny" :type="m.incentiveCompatible ? 'success' : 'error'">
-                      {{ m.incentiveCompatible ? 'IR + DSIC 通过' : '存在虚报套利' }}
-                    </NTag>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <NAlert type="info" :bordered="false" class="text-xs">
-            <strong>IR（个体理性）</strong>：每位中标工人获得报酬 ≥ 真实感知成本（净效用非负）。
-            <strong>IC / DSIC（激励相容真实性）</strong>：固定他人报价后枚举单边虚报乘子，最大偏离遗憾 ≤ 10⁻⁶ 说明工人无法通过虚报抬价获得额外收益。
-          </NAlert>
-        </template>
-      </div>
-    </NCard>
+        <NAlert type="info" :bordered="false" class="text-xs">
+          <strong>IR（个体理性）</strong>：每位中标工人获得报酬 ≥ 真实感知成本（净效用非负）。
+          <strong>IC / DSIC（激励相容真实性）</strong>：固定他人报价后枚举单边虚报乘子，最大偏离遗憾 ≤ 10⁻⁶ 说明工人无法通过虚报抬价获得额外收益。
+        </NAlert>
+      </template>
+    </section>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import {
   NAlert,
   NButton,
@@ -13,9 +13,10 @@ import {
   NTag,
   useMessage
 } from 'naive-ui'
+import { Car, Check, Plane, User } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
-import { NODE_TYPE_LABELS, type LiveParticipantView, type LiveTaskView } from '@/types/crowdos'
+import type { LiveParticipantView, LiveTaskView } from '@/types/crowdos'
 
 const props = defineProps<{
   show: boolean
@@ -40,7 +41,6 @@ const submitting = ref(false)
 const candidateWorkers = computed<LiveParticipantView[]>(() => {
   const list = store.participants.filter((p) => (includeNonHuman.value ? true : p.kind === 'HUMAN'))
   return [...list].sort((a, b) => {
-    // Online available humans first, then by distance to task
     const aAvail = a.status === 'AVAILABLE' ? 0 : 1
     const bAvail = b.status === 'AVAILABLE' ? 0 : 1
     if (aAvail !== bAvail) return aAvail - bAvail
@@ -65,6 +65,12 @@ watch(
     }
   }
 )
+
+function getNodeIcon(nodeType?: string): Component {
+  if (nodeType === 'UAV') return Plane
+  if (nodeType === 'VEHICLE') return Car
+  return User
+}
 
 function distanceToTask(worker: LiveParticipantView): number {
   if (!props.task) return 0
@@ -115,20 +121,20 @@ async function handleConfirmAssign(): Promise<void> {
   <NModal
     :show="props.show"
     preset="card"
-    title="👤 手动指派给指定真人"
-    class="max-w-xl w-[94vw]"
+    title="手动指派给指定真人"
+    class="max-w-xl w-[94vw] rounded-2xl"
     :segmented="{ content: true, footer: 'soft' }"
     @update:show="(v) => emit('update:show', v)"
   >
-    <div v-if="props.task" class="space-y-3.5">
+    <div v-if="props.task" class="space-y-4">
       <!-- Task Brief -->
-      <div class="p-3 rounded-xl border border-sky-200/80 dark:border-sky-800/60 bg-sky-50/70 dark:bg-sky-950/30">
+      <div class="p-3.5 rounded-2xl border border-blue-500/25 bg-[var(--crowdos-accent-soft)]">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <div class="font-semibold text-sm text-slate-900 dark:text-slate-100">
+            <div class="font-semibold text-sm text-[var(--crowdos-text)]">
               {{ props.task.title }}
             </div>
-            <div class="text-xs text-slate-500 dark:text-slate-400 crowdos-mono mt-0.5">
+            <div class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono mt-0.5">
               {{ props.task.id }} · 坐标 ({{ props.task.x.toFixed(1) }}, {{ props.task.y.toFixed(1) }}) · 半径 R={{ props.task.radius }} · 奖励池 ¥{{ props.task.rewardPool }}
             </div>
           </div>
@@ -137,7 +143,7 @@ async function handleConfirmAssign(): Promise<void> {
           </NTag>
         </div>
         <div v-if="props.task.requiredSkills.length > 0" class="mt-2 flex flex-wrap items-center gap-1">
-          <span class="text-[11px] text-slate-500">技能标签：</span>
+          <span class="text-[11px] text-[var(--crowdos-text-muted)]">技能标签：</span>
           <NTag
             v-for="sk in props.task.requiredSkills"
             :key="sk"
@@ -150,13 +156,13 @@ async function handleConfirmAssign(): Promise<void> {
         </div>
       </div>
 
-      <!-- Filter & Force Controls -->
+      <!-- Filter Controls -->
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span class="font-medium text-slate-700 dark:text-slate-200">
+        <span class="font-medium text-[var(--crowdos-text)]">
           勾选接收任务的真人（已选 {{ selectedIds.length }} 人）
         </span>
         <NSpace align="center" :size="12">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-500 dark:text-slate-400">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-[var(--crowdos-text-muted)]">
             <NSwitch v-model:value="includeNonHuman" size="small" />
             <span>含其他在线节点</span>
           </label>
@@ -167,96 +173,94 @@ async function handleConfirmAssign(): Promise<void> {
       <NScrollbar class="max-h-72 pr-1">
         <NEmpty
           v-if="candidateWorkers.length === 0"
-          description="当前暂无在线真人，请先点击顶部「📷 扫码邀请真人」让成员手机上线"
+          description="当前暂无在线真人，请先点击顶部「扫码邀人」让成员手机上线"
           class="py-6"
         />
         <div v-else class="space-y-2">
           <div
             v-for="worker in candidateWorkers"
             :key="worker.id"
-            class="p-2.5 rounded-xl border transition-colors cursor-pointer"
+            class="p-3 rounded-2xl border transition-colors cursor-pointer"
             :class="
               selectedIds.includes(worker.id)
-                ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/35'
-                : 'border-slate-200 dark:border-slate-700/80 hover:border-sky-400/70 bg-white/70 dark:bg-slate-800/40'
+                ? 'border-[var(--crowdos-accent)] bg-[var(--crowdos-accent-soft)]'
+                : 'border-[var(--crowdos-border)] hover:border-blue-500/40 bg-[var(--crowdos-surface)]'
             "
             @click="toggleSelect(worker.id)"
           >
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex items-start gap-2.5">
-                <NCheckbox
-                  :checked="selectedIds.includes(worker.id)"
-                  class="mt-0.5"
-                  @click.stop
-                  @update:checked="() => toggleSelect(worker.id)"
-                />
-                <div>
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span>{{ NODE_TYPE_LABELS[worker.nodeType]?.icon ?? '🚶' }}</span>
-                    <strong class="text-sm">{{ worker.name }}</strong>
-                    <NTag
-                      size="tiny"
-                      :type="worker.kind === 'HUMAN' ? 'success' : 'default'"
-                      :bordered="false"
-                    >
-                      {{ worker.kind === 'HUMAN' ? '真人' : '模拟' }}
-                    </NTag>
-                    <NTag
-                      size="tiny"
-                      :type="
-                        worker.status === 'AVAILABLE'
-                          ? 'success'
-                          : worker.status === 'BUSY'
-                            ? 'warning'
-                            : 'default'
-                      "
-                      round
-                    >
-                      {{
-                        worker.status === 'AVAILABLE'
-                          ? '接单中'
-                          : worker.status === 'BUSY'
-                            ? '忙碌'
-                            : '离线'
-                      }}
-                    </NTag>
-                    <NTag
-                      v-if="props.task.assignedParticipantIds.includes(worker.id)"
-                      size="tiny"
-                      type="info"
-                      :bordered="false"
-                    >
-                      已在名单中
-                    </NTag>
-                  </div>
-
-                  <div class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 crowdos-mono flex flex-wrap gap-2.5">
-                    <span>距任务点 {{ distanceToTask(worker).toFixed(1) }}</span>
-                    <span>信誉 {{ worker.credibility }}</span>
-                    <span>当前手头 {{ worker.assignedTaskIds.length }} 单</span>
-                  </div>
-
-                  <div
-                    v-if="missingSkillsFor(worker).length > 0 || distanceToTask(worker) > props.task.radius"
-                    class="mt-1 flex flex-wrap gap-1.5"
+            <div class="flex items-start gap-2.5">
+              <NCheckbox
+                :checked="selectedIds.includes(worker.id)"
+                class="mt-0.5"
+                @click.stop
+                @update:checked="() => toggleSelect(worker.id)"
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <component :is="getNodeIcon(worker.nodeType)" class="w-3.5 h-3.5 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
+                  <strong class="text-sm text-[var(--crowdos-text)]">{{ worker.name }}</strong>
+                  <NTag
+                    size="tiny"
+                    :type="worker.kind === 'HUMAN' ? 'success' : 'default'"
+                    :bordered="false"
                   >
-                    <NTag
-                      v-if="missingSkillsFor(worker).length > 0"
-                      size="tiny"
-                      type="warning"
-                      :bordered="false"
-                    >
-                      缺少技能：{{ missingSkillsFor(worker).map((s) => `#${s}`).join(', ') }}
-                    </NTag>
-                    <NTag
-                      v-if="distanceToTask(worker) > props.task.radius"
-                      size="tiny"
-                      type="warning"
-                      :bordered="false"
-                    >
-                      当前超出覆盖半径 R={{ props.task.radius }}
-                    </NTag>
-                  </div>
+                    {{ worker.kind === 'HUMAN' ? '真人' : '模拟' }}
+                  </NTag>
+                  <NTag
+                    size="tiny"
+                    :type="
+                      worker.status === 'AVAILABLE'
+                        ? 'success'
+                        : worker.status === 'BUSY'
+                          ? 'warning'
+                          : 'default'
+                    "
+                    round
+                  >
+                    {{
+                      worker.status === 'AVAILABLE'
+                        ? '接单中'
+                        : worker.status === 'BUSY'
+                          ? '忙碌'
+                          : '离线'
+                    }}
+                  </NTag>
+                  <NTag
+                    v-if="props.task.assignedParticipantIds.includes(worker.id)"
+                    size="tiny"
+                    type="info"
+                    :bordered="false"
+                  >
+                    已在名单中
+                  </NTag>
+                </div>
+
+                <div class="mt-1 text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-2.5">
+                  <span>距任务点 {{ distanceToTask(worker).toFixed(1) }}</span>
+                  <span>信誉 {{ worker.credibility }}</span>
+                  <span>当前手头 {{ worker.assignedTaskIds.length }} 单</span>
+                </div>
+
+                <div
+                  v-if="missingSkillsFor(worker).length > 0 || distanceToTask(worker) > props.task.radius"
+                  class="mt-1.5 flex flex-wrap gap-1.5"
+                >
+                  <NTag
+                    v-if="missingSkillsFor(worker).length > 0"
+                    size="tiny"
+                    type="warning"
+                    :bordered="false"
+                  >
+                    缺少技能：{{ missingSkillsFor(worker).map((s) => `#${s}`).join(', ') }}
+                  </NTag>
+                  <NTag
+                    v-if="distanceToTask(worker) > props.task.radius"
+                    size="tiny"
+                    type="warning"
+                    :bordered="false"
+                  >
+                    当前超出覆盖半径 R={{ props.task.radius }}
+                  </NTag>
                 </div>
               </div>
             </div>
@@ -264,14 +268,12 @@ async function handleConfirmAssign(): Promise<void> {
         </div>
       </NScrollbar>
 
-      <!-- Force toggle & Optional Note -->
-      <div class="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700/70">
+      <!-- Force Toggle & Optional Note -->
+      <div class="space-y-2.5 pt-2.5 border-t border-[var(--crowdos-border)]">
         <div class="flex items-center justify-between gap-2 text-xs">
           <div>
-            <div class="font-medium text-slate-700 dark:text-slate-200">
-              强制指派（推荐）
-            </div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400">
+            <div class="font-medium text-[var(--crowdos-text)]">强制指派（推荐）</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">
               允许忽略技能标签、覆盖半径或可靠度阈值，直接下发到该工人手机端待确认列表
             </div>
           </div>
@@ -284,7 +286,7 @@ async function handleConfirmAssign(): Promise<void> {
           placeholder="可选：给采集员的补充提示（如：请到图书馆正门台阶处拍摄）"
         />
 
-        <NAlert v-if="!forceAssign" type="warning" :bordered="false" class="text-xs">
+        <NAlert v-if="!forceAssign" type="warning" :bordered="false" class="text-xs rounded-xl">
           已关闭强制指派：若选中工人缺少技能或超出范围，后端将拦截此次指派。
         </NAlert>
       </div>
@@ -300,7 +302,8 @@ async function handleConfirmAssign(): Promise<void> {
           :loading="submitting"
           @click="handleConfirmAssign"
         >
-          ✅ 确认指派 ({{ selectedIds.length }})
+          <template #icon><Check class="w-3.5 h-3.5" :stroke-width="2" /></template>
+          确认指派 ({{ selectedIds.length }})
         </NButton>
       </NSpace>
     </template>

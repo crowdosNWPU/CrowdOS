@@ -2,17 +2,26 @@
 import { computed, ref } from 'vue'
 import {
   NButton,
-  NCard,
   NEmpty,
   NInput,
   NSelect,
-  NSpace,
   NTag,
   useMessage,
   type SelectOption
 } from 'naive-ui'
+import {
+  Award,
+  BookOpen,
+  Check,
+  Cpu,
+  MessageSquare,
+  Search,
+  Zap
+} from 'lucide-vue-next'
+import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { useAppStore } from '@/stores/app'
 import type { AlgorithmEntry } from '@/types/crowdos'
+import { formatShortVenue } from './researchUtils'
 
 const store = useAppStore()
 const message = useMessage()
@@ -21,6 +30,15 @@ const searchQuery = ref('')
 const groupFilter = ref<'ALL' | 'PAPER' | 'BASELINE'>('ALL')
 const categoryFilter = ref<string>('ALL')
 const switchingAlgo = ref<string | null>(null)
+
+const totalPaperCount = computed(() => store.algorithms.filter((a) => a.hasPaperReference).length)
+const totalOtherCount = computed(() => store.algorithms.filter((a) => !a.hasPaperReference).length)
+
+const groupOptions = computed<SegmentedOption[]>(() => [
+  { value: 'ALL', label: `全部 (${store.algorithms.length})` },
+  { value: 'PAPER', label: `顶刊论文 (${totalPaperCount.value})`, icon: Award },
+  { value: 'BASELINE', label: `基线与 SPI (${totalOtherCount.value})`, icon: Cpu }
+])
 
 const categoryOptions = computed<SelectOption[]>(() => {
   const cats = Array.from(
@@ -63,9 +81,6 @@ const baselineAndSpiAlgos = computed(() =>
   filteredAlgorithms.value.filter((a) => !a.hasPaperReference)
 )
 
-const totalPaperCount = computed(() => store.algorithms.filter((a) => a.hasPaperReference).length)
-const totalOtherCount = computed(() => store.algorithms.filter((a) => !a.hasPaperReference).length)
-
 async function handleActivate(name: string): Promise<void> {
   switchingAlgo.value = name
   try {
@@ -89,46 +104,32 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- Filter & Search Bar -->
-    <NCard size="small" class="rounded-xl">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 class="text-sm font-bold m-0">
-            📚 CrowdOS {{ store.algorithms.length }} 调度算法与西工大顶刊论文目录
-          </h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
-            全部论文元数据由后端 <code class="crowdos-mono">@PaperReference</code> 注解实时反射提供，零虚构引用，支持一键切换算法或向 CrowdBot 提问原理
-          </p>
+  <div class="space-y-5">
+    <!-- Filter & Search Deck -->
+    <section class="crowdos-surface-card p-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[var(--crowdos-accent-soft)] text-[var(--crowdos-accent)] flex items-center justify-center shrink-0 mt-0.5">
+            <BookOpen class="w-4 h-4" :stroke-width="1.8" />
+          </div>
+          <div>
+            <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
+              CrowdOS {{ store.algorithms.length }} 调度算法与西工大顶刊论文目录
+            </h3>
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
+              全部论文元数据由后端 <code class="crowdos-mono text-[var(--crowdos-text)]">@PaperReference</code> 注解实时反射提供，零虚构引用，支持一键启用或向 CrowdBot 咨询算法原理
+            </p>
+          </div>
         </div>
 
-        <NSpace :size="8" align="center" :wrap="true">
-          <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
-            <button
-              type="button"
-              class="px-2.5 py-1"
-              :class="groupFilter === 'ALL' ? 'bg-sky-600 text-white font-medium' : 'text-slate-500'"
-              @click="groupFilter = 'ALL'"
-            >
-              全部 ({{ store.algorithms.length }})
-            </button>
-            <button
-              type="button"
-              class="px-2.5 py-1"
-              :class="groupFilter === 'PAPER' ? 'bg-amber-600 text-white font-medium' : 'text-slate-500'"
-              @click="groupFilter = 'PAPER'"
-            >
-              ★ 顶刊论文 ({{ totalPaperCount }})
-            </button>
-            <button
-              type="button"
-              class="px-2.5 py-1"
-              :class="groupFilter === 'BASELINE' ? 'bg-sky-600 text-white font-medium' : 'text-slate-500'"
-              @click="groupFilter = 'BASELINE'"
-            >
-              基线与 SPI ({{ totalOtherCount }})
-            </button>
-          </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <GlidingSegmented
+            :model-value="groupFilter"
+            :options="groupOptions"
+            size="sm"
+            aria-label="算法分组筛选"
+            @update:model-value="(val) => (groupFilter = val as 'ALL' | 'PAPER' | 'BASELINE')"
+          />
 
           <NSelect
             v-model:value="categoryFilter"
@@ -143,165 +144,188 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
             clearable
             placeholder="搜索算法 / 会议 / 作者 / 约束..."
             class="w-60"
-          />
-        </NSpace>
+          >
+            <template #prefix>
+              <Search class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
+            </template>
+          </NInput>
+        </div>
       </div>
-    </NCard>
+    </section>
 
-    <NEmpty
-      v-if="filteredAlgorithms.length === 0"
-      description="未找到匹配的调度算法，请清空筛选条件后重试"
-      class="py-12"
-    />
+    <section v-if="filteredAlgorithms.length === 0" class="crowdos-surface-card p-10">
+      <NEmpty description="未找到匹配的调度算法，请清空筛选条件后重试" />
+    </section>
 
     <!-- Section 1: Verified NWPU @PaperReference Algorithms -->
-    <section v-if="verifiedPaperAlgos.length > 0" class="space-y-2.5">
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-          ★ 西北工业大学已核验 @PaperReference 顶会/顶刊论文算法 ({{ verifiedPaperAlgos.length }})
+    <section v-if="verifiedPaperAlgos.length > 0" class="space-y-3">
+      <div class="flex items-center gap-2 px-1">
+        <Award class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
+        <span class="text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)]">
+          西北工业大学已核验 @PaperReference 顶会/顶刊论文算法 ({{ verifiedPaperAlgos.length }})
         </span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        <NCard
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <article
           v-for="algo in verifiedPaperAlgos"
           :key="algo.name"
-          size="small"
-          class="rounded-xl border transition-all"
+          class="crowdos-surface-card crowdos-surface-card-interactive p-5 flex flex-col justify-between gap-4"
           :class="
             algo.name === store.activeAlgorithm
-              ? 'border-emerald-400 dark:border-emerald-600 ring-1 ring-emerald-400/40'
-              : 'border-amber-200/80 dark:border-amber-800/50'
+              ? '!border-blue-500/55 ring-1 ring-blue-500/20'
+              : ''
           "
         >
-          <div class="flex flex-col h-full justify-between gap-3">
-            <div class="space-y-2">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <strong class="text-sm text-slate-900 dark:text-slate-100">{{ algo.name }}</strong>
-                  <NTag v-if="algo.name === store.activeAlgorithm" size="tiny" type="success" round>
-                    当前启用
-                  </NTag>
-                </div>
-                <NTag size="small" type="warning" round class="font-semibold shrink-0">
-                  {{ algo.venue }} {{ algo.year }}
-                </NTag>
-              </div>
-
-              <div class="p-2.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/60 dark:border-amber-800/40 space-y-1">
-                <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
-                  {{ algo.paperTitle }}
-                </div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400">
-                  {{ algo.authors }}
-                </div>
-              </div>
-
-              <p class="text-xs text-slate-600 dark:text-slate-300 m-0 leading-relaxed">
-                {{ algo.summary }}
-              </p>
-
-              <div class="flex flex-wrap items-center gap-1">
-                <NTag size="tiny" type="info" :bordered="false">{{ algo.category }}</NTag>
-                <NTag
-                  v-for="c in algo.supportedConstraints"
-                  :key="`${algo.name}-${c}`"
-                  size="tiny"
-                  :bordered="false"
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <strong class="text-sm font-semibold text-[var(--crowdos-text)]">{{ algo.name }}</strong>
+                <span
+                  v-if="algo.name === store.activeAlgorithm"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
                 >
-                  {{ c }}
-                </NTag>
+                  <Check class="w-2.5 h-2.5" :stroke-width="2.4" />
+                  当前启用
+                </span>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-md text-[11px] crowdos-mono font-medium bg-blue-500/10 border border-blue-500/25 text-blue-700 dark:text-blue-300 shrink-0"
+              >
+                {{ formatShortVenue(algo.venue, algo.year) }}
+              </span>
+            </div>
+
+            <!-- Academic Citation Block -->
+            <div
+              class="pl-3 pr-2.5 py-2 rounded-lg bg-[var(--crowdos-surface-muted)]/70 border-l-2 border-blue-500/55 space-y-1"
+            >
+              <div class="text-xs font-medium text-[var(--crowdos-text)] leading-snug">
+                {{ algo.paperTitle }}
+              </div>
+              <div class="text-[11px] text-[var(--crowdos-text-muted)]">
+                {{ algo.authors }} · <span class="crowdos-mono">{{ algo.venue }} {{ algo.year }}</span>
               </div>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
-                🤖 问 CrowdBot 原理
-              </NButton>
-              <NButton
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
+              {{ algo.summary }}
+            </p>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <NTag size="tiny" type="info" :bordered="false">{{ algo.category }}</NTag>
+              <NTag
+                v-for="c in algo.supportedConstraints"
+                :key="`${algo.name}-${c}`"
                 size="tiny"
-                :type="algo.name === store.activeAlgorithm ? 'success' : 'primary'"
-                :secondary="algo.name === store.activeAlgorithm"
-                :loading="switchingAlgo === algo.name"
-                @click="handleActivate(algo.name)"
+                :bordered="false"
               >
-                {{ algo.name === store.activeAlgorithm ? '✓ 已启用' : '⚡ 设为当前算法' }}
-              </NButton>
+                {{ c }}
+              </NTag>
             </div>
           </div>
-        </NCard>
+
+          <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--crowdos-border)]">
+            <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
+              <template #icon><MessageSquare class="w-3 h-3" :stroke-width="1.8" /></template>
+              问 CrowdBot 原理
+            </NButton>
+            <NButton
+              size="tiny"
+              :type="algo.name === store.activeAlgorithm ? 'success' : 'primary'"
+              secondary
+              :loading="switchingAlgo === algo.name"
+              @click="handleActivate(algo.name)"
+            >
+              <template #icon>
+                <Check v-if="algo.name === store.activeAlgorithm" class="w-3 h-3" :stroke-width="2" />
+                <Zap v-else class="w-3 h-3" :stroke-width="1.8" />
+              </template>
+              {{ algo.name === store.activeAlgorithm ? '已启用' : '设为当前算法' }}
+            </NButton>
+          </div>
+        </article>
       </div>
     </section>
 
     <!-- Section 2: Built-In Baselines & SPI Extensions -->
-    <section v-if="baselineAndSpiAlgos.length > 0" class="space-y-2.5">
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-          ⚙ 内置经典基线与人-机-物异构 / 博弈激励 SPI 扩展 ({{ baselineAndSpiAlgos.length }})
+    <section v-if="baselineAndSpiAlgos.length > 0" class="space-y-3">
+      <div class="flex items-center gap-2 px-1">
+        <Cpu class="w-4 h-4 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
+        <span class="text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)]">
+          内置经典基线与人-机-物异构 / 博弈激励 SPI 扩展 ({{ baselineAndSpiAlgos.length }})
         </span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        <NCard
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <article
           v-for="algo in baselineAndSpiAlgos"
           :key="algo.name"
-          size="small"
-          class="rounded-xl border transition-all"
+          class="crowdos-surface-card crowdos-surface-card-interactive p-5 flex flex-col justify-between gap-4"
           :class="
             algo.name === store.activeAlgorithm
-              ? 'border-emerald-400 dark:border-emerald-600 ring-1 ring-emerald-400/40'
-              : 'border-slate-200 dark:border-slate-800'
+              ? '!border-blue-500/55 ring-1 ring-blue-500/20'
+              : ''
           "
         >
-          <div class="flex flex-col h-full justify-between gap-3">
-            <div class="space-y-2">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <strong class="text-sm text-slate-900 dark:text-slate-100">{{ algo.name }}</strong>
-                  <NTag v-if="algo.name === store.activeAlgorithm" size="tiny" type="success" round>
-                    当前启用
-                  </NTag>
-                </div>
-                <NTag size="small" :type="algo.builtIn ? 'default' : 'info'" round class="shrink-0">
-                  {{ algo.builtIn ? '内置基线' : 'SPI 扩展' }}
-                </NTag>
-              </div>
-
-              <p class="text-xs text-slate-600 dark:text-slate-300 m-0 leading-relaxed">
-                {{ algo.summary }}
-              </p>
-
-              <div class="flex flex-wrap items-center gap-1">
-                <NTag v-if="algo.category" size="tiny" type="info" :bordered="false">
-                  {{ algo.category }}
-                </NTag>
-                <NTag
-                  v-for="c in algo.supportedConstraints"
-                  :key="`${algo.name}-${c}`"
-                  size="tiny"
-                  :bordered="false"
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <strong class="text-sm font-semibold text-[var(--crowdos-text)]">{{ algo.name }}</strong>
+                <span
+                  v-if="algo.name === store.activeAlgorithm"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
                 >
-                  {{ c }}
-                </NTag>
+                  <Check class="w-2.5 h-2.5" :stroke-width="2.4" />
+                  当前启用
+                </span>
               </div>
+              <span
+                class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)] shrink-0"
+              >
+                {{ algo.builtIn ? '内置基线' : 'SPI 扩展' }}
+              </span>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
-                🤖 问 CrowdBot
-              </NButton>
-              <NButton
+            <p class="text-xs text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
+              {{ algo.summary }}
+            </p>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <NTag v-if="algo.category" size="tiny" type="info" :bordered="false">
+                {{ algo.category }}
+              </NTag>
+              <NTag
+                v-for="c in algo.supportedConstraints"
+                :key="`${algo.name}-${c}`"
                 size="tiny"
-                :type="algo.name === store.activeAlgorithm ? 'success' : 'primary'"
-                :secondary="algo.name === store.activeAlgorithm"
-                :loading="switchingAlgo === algo.name"
-                @click="handleActivate(algo.name)"
+                :bordered="false"
               >
-                {{ algo.name === store.activeAlgorithm ? '✓ 已启用' : '⚡ 设为当前算法' }}
-              </NButton>
+                {{ c }}
+              </NTag>
             </div>
           </div>
-        </NCard>
+
+          <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--crowdos-border)]">
+            <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
+              <template #icon><MessageSquare class="w-3 h-3" :stroke-width="1.8" /></template>
+              问 CrowdBot
+            </NButton>
+            <NButton
+              size="tiny"
+              :type="algo.name === store.activeAlgorithm ? 'success' : 'primary'"
+              secondary
+              :loading="switchingAlgo === algo.name"
+              @click="handleActivate(algo.name)"
+            >
+              <template #icon>
+                <Check v-if="algo.name === store.activeAlgorithm" class="w-3 h-3" :stroke-width="2" />
+                <Zap v-else class="w-3 h-3" :stroke-width="1.8" />
+              </template>
+              {{ algo.name === store.activeAlgorithm ? '已启用' : '设为当前算法' }}
+            </NButton>
+          </div>
+        </article>
       </div>
     </section>
   </div>
