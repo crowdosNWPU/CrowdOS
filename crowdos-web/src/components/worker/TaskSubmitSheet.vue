@@ -28,6 +28,7 @@ import { useAppStore } from '@/stores/app'
 import DynamicFormRenderer from '@/components/worker/DynamicFormRenderer.vue'
 import MultimodalSensorBar from '@/components/worker/MultimodalSensorBar.vue'
 import { formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
+import { useI18n } from '@/utils/i18n'
 import {
   enqueueOfflineSubmission,
   type OfflineQueuedPhoto,
@@ -83,6 +84,7 @@ const emit = defineEmits<{
 
 const message = useMessage()
 const store = useAppStore()
+const { locale, t } = useI18n()
 const dynamicFormRef = ref<InstanceType<typeof DynamicFormRenderer> | null>(null)
 const sensorBarRef = ref<InstanceType<typeof MultimodalSensorBar> | null>(null)
 const dynamicDirtyTick = ref(0)
@@ -160,7 +162,9 @@ const isCategorical = computed(
   () => String(props.task?.taskType || 'NUMERIC').toUpperCase() === 'CATEGORICAL'
 )
 
-const verificationBadge = computed(() => getVerificationModeBadge(props.task?.verificationMode))
+const verificationBadge = computed(() =>
+  getVerificationModeBadge(props.task?.verificationMode, locale.value)
+)
 
 const activeFormTemplate = computed<FormTemplate | null>(() => {
   if (!props.task) return null
@@ -496,7 +500,9 @@ async function handleSubmit(): Promise<void> {
         >
           <Camera class="w-4 h-4" :stroke-width="1.85" />
         </span>
-        <span class="text-[15px] font-bold text-[var(--crowdos-text)]">提交采集结果</span>
+        <span class="text-[15px] font-bold text-[var(--crowdos-text)]">
+          {{ t('提交采集结果', 'Submit Field Data') }}
+        </span>
         <NTag v-if="task" size="tiny" round :type="verificationBadge.type" :bordered="false">
           {{ verificationBadge.label }}
         </NTag>
@@ -640,7 +646,7 @@ async function handleSubmit(): Promise<void> {
               class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-all shadow-sm"
             >
               <Camera class="w-4 h-4" :stroke-width="1.85" />
-              <span>立即拍照</span>
+              <span>{{ t('立即拍照', 'Take Photo') }}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -654,7 +660,7 @@ async function handleSubmit(): Promise<void> {
               class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl border border-[var(--crowdos-border-strong)] bg-[var(--crowdos-surface)] hover:border-blue-500/50 text-[var(--crowdos-text)] text-xs font-medium cursor-pointer active:scale-[0.98] transition-all"
             >
               <ImageIcon class="w-4 h-4 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
-              <span>相册选图</span>
+              <span>{{ t('相册选图', 'Photo Library') }}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -825,7 +831,7 @@ async function handleSubmit(): Promise<void> {
         </span>
         <div class="flex items-center gap-2 shrink-0">
           <NButton size="medium" :disabled="submitting" @click="emit('update:show', false)">
-            取消
+            {{ t('取消', 'Cancel') }}
           </NButton>
           <NButton
             type="primary"
@@ -838,7 +844,7 @@ async function handleSubmit(): Promise<void> {
             <template #icon>
               <Send class="w-4 h-4" :stroke-width="1.85" />
             </template>
-            确认提交
+            {{ t('确认提交', 'Submit') }}
           </NButton>
         </div>
       </div>

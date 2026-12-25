@@ -11,10 +11,13 @@ import type {
   ArchiveCampaignRequest,
   ArchiveCampaignResponse,
   AuthLoginResponse,
+  AuthSettingsRequest,
   AuthStatusResponse,
   AutoBundleRequest,
   BatchReviewRequest,
   BatchReviewResponse,
+  BatchTaskActionRequest,
+  BatchTaskActionResponse,
   BenchmarkRunRequest,
   BenchmarkRunResponse,
   BulkImportRequest,
@@ -34,6 +37,10 @@ import type {
   DatasetImportResponse,
   DatasetSummary,
   DecomposeTaskResponse,
+  DeleteParticipantResponse,
+  DemoClearRequest,
+  DemoClearResponse,
+  DemoSeedResponse,
   DispatchRequest,
   DispatchResponse,
   EvaluateTaskRequest,
@@ -95,6 +102,7 @@ import type {
   TrajectoryPointRequest,
   TrajectoryReportResponse,
   UpdateParticipantRequest,
+  UpdateTaskRequest,
   UserAccountView,
   VlmConfigUpdateRequest,
   VlmConfigView,
@@ -122,10 +130,13 @@ export const SSE_NAMED_EVENTS = [
   'crowdos-event',
   'event',
   'TASK_CREATED',
+  'TASK_UPDATED',
   'TASK_DELETED',
   'PARTICIPANT_REGISTERED',
   'PARTICIPANT_UPDATED',
+  'PARTICIPANT_DELETED',
   'PARTICIPANT_RECHARGED',
+  'AUTH_SETTINGS_UPDATED',
   'ALGORITHM_CHANGED',
   'TASKS_DISPATCHED',
   'SUBMISSION_RECEIVED',
@@ -1140,7 +1151,39 @@ export const crowdosApi = {
       { method: 'POST', body: payload }
     ),
   getPayoutBatchCsvUrl: (batchId: string) =>
-    withPasscodeQuery(`/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`)
+    withPasscodeQuery(`/api/v1/payout-batches/${encodeURIComponent(batchId)}/export.csv`),
+
+  // v1.8.2 Participant Eviction, Online Task Edit, Batch Task Actions, Runtime RBAC & Demo Scene
+  deleteParticipant: (participantId: string, purgeProfile = false) =>
+    apiRequest<DeleteParticipantResponse>(
+      `/api/v1/participants/${encodeURIComponent(participantId)}?purgeProfile=${purgeProfile ? 'true' : 'false'}`,
+      { method: 'DELETE' }
+    ),
+  updateTask: (taskId: string, payload: UpdateTaskRequest) =>
+    apiRequest<LiveTaskView>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PUT',
+      body: payload
+    }),
+  batchTaskAction: (payload: BatchTaskActionRequest) =>
+    apiRequest<BatchTaskActionResponse>('/api/v1/tasks/batch', {
+      method: 'POST',
+      body: payload
+    }),
+  updateAuthSettings: (payload: AuthSettingsRequest) =>
+    apiRequest<AuthStatusResponse>('/api/v1/auth/settings', {
+      method: 'PUT',
+      body: payload
+    }),
+  seedDemoScene: () =>
+    apiRequest<DemoSeedResponse>('/api/v1/demo/seed', {
+      method: 'POST',
+      body: {}
+    }),
+  clearDemoData: (payload: DemoClearRequest = { clearAll: true }) =>
+    apiRequest<DemoClearResponse>('/api/v1/demo/clear', {
+      method: 'POST',
+      body: payload
+    })
 }
 
 export interface SseClientCallbacks {

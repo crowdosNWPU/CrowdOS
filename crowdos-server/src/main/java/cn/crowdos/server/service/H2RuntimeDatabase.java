@@ -246,6 +246,10 @@ public class H2RuntimeDatabase implements AutoCloseable {
         return coreStateMediaRepository.loadAllTrajectories(limitPerParticipant);
     }
 
+    public synchronized int deleteParticipantTrajectory(String participantId) {
+        return coreStateMediaRepository.deleteParticipantTrajectory(participantId);
+    }
+
     /**
      * Clears active (unarchived, {@code campaign_id IS NULL}) media rows/files and active
      * trajectories while keeping archived campaign media and permanent archive tables intact.

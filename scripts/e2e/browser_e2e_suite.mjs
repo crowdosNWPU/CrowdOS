@@ -593,12 +593,29 @@ async function runFlow1FieldOps(cdp, runner) {
     return `map=${layout.mapWidth}x${layout.mapHeight}, navTabs=${requiredTabs.length}, imgs=${imgAudit.total}`;
   });
 
-  await runner.runCheck('Flow 1', '1.2', 'Create real GEO task via UI form & verify persistence', async () => {
+  await runner.runCheck('Flow 1', '1.2', 'Create real GEO task via slide-over drawer & verify persistence', async () => {
     const title = '长安校区图书馆南门实景核查E2E';
+    // Open the v1.8.2 non-blocking slide-over create task drawer if title input is not yet visible
+    const alreadyOpen = await cdp.callFn(`() => {
+      const inputs = Array.from(document.querySelectorAll('input.n-input__input-el'));
+      return Boolean(inputs.find((i) => (i.placeholder || '').includes('任务标题') && i.getBoundingClientRect().width > 0));
+    }`);
+    if (!alreadyOpen) {
+      let openedDrawer = await cdp.clickByText('发布任务', 'button');
+      if (!openedDrawer) openedDrawer = await cdp.clickByText('发单', 'button');
+      assert(Boolean(openedDrawer), 'Could not click 发布任务 button to open create task drawer');
+      await cdp.waitFor(
+        async () => await cdp.callFn(`() => {
+          const inputs = Array.from(document.querySelectorAll('input.n-input__input-el'));
+          return Boolean(inputs.find((i) => (i.placeholder || '').includes('任务标题') && i.getBoundingClientRect().width > 0));
+        }`),
+        { label: 'create task slide-over drawer open', timeoutMs: 6000 }
+      );
+    }
     const filled = await cdp.callFn(
       `(taskTitle) => {
         const inputs = Array.from(document.querySelectorAll('input.n-input__input-el'));
-        const titleInput = inputs.find((i) => (i.placeholder || '').includes('任务标题'));
+        const titleInput = inputs.find((i) => (i.placeholder || '').includes('任务标题') && i.getBoundingClientRect().width > 0);
         if (!titleInput) return false;
         titleInput.focus();
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -610,7 +627,7 @@ async function runFlow1FieldOps(cdp, runner) {
       }`,
       [title]
     );
-    assert(filled, 'Could not locate task title input in Field Ops panel');
+    assert(filled, 'Could not locate task title input in Field Ops create drawer');
     const clicked = await cdp.clickByText('发布实景任务', 'button');
     assert(Boolean(clicked), 'Could not click publish task button');
 

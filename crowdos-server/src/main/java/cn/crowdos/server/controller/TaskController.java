@@ -16,6 +16,8 @@ package cn.crowdos.server.controller;
 
 import cn.crowdos.kernel.resource.TaskSubmission;
 import cn.crowdos.server.config.FieldPasscodeFilter;
+import cn.crowdos.server.model.BatchTaskActionRequest;
+import cn.crowdos.server.model.BatchTaskActionResponse;
 import cn.crowdos.server.model.BulkImportModels;
 import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
@@ -30,6 +32,7 @@ import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmitDataRequest;
+import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -178,6 +181,37 @@ public class TaskController {
         response.put("taskId", taskId);
         response.put("deleted", Boolean.TRUE);
         return response;
+    }
+
+    /**
+     * Online-edits mutable properties of an active non-settled task (rejects settled/completed tasks with HTTP 409).
+     *
+     * @param taskId  task identifier
+     * @param request partial update payload
+     * @return updated task view
+     */
+    @PutMapping("/{taskId}")
+    public LiveTaskView updateTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody UpdateTaskRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Task update request body must not be null");
+        }
+        return liveCrowdService.updateTask(taskId, request);
+    }
+
+    /**
+     * Executes a batch {@code DELETE}, {@code CLOSE}, or {@code DISPATCH} operation across multiple task IDs.
+     *
+     * @param request batch task action payload
+     * @return batch execution summary with succeeded count and failed task IDs
+     */
+    @PostMapping("/batch")
+    public BatchTaskActionResponse batchTaskAction(@RequestBody BatchTaskActionRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Batch task action request body must not be null");
+        }
+        return liveCrowdService.batchTaskAction(request);
     }
 
     /**

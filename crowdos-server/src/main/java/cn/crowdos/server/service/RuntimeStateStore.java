@@ -597,6 +597,17 @@ public class RuntimeStateStore implements AutoCloseable {
     }
 
     /**
+     * Deletes persisted trajectory rows for a single evicted participant when database mode is active.
+     *
+     * @param participantId participant identifier
+     */
+    public synchronized void deleteParticipantTrajectoryFromDb(String participantId) {
+        if (isDatabaseMode() && participantId != null && !participantId.trim().isEmpty()) {
+            h2Database.deleteParticipantTrajectory(participantId.trim());
+        }
+    }
+
+    /**
      * Clears field-deployment media and trajectory artifacts in the active backend.
      */
     public synchronized void clearFieldStorage() {
@@ -757,6 +768,17 @@ public class RuntimeStateStore implements AutoCloseable {
             return cmp != 0 ? cmp : Long.compare(b.getLastSeenAt(), a.getLastSeenAt());
         });
         return list;
+    }
+
+    public synchronized boolean deleteWorkerProfile(String participantId) {
+        if (participantId == null || participantId.trim().isEmpty()) {
+            return false;
+        }
+        String trimmed = participantId.trim();
+        if (isDatabaseMode()) {
+            return h2Database.deleteWorkerProfile(trimmed);
+        }
+        return memoryWorkerProfiles.remove(trimmed) != null;
     }
 
     public synchronized void saveSubmissionReview(SubmissionReviewRecord record) {

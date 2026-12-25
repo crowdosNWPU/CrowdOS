@@ -20,10 +20,17 @@ import {
   type ArchiveCampaignRequest,
   type ArchiveCampaignResponse,
   type AssignmentEdge,
+  type AuthSettingsRequest,
   type AuthStatusResponse,
+  type BatchTaskActionRequest,
+  type BatchTaskActionResponse,
   type CampaignSummary,
   type CampusConfig,
   type CampusKey,
+  type DeleteParticipantResponse,
+  type DemoClearRequest,
+  type DemoClearResponse,
+  type DemoSeedResponse,
   type DispatchRequest,
   type DispatchResponse,
   type ExperimentRunRecord,
@@ -44,6 +51,7 @@ import {
   type SystemHealthResponse,
   type ThemeMode,
   type UnassignedDiagnostic,
+  type UpdateTaskRequest,
   type UserAccountView,
   type WorkerProfileResponse,
   type WorkspaceRecord
@@ -114,7 +122,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.1'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.2'
   })
 
   const activeTaskCount = computed<number>(
@@ -536,7 +544,14 @@ export const useAppStore = defineStore('crowdos-app', () => {
               eventName === 'GOLD_STANDARD_EVALUATED' ||
               resolvedType === 'GOLD_STANDARD_EVALUATED' ||
               eventName === 'APPEAL_RESOLVED' ||
-              resolvedType === 'APPEAL_RESOLVED'
+              resolvedType === 'APPEAL_RESOLVED' ||
+              eventName === 'PARTICIPANT_DELETED' ||
+              resolvedType === 'PARTICIPANT_DELETED'
+            const isAuthSettingsEvt =
+              eventName === 'AUTH_SETTINGS_UPDATED' || resolvedType === 'AUTH_SETTINGS_UPDATED'
+            if (isAuthSettingsEvt) {
+              void checkAuth()
+            }
             const isPayoutBatchEvt =
               eventName === 'PAYOUT_BATCH_CREATED' ||
               resolvedType === 'PAYOUT_BATCH_CREATED' ||
@@ -662,6 +677,52 @@ export const useAppStore = defineStore('crowdos-app', () => {
     await refreshPrivacy()
   }
 
+  async function deleteParticipant(
+    participantId: string,
+    purgeProfile = false
+  ): Promise<DeleteParticipantResponse> {
+    const res = await crowdosApi.deleteParticipant(participantId, purgeProfile)
+    await Promise.all([refreshSnapshot(), refreshTrajectories(), refreshWorkerProfiles()])
+    return res
+  }
+
+  async function updateTask(taskId: string, payload: UpdateTaskRequest): Promise<LiveTaskView> {
+    const updated = await crowdosApi.updateTask(taskId, payload)
+    await refreshSnapshot()
+    return updated
+  }
+
+  async function batchTaskAction(payload: BatchTaskActionRequest): Promise<BatchTaskActionResponse> {
+    const res = await crowdosApi.batchTaskAction(payload)
+    await refreshSnapshot()
+    return res
+  }
+
+  async function updateAuthSettings(payload: AuthSettingsRequest): Promise<AuthStatusResponse> {
+    const status = await crowdosApi.updateAuthSettings(payload)
+    authStatus.value = status
+    return status
+  }
+
+  async function seedDemoScene(): Promise<DemoSeedResponse> {
+    const res = await crowdosApi.seedDemoScene()
+    if (res.snapshot) {
+      applySnapshot(res.snapshot)
+    }
+    await Promise.all([refreshTrajectories(), refreshWorkerProfiles()])
+    return res
+  }
+
+  async function clearDemoData(payload: DemoClearRequest = { clearAll: true }): Promise<DemoClearResponse> {
+    const res = await crowdosApi.clearDemoData(payload)
+    if (res.snapshot) {
+      applySnapshot(res.snapshot)
+    }
+    lastDispatchDiagnostics.value = []
+    await Promise.all([refreshTrajectories(), refreshWorkerProfiles()])
+    return res
+  }
+
   // Ensure initial theme class is applied immediately
   applyThemeDom(theme.value)
 
@@ -749,6 +810,12 @@ export const useAppStore = defineStore('crowdos-app', () => {
     dispatchTasks,
     archiveAndStartNewCampaign,
     hybridStep,
-    resetSystem
+    resetSystem,
+    deleteParticipant,
+    updateTask,
+    batchTaskAction,
+    updateAuthSettings,
+    seedDemoScene,
+    clearDemoData
   }
 })

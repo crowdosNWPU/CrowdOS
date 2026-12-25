@@ -19,6 +19,7 @@ import cn.crowdos.server.model.AuthModels;
 import cn.crowdos.server.model.AuthStatusResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.RegisterParticipantRequest;
+import cn.crowdos.server.model.ServerEventPayload;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.UserRole;
@@ -69,19 +70,22 @@ public class AuthService {
     private final RuntimeStateStore stateStore;
     private final CrowdOSAuthProperties authProperties;
     private final ObjectProvider<LiveCrowdService> liveCrowdServiceProvider;
+    private final ObjectProvider<SseEventHub> sseEventHubProvider;
     private final Object lock = new Object();
 
     @Autowired
     public AuthService(
             RuntimeStateStore stateStore,
             ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
-            ObjectProvider<LiveCrowdService> liveCrowdServiceProvider) {
+            ObjectProvider<LiveCrowdService> liveCrowdServiceProvider,
+            ObjectProvider<SseEventHub> sseEventHubProvider) {
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         CrowdOSAuthProperties resolved = authPropertiesProvider == null
                 ? null
                 : authPropertiesProvider.getIfAvailable();
         this.authProperties = resolved != null ? resolved : new CrowdOSAuthProperties();
         this.liveCrowdServiceProvider = liveCrowdServiceProvider;
+        this.sseEventHubProvider = sseEventHubProvider;
         bootstrapConfiguredAdminIfRequested();
     }
 
@@ -89,11 +93,70 @@ public class AuthService {
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         this.authProperties = authProperties != null ? authProperties : new CrowdOSAuthProperties();
         this.liveCrowdServiceProvider = null;
+        this.sseEventHubProvider = null;
         bootstrapConfiguredAdminIfRequested();
+    }
+
+    public CrowdOSAuthProperties getAuthProperties() {
+        return authProperties;
     }
 
     public boolean isAuthEnabled() {
         return authProperties.isEnabled();
+    }
+
+    public AuthStatusResponse updateSettings(
+            AuthModels.AuthSettingsRequest request,
+            String bearerToken,
+            String passcodeCandidate) {
+        if (request == null || request.getEnabled() == null) {
+            throw new IllegalArgumentException("AuthSettingsRequest with non-null 'enabled' flag is required");
+        }
+        boolean targetEnabled = request.getEnabled().booleanValue();
+        boolean previousEnabled;
+        boolean hasInviteCode;
+
+        synchronized (lock) {
+            if (targetEnabled) {
+                boolean hasActiveAdmin = false;
+                for (UserAccountRecord acc : stateStore.listUserAccounts()) {
+                    if (acc != null && acc.isEnabled() && UserRole.ADMIN.name().equalsIgnoreCase(acc.getRole())) {
+                        hasActiveAdmin = true;
+                        break;
+                    }
+                }
+                if (!hasActiveAdmin) {
+                    throw new IllegalArgumentException("请先创建至少 1 个管理员账号后再开启权限认证");
+                }
+            }
+            previousEnabled = authProperties.isEnabled();
+            authProperties.setEnabled(targetEnabled);
+            if (request.getWorkerInviteCode() != null) {
+                authProperties.setWorkerInviteCode(request.getWorkerInviteCode());
+            }
+            String currentInvite = authProperties.getWorkerInviteCode();
+            hasInviteCode = currentInvite != null && !currentInvite.isEmpty();
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("enabled", Boolean.valueOf(targetEnabled));
+        data.put("previousEnabled", Boolean.valueOf(previousEnabled));
+        data.put("hasWorkerInviteCode", Boolean.valueOf(hasInviteCode));
+        String summary = "Runtime RBAC authentication " + (targetEnabled ? "enabled" : "disabled");
+
+        LiveCrowdService liveService = liveCrowdServiceProvider == null
+                ? null
+                : liveCrowdServiceProvider.getIfAvailable();
+        if (liveService instanceof LiveCrowdServiceImpl) {
+            ((LiveCrowdServiceImpl) liveService).publishServerEvent("AUTH_SETTINGS_UPDATED", summary, data);
+        } else {
+            SseEventHub hub = sseEventHubProvider == null ? null : sseEventHubProvider.getIfAvailable();
+            if (hub != null) {
+                hub.publish(new ServerEventPayload(null, "AUTH_SETTINGS_UPDATED", System.currentTimeMillis(), summary, data));
+            }
+        }
+
+        return buildStatus(bearerToken, passcodeCandidate);
     }
 
     public boolean needsBootstrap() {

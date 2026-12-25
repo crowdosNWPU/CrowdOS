@@ -20,24 +20,23 @@ import {
 } from 'lucide-vue-next'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { AlgorithmEntry } from '@/types/crowdos'
 import { formatShortVenue } from './researchUtils'
 
 const store = useAppStore()
 const message = useMessage()
+const { t } = useI18n()
 
 const searchQuery = ref('')
 const groupFilter = ref<'ALL' | 'PAPER' | 'BASELINE'>('ALL')
 const categoryFilter = ref<string>('ALL')
 const switchingAlgo = ref<string | null>(null)
 
-const totalPaperCount = computed(() => store.algorithms.filter((a) => a.hasPaperReference).length)
-const totalOtherCount = computed(() => store.algorithms.filter((a) => !a.hasPaperReference).length)
-
 const groupOptions = computed<SegmentedOption[]>(() => [
-  { value: 'ALL', label: `全部 (${store.algorithms.length})` },
-  { value: 'PAPER', label: `顶刊论文 (${totalPaperCount.value})`, icon: Award },
-  { value: 'BASELINE', label: `基线与 SPI (${totalOtherCount.value})`, icon: Cpu }
+  { value: 'ALL', label: t('全部', 'All') },
+  { value: 'PAPER', label: t('顶刊论文', 'Papers'), icon: Award },
+  { value: 'BASELINE', label: t('基线与 SPI', 'Baselines / SPI'), icon: Cpu }
 ])
 
 const categoryOptions = computed<SelectOption[]>(() => {
@@ -45,7 +44,7 @@ const categoryOptions = computed<SelectOption[]>(() => {
     new Set(store.algorithms.map((a) => a.category).filter((c): c is string => Boolean(c)))
   ).sort()
   return [
-    { label: '全部分类', value: 'ALL' },
+    { label: t('全部分类', 'All Categories'), value: 'ALL' },
     ...cats.map((c) => ({ label: c, value: c }))
   ]
 })
@@ -85,9 +84,9 @@ async function handleActivate(name: string): Promise<void> {
   switchingAlgo.value = name
   try {
     await store.selectAlgorithm(name)
-    message.success(`已启用调度算法：${name}`)
+    message.success(t(`已启用调度算法：${name}`, `Activated algorithm: ${name}`))
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '切换算法失败')
+    message.error(err instanceof Error ? err.message : t('切换算法失败', 'Failed to switch algorithm'))
   } finally {
     switchingAlgo.value = null
   }
@@ -114,10 +113,15 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              CrowdOS {{ store.algorithms.length }} 调度算法与西工大顶刊论文目录
+              {{ t('调度算法与核验顶刊论文目录', 'Scheduling Algorithms & Verified Papers Catalog') }}
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              全部论文元数据由后端 <code class="crowdos-mono text-[var(--crowdos-text)]">@PaperReference</code> 注解实时反射提供，零虚构引用，支持一键启用或向 CrowdBot 咨询算法原理
+              {{
+                t(
+                  '全部论文元数据由后端 @PaperReference 注解实时反射提供，零虚构引用，支持一键启用或向 CrowdBot 咨询算法原理',
+                  'All citation metadata is reflected live from backend @PaperReference annotations with zero fabricated citations'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -127,7 +131,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
             :model-value="groupFilter"
             :options="groupOptions"
             size="sm"
-            aria-label="算法分组筛选"
+            :aria-label="t('算法分组筛选', 'Algorithm group filter')"
             @update:model-value="(val) => (groupFilter = val as 'ALL' | 'PAPER' | 'BASELINE')"
           />
 
@@ -142,27 +146,36 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
             v-model:value="searchQuery"
             size="small"
             clearable
-            placeholder="搜索算法 / 会议 / 作者 / 约束..."
+            :placeholder="t('搜索算法 / 会议 / 作者 / 约束...', 'Search algo / venue / author...')"
             class="w-60"
           >
             <template #prefix>
               <Search class="w-3.5 h-3.5 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
             </template>
           </NInput>
+
+          <span class="text-xs crowdos-mono text-[var(--crowdos-text-muted)] px-1">
+            {{ t(`共 ${filteredAlgorithms.length} 项`, `${filteredAlgorithms.length} items`) }}
+          </span>
         </div>
       </div>
     </section>
 
     <section v-if="filteredAlgorithms.length === 0" class="crowdos-surface-card p-10">
-      <NEmpty description="未找到匹配的调度算法，请清空筛选条件后重试" />
+      <NEmpty :description="t('未找到匹配的调度算法，请清空筛选条件后重试', 'No matching algorithms; clear filters to retry')" />
     </section>
 
-    <!-- Section 1: Verified NWPU @PaperReference Algorithms -->
+    <!-- Section 1: Verified @PaperReference Algorithms -->
     <section v-if="verifiedPaperAlgos.length > 0" class="space-y-3">
       <div class="flex items-center gap-2 px-1">
         <Award class="w-4 h-4 text-[var(--crowdos-accent)]" :stroke-width="1.8" />
         <span class="text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)]">
-          西北工业大学已核验 @PaperReference 顶会/顶刊论文算法 ({{ verifiedPaperAlgos.length }})
+          {{
+            t(
+              `已核验 @PaperReference 顶会/顶刊论文算法 (${verifiedPaperAlgos.length})`,
+              `Verified @PaperReference Paper Algorithms (${verifiedPaperAlgos.length})`
+            )
+          }}
         </span>
       </div>
 
@@ -186,7 +199,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
                   class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
                 >
                   <Check class="w-2.5 h-2.5" :stroke-width="2.4" />
-                  当前启用
+                  {{ t('当前启用', 'Active') }}
                 </span>
               </div>
               <span
@@ -228,7 +241,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
           <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--crowdos-border)]">
             <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
               <template #icon><MessageSquare class="w-3 h-3" :stroke-width="1.8" /></template>
-              问 CrowdBot 原理
+              {{ t('问 CrowdBot 原理', 'Ask CrowdBot') }}
             </NButton>
             <NButton
               size="tiny"
@@ -241,7 +254,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
                 <Check v-if="algo.name === store.activeAlgorithm" class="w-3 h-3" :stroke-width="2" />
                 <Zap v-else class="w-3 h-3" :stroke-width="1.8" />
               </template>
-              {{ algo.name === store.activeAlgorithm ? '已启用' : '设为当前算法' }}
+              {{ algo.name === store.activeAlgorithm ? t('已启用', 'Active') : t('设为当前算法', 'Activate') }}
             </NButton>
           </div>
         </article>
@@ -253,7 +266,12 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
       <div class="flex items-center gap-2 px-1">
         <Cpu class="w-4 h-4 text-[var(--crowdos-text-muted)]" :stroke-width="1.8" />
         <span class="text-xs font-semibold uppercase tracking-wider text-[var(--crowdos-text-muted)]">
-          内置经典基线与人-机-物异构 / 博弈激励 SPI 扩展 ({{ baselineAndSpiAlgos.length }})
+          {{
+            t(
+              `内置经典基线与人-机-物异构 / 博弈激励 SPI 扩展 (${baselineAndSpiAlgos.length})`,
+              `Built-In Baselines & Hetero / Incentive SPI Extensions (${baselineAndSpiAlgos.length})`
+            )
+          }}
         </span>
       </div>
 
@@ -277,13 +295,13 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
                   class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
                 >
                   <Check class="w-2.5 h-2.5" :stroke-width="2.4" />
-                  当前启用
+                  {{ t('当前启用', 'Active') }}
                 </span>
               </div>
               <span
                 class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)] shrink-0"
               >
-                {{ algo.builtIn ? '内置基线' : 'SPI 扩展' }}
+                {{ algo.builtIn ? t('内置基线', 'Built-In') : t('SPI 扩展', 'SPI Ext') }}
               </span>
             </div>
 
@@ -309,7 +327,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
           <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--crowdos-border)]">
             <NButton size="tiny" quaternary @click="handleAskCrowdBot(algo)">
               <template #icon><MessageSquare class="w-3 h-3" :stroke-width="1.8" /></template>
-              问 CrowdBot
+              {{ t('问 CrowdBot', 'Ask CrowdBot') }}
             </NButton>
             <NButton
               size="tiny"
@@ -322,7 +340,7 @@ function handleAskCrowdBot(algo: AlgorithmEntry): void {
                 <Check v-if="algo.name === store.activeAlgorithm" class="w-3 h-3" :stroke-width="2" />
                 <Zap v-else class="w-3 h-3" :stroke-width="1.8" />
               </template>
-              {{ algo.name === store.activeAlgorithm ? '已启用' : '设为当前算法' }}
+              {{ algo.name === store.activeAlgorithm ? t('已启用', 'Active') : t('设为当前算法', 'Activate') }}
             </NButton>
           </div>
         </article>

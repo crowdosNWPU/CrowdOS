@@ -16,12 +16,13 @@
 export const API_KEY_HEADER = 'X-CrowdOS-Api-Key'
 export const WORKSPACE_HEADER = 'X-CrowdOS-Workspace'
 export const DEFAULT_WORKSPACE_ID = 'ws-default'
-export const SDK_VERSION = '1.8.1'
+export const SDK_VERSION = '1.8.2'
 
 export type WorkerTier = 'TRAINEE' | 'VERIFIED' | 'EXPERT'
 export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'
 export type AppealStatus = 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
 export type PayoutBatchStatus = 'LOCKED' | 'PAID'
+export type BatchTaskActionType = 'DELETE' | 'CLOSE' | 'DISPATCH'
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
@@ -388,6 +389,86 @@ export interface DownloadDatasetOptions {
 
 export interface DownloadPayoutOptions {
   campaignId?: string
+}
+
+export interface DeleteParticipantResponse {
+  deleted: boolean
+  participantId: string
+  purgedProfile: boolean
+  releasedTaskIds: string[]
+  removedEdgeCount: number
+}
+
+export interface UpdateTaskPayload {
+  title?: string
+  description?: string
+  rewardPool?: number
+  reward?: number
+  geofenceMeters?: number
+  minSubmissions?: number
+  slaMinutes?: number | null
+  openForClaim?: boolean
+  requireWatermark?: boolean
+  requireSecondReview?: boolean
+  verificationMode?: string
+  minWorkerTier?: WorkerTier | string
+  requiredSkills?: string[]
+  requiredAbilities?: string[]
+  annotationLabels?: string[]
+  latitude?: number
+  longitude?: number
+  [key: string]: unknown
+}
+
+export interface BatchTaskActionPayload {
+  action: BatchTaskActionType | string
+  taskIds: string[]
+  algorithm?: string
+  closeReason?: string
+}
+
+export interface BatchTaskActionResponse {
+  action: string
+  requestedCount: number
+  succeededCount: number
+  failedTaskIds: string[]
+  message: string
+}
+
+export interface AuthSettingsPayload {
+  enabled: boolean
+  workerInviteCode?: string | null
+}
+
+export interface AuthStatusResponse {
+  enabled: boolean
+  authenticated: boolean
+  headerName: string
+  queryParamName: string
+  needsBootstrap?: boolean
+  authMode?: string
+  registrationOpen?: boolean
+  user?: Record<string, unknown> | null
+}
+
+export interface DemoSeedResponse {
+  workerCount: number
+  taskCount: number
+  submissionCount: number
+  message: string
+  snapshot: SystemSnapshot
+}
+
+export interface DemoClearPayload {
+  clearVirtualOnly?: boolean
+  clearAll?: boolean
+}
+
+export interface DemoClearResponse {
+  removedParticipants: number
+  removedTasks: number
+  message: string
+  snapshot: SystemSnapshot
 }
 
 export class CrowdOSApiError extends Error {
@@ -932,6 +1013,70 @@ export class CrowdOSClient {
     )
     const text = await response.text()
     return text.startsWith('\uFEFF') ? text.slice(1) : text
+  }
+
+  // ------------------------------------------------------------------
+  // v1.8.2 Participant Eviction, Online Task Edit, Batch Actions,
+  // Runtime RBAC Toggle & Built-in Demo Scene Lifecycle
+  // ------------------------------------------------------------------
+
+  public deleteParticipant(
+    participantId: string,
+    purgeProfile = false
+  ): Promise<DeleteParticipantResponse> {
+    return this.requestJson<DeleteParticipantResponse>(
+      'DELETE',
+      `/api/v1/participants/${encodeURIComponent(participantId)}`,
+      {
+        query: { purgeProfile: Boolean(purgeProfile) }
+      }
+    )
+  }
+
+  public updateTask(taskId: string, payload: UpdateTaskPayload): Promise<LiveTask> {
+    const { reward, rewardPool, requiredAbilities, requiredSkills, ...rest } = payload
+    const body = stripUndefined({
+      ...rest,
+      rewardPool: rewardPool ?? reward,
+      requiredSkills: requiredSkills ?? requiredAbilities
+    })
+    return this.requestJson<LiveTask>(
+      'PUT',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+      { body }
+    )
+  }
+
+  public batchTaskAction(payload: BatchTaskActionPayload): Promise<BatchTaskActionResponse> {
+    const body = stripUndefined({
+      action: String(payload.action).trim().toUpperCase(),
+      taskIds: payload.taskIds,
+      algorithm: payload.algorithm,
+      closeReason: payload.closeReason
+    })
+    return this.requestJson<BatchTaskActionResponse>('POST', '/api/v1/tasks/batch', { body })
+  }
+
+  public updateAuthSettings(payload: AuthSettingsPayload): Promise<AuthStatusResponse> {
+    const body = stripUndefined({
+      enabled: Boolean(payload.enabled),
+      workerInviteCode: payload.workerInviteCode
+    })
+    return this.requestJson<AuthStatusResponse>('PUT', '/api/v1/auth/settings', { body })
+  }
+
+  public seedDemoScene(): Promise<DemoSeedResponse> {
+    return this.requestJson<DemoSeedResponse>('POST', '/api/v1/demo/seed', { body: {} })
+  }
+
+  public clearDemoData(
+    payload: DemoClearPayload = { clearAll: true }
+  ): Promise<DemoClearResponse> {
+    const body = stripUndefined({
+      clearVirtualOnly: payload.clearVirtualOnly,
+      clearAll: payload.clearAll
+    })
+    return this.requestJson<DemoClearResponse>('POST', '/api/v1/demo/clear', { body })
   }
 }
 

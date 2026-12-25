@@ -34,11 +34,13 @@ import {
   SquarePen,
   Thermometer,
   UserPlus,
+  Video,
   Volume2,
   Wifi,
   Wind
 } from 'lucide-vue-next'
 import CampusMap from '@/components/CampusMap.vue'
+import { SKILL_CATALOG, formatSkillLabel, useI18n } from '@/utils/i18n'
 import {
   NWPU_LANDMARKS,
   type CampusKey,
@@ -51,16 +53,13 @@ import {
   type WorkerProfileResponse
 } from '@/types/crowdos'
 import {
-  WORKER_SKILL_CATALOG,
   formatTimeShort,
-  getSkillShortDisplay,
   getTierProgressMeta,
   getWorkerDisplayCredibility,
   getWorkerTierBadge,
   normalizeNodeType,
   normalizeWorkerTier,
-  type CachedWorkerDraft,
-  type SkillIconKey
+  type CachedWorkerDraft
 } from './workerUtils'
 
 const props = defineProps<{
@@ -105,18 +104,25 @@ const emit = defineEmits<{
   (e: 'coords-preview', coords: { x: number; y: number }): void
 }>()
 
+const { locale, isEn, t } = useI18n()
+
 const editingProfile = ref<boolean>(!props.profile)
 const showGpsDrawer = ref<boolean>(false)
 const showMapPanel = ref<boolean>(false)
 
-const SKILL_ICON_MAP: Record<SkillIconKey, Component> = {
-  camera: Camera,
+const SKILL_ICON_BY_KEY: Record<string, Component> = {
+  photo: Camera,
+  camera: Video,
   gps: MapPin,
   noise: Volume2,
   air: Wind,
   traffic: Car,
   temperature: Thermometer,
   wifi: Wifi
+}
+
+function getSkillIcon(key: string): Component {
+  return SKILL_ICON_BY_KEY[key.toLowerCase()] ?? Camera
 }
 
 const form = reactive({
@@ -132,11 +138,17 @@ const form = reactive({
   y: props.profile?.y ?? props.cachedDraft?.y ?? 50
 })
 
-const nodeTypeOptions: SelectOption[] = [
-  { label: '行人终端 (HUMAN)', value: 'HUMAN' },
-  { label: '无人机 (UAV)', value: 'UAV' },
-  { label: '车载终端 (VEHICLE)', value: 'VEHICLE' }
-]
+const nodeTypeOptions = computed<SelectOption[]>(() => [
+  { label: t('行人终端 (HUMAN)', 'Human (HUMAN)'), value: 'HUMAN' },
+  { label: t('无人机 (UAV)', 'Drone (UAV)'), value: 'UAV' },
+  { label: t('车载终端 (VEHICLE)', 'Vehicle (VEHICLE)'), value: 'VEHICLE' }
+])
+
+const onboardingSteps = computed(() => [
+  { idx: 1, text: t('完善资料', 'Profile') },
+  { idx: 2, text: t('大厅抢单', 'Claim') },
+  { idx: 3, text: t('实拍领奖', 'Earn') }
+])
 
 watch(
   () => props.profile,
@@ -201,10 +213,10 @@ const currentWorkerTier = computed(() =>
   normalizeWorkerTier(props.profile?.workerTier ?? props.persistentProfile?.workerTier)
 )
 
-const currentTierBadge = computed(() => getWorkerTierBadge(currentWorkerTier.value))
+const currentTierBadge = computed(() => getWorkerTierBadge(currentWorkerTier.value, locale.value))
 
 const tierProgress = computed(() =>
-  getTierProgressMeta(currentWorkerTier.value, displayCredibility.value)
+  getTierProgressMeta(currentWorkerTier.value, displayCredibility.value, locale.value)
 )
 
 const goldAttempts = computed(() =>
@@ -363,19 +375,20 @@ defineExpose({
                   class="w-1.5 h-1.5 rounded-full"
                   :class="profile.status === 'AVAILABLE' ? 'bg-emerald-500' : 'bg-amber-500'"
                 />
-                {{ profile.status === 'AVAILABLE' ? '接单中' : '已暂停' }}
+                {{ profile.status === 'AVAILABLE' ? t('接单中', 'Available') : t('已暂停', 'Paused') }}
               </span>
               <span
                 v-if="profile.trusted || displayCredibility >= 60"
                 class="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--crowdos-accent)]"
-                title="可信采集员"
+                :title="t('可信采集员', 'Trusted Worker')"
               >
                 <ShieldCheck class="w-3.5 h-3.5" :stroke-width="1.85" />
-                可信
+                {{ t('可信', 'Trusted') }}
               </span>
             </div>
             <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono truncate mt-0.5">
-              期望报酬 ¥{{ profile.bidCost.toFixed(0) }} · {{ profile.skills.length }} 项技能
+              {{ t('期望报酬', 'Bid') }} ¥{{ profile.bidCost.toFixed(0) }} · {{ profile.skills.length }}
+              {{ t('项技能', 'skills') }}
             </div>
           </div>
         </div>
@@ -388,13 +401,13 @@ defineExpose({
           >
             <Pause v-if="profile.status === 'AVAILABLE'" class="w-3.5 h-3.5" :stroke-width="1.85" />
             <Play v-else class="w-3.5 h-3.5 text-emerald-500" :stroke-width="1.85" />
-            <span>{{ profile.status === 'AVAILABLE' ? '暂停' : '接单' }}</span>
+            <span>{{ profile.status === 'AVAILABLE' ? t('暂停', 'Pause') : t('接单', 'Resume') }}</span>
           </button>
           <button
             type="button"
             class="h-8 w-8 rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] inline-flex items-center justify-center cursor-pointer transition-colors"
-            :title="editingProfile ? '收起资料编辑' : '编辑个人资料与技能'"
-            :aria-label="editingProfile ? '收起资料编辑' : '编辑个人资料与技能'"
+            :title="editingProfile ? t('收起资料编辑', 'Close profile editor') : t('编辑个人资料与技能', 'Edit profile & skills')"
+            :aria-label="editingProfile ? t('收起资料编辑', 'Close profile editor') : t('编辑个人资料与技能', 'Edit profile & skills')"
             @click="editingProfile = !editingProfile"
           >
             <SquarePen class="w-4 h-4" :stroke-width="1.8" />
@@ -408,7 +421,9 @@ defineExpose({
       >
         <div class="flex items-end justify-between gap-3">
           <div>
-            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">累计收益</div>
+            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">
+              {{ t('累计收益', 'Total Earnings') }}
+            </div>
             <div
               class="text-[28px] leading-none font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-1"
             >
@@ -417,7 +432,9 @@ defineExpose({
           </div>
 
           <div class="text-right">
-            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">信誉分</div>
+            <div class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">
+              {{ t('信誉分', 'Credibility') }}
+            </div>
             <div class="text-xl leading-none font-bold crowdos-mono text-[var(--crowdos-text)] mt-1">
               {{ displayCredibility }}
               <span class="text-xs font-normal text-[var(--crowdos-text-muted)]">/100</span>
@@ -428,13 +445,13 @@ defineExpose({
         <!-- Secondary Stats Strip -->
         <div class="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--crowdos-border)] text-center">
           <div>
-            <div class="text-[11px] text-[var(--crowdos-text-muted)]">已通过</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('已通过', 'Approved') }}</div>
             <div class="text-sm font-semibold crowdos-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
               {{ displayApproved }}
             </div>
           </div>
           <div class="border-x border-[var(--crowdos-border)]">
-            <div class="text-[11px] text-[var(--crowdos-text-muted)]">被驳回</div>
+            <div class="text-[11px] text-[var(--crowdos-text-muted)]">{{ t('被驳回', 'Rejected') }}</div>
             <div
               class="text-sm font-semibold crowdos-mono mt-0.5"
               :class="
@@ -448,7 +465,7 @@ defineExpose({
           </div>
           <div>
             <div class="text-[11px] text-[var(--crowdos-text-muted)]">
-              {{ goldAttempts > 0 ? '暗桩准确率' : '终端电量' }}
+              {{ goldAttempts > 0 ? t('暗桩准确率', 'Gold Acc.') : t('终端电量', 'Battery') }}
             </div>
             <div class="text-sm font-semibold crowdos-mono text-[var(--crowdos-text)] mt-0.5">
               <template v-if="goldAttempts > 0 && goldAccuracyPct !== null">
@@ -464,12 +481,12 @@ defineExpose({
           <div class="flex items-center justify-between gap-2 text-[11px]">
             <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--crowdos-text)]">
               <Award class="w-3.5 h-3.5 text-amber-500" :stroke-width="1.85" />
-              <span>{{ currentTierBadge.label }}等级</span>
+              <span>{{ isEn ? `${currentTierBadge.label} Tier` : `${currentTierBadge.label}等级` }}</span>
               <span
                 v-if="goldAttempts > 0"
                 class="font-normal text-[var(--crowdos-text-muted)] crowdos-mono"
               >
-                · 暗桩 {{ goldPassed }}/{{ goldAttempts }}
+                · {{ t('暗桩', 'Gold') }} {{ goldPassed }}/{{ goldAttempts }}
               </span>
             </span>
             <span class="text-[var(--crowdos-text-muted)] truncate">{{ tierProgress.hint }}</span>
@@ -495,13 +512,13 @@ defineExpose({
             class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium shrink-0"
           >
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 sse-pulse" />
-            追踪中
+            {{ t('追踪中', 'Live') }}
           </span>
           <span
             v-else-if="Math.max(trajectoryTotalPoints, trajectoryPoints.length) > 0"
             class="text-[11px] crowdos-mono shrink-0"
           >
-            · {{ Math.max(trajectoryTotalPoints, trajectoryPoints.length) }} 点
+            · {{ Math.max(trajectoryTotalPoints, trajectoryPoints.length) }} {{ t('点', 'pts') }}
           </span>
         </div>
 
@@ -514,7 +531,7 @@ defineExpose({
             @click="emit('recharge')"
           >
             <BatteryCharging class="w-3.5 h-3.5" :stroke-width="1.85" />
-            <span>充电</span>
+            <span>{{ t('充电', 'Charge') }}</span>
           </button>
           <button
             type="button"
@@ -527,7 +544,7 @@ defineExpose({
             @click="showGpsDrawer = !showGpsDrawer"
           >
             <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
-            <span>定位</span>
+            <span>{{ t('定位', 'GPS') }}</span>
             <ChevronUp v-if="showGpsDrawer" class="w-3 h-3" :stroke-width="1.85" />
             <ChevronDown v-else class="w-3 h-3" :stroke-width="1.85" />
           </button>
@@ -542,7 +559,7 @@ defineExpose({
             @click="showMapPanel = !showMapPanel"
           >
             <MapIcon class="w-3.5 h-3.5" :stroke-width="1.8" />
-            <span>地图</span>
+            <span>{{ t('地图', 'Map') }}</span>
           </button>
         </div>
       </div>
@@ -559,7 +576,7 @@ defineExpose({
               :key="sk"
               class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
             >
-              {{ getSkillShortDisplay(sk) }}
+              {{ formatSkillLabel(sk, locale) }}
             </span>
           </div>
           <span class="inline-flex items-center gap-1 text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">
@@ -573,7 +590,7 @@ defineExpose({
             <template #icon>
               <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
             </template>
-            真实 GPS
+            {{ t('真实 GPS', 'Real GPS') }}
           </NButton>
           <NButton
             size="small"
@@ -586,7 +603,7 @@ defineExpose({
               <Square v-if="gpsTracking" class="w-3.5 h-3.5" :stroke-width="1.8" />
               <Satellite v-else class="w-3.5 h-3.5" :stroke-width="1.8" />
             </template>
-            {{ gpsTracking ? '停止追踪' : '连续定位' }}
+            {{ gpsTracking ? t('停止追踪', 'Stop GPS') : t('连续定位', 'Live GPS') }}
           </NButton>
           <NButton
             size="small"
@@ -599,7 +616,7 @@ defineExpose({
             <template #icon>
               <Footprints class="w-3.5 h-3.5" :stroke-width="1.8" />
             </template>
-            校园漫步
+            {{ t('校园漫步', 'Sim Walk') }}
           </NButton>
         </div>
 
@@ -670,11 +687,7 @@ defineExpose({
       <!-- Compact 3-step onboarding strip (only before registration) -->
       <div v-if="!profile" class="grid grid-cols-3 gap-2">
         <div
-          v-for="step in [
-            { idx: 1, text: '完善资料' },
-            { idx: 2, text: '大厅抢单' },
-            { idx: 3, text: '实拍领奖' }
-          ]"
+          v-for="step in onboardingSteps"
           :key="step.idx"
           class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium"
           :class="
@@ -713,13 +726,13 @@ defineExpose({
           </div>
           <div class="min-w-0">
             <h2 class="text-base font-bold text-[var(--crowdos-text)] m-0 leading-snug">
-              {{ profile ? '编辑个人档案与技能' : '注册真人采集身份' }}
+              {{ profile ? t('编辑个人档案与技能', 'Edit Profile & Skills') : t('注册真人采集身份', 'Join Field Sensing') }}
             </h2>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
               {{
                 profile
-                  ? '修改后即时同步至校园调度地图'
-                  : '10 秒上线，新人初始信誉 60 分并跨场次永久累计'
+                  ? t('修改后即时同步至校园调度地图', 'Changes sync live to the dispatch map')
+                  : t('10 秒上线，新人初始信誉 60 分并跨场次永久累计', 'Go live in 10s · Start with 60 credibility')
               }}
             </p>
           </div>
@@ -731,20 +744,20 @@ defineExpose({
           @click="emit('switch-account')"
         >
           <LogOut class="w-3.5 h-3.5" :stroke-width="1.85" />
-          <span>切换身份</span>
+          <span>{{ t('切换身份', 'Switch') }}</span>
         </button>
       </div>
 
       <!-- Nickname Input -->
       <div class="space-y-1.5">
         <label class="block text-xs font-semibold text-[var(--crowdos-text)]">
-          你的昵称 <span class="text-rose-500">*</span>
+          {{ t('你的昵称', 'Your Nickname') }} <span class="text-rose-500">*</span>
         </label>
         <div class="flex gap-2">
           <NInput
             v-model:value="form.name"
             size="large"
-            placeholder="例如：pxl 或 西工大同学-01"
+            :placeholder="t('例如：pxl 或 西工大同学-01', 'e.g. Alex or FieldWorker-01')"
             maxlength="32"
             @keyup.enter="handleSubmit"
           />
@@ -752,8 +765,8 @@ defineExpose({
             v-if="!profile"
             size="large"
             secondary
-            title="随机生成昵称"
-            aria-label="随机生成昵称"
+            :title="t('随机生成昵称', 'Generate random nickname')"
+            :aria-label="t('随机生成昵称', 'Generate random nickname')"
             @click="fillQuickNickname"
           >
             <template #icon>
@@ -766,11 +779,15 @@ defineExpose({
       <!-- Node Type & Expected Bid -->
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">终端类型</label>
+          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">
+            {{ t('终端类型', 'Node Type') }}
+          </label>
           <NSelect v-model:value="form.nodeType" :options="nodeTypeOptions" size="medium" />
         </div>
         <div class="space-y-1.5">
-          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">期望报酬 (¥)</label>
+          <label class="block text-xs font-semibold text-[var(--crowdos-text)]">
+            {{ t('期望报酬 (¥)', 'Expected Bid (¥)') }}
+          </label>
           <NInputNumber
             v-model:value="form.bidCost"
             size="medium"
@@ -786,15 +803,15 @@ defineExpose({
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--crowdos-text)]">
-            擅长技能（匹配附近任务）
+            {{ t('擅长技能（匹配附近任务）', 'Skills (match nearby tasks)') }}
           </span>
           <NTag size="tiny" round type="info" :bordered="false">
-            已选 {{ form.skills.length }} 项
+            {{ isEn ? `${form.skills.length} selected` : `已选 ${form.skills.length} 项` }}
           </NTag>
         </div>
         <div class="flex flex-wrap gap-2">
           <button
-            v-for="item in WORKER_SKILL_CATALOG"
+            v-for="item in SKILL_CATALOG"
             :key="item.key"
             type="button"
             :aria-pressed="form.skills.includes(item.key) ? 'true' : 'false'"
@@ -811,8 +828,8 @@ defineExpose({
             "
             @click="toggleSkill(item.key)"
           >
-            <component :is="SKILL_ICON_MAP[item.iconKey]" class="w-3.5 h-3.5 shrink-0" :stroke-width="1.85" />
-            <span>{{ item.key }} {{ item.label }}</span>
+            <component :is="getSkillIcon(item.key)" class="w-3.5 h-3.5 shrink-0" :stroke-width="1.85" />
+            <span>{{ formatSkillLabel(item.key, locale) }}</span>
           </button>
         </div>
       </div>
@@ -821,7 +838,7 @@ defineExpose({
       <div class="space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--crowdos-text)]">
-            当前校园位置
+            {{ t('当前校园位置', 'Campus Location') }}
             <span class="crowdos-mono font-medium text-[var(--crowdos-accent)] ml-1">
               ({{ form.x.toFixed(1) }}, {{ form.y.toFixed(1) }})
             </span>
@@ -830,7 +847,7 @@ defineExpose({
             <template #icon>
               <LocateFixed class="w-3.5 h-3.5" :stroke-width="1.8" />
             </template>
-            获取定位
+            {{ t('获取定位', 'Locate') }}
           </NButton>
         </div>
 
@@ -844,7 +861,7 @@ defineExpose({
             @click="selectLandmark(lm.x, lm.y)"
           >
             <MapPin class="w-3 h-3 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.8" />
-            <span>{{ lm.name }}</span>
+            <span>{{ isEn ? lm.en : lm.name }}</span>
           </button>
         </div>
 
@@ -866,7 +883,7 @@ defineExpose({
       <!-- Primary Submit Bar -->
       <div class="flex items-center gap-2 pt-1">
         <NButton v-if="profile" size="large" secondary class="flex-1" @click="editingProfile = false">
-          取消
+          {{ t('取消', 'Cancel') }}
         </NButton>
         <NButton
           type="primary"
@@ -876,7 +893,7 @@ defineExpose({
           :loading="submittingProfile"
           @click="handleSubmit"
         >
-          {{ profile ? '保存修改' : '确认上线，开始接单' }}
+          {{ profile ? t('保存修改', 'Save Changes') : t('确认上线，开始接单', 'Go Online & Start') }}
         </NButton>
       </div>
     </section>

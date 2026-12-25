@@ -37,7 +37,7 @@ from crowdos_sdk import AnnotationBox, CrowdOSClient, CrowdOSError, GeoPoint
 def _build_sample_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.txt", "CrowdOS v1.8.1 dataset export\n")
+        zf.writestr("README.txt", "CrowdOS v1.8.2 dataset export\n")
         zf.writestr("manifest.jsonl", '{"taskId":"t-1","numericValue":46.5}\n')
     return buf.getvalue()
 
@@ -103,9 +103,9 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/system/health":
-            self._send_json(200, {"status": "UP", "version": "1.8.1", "totalTasks": 2})
+            self._send_json(200, {"status": "UP", "version": "1.8.2", "totalTasks": 2})
         elif path == "/api/v1/system/snapshot":
-            self._send_json(200, {"health": {"status": "UP", "version": "1.8.1"}, "tasks": [], "participants": []})
+            self._send_json(200, {"health": {"status": "UP", "version": "1.8.2"}, "tasks": [], "participants": []})
         elif path == "/api/v1/system/media-storage":
             self._send_json(
                 200,
@@ -176,6 +176,27 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
 
+    def do_DELETE(self) -> None:
+        self._record_and_read_json()
+        parsed_url = urllib.parse.urlsplit(self.path)
+        path = parsed_url.path
+        query = urllib.parse.parse_qs(parsed_url.query)
+
+        if path == "/api/v1/participants/p-1":
+            purged = query.get("purgeProfile", ["false"])[0].lower() == "true"
+            self._send_json(
+                200,
+                {
+                    "deleted": True,
+                    "participantId": "p-1",
+                    "purgedProfile": purged,
+                    "releasedTaskIds": ["t-100"],
+                    "removedEdgeCount": 1,
+                },
+            )
+        else:
+            self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
+
     def do_PUT(self) -> None:
         body = self._record_and_read_json() or {}
         path = urllib.parse.urlsplit(self.path).path
@@ -189,6 +210,19 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                     "participantId": "p-1",
                     "annotations": body.get("annotations", []),
                     "reviewedBy": body.get("reviewer"),
+                },
+            )
+        elif path == "/api/v1/tasks/t-100":
+            self._send_json(200, {"id": "t-100", "status": "READY", **body})
+        elif path == "/api/v1/auth/settings":
+            self._send_json(
+                200,
+                {
+                    "enabled": bool(body.get("enabled")),
+                    "authenticated": True,
+                    "headerName": "X-CrowdOS-Passcode",
+                    "queryParamName": "passcode",
+                    "authMode": "RBAC_JWT" if body.get("enabled") else "DISABLED",
                 },
             )
         else:
@@ -295,6 +329,38 @@ class _MockCrowdOSHandler(BaseHTTPRequestHandler):
                     "createdTasks": [{"id": "t-p1"}, {"id": "t-p2"}],
                 },
             )
+        elif path == "/api/v1/tasks/batch":
+            self._send_json(
+                200,
+                {
+                    "action": body.get("action", "CLOSE"),
+                    "requestedCount": len(body.get("taskIds", [])),
+                    "succeededCount": 1,
+                    "failedTaskIds": ["t-missing"],
+                    "message": "Batch completed",
+                },
+            )
+        elif path == "/api/v1/demo/seed":
+            self._send_json(
+                200,
+                {
+                    "workerCount": 2,
+                    "taskCount": 2,
+                    "submissionCount": 1,
+                    "message": "Seeded demo scene",
+                    "snapshot": {"health": {"status": "UP", "version": "1.8.2"}, "tasks": [], "participants": []},
+                },
+            )
+        elif path == "/api/v1/demo/clear":
+            self._send_json(
+                200,
+                {
+                    "removedParticipants": 2 if body.get("clearVirtualOnly") else 4,
+                    "removedTasks": 0 if body.get("clearVirtualOnly") else 2,
+                    "message": "Cleared demo data",
+                    "snapshot": {"health": {"status": "UP", "version": "1.8.2"}, "tasks": [], "participants": []},
+                },
+            )
         else:
             self._send_json(404, {"status": 404, "error": "Not Found", "message": f"Unknown route: {path}"})
 
@@ -335,7 +401,7 @@ class CrowdOSClientTest(unittest.TestCase):
 
     def test_headers_and_system_endpoints(self) -> None:
         health = self.client.health()
-        self.assertEqual(health["version"], "1.8.1")
+        self.assertEqual(health["version"], "1.8.2")
         self.assertEqual(self.state.requests[-1]["api_key"], "crdos_live_test_secret")
         self.assertEqual(self.state.requests[-1]["workspace"], "ws-lab")
 
@@ -610,6 +676,79 @@ class CrowdOSClientTest(unittest.TestCase):
             bad_client.health()
         self.assertEqual(ctx_401.exception.status_code, 401)
         self.assertIn("Invalid or disabled API key", ctx_401.exception.message)
+
+    def test_v182_eviction_edit_batch_rbac_and_demo_endpoints(self) -> None:
+        evicted = self.client.delete_participant("p-1", purge_profile=True)
+        self.assertTrue(evicted["deleted"])
+        self.assertEqual(evicted["participantId"], "p-1")
+        self.assertTrue(evicted["purgedProfile"])
+        self.assertEqual(evicted["releasedTaskIds"], ["t-100"])
+        evict_req = self.state.requests[-1]
+        self.assertEqual(evict_req["method"], "DELETE")
+        self.assertEqual(evict_req["path"], "/api/v1/participants/p-1")
+        self.assertEqual(evict_req["query"], {"purgeProfile": ["true"]})
+
+        edited = self.client.update_task(
+            "t-100",
+            title="Refined Task",
+            reward=65.0,
+            sla_minutes=60,
+            open_for_claim=False,
+            require_second_review=True,
+            required_abilities=["photo", "gps"],
+        )
+        self.assertEqual(edited["title"], "Refined Task")
+        edit_req = self.state.requests[-1]
+        self.assertEqual(edit_req["method"], "PUT")
+        self.assertEqual(edit_req["path"], "/api/v1/tasks/t-100")
+        self.assertEqual(edit_req["body"]["rewardPool"], 65.0)
+        self.assertEqual(edit_req["body"]["slaMinutes"], 60)
+        self.assertEqual(edit_req["body"]["requiredSkills"], ["photo", "gps"])
+
+        batch = self.client.batch_task_action(
+            "CLOSE",
+            ["t-100", "t-missing"],
+            close_reason="Shift ended",
+        )
+        self.assertEqual(batch["action"], "CLOSE")
+        self.assertEqual(batch["succeededCount"], 1)
+        self.assertEqual(batch["failedTaskIds"], ["t-missing"])
+        batch_req = self.state.requests[-1]
+        self.assertEqual(batch_req["method"], "POST")
+        self.assertEqual(batch_req["path"], "/api/v1/tasks/batch")
+        self.assertEqual(
+            batch_req["body"],
+            {"action": "CLOSE", "taskIds": ["t-100", "t-missing"], "closeReason": "Shift ended"},
+        )
+
+        auth_status = self.client.update_auth_settings(True, worker_invite_code="NWPU2026")
+        self.assertTrue(auth_status["enabled"])
+        auth_req = self.state.requests[-1]
+        self.assertEqual(auth_req["method"], "PUT")
+        self.assertEqual(auth_req["path"], "/api/v1/auth/settings")
+        self.assertEqual(auth_req["body"], {"enabled": True, "workerInviteCode": "NWPU2026"})
+
+        seeded = self.client.seed_demo_scene()
+        self.assertEqual(seeded["workerCount"], 2)
+        self.assertEqual(seeded["taskCount"], 2)
+        self.assertEqual(seeded["submissionCount"], 1)
+        self.assertEqual(self.state.requests[-1]["path"], "/api/v1/demo/seed")
+
+        cleared_virtual = self.client.clear_demo_data(clear_virtual_only=True)
+        self.assertEqual(cleared_virtual["removedParticipants"], 2)
+        self.assertEqual(cleared_virtual["removedTasks"], 0)
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {"clearVirtualOnly": True, "clearAll": False},
+        )
+
+        cleared_all = self.client.clear_demo_data()
+        self.assertEqual(cleared_all["removedParticipants"], 4)
+        self.assertEqual(cleared_all["removedTasks"], 2)
+        self.assertEqual(
+            self.state.requests[-1]["body"],
+            {"clearVirtualOnly": False, "clearAll": True},
+        )
 
 
 if __name__ == "__main__":

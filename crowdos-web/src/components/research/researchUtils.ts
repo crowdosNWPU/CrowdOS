@@ -5,11 +5,107 @@ import type {
   SimulationResult
 } from '@/types/crowdos'
 
+export type ResearchRegionPresetKey =
+  | 'auto'
+  | 'changan'
+  | 'youyi'
+  | 'beijing'
+  | 'nyc'
+  | 'tokyo'
+  | 'custom'
+
+export interface ResearchRegionPresetMeta {
+  key: Exclude<ResearchRegionPresetKey, 'auto' | 'custom'>
+  labelZh: string
+  labelEn: string
+  shortZh: string
+  shortEn: string
+  latMin: number
+  latMax: number
+  lngMin: number
+  lngMax: number
+  zoom: number
+  showNwpuLandmarks: boolean
+}
+
+export const RESEARCH_REGION_PRESETS: Record<
+  Exclude<ResearchRegionPresetKey, 'auto' | 'custom'>,
+  ResearchRegionPresetMeta
+> = {
+  changan: {
+    key: 'changan',
+    labelZh: '西工大 · 长安校区 (西安)',
+    labelEn: "NWPU · Chang'an Campus (Xi'an)",
+    shortZh: '西工大 · 长安校区',
+    shortEn: "NWPU Chang'an",
+    latMin: 34.028,
+    latMax: 34.04,
+    lngMin: 108.758,
+    lngMax: 108.774,
+    zoom: 16,
+    showNwpuLandmarks: true
+  },
+  youyi: {
+    key: 'youyi',
+    labelZh: '西工大 · 友谊校区 (西安)',
+    labelEn: "NWPU · Youyi Campus (Xi'an)",
+    shortZh: '西工大 · 友谊校区',
+    shortEn: 'NWPU Youyi',
+    latMin: 34.238,
+    latMax: 34.25,
+    lngMin: 108.908,
+    lngMax: 108.922,
+    zoom: 16,
+    showNwpuLandmarks: true
+  },
+  beijing: {
+    key: 'beijing',
+    labelZh: '北京市区 · 海淀/中关村 (GeoLife)',
+    labelEn: 'Beijing · Haidian / Zhongguancun (GeoLife)',
+    shortZh: '北京市区 · 海淀/中关村',
+    shortEn: 'Beijing Haidian',
+    latMin: 39.94,
+    latMax: 40.02,
+    lngMin: 116.28,
+    lngMax: 116.38,
+    zoom: 13,
+    showNwpuLandmarks: false
+  },
+  nyc: {
+    key: 'nyc',
+    labelZh: '纽约 · 曼哈顿 (Foursquare)',
+    labelEn: 'New York · Manhattan (Foursquare)',
+    shortZh: '纽约 · 曼哈顿',
+    shortEn: 'NYC Manhattan',
+    latMin: 40.71,
+    latMax: 40.79,
+    lngMin: -74.015,
+    lngMax: -73.95,
+    zoom: 13,
+    showNwpuLandmarks: false
+  },
+  tokyo: {
+    key: 'tokyo',
+    labelZh: '东京 · 涩谷/新宿',
+    labelEn: 'Tokyo · Shibuya / Shinjuku',
+    shortZh: '东京 · 涩谷/新宿',
+    shortEn: 'Tokyo Shibuya',
+    latMin: 35.65,
+    latMax: 35.71,
+    lngMin: 139.68,
+    lngMax: 139.75,
+    zoom: 13,
+    showNwpuLandmarks: false
+  }
+}
+
 export interface PresetOptionMeta {
   value: string
   label: string
+  labelEn: string
   shortLabel: string
   description: string
+  descriptionEn: string
   defaultTasks: number
   defaultParticipants: number
 }
@@ -18,48 +114,60 @@ export const SYNTHETIC_PRESETS: PresetOptionMeta[] = [
   {
     value: 'CAMPUS_MCS',
     label: '校园噪声监测 (CAMPUS_MCS)',
+    labelEn: 'Campus Noise Sensing (CAMPUS_MCS)',
     shortLabel: '校园噪声监测',
-    description: '标准西工大校园群智感知基准场景（多技能 + 空间半径）',
+    description: '标准校园群智感知基准场景（多技能 + 空间半径）',
+    descriptionEn: 'Standard campus MCS benchmark (multi-skill + spatial radius)',
     defaultTasks: 15,
     defaultParticipants: 20
   },
   {
     value: 'HETERO_COLLAB',
     label: '人-机-物异构协同 (HETERO_COLLAB)',
+    labelEn: 'Human-UAV-Vehicle Collab (HETERO_COLLAB)',
     shortLabel: '人-机-物异构协同',
     description: '行人 + 无人机 UAV + 车载节点协同调度与电量约束压测',
+    descriptionEn: 'Heterogeneous HUMAN + UAV + VEHICLE scheduling with battery constraints',
     defaultTasks: 16,
     defaultParticipants: 24
   },
   {
     value: 'MULTI_SKILL',
     label: '多技能协同采集 (MULTI_SKILL)',
+    labelEn: 'Multi-Skill Sensing (MULTI_SKILL)',
     shortLabel: '多技能协同',
     description: '复合技能覆盖与高技能门槛任务分配',
+    descriptionEn: 'Composite skill coverage and high-threshold task allocation',
     defaultTasks: 15,
     defaultParticipants: 22
   },
   {
     value: 'DAG_WORKFLOW',
     label: 'DAG 任务依赖流 (DAG_WORKFLOW)',
+    labelEn: 'DAG Dependency Workflow (DAG_WORKFLOW)',
     shortLabel: 'DAG 依赖流',
     description: '有向无环图前后置任务依赖调度验证',
+    descriptionEn: 'Directed acyclic graph precedence-constrained scheduling',
     defaultTasks: 14,
     defaultParticipants: 20
   },
   {
     value: 'ROBUST_STRESS',
     label: '抗爽约与造假压测 (ROBUST_STRESS)',
+    labelEn: 'Dropout & Noise Stress (ROBUST_STRESS)',
     shortLabel: '抗爽约压测',
     description: '低可靠度工人与恶意上报噪声压力测试',
+    descriptionEn: 'Low-reliability workers and malicious submission noise stress test',
     defaultTasks: 16,
     defaultParticipants: 24
   },
   {
     value: 'CLUSTERED_HOTSPOTS',
     label: '城市热点聚集场景 (CLUSTERED_HOTSPOTS)',
+    labelEn: 'Urban Clustered Hotspots (CLUSTERED_HOTSPOTS)',
     shortLabel: '热点聚集场景',
     description: '高斯热点空间分布下的负载均衡与旅行距离优化',
+    descriptionEn: 'Gaussian hotspot spatial clusters for load balance and travel optimization',
     defaultTasks: 18,
     defaultParticipants: 24
   }
@@ -68,6 +176,7 @@ export const SYNTHETIC_PRESETS: PresetOptionMeta[] = [
 export interface ResearchNodeMeta {
   nodeType: NodeType
   label: string
+  labelEn: string
   shortLabel: string
   color: string
   softBg: string
@@ -78,6 +187,7 @@ export const RESEARCH_NODE_META: Record<NodeType, ResearchNodeMeta> = {
   HUMAN: {
     nodeType: 'HUMAN',
     label: '行人终端',
+    labelEn: 'Human Carrier',
     shortLabel: 'HUMAN',
     color: '#10b981',
     softBg: 'rgba(16, 185, 129, 0.12)',
@@ -86,6 +196,7 @@ export const RESEARCH_NODE_META: Record<NodeType, ResearchNodeMeta> = {
   UAV: {
     nodeType: 'UAV',
     label: '无人机 UAV',
+    labelEn: 'Drone UAV',
     shortLabel: 'UAV',
     color: '#2563eb',
     softBg: 'rgba(37, 99, 235, 0.12)',
@@ -94,6 +205,7 @@ export const RESEARCH_NODE_META: Record<NodeType, ResearchNodeMeta> = {
   VEHICLE: {
     nodeType: 'VEHICLE',
     label: '车载节点',
+    labelEn: 'Vehicle Node',
     shortLabel: 'VEHICLE',
     color: '#f59e0b',
     softBg: 'rgba(245, 158, 11, 0.12)',
@@ -104,10 +216,13 @@ export const RESEARCH_NODE_META: Record<NodeType, ResearchNodeMeta> = {
 export interface SweepDimensionMeta {
   value: string
   label: string
+  labelEn: string
   aliasLabel: string
+  aliasLabelEn: string
   defaultValues: string
   unit: string
   hint: string
+  hintEn: string
   suggestNoise?: boolean
 }
 
@@ -115,59 +230,80 @@ export const SWEEP_DIMENSIONS: SweepDimensionMeta[] = [
   {
     value: 'PARTICIPANT_COUNT',
     label: '工人数 (PARTICIPANT_COUNT)',
+    labelEn: 'Participant Count (PARTICIPANT_COUNT)',
     aliasLabel: '工人数',
+    aliasLabelEn: 'Participants',
     defaultValues: '10, 20, 30, 40',
     unit: 'workers',
-    hint: '单位：名工人（建议 3–6 个梯度，观察规模扩展性）'
+    hint: '单位：名工人（建议 3–6 个梯度，观察规模扩展性）',
+    hintEn: 'Unit: workers (3–6 steps recommended for scalability curves)'
   },
   {
     value: 'TASK_COUNT',
     label: '任务数 (TASK_COUNT)',
+    labelEn: 'Task Count (TASK_COUNT)',
     aliasLabel: '任务数',
+    aliasLabelEn: 'Tasks',
     defaultValues: '8, 14, 20, 26',
     unit: 'tasks',
-    hint: '单位：个任务（考察高负载下的分配率与均衡度）'
+    hint: '单位：个任务（考察高负载下的分配率与均衡度）',
+    hintEn: 'Unit: tasks (evaluates allocation rate & fairness under load)'
   },
   {
     value: 'MALICIOUS_RATIO',
     label: '恶意造假比例 (MALICIOUS_RATIO)',
+    labelEn: 'Malicious Ratio (MALICIOUS_RATIO)',
     aliasLabel: '噪声/造假比例',
+    aliasLabelEn: 'Malicious Ratio',
     defaultValues: '0.0, 0.1, 0.2, 0.3, 0.4',
     unit: 'ratio',
     hint: '恶意造假比例 0.0–0.5（自动建议开启噪声以评测真值 MAE）',
+    hintEn: 'Malicious ratio 0.0–0.5 (auto-enables noise to measure Truth MAE)',
     suggestNoise: true
   },
   {
     value: 'RELIABILITY_FLOOR',
     label: '工人最低可靠度 (RELIABILITY_FLOOR)',
+    labelEn: 'Reliability Floor (RELIABILITY_FLOOR)',
     aliasLabel: '可靠度下限',
+    aliasLabelEn: 'Reliability Floor',
     defaultValues: '0.3, 0.5, 0.7, 0.9',
     unit: 'prob',
-    hint: '工人最低履约概率 0.1–1.0（验证抗爽约鲁棒算法优势）'
+    hint: '工人最低履约概率 0.1–1.0（验证抗爽约鲁棒算法优势）',
+    hintEn: 'Min worker fulfillment prob 0.1–1.0 (tests dropout robustness)'
   },
   {
     value: 'BUDGET_SCALE',
     label: '预算宽松倍率 (BUDGET_SCALE)',
+    labelEn: 'Budget Scale (BUDGET_SCALE)',
     aliasLabel: '预算倍率',
+    aliasLabelEn: 'Budget Scale',
     defaultValues: '0.5, 0.8, 1.0, 1.3, 1.6',
     unit: 'x',
-    hint: '预算倍率 0.5x–2.0x（观察成本约束与拍卖机制变化）'
+    hint: '预算倍率 0.5x–2.0x（观察成本约束与拍卖机制变化）',
+    hintEn: 'Budget multiplier 0.5x–2.0x (cost constraints & auction behavior)'
   },
   {
     value: 'TIME_SLOTS',
     label: '动态时间片数 (TIME_SLOTS)',
+    labelEn: 'Time Slots (TIME_SLOTS)',
     aliasLabel: '动态时间片',
+    aliasLabelEn: 'Time Slots',
     defaultValues: '1, 2, 3, 4, 5',
     unit: 'slots',
-    hint: '动态到达时间片数（扫描时覆盖基准时间片配置）'
+    hint: '动态到达时间片数（扫描时覆盖基准时间片配置）',
+    hintEn: 'Dynamic arrival time slots (overrides base slot setting)'
   },
   {
     value: 'PRIVACY_EPSILON',
     label: '地理差分隐私 ε (PRIVACY_EPSILON)',
+    labelEn: 'Geo-DP Epsilon ε (PRIVACY_EPSILON)',
     aliasLabel: '隐私预算 ε',
+    aliasLabelEn: 'Privacy Budget ε',
     defaultValues: '0.1, 0.25, 0.5, 1.0, 2.0, 5.0',
     unit: 'eps',
-    hint: '隐私预算 ε 越小保护越强，平面拉普拉斯理论扰动 E[r] = 2/ε'
+    hint: '隐私预算 ε 越小保护越强，平面拉普拉斯理论扰动 E[r] = 2/ε',
+    hintEn: 'Smaller ε gives stronger privacy; planar Laplace E[r] = 2/ε'
   }
 ]
 
@@ -184,7 +320,9 @@ export type ResearchMetricKey =
 export interface MetricMeta {
   key: ResearchMetricKey
   label: string
+  labelEn: string
   shortLabel: string
+  shortLabelEn: string
   unit: string
   higherBetter: boolean
   isPercent?: boolean
@@ -195,7 +333,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   assignmentRate: {
     key: 'assignmentRate',
     label: '任务分配率 (%)',
+    labelEn: 'Assignment Rate (%)',
     shortLabel: '分配率',
+    shortLabelEn: 'Assign%',
     unit: '%',
     higherBetter: true,
     isPercent: true,
@@ -204,7 +344,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   completionRate: {
     key: 'completionRate',
     label: '任务完成率 (%)',
+    labelEn: 'Completion Rate (%)',
     shortLabel: '完成率',
+    shortLabelEn: 'Comp%',
     unit: '%',
     higherBetter: true,
     isPercent: true,
@@ -213,7 +355,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   totalTravelDistance: {
     key: 'totalTravelDistance',
     label: '总移动距离',
+    labelEn: 'Total Travel Distance',
     shortLabel: '总距离',
+    shortLabelEn: 'Distance',
     unit: '',
     higherBetter: false,
     decimals: 2
@@ -221,7 +365,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   totalCost: {
     key: 'totalCost',
     label: '总调度成本 (¥)',
+    labelEn: 'Total Cost (¥)',
     shortLabel: '总成本',
+    shortLabelEn: 'Cost',
     unit: '¥',
     higherBetter: false,
     decimals: 2
@@ -229,7 +375,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   workloadGini: {
     key: 'workloadGini',
     label: '负载均衡度 (Gini)',
+    labelEn: 'Workload Gini',
     shortLabel: 'Gini',
+    shortLabelEn: 'Gini',
     unit: '',
     higherBetter: false,
     decimals: 3
@@ -237,7 +385,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   truthMae: {
     key: 'truthMae',
     label: '真值误差 (MAE)',
+    labelEn: 'Truth MAE',
     shortLabel: 'MAE',
+    shortLabelEn: 'MAE',
     unit: '',
     higherBetter: false,
     decimals: 3
@@ -245,7 +395,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   runtimeMillis: {
     key: 'runtimeMillis',
     label: '算法耗时 (ms)',
+    labelEn: 'Runtime (ms)',
     shortLabel: '耗时',
+    shortLabelEn: 'Time (ms)',
     unit: 'ms',
     higherBetter: false,
     decimals: 2
@@ -253,7 +405,9 @@ export const METRIC_META: Record<ResearchMetricKey, MetricMeta> = {
   meanPerturbationDistance: {
     key: 'meanPerturbationDistance',
     label: '平均隐私扰动 Δd̄',
+    labelEn: 'Mean Perturbation Δd̄',
     shortLabel: '平均扰动',
+    shortLabelEn: 'Perturb Δd̄',
     unit: '',
     higherBetter: false,
     decimals: 2
@@ -295,36 +449,51 @@ export const CHART_PALETTE = [
   '#b45309'
 ]
 
-export const INCENTIVE_MECHANISM_LABELS: Record<string, { zh: string; badge: string; desc: string }> = {
+export const INCENTIVE_MECHANISM_LABELS: Record<
+  string,
+  { zh: string; en: string; badge: string; desc: string; descEn: string }
+> = {
   StackelbergIncentive: {
     zh: 'Stackelberg 标价机制',
+    en: 'Stackelberg Posted Price',
     badge: '领导者-追随者博弈',
-    desc: '平台先发布最优标价，工人理性响应，天然满足个体理性与防抬价真实性。'
+    desc: '平台先发布最优标价，工人理性响应，天然满足个体理性与防抬价真实性。',
+    descEn: 'Platform posts optimal prices; rational workers respond with natural IR & DSIC guarantees.'
   },
   STACKELBERG_POSTED_PRICE: {
     zh: 'Stackelberg 标价机制',
+    en: 'Stackelberg Posted Price',
     badge: '领导者-追随者博弈',
-    desc: '平台先发布最优标价，工人理性响应，天然满足个体理性与防抬价真实性。'
+    desc: '平台先发布最优标价，工人理性响应，天然满足个体理性与防抬价真实性。',
+    descEn: 'Platform posts optimal prices; rational workers respond with natural IR & DSIC guarantees.'
   },
   PrivacyTruthfulAuction: {
     zh: '隐私真实拍卖 (Myerson 临界支付)',
+    en: 'Privacy Truthful Auction (Myerson)',
     badge: '临界值真实拍卖',
-    desc: '基于单位成本单调选择与 Myerson 临界支付定价，满足预算可行、IR 与 DSIC。'
+    desc: '基于单位成本单调选择与 Myerson 临界支付定价，满足预算可行、IR 与 DSIC。',
+    descEn: 'Monotone unit-cost selection with Myerson critical payments, ensuring budget feasibility, IR & DSIC.'
   },
   OnlineDynamicBudget: {
     zh: '在线动态预算激励',
+    en: 'Online Dynamic Budget',
     badge: '动态预算调度',
-    desc: '面向多时间片动态到达场景的在线预算分配机制。'
+    desc: '面向多时间片动态到达场景的在线预算分配机制。',
+    descEn: 'Online budget allocation mechanism for multi-slot dynamic arrivals.'
   },
   FirstPriceBaseline: {
     zh: '第一价格基线（非真实对照）',
+    en: 'First-Price Baseline (Non-Truthful)',
     badge: '对照组',
-    desc: '按中标者自身报价支付：工人可通过虚报抬高报价套利，用于验证 IC 审计检出能力。'
+    desc: '按中标者自身报价支付：工人可通过虚报抬高报价套利，用于验证 IC 审计检出能力。',
+    descEn: 'Pays winner own bid: workers can overbid for profit, serving as control for IC audit verification.'
   },
   FIRST_PRICE_BASELINE: {
     zh: '第一价格基线（非真实对照）',
+    en: 'First-Price Baseline (Non-Truthful)',
     badge: '对照组',
-    desc: '按中标者自身报价支付：工人可通过虚报抬高报价套利，用于验证 IC 审计检出能力。'
+    desc: '按中标者自身报价支付：工人可通过虚报抬高报价套利，用于验证 IC 审计检出能力。',
+    descEn: 'Pays winner own bid: workers can overbid for profit, serving as control for IC audit verification.'
   }
 }
 
@@ -531,6 +700,48 @@ export function formatMetricValue(
   return `${meanStr}${suffix}`
 }
 
+export function buildBenchmarkMarkdownTable(
+  rows: UnifiedBenchmarkRow[],
+  metrics: ResearchMetricKey[],
+  showStd: boolean,
+  isEn = false
+): string {
+  if (rows.length === 0) return ''
+  const headers = [
+    isEn ? 'Algorithm' : '算法',
+    ...metrics.map((m) => (isEn ? METRIC_META[m].shortLabelEn : METRIC_META[m].shortLabel))
+  ]
+  const sep = ['---', ...metrics.map(() => '---:')]
+  const lines = [`| ${headers.join(' | ')} |`, `| ${sep.join(' | ')} |`]
+  for (const row of rows) {
+    const cells = [
+      row.algorithmName,
+      ...metrics.map((m) => formatMetricValue(extractMetricStat(row.agg, row.raw, m), m, showStd))
+    ]
+    lines.push(`| ${cells.join(' | ')} |`)
+  }
+  return lines.join('\n')
+}
+
+export function buildBenchmarkCsvTable(
+  rows: UnifiedBenchmarkRow[],
+  metrics: ResearchMetricKey[],
+  showStd: boolean
+): string {
+  if (rows.length === 0) return ''
+  const escapeCsv = (val: string) => (/[",\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val)
+  const headers = ['algorithm', ...metrics]
+  const lines = [headers.map(escapeCsv).join(',')]
+  for (const row of rows) {
+    const cells = [
+      row.algorithmName,
+      ...metrics.map((m) => formatMetricValue(extractMetricStat(row.agg, row.raw, m), m, showStd))
+    ]
+    lines.push(cells.map(escapeCsv).join(','))
+  }
+  return lines.join('\n')
+}
+
 export function parseSweepReport(rawReport: Record<string, unknown> | null | undefined): SweepReportParsed | null {
   if (!rawReport || typeof rawReport !== 'object') return null
   const rawPoints = Array.isArray(rawReport.points) ? rawReport.points : []
@@ -577,7 +788,7 @@ export function parseSweepReport(rawReport: Record<string, unknown> | null | und
   }
 }
 
-export function buildScenarioSelectGroups(datasets: DatasetSummary[]) {
+export function buildScenarioSelectGroups(datasets: DatasetSummary[], isEn = false) {
   const groups: Array<{
     type: 'group'
     label: string
@@ -586,10 +797,10 @@ export function buildScenarioSelectGroups(datasets: DatasetSummary[]) {
   }> = [
     {
       type: 'group',
-      label: '合成科研场景 (Synthetic Presets)',
+      label: isEn ? 'Synthetic Research Presets' : '合成科研场景 (Synthetic Presets)',
       key: 'synthetic',
       children: SYNTHETIC_PRESETS.map((p) => ({
-        label: p.label,
+        label: isEn ? p.labelEn : p.label,
         value: p.value
       }))
     }
@@ -598,10 +809,12 @@ export function buildScenarioSelectGroups(datasets: DatasetSummary[]) {
   if (datasets.length > 0) {
     groups.push({
       type: 'group',
-      label: '真实公开数据集示范样本 (Real Datasets)',
+      label: isEn ? 'Real Public Dataset Samples' : '真实公开数据集示范样本 (Real Datasets)',
       key: 'real',
       children: datasets.map((d) => ({
-        label: `真实样本：${d.name} (${d.participantCount}人 / ${d.taskCount}任务)`,
+        label: isEn
+          ? `Real Sample: ${d.name} (${d.participantCount} workers / ${d.taskCount} tasks)`
+          : `真实样本：${d.name} (${d.participantCount}人 / ${d.taskCount}任务)`,
         value: `dataset:${d.id}`
       }))
     })

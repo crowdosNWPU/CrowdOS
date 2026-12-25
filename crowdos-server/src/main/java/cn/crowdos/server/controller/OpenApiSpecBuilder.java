@@ -30,7 +30,7 @@ final class OpenApiSpecBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
     private static final String API_TITLE = "CrowdOS 2.1 Live Server API";
-    private static final String API_VERSION = "1.8.1";
+    private static final String API_VERSION = "1.8.2";
 
     private OpenApiSpecBuilder() {
     }
@@ -83,6 +83,7 @@ final class OpenApiSpecBuilder {
         tags.add(tag("Open Ecosystem (v1.6.0)", "Multi-tenant workspaces, scoped developer API keys (X-CrowdOS-Api-Key), S3/MinIO object storage status, Gold Standard honeypots, and WorkerTier qualification gating"));
         tags.add(tag("Production Operations (v1.7.0)", "Spring Boot Actuator health & Prometheus business metrics, token-bucket API rate limiting (X-RateLimit-*, Retry-After), and baseline HTTP security headers"));
         tags.add(tag("Field-to-Dataset (v1.8.0)", "2D bounding-box annotations, two-stage QA & worker appeals, frozen auditable payout batches, and YOLO/COCO/HuggingFace/GeoPackage AI dataset exports"));
+        tags.add(tag("UX & Global RBAC (v1.8.2)", "Participant eviction, online task editing, batch task actions, runtime RBAC settings toggle, and NWPU campus demo scene seeder/clearer"));
         tags.add(tag("Benchmark & Agent", "Multi-algorithm benchmarking and embedded CrowdBot / MeCo AI assistant"));
         return tags;
     }
@@ -245,12 +246,30 @@ final class OpenApiSpecBuilder {
                 responses(
                         "200", jsonResponse("Task details", schemaRef("LiveTaskView")),
                         "404", errorResponse("Task not found"))));
+        taskByIdItem.put("put", operation("UX & Global RBAC (v1.8.2)", "updateTask",
+                "Online-edit mutable attributes of an active non-settled task (ADMIN when auth enabled)",
+                Collections.singletonList(pathParam("taskId", "Task identifier")),
+                jsonRequestBody(schemaRef("UpdateTaskRequest"), true),
+                responses(
+                        "200", jsonResponse("Updated task view", schemaRef("LiveTaskView")),
+                        "400", errorResponse("Invalid task update payload"),
+                        "404", errorResponse("Task not found"),
+                        "409", errorResponse("Task is already settled or completed"))));
         taskByIdItem.put("delete", operation("Tasks", "deleteTask", "Delete a live task by ID",
                 Collections.singletonList(pathParam("taskId", "Task identifier")), null,
                 responses(
                         "200", jsonResponse("Deletion acknowledgement", schemaRef("DeleteTaskResponse")),
                         "404", errorResponse("Task not found"))));
         paths.put("/api/v1/tasks/{taskId}", taskByIdItem);
+
+        paths.put("/api/v1/tasks/batch", pathItem(
+                "post", operation("UX & Global RBAC (v1.8.2)", "batchTaskAction",
+                        "Execute batch DELETE, CLOSE, or DISPATCH across multiple task IDs gracefully (ADMIN when auth enabled)",
+                        null, jsonRequestBody(schemaRef("BatchTaskActionRequest"), true),
+                        responses(
+                                "200", jsonResponse("Batch action execution summary", schemaRef("BatchTaskActionResponse")),
+                                "400", errorResponse("Invalid batch action or empty taskIds")))
+        ));
 
         paths.put("/api/v1/tasks/dispatch", pathItem(
                 "post", operation("Tasks", "dispatchTasks", "Dispatch ready or selected live tasks to participants",
@@ -464,6 +483,15 @@ final class OpenApiSpecBuilder {
                 jsonRequestBody(schemaObj("object"), true),
                 responses("200", jsonResponse("Updated user view", schemaObj("object"))))
         ));
+        paths.put("/api/v1/auth/settings", pathItem(
+                "put", operation("UX & Global RBAC (v1.8.2)", "updateAuthSettings",
+                        "Toggle runtime RBAC enforcement and optional worker invite code (requires existing active ADMIN to enable; ADMIN-only when enabled)",
+                        null, jsonRequestBody(schemaRef("AuthSettingsRequest"), true),
+                        responses(
+                                "200", jsonResponse("Updated authentication status", schemaRef("AuthStatusResponse")),
+                                "400", errorResponse("Cannot enable RBAC without at least one active ADMIN account"),
+                                "403", errorResponse("Forbidden for non-ADMIN roles when RBAC is enabled")))
+        ));
 
         // VLM Visual Pre-Review, Batch Review & Webhooks (v1.4.0)
         Map<String, Object> aiReviewConfigItem = new LinkedHashMap<>();
@@ -608,6 +636,17 @@ final class OpenApiSpecBuilder {
                 responses(
                         "200", jsonResponse("Updated participant", schemaRef("LiveParticipantView")),
                         "400", errorResponse("Invalid update payload"),
+                        "404", errorResponse("Participant not found"))));
+        participantByIdItem.put("delete", operation("UX & Global RBAC (v1.8.2)", "deleteParticipant",
+                "Evict a participant from the active runtime pool, release active tasks to READY, clear trajectory, and optionally purge profile (ADMIN when auth enabled)",
+                Arrays.asList(
+                        pathParam("id", "Participant identifier"),
+                        queryParam("purgeProfile", "Whether to also purge the persistent worker profile (default false)", "boolean", false)
+                ),
+                null,
+                responses(
+                        "200", jsonResponse("Participant eviction summary", schemaRef("DeleteParticipantResponse")),
+                        "403", errorResponse("Forbidden for non-ADMIN roles when RBAC is enabled"),
                         "404", errorResponse("Participant not found"))));
         paths.put("/api/v1/participants/{id}", participantByIdItem);
 
@@ -1185,6 +1224,33 @@ final class OpenApiSpecBuilder {
                         responses(
                                 "200", plainTextResponse("UTF-8 BOM CSV disbursement sheet"),
                                 "404", errorResponse("Payout batch not found")))
+        ));
+
+        // v1.8.2 Built-in Demo Scene Seeder & Clearer
+        paths.put("/api/v1/demo/seed", pathItem(
+                "post", operation("UX & Global RBAC (v1.8.2)", "seedDemoScene",
+                        "Seed NWPU Chang'an Campus demo scene (2 human workers, 2 GEO tasks, 1 valid PNG photo, 1 submission with 2 normalized 2D bboxes)",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional target workspace ID", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        null,
+                        responses(
+                                "200", jsonResponse("Seeded demo scene summary and snapshot", schemaRef("DemoSeedResponse")),
+                                "403", errorResponse("Forbidden for non-ADMIN roles when RBAC is enabled")))
+        ));
+
+        paths.put("/api/v1/demo/clear", pathItem(
+                "post", operation("UX & Global RBAC (v1.8.2)", "clearDemoData",
+                        "Clear either virtual simulation workers only (clearVirtualOnly=true) or all active tasks/participants/trajectories (clearAll=true)",
+                        Arrays.asList(
+                                queryParam("workspaceId", "Optional target workspace ID for returned snapshot", "string", false),
+                                headerParam("X-CrowdOS-Workspace", "Optional active workspace identifier header", false)
+                        ),
+                        jsonRequestBody(schemaRef("DemoClearRequest"), false),
+                        responses(
+                                "200", jsonResponse("Demo clear summary and refreshed snapshot", schemaRef("DemoClearResponse")),
+                                "403", errorResponse("Forbidden for non-ADMIN roles when RBAC is enabled")))
         ));
 
         return paths;

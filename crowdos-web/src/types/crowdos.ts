@@ -1616,3 +1616,76 @@ export interface MarkPayoutBatchPaidRequest {
   paidBy?: string
   notes?: string
 }
+
+// =============================================================================
+// v1.8.2 Contracts: Participant Eviction, Online Task Edit, Batch Task Actions,
+// Runtime RBAC Toggle & Built-in Demo Scene Lifecycle
+// =============================================================================
+
+export interface DeleteParticipantResponse {
+  deleted: boolean
+  participantId: string
+  purgedProfile: boolean
+  releasedTaskIds: string[]
+  removedEdgeCount: number
+}
+
+export interface UpdateTaskRequest {
+  title?: string
+  description?: string
+  rewardPool?: number
+  geofenceMeters?: number
+  minSubmissions?: number
+  slaMinutes?: number | null
+  openForClaim?: boolean
+  requireWatermark?: boolean
+  requireSecondReview?: boolean
+  verificationMode?: VerificationMode
+  minWorkerTier?: WorkerTier
+  requiredSkills?: string[]
+  annotationLabels?: string[]
+  latitude?: number
+  longitude?: number
+}
+
+export type BatchTaskActionType = 'DELETE' | 'CLOSE' | 'DISPATCH'
+
+export interface BatchTaskActionRequest {
+  action: BatchTaskActionType
+  taskIds: string[]
+  algorithm?: string
+  closeReason?: string
+}
+
+export interface BatchTaskActionResponse {
+  action: string
+  requestedCount: number
+  succeededCount: number
+  failedTaskIds: string[]
+  message: string
+}
+
+export interface AuthSettingsRequest {
+  enabled: boolean
+  workerInviteCode?: string | null
+}
+
+export interface DemoSeedResponse {
+  workerCount: number
+  taskCount: number
+  submissionCount: number
+  message: string
+  snapshot: SystemSnapshotResponse
+}
+
+export interface DemoClearRequest {
+  clearVirtualOnly?: boolean
+  clearAll?: boolean
+}
+
+export interface DemoClearResponse {
+  removedParticipants: number
+  removedTasks: number
+  message: string
+  snapshot: SystemSnapshotResponse
+}

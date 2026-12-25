@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import L from 'leaflet'
 import {
   NButton,
   NCard,
-  NDropdown,
   NEmpty,
   NInput,
   NModal,
   NTag,
-  useMessage,
-  type DropdownOption
+  useMessage
 } from 'naive-ui'
 import {
   AlertTriangle,
@@ -21,7 +20,9 @@ import {
   Clock,
   Compass,
   Eye,
+  List,
   Lock,
+  Map as MapIcon,
   MapPin,
   Navigation,
   Package,
@@ -33,11 +34,21 @@ import {
   Send,
   ShieldCheck,
   Target,
+  X,
   XCircle
 } from 'lucide-vue-next'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
+import ExternalNavSheet from '@/components/worker/ExternalNavSheet.vue'
 import { crowdosApi } from '@/api/client'
-import { buildExternalNavLinks, formatMeters, haversineMeters, isValidLatLng } from '@/utils/geo'
+import { useAppStore } from '@/stores/app'
+import {
+  BASE_MAP_PRESETS,
+  formatMeters,
+  haversineMeters,
+  isValidLatLng,
+  wgs84ToDisplay
+} from '@/utils/geo'
+import { formatSkillLabel, useI18n } from '@/utils/i18n'
 import type {
   BundleStopView,
   CampusKey,
@@ -47,6 +58,7 @@ import type {
   TaskSubmission
 } from '@/types/crowdos'
 import {
+  buildTaskMapPinHtml,
   campusCoordsToGps,
   computeCanvasDistance,
   formatDistanceLabel,
@@ -55,11 +67,11 @@ import {
   getMinWorkerTierBadge,
   getMyAssignmentResponse,
   getMyLatestSubmissionForTask,
-  getSkillShortDisplay,
   getTaskGroupTypeBadge,
   getVerificationModeBadge,
   getWorkerTaskStatusBadge,
   safeMediaUrl,
+  type ExternalNavTarget,
   type MediaPreviewPayload
 } from './workerUtils'
 
@@ -82,9 +94,23 @@ const emit = defineEmits<{
   (e: 'preview-media', payload: MediaPreviewPayload): void
 }>()
 
+const store = useAppStore()
 const message = useMessage()
+const { locale, isEn, t } = useI18n()
 
+const viewMode = ref<'list' | 'map'>('list')
 const filterMode = ref<'all' | 'active' | 'done'>('all')
+const selectedMapTaskId = ref<string | null>(null)
+const mapEl = ref<HTMLElement | null>(null)
+let myMap: L.Map | null = null
+let myTileLayer: L.TileLayer | null = null
+let myTileMapId = ''
+let myLayer: L.LayerGroup | null = null
+let lastFittedIdsKey = ''
+
+const navSheetVisible = ref(false)
+const navSheetTarget = ref<ExternalNavTarget | null>(null)
+
 const respondingTaskId = ref<string | null>(null)
 const declineModalVisible = ref(false)
 const declineTargetTask = ref<LiveTaskView | null>(null)
@@ -94,6 +120,11 @@ const appealReasonDraft = ref('')
 const submittingAppealTaskId = ref<string | null>(null)
 const nowMs = ref(Date.now())
 let slaTimer: number | null = null
+
+const viewModeOptions = computed<SegmentedOption[]>(() => [
+  { value: 'list', label: t('列表', 'List'), icon: List },
+  { value: 'map', label: t('地图', 'Map'), icon: MapIcon }
+])
 
 const APPEAL_QUICK_REASONS = [
   '照片清晰完整，已拍全任务要求的主体',
@@ -114,6 +145,7 @@ onBeforeUnmount(() => {
     window.clearInterval(slaTimer)
     slaTimer = null
   }
+  destroyMyMap()
 })
 
 interface EnrichedTaskRow {
@@ -143,7 +175,7 @@ interface EnrichedTaskRow {
   canAppeal: boolean
   annotationCount: number
   myReward: number | null
-  navOptions: DropdownOption[]
+  targetLatLng: { lat: number; lng: number }
 }
 
 function resolveTaskLatLng(task: LiveTaskView): { lat: number; lng: number } {
@@ -153,15 +185,24 @@ function resolveTaskLatLng(task: LiveTaskView): { lat: number; lng: number } {
   return campusCoordsToGps(task.x, task.y, props.campus)
 }
 
-function handleNavSelect(url: string | number): void {
-  if (typeof url === 'string' && url.startsWith('http')) {
-    window.open(url, '_blank', 'noopener,noreferrer')
-  }
+function openNavSheet(target: ExternalNavTarget): void {
+  navSheetTarget.value = target
+  navSheetVisible.value = true
+}
+
+function openRowNav(row: EnrichedTaskRow): void {
+  openNavSheet({
+    title: row.task.title,
+    lat: row.targetLatLng.lat,
+    lng: row.targetLatLng.lng,
+    distanceText: row.distanceText
+  })
 }
 
 const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
   if (!props.worker) return []
   const workerId = props.worker.id
+  const currentLoc = locale.value
   return props.tasks.map((task) => {
     const latestSub = getMyLatestSubmissionForTask(task, workerId, props.recentSubmissions)
     const assignmentResp = getMyAssignmentResponse(task, workerId)
@@ -193,9 +234,13 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
         : null
     const distanceText =
       distanceMeters !== null
-        ? `距你 ${formatMeters(distanceMeters)}`
+        ? currentLoc === 'en'
+          ? `${formatMeters(distanceMeters)} away`
+          : `距你 ${formatMeters(distanceMeters)}`
         : distanceUnits !== null
-          ? `距你 ${formatDistanceLabel(distanceUnits, props.campus)}`
+          ? currentLoc === 'en'
+            ? `${formatDistanceLabel(distanceUnits, props.campus)} away`
+            : `距你 ${formatDistanceLabel(distanceUnits, props.campus)}`
           : null
     const outOfRadius =
       distanceMeters !== null
@@ -204,23 +249,15 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
     const rawReward = task.rewardAllocations?.[workerId]
     const myReward = typeof rawReward === 'number' && Number.isFinite(rawReward) ? rawReward : null
 
-    const nav = buildExternalNavLinks(targetLatLng.lat, targetLatLng.lng, task.title)
-    const navOptions: DropdownOption[] = [
-      { label: '高德步行导航', key: nav.amap },
-      { label: '百度地图导航', key: nav.baidu },
-      { label: 'Apple 地图', key: nav.apple },
-      { label: 'Google Maps', key: nav.google }
-    ]
-
     return {
       task,
       latestSub,
       assignmentResp,
-      statusBadge: getWorkerTaskStatusBadge(task, workerId, latestSub),
-      verificationBadge: getVerificationModeBadge(task.verificationMode),
-      groupBadge: getTaskGroupTypeBadge(task.groupType),
-      slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value, isFinished),
-      minTierBadge: getMinWorkerTierBadge(task.minWorkerTier),
+      statusBadge: getWorkerTaskStatusBadge(task, workerId, latestSub, currentLoc),
+      verificationBadge: getVerificationModeBadge(task.verificationMode, currentLoc),
+      groupBadge: getTaskGroupTypeBadge(task.groupType, currentLoc),
+      slaBadge: formatSlaCountdown(task.expiresAt, nowMs.value, isFinished, currentLoc),
+      minTierBadge: getMinWorkerTierBadge(task.minWorkerTier, currentLoc),
       goldEvaluated: Boolean(
         latestSub &&
           (latestSub.goldEvaluated ||
@@ -248,7 +285,7 @@ const enrichedTasks = computed<EnrichedTaskRow[]>(() => {
       canAppeal,
       annotationCount,
       myReward,
-      navOptions
+      targetLatLng
     }
   })
 })
@@ -263,14 +300,191 @@ const filteredTasks = computed(() => {
   return enrichedTasks.value
 })
 
+const selectedMapRow = computed<EnrichedTaskRow | null>(() => {
+  if (!selectedMapTaskId.value) return null
+  return filteredTasks.value.find((r) => r.task.id === selectedMapTaskId.value) ?? null
+})
+
 const activeCount = computed(() => enrichedTasks.value.filter((r) => !r.isFinished).length)
 const doneCount = computed(() => enrichedTasks.value.filter((r) => r.isFinished).length)
 
 const filterOptions = computed<SegmentedOption[]>(() => [
-  { value: 'all', label: '全部', badge: enrichedTasks.value.length || null },
-  { value: 'active', label: '进行中', badge: activeCount.value || null },
-  { value: 'done', label: '已完成', badge: doneCount.value || null }
+  { value: 'all', label: t('全部', 'All'), badge: enrichedTasks.value.length || null },
+  { value: 'active', label: t('进行中', 'Active'), badge: activeCount.value || null },
+  { value: 'done', label: t('已完成', 'Done'), badge: doneCount.value || null }
 ])
+
+function getTaskPinStyle(row: EnrichedTaskRow): { bgColor: string; ringColor: string } {
+  if (row.isRejected) {
+    return { bgColor: '#e11d48', ringColor: 'rgba(225, 29, 72, 0.28)' }
+  }
+  if (row.isPendingConfirm) {
+    return { bgColor: '#d97706', ringColor: 'rgba(217, 119, 6, 0.28)' }
+  }
+  if (row.isFinished || row.isApproved) {
+    return { bgColor: '#059669', ringColor: 'rgba(5, 150, 105, 0.28)' }
+  }
+  if (row.isPendingReview) {
+    return { bgColor: '#0284c7', ringColor: 'rgba(2, 132, 199, 0.28)' }
+  }
+  return { bgColor: '#2563eb', ringColor: 'rgba(37, 99, 235, 0.28)' }
+}
+
+function destroyMyMap(): void {
+  if (myMap) {
+    myMap.remove()
+    myMap = null
+    myTileLayer = null
+    myTileMapId = ''
+    myLayer = null
+    lastFittedIdsKey = ''
+  }
+}
+
+function syncMyMapTiles(): void {
+  if (!myMap) return
+  const preset = BASE_MAP_PRESETS.find((p) => p.id === store.baseMap) ?? BASE_MAP_PRESETS[0]
+  if (myTileLayer && myTileMapId === preset.id) return
+  if (myTileLayer) {
+    myMap.removeLayer(myTileLayer)
+  }
+  myTileLayer = L.tileLayer(preset.tileUrl, {
+    subdomains: preset.subdomains || 'abc',
+    maxZoom: preset.maxZoom,
+    attribution: preset.attribution
+  }).addTo(myMap)
+  myTileMapId = preset.id
+}
+
+function renderMyTasksMap(forceFit = false): void {
+  if (viewMode.value !== 'map' || !mapEl.value || !props.worker) return
+  const preset = BASE_MAP_PRESETS.find((p) => p.id === store.baseMap) ?? BASE_MAP_PRESETS[0]
+
+  if (!myMap) {
+    const fallbackGeo =
+      isValidLatLng(props.currentLatLng?.lat, props.currentLatLng?.lng)
+        ? { lat: props.currentLatLng!.lat, lng: props.currentLatLng!.lng }
+        : isValidLatLng(props.worker.latitude, props.worker.longitude)
+          ? { lat: props.worker.latitude as number, lng: props.worker.longitude as number }
+          : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
+    const center = wgs84ToDisplay(fallbackGeo.lat, fallbackGeo.lng, preset.usesGcj02)
+    myMap = L.map(mapEl.value, { center, zoom: 15, zoomControl: true })
+    myLayer = L.layerGroup().addTo(myMap)
+    myMap.on('click', () => {
+      selectedMapTaskId.value = null
+    })
+  }
+
+  syncMyMapTiles()
+  if (!myLayer) return
+  myLayer.clearLayers()
+
+  const bounds: L.LatLngExpression[] = []
+  const wLat = props.currentLatLng?.lat ?? props.worker.latitude
+  const wLng = props.currentLatLng?.lng ?? props.worker.longitude
+  const workerGeo = isValidLatLng(wLat, wLng)
+    ? { lat: wLat as number, lng: wLng as number }
+    : campusCoordsToGps(props.worker.x, props.worker.y, props.campus)
+  const workerDisplay = wgs84ToDisplay(workerGeo.lat, workerGeo.lng, preset.usesGcj02)
+  bounds.push(workerDisplay)
+  L.circleMarker(workerDisplay, {
+    radius: 8,
+    color: '#ffffff',
+    weight: 2.5,
+    fillColor: '#10b981',
+    fillOpacity: 1
+  })
+    .bindTooltip(t('我的位置', 'My Location'), { direction: 'top' })
+    .addTo(myLayer)
+
+  for (const row of filteredTasks.value) {
+    const pos = wgs84ToDisplay(row.targetLatLng.lat, row.targetLatLng.lng, preset.usesGcj02)
+    bounds.push(pos)
+    const isSelected = selectedMapTaskId.value === row.task.id
+    const pinStyle = getTaskPinStyle(row)
+
+    if (isSelected) {
+      L.circle(pos, {
+        radius: Math.max(25, row.task.geofenceMeters || 120),
+        color: pinStyle.bgColor,
+        weight: 1.5,
+        fillColor: pinStyle.bgColor,
+        fillOpacity: 0.12,
+        interactive: false
+      }).addTo(myLayer)
+    }
+
+    const icon = L.divIcon({
+      className: 'crowdos-map-pin-icon',
+      html: buildTaskMapPinHtml(row.task.rewardPool, {
+        bgColor: pinStyle.bgColor,
+        ringColor: pinStyle.ringColor,
+        selected: isSelected
+      }),
+      iconSize: [58, 34],
+      iconAnchor: [29, 34]
+    })
+
+    const marker = L.marker(pos, {
+      icon,
+      zIndexOffset: isSelected ? 1000 : 100
+    })
+    marker.on('click', (e: L.LeafletMouseEvent) => {
+      L.DomEvent.stopPropagation(e)
+      selectedMapTaskId.value = row.task.id
+      myMap?.panTo(pos, { animate: true, duration: 0.28 })
+    })
+    marker.addTo(myLayer)
+  }
+
+  const idsKey = filteredTasks.value.map((r) => r.task.id).join(',')
+  if (forceFit || idsKey !== lastFittedIdsKey) {
+    lastFittedIdsKey = idsKey
+    if (bounds.length >= 2) {
+      myMap.fitBounds(L.latLngBounds(bounds).pad(0.22), { maxZoom: 16 })
+    } else if (bounds.length === 1) {
+      myMap.setView(bounds[0], 15)
+    }
+  }
+}
+
+watch(viewMode, async (mode) => {
+  if (mode === 'map') {
+    await nextTick()
+    renderMyTasksMap(true)
+    window.setTimeout(() => myMap?.invalidateSize(), 60)
+  } else {
+    selectedMapTaskId.value = null
+    destroyMyMap()
+  }
+})
+
+watch(
+  () => [
+    filteredTasks.value,
+    props.currentLatLng,
+    props.worker?.x,
+    props.worker?.y,
+    selectedMapTaskId.value,
+    store.baseMap,
+    locale.value
+  ],
+  () => {
+    if (viewMode.value === 'map') {
+      renderMyTasksMap(false)
+    }
+  }
+)
+
+watch(
+  () => props.worker?.id,
+  (id) => {
+    if (!id) {
+      selectedMapTaskId.value = null
+      destroyMyMap()
+    }
+  }
+)
 
 interface ClaimedBundleStopModel {
   order: number
@@ -282,7 +496,7 @@ interface ClaimedBundleStopModel {
   rejected: boolean
   statusLabel: string
   taskRow: EnrichedTaskRow | null
-  navOptions: DropdownOption[]
+  navTarget: ExternalNavTarget | null
 }
 
 interface ClaimedBundleRouteModel {
@@ -344,17 +558,20 @@ const myClaimedBundleRoutes = computed<ClaimedBundleRouteModel[]>(() => {
           statusLabel = '待确认'
         }
 
-        let navOptions: DropdownOption[] = []
+        let navTarget: ExternalNavTarget | null = null
         if (taskRow) {
-          navOptions = taskRow.navOptions
+          navTarget = {
+            title: taskRow.task.title,
+            lat: taskRow.targetLatLng.lat,
+            lng: taskRow.targetLatLng.lng,
+            distanceText: taskRow.distanceText
+          }
         } else if (isValidLatLng(stop.latitude, stop.longitude)) {
-          const nav = buildExternalNavLinks(stop.latitude as number, stop.longitude as number, stop.title)
-          navOptions = [
-            { label: '高德步行导航', key: nav.amap },
-            { label: '百度地图导航', key: nav.baidu },
-            { label: 'Apple 地图', key: nav.apple },
-            { label: 'Google Maps', key: nav.google }
-          ]
+          navTarget = {
+            title: stop.title || stop.taskId,
+            lat: stop.latitude as number,
+            lng: stop.longitude as number
+          }
         }
 
         return {
@@ -367,7 +584,7 @@ const myClaimedBundleRoutes = computed<ClaimedBundleRouteModel[]>(() => {
           rejected,
           statusLabel,
           taskRow,
-          navOptions
+          navTarget
         }
       })
 
@@ -480,22 +697,34 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
 
 <template>
   <div class="space-y-4">
-    <!-- Top Filter & Refresh Toolbar -->
-    <div class="flex items-center justify-between gap-2">
-      <GlidingSegmented
-        :model-value="filterMode"
-        :options="filterOptions"
-        size="sm"
-        aria-label="我的任务筛选"
-        @update:model-value="(v) => (filterMode = v as 'all' | 'active' | 'done')"
-      />
+    <!-- Top List/Map & Refresh Toolbar -->
+    <div class="space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <GlidingSegmented
+          :model-value="viewMode"
+          :options="viewModeOptions"
+          size="sm"
+          :aria-label="t('我的任务视图切换', 'My Tasks View Mode')"
+          @update:model-value="(v) => (viewMode = v as 'list' | 'map')"
+        />
 
-      <NButton size="small" secondary :loading="loading" :disabled="!worker" @click="emit('refresh')">
-        <template #icon>
-          <RefreshCw class="w-3.5 h-3.5" :stroke-width="1.85" />
-        </template>
-        刷新
-      </NButton>
+        <NButton size="small" secondary :loading="loading" :disabled="!worker" @click="emit('refresh')">
+          <template #icon>
+            <RefreshCw class="w-3.5 h-3.5" :stroke-width="1.85" />
+          </template>
+          {{ t('刷新', 'Refresh') }}
+        </NButton>
+      </div>
+
+      <div class="flex items-center justify-between gap-2">
+        <GlidingSegmented
+          :model-value="filterMode"
+          :options="filterOptions"
+          size="sm"
+          :aria-label="t('我的任务筛选', 'My Tasks Filter')"
+          @update:model-value="(v) => (filterMode = v as 'all' | 'active' | 'done')"
+        />
+      </div>
     </div>
 
     <!-- Claimed Spatial Route Bundle Progress Stepper Card -->
@@ -594,19 +823,17 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <NDropdown
-              v-if="route.nextStop.navOptions.length > 0"
-              trigger="click"
-              :options="route.nextStop.navOptions"
-              @select="handleNavSelect"
+            <NButton
+              v-if="route.nextStop.navTarget"
+              size="tiny"
+              secondary
+              @click="openNavSheet(route.nextStop.navTarget)"
             >
-              <NButton size="tiny" secondary>
-                <template #icon>
-                  <Navigation class="w-3 h-3" :stroke-width="1.85" />
-                </template>
-                导航
-              </NButton>
-            </NDropdown>
+              <template #icon>
+                <Navigation class="w-3 h-3" :stroke-width="1.85" />
+              </template>
+              {{ t('导航', 'Nav') }}
+            </NButton>
             <NButton
               size="tiny"
               type="primary"
@@ -615,7 +842,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               <template #icon>
                 <Camera class="w-3 h-3" :stroke-width="1.85" />
               </template>
-              去提交本站
+              {{ t('去提交本站', 'Submit Stop') }}
             </NButton>
           </div>
         </div>
@@ -632,7 +859,193 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
 
     <!-- Not Registered Notice -->
     <div v-if="!worker" class="crowdos-surface-card p-6">
-      <NEmpty description="请先在上方填写昵称并点击「确认上线」，上线后即可接收派单与抢单" />
+      <NEmpty
+        :description="
+          t(
+            '请先在上方填写昵称并点击「确认上线」，上线后即可接收派单与抢单',
+            'Enter your nickname above and tap Go Online to receive or claim tasks'
+          )
+        "
+      />
+    </div>
+
+    <!-- Interactive Premise / Meituan-Style Map Task Picker -->
+    <div
+      v-else-if="viewMode === 'map'"
+      class="relative w-full h-[460px] rounded-2xl overflow-hidden border border-[var(--crowdos-border)] shadow-sm"
+    >
+      <div ref="mapEl" class="w-full h-full z-0" />
+
+      <!-- Top-Right Pin Counter Pill -->
+      <div
+        class="absolute top-3 right-3 z-[850] pointer-events-none px-2.5 py-1 rounded-full crowdos-glass text-[11px] font-semibold text-[var(--crowdos-text)] crowdos-mono"
+      >
+        {{ isEn ? `${filteredTasks.length} tasks` : `${filteredTasks.length} 个任务` }}
+      </div>
+
+      <!-- Bottom Floating Task Action Card -->
+      <Transition name="crowdos-sheet-up">
+        <div
+          v-if="selectedMapRow"
+          class="absolute left-3 right-3 bottom-3 z-[900] rounded-2xl p-3.5 crowdos-glass border border-[var(--crowdos-border-strong)] shadow-xl space-y-3"
+          @click.stop
+          @pointerdown.stop
+          @touchstart.stop
+        >
+          <!-- Header: Badges + Reward + Dismiss -->
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+              <NTag size="small" round :type="selectedMapRow.statusBadge.type">
+                {{ selectedMapRow.statusBadge.label }}
+              </NTag>
+              <NTag
+                size="tiny"
+                round
+                :type="selectedMapRow.verificationBadge.type"
+                :bordered="false"
+              >
+                {{ selectedMapRow.verificationBadge.label }}
+              </NTag>
+              <span
+                v-if="selectedMapRow.distanceText"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold crowdos-mono"
+                :class="
+                  selectedMapRow.outOfRadius
+                    ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    : 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+                "
+              >
+                <MapPin class="w-3 h-3 shrink-0" :stroke-width="1.85" />
+                {{ selectedMapRow.distanceText }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-lg font-bold crowdos-mono text-emerald-600 dark:text-emerald-400 leading-none">
+                ¥{{ selectedMapRow.task.rewardPool }}
+              </span>
+              <button
+                type="button"
+                :aria-label="t('关闭浮层', 'Close card')"
+                class="w-7 h-7 rounded-xl inline-flex items-center justify-center border border-[var(--crowdos-border)] bg-[var(--crowdos-surface)] text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] cursor-pointer transition-colors"
+                @click="selectedMapTaskId = null"
+              >
+                <X class="w-3.5 h-3.5" :stroke-width="2" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Title & Bilingual Skills -->
+          <div class="space-y-1.5">
+            <div class="text-[15px] font-semibold text-[var(--crowdos-text)] leading-snug line-clamp-2">
+              {{ selectedMapRow.task.title }}
+            </div>
+            <div v-if="selectedMapRow.task.requiredSkills?.length" class="flex flex-wrap gap-1.5">
+              <span
+                v-for="sk in selectedMapRow.task.requiredSkills.slice(0, 4)"
+                :key="sk"
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
+              >
+                {{ formatSkillLabel(sk, locale) }}
+              </span>
+              <span
+                v-if="selectedMapRow.task.requiredSkills.length > 4"
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)] crowdos-mono"
+              >
+                +{{ selectedMapRow.task.requiredSkills.length - 4 }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 1-Tap Action Buttons -->
+          <div class="grid grid-cols-2 gap-2">
+            <NButton size="medium" secondary class="w-full font-medium" @click="openRowNav(selectedMapRow)">
+              <template #icon>
+                <Navigation class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              {{ t('去导航', 'Navigate') }}
+            </NButton>
+
+            <NButton
+              v-if="selectedMapRow.isPendingConfirm"
+              type="primary"
+              size="medium"
+              class="w-full font-semibold"
+              :loading="respondingTaskId === selectedMapRow.task.id"
+              @click="handleAccept(selectedMapRow.task)"
+            >
+              <template #icon>
+                <CheckCircle2 class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              {{ t('确认接单', 'Accept') }}
+            </NButton>
+
+            <NButton
+              v-else-if="selectedMapRow.isRejected"
+              type="error"
+              size="medium"
+              class="w-full font-semibold"
+              @click="
+                emit('open-submit', {
+                  task: selectedMapRow.task,
+                  rejectedReason: selectedMapRow.latestSub?.reviewReason || '上次提交未通过审核'
+                })
+              "
+            >
+              <template #icon>
+                <Camera class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              {{ t('去重拍上报', 'Retake') }}
+            </NButton>
+
+            <NButton
+              v-else-if="selectedMapRow.isFinished"
+              type="success"
+              secondary
+              size="medium"
+              class="w-full font-semibold"
+              disabled
+            >
+              <template #icon>
+                <CheckCircle2 class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              {{ selectedMapRow.statusBadge.label }}
+            </NButton>
+
+            <NButton
+              v-else
+              type="primary"
+              size="medium"
+              class="w-full font-semibold"
+              @click="emit('open-submit', { task: selectedMapRow.task, rejectedReason: null })"
+            >
+              <template #icon>
+                <Camera class="w-4 h-4" :stroke-width="1.85" />
+              </template>
+              {{ t('去拍照上报', 'Capture') }}
+            </NButton>
+          </div>
+        </div>
+      </Transition>
+
+      <!-- Idle Bottom Floating Hint Pill -->
+      <div
+        v-if="!selectedMapRow"
+        class="absolute left-3 right-3 bottom-3 z-[850] pointer-events-none flex justify-center"
+      >
+        <div
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full crowdos-glass text-xs font-medium text-[var(--crowdos-text-muted)] shadow-md"
+        >
+          <Compass class="w-3.5 h-3.5 text-[var(--crowdos-accent)] shrink-0" :stroke-width="1.85" />
+          <span>
+            {{
+              filteredTasks.length > 0
+                ? t('点击地图上的任务标点查看详情并操作', 'Tap any task pin to inspect & act')
+                : t('当前筛选下暂无任务点位', 'No tasks in current filter')
+            }}
+          </span>
+        </div>
+      </div>
     </div>
 
     <!-- Empty Assigned Tasks -->
@@ -640,8 +1053,8 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
       <NEmpty
         :description="
           filterMode === 'all'
-            ? '当前暂无进行中任务，可前往公开大厅主动抢单'
-            : '当前筛选分类下暂无任务'
+            ? t('当前暂无进行中任务，可前往公开大厅主动抢单', 'No assigned tasks yet. Claim tasks from Open Hall.')
+            : t('当前筛选分类下暂无任务', 'No tasks match this filter')
         "
       >
         <template v-if="filterMode === 'all'" #extra>
@@ -649,7 +1062,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
             <template #icon>
               <Compass class="w-4 h-4" :stroke-width="1.85" />
             </template>
-            去公开大厅抢单
+            {{ t('去公开大厅抢单', 'Browse Open Hall') }}
           </NButton>
         </template>
       </NEmpty>
@@ -829,16 +1242,14 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                 <template #icon>
                   <Eye class="w-3 h-3" :stroke-width="1.85" />
                 </template>
-                看样张
+                {{ t('看样张', 'Sample') }}
               </NButton>
-              <NDropdown trigger="click" :options="row.navOptions" @select="handleNavSelect">
-                <NButton size="tiny" secondary>
-                  <template #icon>
-                    <Navigation class="w-3 h-3" :stroke-width="1.85" />
-                  </template>
-                  导航
-                </NButton>
-              </NDropdown>
+              <NButton size="tiny" secondary @click="openRowNav(row)">
+                <template #icon>
+                  <Navigation class="w-3 h-3" :stroke-width="1.85" />
+                </template>
+                {{ t('导航', 'Nav') }}
+              </NButton>
             </div>
           </div>
 
@@ -849,7 +1260,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               :key="sk"
               class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--crowdos-surface-muted)] text-[var(--crowdos-text-muted)]"
             >
-              {{ getSkillShortDisplay(sk) }}
+              {{ formatSkillLabel(sk, locale) }}
             </span>
           </div>
 
@@ -873,7 +1284,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                 <template #icon>
                   <CheckCircle2 class="w-4 h-4" :stroke-width="1.85" />
                 </template>
-                确认接单
+                {{ t('确认接单', 'Accept Task') }}
               </NButton>
               <NButton
                 secondary
@@ -885,7 +1296,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
                 <template #icon>
                   <XCircle class="w-4 h-4" :stroke-width="1.85" />
                 </template>
-                婉拒派单
+                {{ t('婉拒派单', 'Decline') }}
               </NButton>
             </div>
           </div>
@@ -1179,7 +1590,7 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
               <template #icon>
                 <Camera class="w-4 h-4" :stroke-width="1.85" />
               </template>
-              拍照 / 提交采集结果
+              {{ t('拍照 / 提交采集结果', 'Capture / Submit Result') }}
             </NButton>
           </div>
 
@@ -1257,17 +1668,27 @@ async function handleSubmitAppeal(row: EnrichedTaskRow): Promise<void> {
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <NButton size="small" @click="declineModalVisible = false">取消</NButton>
+          <NButton size="small" @click="declineModalVisible = false">{{ t('取消', 'Cancel') }}</NButton>
           <NButton
             type="warning"
             size="small"
             :loading="respondingTaskId !== null"
             @click="confirmDecline"
           >
-            确认婉拒
+            {{ t('确认婉拒', 'Confirm Decline') }}
           </NButton>
         </div>
       </template>
     </NModal>
+
+    <!-- 1-Tap External Turn-by-Turn Navigation Sheet -->
+    <ExternalNavSheet v-model:show="navSheetVisible" :target="navSheetTarget" />
   </div>
 </template>
+
+<style scoped>
+:deep(.crowdos-map-pin-icon) {
+  background: transparent;
+  border: none;
+}
+</style>

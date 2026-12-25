@@ -11,6 +11,9 @@ import {
   useMessage
 } from 'naive-ui'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   BookOpen,
   Check,
@@ -19,14 +22,18 @@ import {
   FileCode2,
   Image as ImageIcon,
   Play,
-  Sparkles
+  Sparkles,
+  Table2
 } from 'lucide-vue-next'
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { BenchmarkRunResponse, DatasetSummary } from '@/types/crowdos'
 import {
   BENCHMARK_METRIC_KEYS,
+  buildBenchmarkCsvTable,
+  buildBenchmarkMarkdownTable,
   buildCompactPayload,
   buildScenarioSelectGroups,
   downloadTextFile,
@@ -52,6 +59,7 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t, isEn } = useI18n()
 
 const running = ref(false)
 const result = ref<BenchmarkRunResponse | null>(null)
@@ -60,10 +68,10 @@ const chartView = ref<'interactive' | 'pubsvg'>('interactive')
 const sortKey = ref<'algorithmName' | ResearchMetricKey>('completionRate')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
-const chartViewOptions: SegmentedOption[] = [
-  { value: 'interactive', label: '交互图 (±SD)' },
-  { value: 'pubsvg', label: '出版级原图 SVG' }
-]
+const chartViewOptions = computed<SegmentedOption[]>(() => [
+  { value: 'interactive', label: t('交互图 (±SD)', 'Interactive (±SD)') },
+  { value: 'pubsvg', label: t('出版级原图 SVG', 'Publication SVG') }
+])
 
 const form = reactive({
   source: 'CAMPUS_MCS',
@@ -91,7 +99,7 @@ watch(
   { immediate: true }
 )
 
-const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets))
+const scenarioOptions = computed(() => buildScenarioSelectGroups(props.datasets, isEn.value))
 
 const paperAlgoCount = computed(
   () => store.algorithms.filter((a) => a.hasPaperReference).length
@@ -145,6 +153,14 @@ const sortedRows = computed<UnifiedBenchmarkRow[]>(() => {
   })
   return list
 })
+
+function metricLabel(m: ResearchMetricKey): string {
+  return isEn.value ? METRIC_META[m].labelEn : METRIC_META[m].label
+}
+
+function metricShortLabel(m: ResearchMetricKey): string {
+  return isEn.value ? METRIC_META[m].shortLabelEn : METRIC_META[m].shortLabel
+}
 
 // Inline SVG horizontal bar chart geometry (Okabe-Ito colorblind-safe palette)
 const SVG_W = 720
@@ -245,11 +261,6 @@ function toggleSort(key: 'algorithmName' | ResearchMetricKey): void {
   }
 }
 
-function sortIndicator(key: 'algorithmName' | ResearchMetricKey): string {
-  if (sortKey.value !== key) return '↕'
-  return sortDir.value === 'asc' ? '↑' : '↓'
-}
-
 function isBestCell(row: UnifiedBenchmarkRow, metric: ResearchMetricKey): boolean {
   const best = columnBest.value[metric]
   const val = extractMetricStat(row.agg, row.raw, metric)?.mean
@@ -267,9 +278,21 @@ function resolveVenueBadge(row: UnifiedBenchmarkRow): string {
   return ''
 }
 
+function getMarkdownPayload(): string {
+  const raw = result.value?.markdown
+  if (raw && raw.trim()) return raw
+  return buildBenchmarkMarkdownTable(sortedRows.value, BENCHMARK_METRIC_KEYS, isMultiSeed.value, isEn.value)
+}
+
+function getCsvPayload(): string {
+  const raw = result.value?.csv
+  if (raw && raw.trim()) return raw
+  return buildBenchmarkCsvTable(sortedRows.value, BENCHMARK_METRIC_KEYS, isMultiSeed.value)
+}
+
 async function handleRunBenchmark(): Promise<void> {
   if (selectedAlgos.value.length === 0) {
-    message.warning('请至少选择 1 个参评算法')
+    message.warning(t('请至少选择 1 个参评算法', 'Select at least 1 algorithm'))
     return
   }
   const seeds = parsedSeeds.value
@@ -309,10 +332,13 @@ async function handleRunBenchmark(): Promise<void> {
     sortDir.value = METRIC_META[activeMetric.value].higherBetter ? 'desc' : 'asc'
     void store.refreshExperimentRuns()
     message.success(
-      `多算法横评完成：共评测 ${getUnifiedBenchmarkRows(res).length} 个算法 × ${res.seeds?.length || seedCount} 组种子`
+      t(
+        `多算法横评完成：共评测 ${getUnifiedBenchmarkRows(res).length} 个算法 × ${res.seeds?.length || seedCount} 组种子`,
+        `Benchmark done: ${getUnifiedBenchmarkRows(res).length} algorithms × ${res.seeds?.length || seedCount} seeds`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '运行多算法横评失败')
+    message.error(err instanceof Error ? err.message : t('运行多算法横评失败', 'Benchmark failed'))
   } finally {
     running.value = false
   }
@@ -320,22 +346,22 @@ async function handleRunBenchmark(): Promise<void> {
 
 async function copyText(label: string, text?: string | null): Promise<void> {
   if (!text || !text.trim()) {
-    message.warning(`暂无可复制的 ${label}`)
+    message.warning(t(`暂无可复制的 ${label}`, `No ${label} available to copy`))
     return
   }
   try {
     await navigator.clipboard.writeText(text)
-    message.success(`已复制 ${label}`)
+    message.success(t(`已复制 ${label}`, `Copied ${label}`))
   } catch {
-    message.warning('剪贴板未授权，请改用下载导出')
+    message.warning(t('剪贴板未授权，请改用下载导出', 'Clipboard unavailable; use download instead'))
   }
 }
 
 function handleDownload(content: string | undefined, filename: string, mime: string, label: string): void {
   if (content && downloadTextFile(content, filename, mime)) {
-    message.success(`已导出 ${label}`)
+    message.success(t(`已导出 ${label}`, `Exported ${label}`))
   } else {
-    message.warning(`暂无可导出的 ${label}`)
+    message.warning(t(`暂无可导出的 ${label}`, `No ${label} available to export`))
   }
 }
 
@@ -365,10 +391,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              {{ store.algorithms.length || 15 }} 算法多种子横向评测 (Mean ± SD)
+              {{ t('多算法多种子横向评测 (Mean ± SD)', 'Multi-Algorithm Multi-Seed Benchmark (Mean ± SD)') }}
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              在确定性随机种子下公平对比西工大顶刊论文算法与经典基线，一键导出 LaTeX 三线表、BibTeX、SVG 与 AI 论文结论
+              {{
+                t(
+                  '在确定性随机种子下公平对比顶刊论文算法与经典基线，一键导出 Markdown、CSV、LaTeX 三线表、BibTeX 与出版级 SVG',
+                  'Fair deterministic multi-seed comparison across verified paper algorithms & baselines with 1-click Markdown, CSV, LaTeX, BibTeX & SVG exports'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -381,7 +412,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <template #icon>
             <Play class="w-3.5 h-3.5" :stroke-width="1.85" />
           </template>
-          运行多种子横评 ({{ selectedAlgos.length }} 算法)
+          {{ t(`运行多种子横评 (${selectedAlgos.length} 算法)`, `Run Benchmark (${selectedAlgos.length} algos)`) }}
         </NButton>
       </div>
 
@@ -389,7 +420,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
         <div class="md:col-span-4">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            评测场景 / 真实数据集
+            {{ t('评测场景 / 真实数据集', 'Scenario / Real Dataset') }}
           </label>
           <NSelect
             v-model:value="form.source"
@@ -402,7 +433,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         <div class="md:col-span-4">
           <div class="flex items-center justify-between mb-1.5">
             <label class="text-[11px] font-medium text-[var(--crowdos-text-muted)]">
-              确定性种子序列 (逗号分隔)
+              {{ t('确定性种子序列 (逗号分隔)', 'Deterministic Seeds (comma-separated)') }}
             </label>
             <div class="flex gap-2 text-[11px]">
               <button
@@ -410,21 +441,21 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 class="text-[var(--crowdos-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
                 @click="form.seedsText = '42'"
               >
-                1组
+                {{ t('1组', '1x') }}
               </button>
               <button
                 type="button"
                 class="text-[var(--crowdos-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
                 @click="form.seedsText = '42, 43, 44'"
               >
-                3组
+                {{ t('3组', '3x') }}
               </button>
               <button
                 type="button"
                 class="text-[var(--crowdos-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
                 @click="form.seedsText = '42, 43, 44, 45, 46'"
               >
-                5组
+                {{ t('5组', '5x') }}
               </button>
             </div>
           </div>
@@ -432,44 +463,50 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             v-model:value="form.seedsText"
             size="small"
             class="crowdos-mono"
-            placeholder="例如：42, 43, 44"
+            :placeholder="t('例如：42, 43, 44', 'e.g. 42, 43, 44')"
           />
         </div>
 
         <div class="md:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            时间片数
+            {{ t('时间片数', 'Time Slots') }}
           </label>
           <NInputNumber v-model:value="form.timeSlots" size="small" :min="1" :max="10" />
         </div>
 
         <div class="md:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            已解析种子
+            {{ t('已解析种子', 'Parsed Seeds') }}
           </label>
           <div class="text-xs crowdos-mono text-[var(--crowdos-text)] bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] rounded-lg px-2.5 py-1.5 truncate">
-            {{ parsedSeeds.length }} 组 · s={{ parsedSeeds[0] }}
+            {{ t(`${parsedSeeds.length} 组`, `${parsedSeeds.length} seeds`) }} · s={{ parsedSeeds[0] }}
           </div>
         </div>
       </div>
 
       <!-- Toggles & Optional Custom Scale -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-        <NCheckbox v-model:checked="form.useCurrentCanvas">使用上方当前地图画布评测</NCheckbox>
-        <NCheckbox v-model:checked="form.enableReliability">模拟工人履约可靠度 (爽约)</NCheckbox>
-        <NCheckbox v-model:checked="form.enableNoise">注入恶意造假噪声 (评测 MAE)</NCheckbox>
+        <NCheckbox v-model:checked="form.useCurrentCanvas">
+          {{ t('使用上方当前地图画布评测', 'Use current map canvas') }}
+        </NCheckbox>
+        <NCheckbox v-model:checked="form.enableReliability">
+          {{ t('模拟工人履约可靠度 (爽约)', 'Simulate reliability (dropouts)') }}
+        </NCheckbox>
+        <NCheckbox v-model:checked="form.enableNoise">
+          {{ t('注入恶意造假噪声 (评测 MAE)', 'Inject malicious noise (MAE)') }}
+        </NCheckbox>
         <NCheckbox
           v-if="!form.useCurrentCanvas && !form.source.startsWith('dataset:')"
           v-model:checked="form.customScale"
         >
-          自定义节点/任务规模
+          {{ t('自定义节点/任务规模', 'Custom worker/task scale') }}
         </NCheckbox>
         <template v-if="form.customScale && !form.useCurrentCanvas && !form.source.startsWith('dataset:')">
           <NInputNumber v-model:value="form.workerCount" size="tiny" class="w-28 crowdos-mono" :min="4" :max="200">
-            <template #prefix>工人:</template>
+            <template #prefix>{{ t('工人:', 'W:') }}</template>
           </NInputNumber>
           <NInputNumber v-model:value="form.taskCount" size="tiny" class="w-28 crowdos-mono" :min="4" :max="200">
-            <template #prefix>任务:</template>
+            <template #prefix>{{ t('任务:', 'T:') }}</template>
           </NInputNumber>
         </template>
       </div>
@@ -478,7 +515,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="pt-3.5 border-t border-[var(--crowdos-border)] space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-medium text-[var(--crowdos-text)]">
-            参评算法多选
+            {{ t('参评算法多选', 'Select Algorithms') }}
             <span class="ml-1.5 crowdos-mono text-[var(--crowdos-text-muted)] font-normal">
               ({{ selectedAlgos.length }} / {{ store.algorithms.length }})
             </span>
@@ -489,28 +526,28 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
               class="text-[var(--crowdos-accent)] hover:underline cursor-pointer bg-transparent border-0 p-0"
               @click="selectAllAlgos"
             >
-              全选
+              {{ t('全选', 'All') }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] cursor-pointer bg-transparent border-0 p-0"
               @click="selectPaperAlgos"
             >
-              仅顶刊论文 ({{ paperAlgoCount }})
+              {{ t(`仅顶刊论文 (${paperAlgoCount})`, `Papers Only (${paperAlgoCount})`) }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-[var(--crowdos-text)] cursor-pointer bg-transparent border-0 p-0"
               @click="selectBaselineAlgos"
             >
-              仅基线/扩展
+              {{ t('仅基线/扩展', 'Baselines / SPI') }}
             </button>
             <button
               type="button"
               class="text-[var(--crowdos-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer bg-transparent border-0 p-0"
               @click="clearSelectedAlgos"
             >
-              清空
+              {{ t('清空', 'Clear') }}
             </button>
           </div>
         </div>
@@ -567,7 +604,12 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
     <!-- Empty State -->
     <section v-if="!result" class="crowdos-surface-card p-10">
       <NEmpty
-        description="配置场景、确定性种子与参评算法后，点击「运行多种子横评」生成可排序指标表、交互矢量图与学术论文导出"
+        :description="
+          t(
+            '配置场景、确定性种子与参评算法后，点击「运行多种子横评」生成可排序指标表、交互矢量图与学术论文导出',
+            'Configure scenario, seeds & algorithms, then click Run Benchmark to generate sortable tables, SVG charts & LaTeX/BibTeX exports'
+          )
+        "
       />
     </section>
 
@@ -577,30 +619,43 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--crowdos-border)]">
         <div>
           <div class="text-[15px] font-semibold text-[var(--crowdos-text)]">
-            评测结果 · {{ result.scenarioName }}
+            {{ t('评测结果', 'Benchmark Results') }} · {{ result.scenarioName }}
           </div>
           <div class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono mt-0.5">
             Seeds: [{{ (result.seeds?.length ? result.seeds : [result.seed]).join(', ') }}] ·
-            {{ unifiedRows.length }} 算法 · {{ isMultiSeed ? 'Mean ± SD' : '单次确定性运行' }}
+            {{ unifiedRows.length }} {{ t('算法', 'algos') }} ·
+            {{ isMultiSeed ? 'Mean ± SD' : t('单次确定性运行', 'Single deterministic run') }}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5">
-          <NButton size="tiny" secondary @click="copyText('Markdown 表格', result.markdown)">
+          <NButton
+            size="tiny"
+            secondary
+            @click="copyText(t('Markdown 表格', 'Markdown Table'), getMarkdownPayload())"
+          >
             <template #icon><Copy class="w-3 h-3" :stroke-width="1.8" /></template>
-            Markdown
+            {{ t('复制 Markdown 表格', 'Copy Markdown') }}
           </NButton>
           <NButton
             size="tiny"
             secondary
-            @click="handleDownload(result.csv, `crowdos-benchmark-${result.scenarioName}.csv`, 'text/csv;charset=utf-8', 'CSV')"
+            @click="copyText('CSV', getCsvPayload())"
+          >
+            <template #icon><Table2 class="w-3 h-3" :stroke-width="1.8" /></template>
+            {{ t('复制 CSV', 'Copy CSV') }}
+          </NButton>
+          <NButton
+            size="tiny"
+            secondary
+            @click="handleDownload(getCsvPayload(), `crowdos-benchmark-${result.scenarioName}.csv`, 'text/csv;charset=utf-8', 'CSV')"
           >
             <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
-            CSV
+            .csv
           </NButton>
-          <NButton size="tiny" secondary @click="copyText('LaTeX 三线表', crowdosApi.exportLatex(result))">
+          <NButton size="tiny" secondary @click="copyText(t('LaTeX 三线表', 'LaTeX Table'), crowdosApi.exportLatex(result))">
             <template #icon><FileCode2 class="w-3 h-3" :stroke-width="1.8" /></template>
-            复制 LaTeX
+            {{ t('复制 LaTeX', 'Copy LaTeX') }}
           </NButton>
           <NButton
             size="tiny"
@@ -610,21 +665,21 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
             .tex
           </NButton>
-          <NButton size="tiny" secondary @click="copyText('BibTeX 引用', crowdosApi.exportBibtex(result))">
+          <NButton size="tiny" secondary @click="copyText(t('BibTeX 引用', 'BibTeX'), crowdosApi.exportBibtex(result))">
             <template #icon><BookOpen class="w-3 h-3" :stroke-width="1.8" /></template>
-            复制 BibTeX
+            {{ t('复制 BibTeX', 'Copy BibTeX') }}
           </NButton>
           <NButton
             size="tiny"
             secondary
-            @click="handleDownload(crowdosApi.exportSvg(result), `crowdos-benchmark-${result.scenarioName}.svg`, 'image/svg+xml;charset=utf-8', '出版级 SVG')"
+            @click="handleDownload(crowdosApi.exportSvg(result), `crowdos-benchmark-${result.scenarioName}.svg`, 'image/svg+xml;charset=utf-8', t('出版级 SVG', 'Publication SVG'))"
           >
             <template #icon><ImageIcon class="w-3 h-3" :stroke-width="1.8" /></template>
-            下载 SVG
+            {{ t('下载 SVG', 'Download SVG') }}
           </NButton>
           <NButton size="tiny" type="primary" secondary @click="triggerPaperAnalysis('zh')">
             <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
-            AI 解读实验结论
+            {{ t('AI 解读实验结论', 'AI Paper Insights') }}
           </NButton>
           <NButton size="tiny" secondary @click="triggerPaperAnalysis('en')">
             EN
@@ -647,7 +702,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             "
             @click="activeMetric = m"
           >
-            {{ METRIC_META[m].shortLabel }}
+            {{ metricShortLabel(m) }}
             <span class="opacity-70 ml-0.5">{{ METRIC_META[m].higherBetter ? '↑' : '↓' }}</span>
           </button>
         </div>
@@ -656,7 +711,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           :model-value="chartView"
           :options="chartViewOptions"
           size="sm"
-          aria-label="横评图表视图切换"
+          :aria-label="t('横评图表视图切换', 'Benchmark chart view')"
           @update:model-value="(val) => (chartView = val as 'interactive' | 'pubsvg')"
         />
       </div>
@@ -667,19 +722,24 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         class="rounded-xl border border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/40 p-4 overflow-x-auto"
       >
         <div v-if="!chartRows.hasData" class="py-8 text-center text-xs text-[var(--crowdos-text-muted)]">
-          当前评测未产生「{{ METRIC_META[activeMetric].label }}」数据（例如未勾选“注入恶意造假噪声”时无 MAE）。
+          {{
+            t(
+              `当前评测未产生「${metricLabel(activeMetric)}」数据（例如未勾选“注入恶意造假噪声”时无 MAE）。`,
+              `No data available for "${metricLabel(activeMetric)}" (e.g., enable malicious noise to measure MAE).`
+            )
+          }}
         </div>
         <svg
           v-else
           :viewBox="`0 0 ${SVG_W} ${chartRows.svgH}`"
           class="w-full min-w-[540px] h-auto block"
           role="img"
-          :aria-label="`多算法横评指标图 - ${METRIC_META[activeMetric].label}`"
+          :aria-label="t(`多算法横评指标图 - ${metricLabel(activeMetric)}`, `Benchmark Chart - ${metricLabel(activeMetric)}`)"
         >
           <text x="8" y="18" font-size="11.5" font-weight="600" fill="#64748b">
-            {{ METRIC_META[activeMetric].label }}
-            ({{ METRIC_META[activeMetric].higherBetter ? '↑ 越高越优' : '↓ 越低越优' }})
-            {{ isMultiSeed ? ' · 误差棒 = ±1 SD' : '' }}
+            {{ metricLabel(activeMetric) }}
+            ({{ METRIC_META[activeMetric].higherBetter ? t('↑ 越高越优', '↑ higher is better') : t('↓ 越低越优', '↓ lower is better') }})
+            {{ isMultiSeed ? t(' · 误差棒 = ±1 SD', ' · Error bars = ±1 SD') : '' }}
           </text>
           <g v-for="item in chartRows.items" :key="item.name">
             <text
@@ -741,63 +801,100 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         v-html="sanitizeSvg(result.svg)"
       />
 
-      <!-- Right-Aligned Tabular Numeric Sortable Metrics Table -->
-      <div class="overflow-x-auto rounded-xl border border-[var(--crowdos-border)]">
-        <table class="w-full text-xs border-collapse">
-          <thead>
-            <tr class="border-b border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 text-[var(--crowdos-text-muted)] select-none">
-              <th
-                class="py-2.5 px-3 text-left font-medium cursor-pointer hover:text-[var(--crowdos-accent)]"
-                @click="toggleSort('algorithmName')"
-              >
-                算法名称 <span class="ml-0.5 opacity-70">{{ sortIndicator('algorithmName') }}</span>
-              </th>
-              <th class="py-2.5 px-3 text-left font-medium">论文出处</th>
-              <th
-                v-for="m in BENCHMARK_METRIC_KEYS"
-                :key="`th-${m}`"
-                class="py-2.5 px-3 text-right font-medium cursor-pointer hover:text-[var(--crowdos-accent)] whitespace-nowrap"
-                @click="toggleSort(m)"
-              >
-                {{ METRIC_META[m].shortLabel }}
-                <span class="ml-0.5 opacity-70">{{ sortIndicator(m) }}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="row in sortedRows"
-              :key="row.algorithmName"
-              class="border-b border-[var(--crowdos-border)] last:border-b-0 hover:bg-[var(--crowdos-surface-muted)]/50 transition-colors"
-              :class="isBestCell(row, activeMetric) ? 'bg-emerald-500/[0.04]' : ''"
-            >
-              <td class="py-2.5 px-3 text-left font-semibold text-[var(--crowdos-text)] whitespace-nowrap">
-                {{ row.algorithmName }}
-              </td>
-              <td class="py-2.5 px-3 text-left whitespace-nowrap">
-                <span
-                  v-if="resolveVenueBadge(row)"
-                  class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] crowdos-mono bg-blue-500/10 border border-blue-500/25 text-blue-700 dark:text-blue-300"
+      <!-- Interactive Sortable Metrics Table with Soft Emerald Best-Metric Highlight -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--crowdos-text-muted)]">
+          <span>
+            {{
+              t(
+                '点击任意指标列标题可升/降序排序 · 绿色高亮为该列最优表现',
+                'Click any column header to sort asc/desc · Emerald highlight marks the best value per column'
+              )
+            }}
+          </span>
+          <span class="inline-flex items-center gap-1.5 crowdos-mono">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+            <span>{{ t('列最优指标', 'Best in Column') }}</span>
+          </span>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-[var(--crowdos-border)]">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 text-[var(--crowdos-text-muted)] select-none">
+                <th
+                  class="py-2.5 px-3 text-left font-medium cursor-pointer hover:text-[var(--crowdos-accent)] transition-colors"
+                  :class="sortKey === 'algorithmName' ? 'text-[var(--crowdos-accent)] font-semibold' : ''"
+                  @click="toggleSort('algorithmName')"
                 >
-                  {{ resolveVenueBadge(row) }}
-                </span>
-                <span v-else class="text-[var(--crowdos-text-muted)] text-[11px]">Baseline</span>
-              </td>
-              <td
-                v-for="m in BENCHMARK_METRIC_KEYS"
-                :key="`td-${row.algorithmName}-${m}`"
-                class="py-2.5 px-3 text-right crowdos-mono whitespace-nowrap"
-                :class="
-                  isBestCell(row, m)
-                    ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-                    : 'text-[var(--crowdos-text)]'
-                "
+                  <span class="inline-flex items-center gap-1">
+                    <span>{{ t('算法名称', 'Algorithm') }}</span>
+                    <ArrowUp v-if="sortKey === 'algorithmName' && sortDir === 'asc'" class="w-3 h-3" :stroke-width="2" />
+                    <ArrowDown v-else-if="sortKey === 'algorithmName' && sortDir === 'desc'" class="w-3 h-3" :stroke-width="2" />
+                    <ArrowUpDown v-else class="w-3 h-3 opacity-45" :stroke-width="1.8" />
+                  </span>
+                </th>
+                <th class="py-2.5 px-3 text-left font-medium">{{ t('论文出处', 'Venue') }}</th>
+                <th
+                  v-for="m in BENCHMARK_METRIC_KEYS"
+                  :key="`th-${m}`"
+                  class="py-2.5 px-3 text-right font-medium cursor-pointer hover:text-[var(--crowdos-accent)] whitespace-nowrap transition-colors"
+                  :class="sortKey === m ? 'text-[var(--crowdos-accent)] font-semibold' : ''"
+                  :title="
+                    METRIC_META[m].higherBetter
+                      ? t('点击排序（越高越优）', 'Click to sort (higher is better)')
+                      : t('点击排序（越低越优）', 'Click to sort (lower is better)')
+                  "
+                  @click="toggleSort(m)"
+                >
+                  <span class="inline-flex items-center justify-end gap-1">
+                    <span>{{ metricShortLabel(m) }}</span>
+                    <span class="text-[10px] opacity-60">{{ METRIC_META[m].higherBetter ? '↑' : '↓' }}</span>
+                    <ArrowUp v-if="sortKey === m && sortDir === 'asc'" class="w-3 h-3 shrink-0" :stroke-width="2" />
+                    <ArrowDown v-else-if="sortKey === m && sortDir === 'desc'" class="w-3 h-3 shrink-0" :stroke-width="2" />
+                    <ArrowUpDown v-else class="w-3 h-3 opacity-45 shrink-0" :stroke-width="1.8" />
+                  </span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in sortedRows"
+                :key="row.algorithmName"
+                class="border-b border-[var(--crowdos-border)] last:border-b-0 hover:bg-[var(--crowdos-surface-muted)]/50 transition-colors"
+                :class="isBestCell(row, activeMetric) ? 'bg-emerald-500/[0.04]' : ''"
               >
-                {{ formatMetricValue(extractMetricStat(row.agg, row.raw, m), m, isMultiSeed) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                <td class="py-2.5 px-3 text-left font-semibold text-[var(--crowdos-text)] whitespace-nowrap">
+                  {{ row.algorithmName }}
+                </td>
+                <td class="py-2.5 px-3 text-left whitespace-nowrap">
+                  <span
+                    v-if="resolveVenueBadge(row)"
+                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] crowdos-mono bg-blue-500/10 border border-blue-500/25 text-blue-700 dark:text-blue-300"
+                  >
+                    {{ resolveVenueBadge(row) }}
+                  </span>
+                  <span v-else class="text-[var(--crowdos-text-muted)] text-[11px]">Baseline</span>
+                </td>
+                <td
+                  v-for="m in BENCHMARK_METRIC_KEYS"
+                  :key="`td-${row.algorithmName}-${m}`"
+                  class="py-2.5 px-3 text-right crowdos-mono whitespace-nowrap"
+                >
+                  <span
+                    v-if="isBestCell(row, m)"
+                    class="inline-flex items-center justify-end px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-semibold"
+                  >
+                    {{ formatMetricValue(extractMetricStat(row.agg, row.raw, m), m, isMultiSeed) }}
+                  </span>
+                  <span v-else class="text-[var(--crowdos-text)]">
+                    {{ formatMetricValue(extractMetricStat(row.agg, row.raw, m), m, isMultiSeed) }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
   </div>

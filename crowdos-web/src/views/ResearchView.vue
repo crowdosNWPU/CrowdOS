@@ -10,6 +10,7 @@ import {
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { DatasetSummary, EvaluateTaskResponse } from '@/types/crowdos'
 import AlgorithmCatalogPanel from '@/components/research/AlgorithmCatalogPanel.vue'
 import BenchmarkPanel from '@/components/research/BenchmarkPanel.vue'
@@ -22,6 +23,7 @@ import SweepPanel from '@/components/research/SweepPanel.vue'
 import type { PaperAnalysisContext } from '@/components/research/researchUtils'
 
 const store = useAppStore()
+const { t } = useI18n()
 
 const datasets = ref<DatasetSummary[]>([])
 const activeTab = ref<string>('benchmark')
@@ -72,7 +74,7 @@ onMounted(async () => {
       @dataset-imported="troPreview = null"
     />
 
-    <!-- 2. Kepler.gl Spatial Stage & Geo-DP Privacy Workbench -->
+    <!-- 2. Global Spatial Stage & Geo-DP Privacy Workbench -->
     <ResearchSpatialPanel
       :selected-task-id="selectedTaskId"
       :tro-preview="troPreview"
@@ -94,7 +96,7 @@ onMounted(async () => {
           <template #tab>
             <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
               <BarChart3 class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
-              <span>{{ store.algorithms.length || 15 }} 算法多种子横评</span>
+              <span>{{ t('多算法多种子横评', 'Multi-Seed Benchmark') }}</span>
             </span>
           </template>
           <div class="pt-4">
@@ -109,7 +111,7 @@ onMounted(async () => {
           <template #tab>
             <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
               <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
-              <span>多维参数扫描</span>
+              <span>{{ t('多维参数扫描', 'Parameter Sweep') }}</span>
             </span>
           </template>
           <div class="pt-4">
@@ -124,7 +126,7 @@ onMounted(async () => {
           <template #tab>
             <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
               <Scale class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
-              <span>异构协同与激励审计</span>
+              <span>{{ t('异构协同与激励审计', 'Hetero & Incentive Audit') }}</span>
             </span>
           </template>
           <div class="pt-4">
@@ -136,7 +138,7 @@ onMounted(async () => {
           <template #tab>
             <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
               <History class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
-              <span>实验历史留档</span>
+              <span>{{ t('实验历史留档', 'Experiment History') }}</span>
             </span>
           </template>
           <div class="pt-4">
@@ -148,7 +150,7 @@ onMounted(async () => {
           <template #tab>
             <span class="inline-flex items-center gap-1.5 text-[13px] font-medium">
               <BookOpen class="w-3.5 h-3.5 shrink-0" :stroke-width="1.8" />
-              <span>{{ store.algorithms.length || 15 }} 算法与论文目录</span>
+              <span>{{ t('算法与论文目录', 'Algorithms & Papers') }}</span>
             </span>
           </template>
           <div class="pt-4">

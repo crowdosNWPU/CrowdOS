@@ -16,6 +16,7 @@ package cn.crowdos.server.controller;
 
 import cn.crowdos.dataservice.sensor.SensorIngestResult;
 import cn.crowdos.dataservice.sensor.SensorSummary;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.LiveParticipantView;
 import cn.crowdos.server.model.RechargeParticipantRequest;
 import cn.crowdos.server.model.RegisterParticipantRequest;
@@ -25,6 +26,7 @@ import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.service.LiveCrowdService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -102,6 +104,21 @@ public class ParticipantController {
             throw new IllegalArgumentException("Participant update request body must not be null");
         }
         return liveCrowdService.updateParticipant(id, request);
+    }
+
+    /**
+     * Evicts a participant from the active runtime pool, releases unassigned active tasks back to
+     * {@code READY}, clears their live trajectory, and optionally purges their persistent worker profile.
+     *
+     * @param id           participant identifier
+     * @param purgeProfile whether to also delete the persistent worker profile (defaults to {@code false})
+     * @return deletion summary response
+     */
+    @DeleteMapping("/participants/{id}")
+    public DeleteParticipantResponse deleteParticipant(
+            @PathVariable("id") String id,
+            @RequestParam(value = "purgeProfile", required = false, defaultValue = "false") boolean purgeProfile) {
+        return liveCrowdService.deleteParticipant(id, purgeProfile);
     }
 
     /**

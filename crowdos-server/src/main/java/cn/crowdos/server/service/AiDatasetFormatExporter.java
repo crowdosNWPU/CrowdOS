@@ -276,7 +276,7 @@ final class AiDatasetFormatExporter {
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("description", "CrowdOS Field Dataset - " + campaignName);
             info.put("url", "https://github.com/crowdosNWPU/CrowdOS");
-            info.put("version", "1.8.1");
+            info.put("version", "1.8.2");
             info.put("year", Integer.valueOf(Year.now(ZoneOffset.UTC).getValue()));
             info.put("contributor", "CrowdOS");
             info.put("date_created", ISO_UTC.format(Instant.now()));

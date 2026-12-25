@@ -26,6 +26,7 @@ import {
 import GlidingSegmented, { type SegmentedOption } from '@/components/ui/GlidingSegmented.vue'
 import { crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from '@/utils/i18n'
 import type { IncentiveEvaluateResponse, NodeType } from '@/types/crowdos'
 import {
   buildCompactPayload,
@@ -42,6 +43,7 @@ const emit = defineEmits<{
 
 const store = useAppStore()
 const message = useMessage()
+const { t, isEn } = useI18n()
 
 // Heterogeneous fleet filter & actions
 const nodeTypeFilter = ref<'ALL' | NodeType>('ALL')
@@ -59,13 +61,13 @@ const NODE_ICON_MAP: Record<NodeType, Component> = {
   VEHICLE: Car
 }
 
-const chartViewOptions: SegmentedOption[] = [
-  { value: 'interactive', label: '交互对比图' },
-  { value: 'pubsvg', label: '出版级 SVG' }
-]
+const chartViewOptions = computed<SegmentedOption[]>(() => [
+  { value: 'interactive', label: t('交互对比图', 'Interactive') },
+  { value: 'pubsvg', label: t('出版级 SVG', 'Publication SVG') }
+])
 
 const nodeFilterOptions = computed<SegmentedOption[]>(() => [
-  { value: 'ALL', label: `全部 (${store.participants.length})` },
+  { value: 'ALL', label: t(`全部 (${store.participants.length})`, `All (${store.participants.length})`) },
   { value: 'HUMAN', label: 'HUMAN' },
   { value: 'UAV', label: 'UAV' },
   { value: 'VEHICLE', label: 'VEHICLE' }
@@ -79,16 +81,16 @@ const incentiveForm = reactive({
   taskId: null as string | null
 })
 
-const sourceOptions: SelectOption[] = [
-  { label: '优先使用当前仿真地图节点', value: 'current' },
-  { label: '确定性合成异构投标池', value: 'synthetic' }
-]
+const sourceOptions = computed<SelectOption[]>(() => [
+  { label: t('优先使用当前仿真地图节点', 'Prefer Current Map Nodes'), value: 'current' },
+  { label: t('确定性合成异构投标池', 'Deterministic Synthetic Bidders'), value: 'synthetic' }
+])
 
 const taskSelectOptions = computed<SelectOption[]>(() => [
-  { label: '全部任务综合估值 (默认)', value: '__ALL__' },
-  ...store.tasks.map((t) => ({
-    label: `${t.title} (${t.id})`,
-    value: t.id
+  { label: t('全部任务综合估值 (默认)', 'All Tasks Composite Value (Default)'), value: '__ALL__' },
+  ...store.tasks.map((tk) => ({
+    label: `${tk.title} (${tk.id})`,
+    value: tk.id
   }))
 ])
 
@@ -125,16 +127,16 @@ const heteroStats = computed<NodeTypeStat[]>(() => {
       count === 0 ? 0 : list.reduce((sum, p) => sum + fn(p), 0) / count
 
     const allowedTaskCount = store.tasks.filter(
-      (t) => !t.allowedNodeTypes?.length || t.allowedNodeTypes.includes(nt)
+      (tk) => !tk.allowedNodeTypes?.length || tk.allowedNodeTypes.includes(nt)
     ).length
     const memberIds = new Set(list.map((p) => p.id))
-    const coveredTaskCount = store.tasks.filter((t) =>
-      t.assignedParticipantIds?.some((pid) => memberIds.has(pid))
+    const coveredTaskCount = store.tasks.filter((tk) =>
+      tk.assignedParticipantIds?.some((pid) => memberIds.has(pid))
     ).length
 
     return {
       nodeType: nt,
-      label: meta.label,
+      label: isEn.value ? meta.labelEn : meta.label,
       color: meta.color,
       softBg: meta.softBg,
       iconComp: NODE_ICON_MAP[nt],
@@ -162,7 +164,7 @@ const filteredParticipants = computed(() => {
 
 const fleetSummary = computed(() => {
   const totalTasks = store.tasks.length
-  const assignedTasks = store.tasks.filter((t) => (t.assignedParticipantIds?.length ?? 0) > 0).length
+  const assignedTasks = store.tasks.filter((tk) => (tk.assignedParticipantIds?.length ?? 0) > 0).length
   const avgEnergy =
     store.participants.length === 0
       ? 0
@@ -219,12 +221,16 @@ const incentiveChart = computed(() => {
   }
 })
 
-function mechanismZh(name: string): string {
-  return INCENTIVE_MECHANISM_LABELS[name]?.zh ?? name
+function mechanismNameDisplay(name: string): string {
+  const info = INCENTIVE_MECHANISM_LABELS[name]
+  if (!info) return name
+  return isEn.value ? info.en : info.zh
 }
 
 function mechanismDesc(name: string): string {
-  return INCENTIVE_MECHANISM_LABELS[name]?.desc ?? '博弈论逆向拍卖/标价激励机制'
+  const info = INCENTIVE_MECHANISM_LABELS[name]
+  if (!info) return t('博弈论逆向拍卖/标价激励机制', 'Game-theoretic reverse auction / posted-price mechanism')
+  return isEn.value ? info.descEn : info.desc
 }
 
 async function handleRecharge(participantId: string, name: string): Promise<void> {
@@ -232,9 +238,9 @@ async function handleRecharge(participantId: string, name: string): Promise<void
   try {
     await crowdosApi.rechargeParticipant(participantId, 100)
     await store.refreshSnapshot()
-    message.success(`已将 ${name} 电量充满至 100%`)
+    message.success(t(`已将 ${name} 电量充满至 100%`, `Recharged ${name} to 100%`))
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '节点充电失败')
+    message.error(err instanceof Error ? err.message : t('节点充电失败', 'Recharge failed'))
   } finally {
     rechargingId.value = null
   }
@@ -245,9 +251,10 @@ async function handleQuickSpawn(nodeType: NodeType): Promise<void> {
   try {
     const spawned = await crowdosApi.spawnWorkers({ count: 3, nodeType })
     await Promise.all([store.refreshSnapshot(), store.refreshPrivacy()])
-    message.success(`已快速注入 ${spawned.length} 个 ${RESEARCH_NODE_META[nodeType].label}`)
+    const label = isEn.value ? RESEARCH_NODE_META[nodeType].labelEn : RESEARCH_NODE_META[nodeType].label
+    message.success(t(`已快速注入 ${spawned.length} 个 ${label}`, `Spawned ${spawned.length} ${label}`))
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '注入异构节点失败')
+    message.error(err instanceof Error ? err.message : t('注入异构节点失败', 'Failed to spawn heterogeneous nodes'))
   } finally {
     spawningType.value = null
   }
@@ -265,10 +272,13 @@ async function handleRunIncentiveAudit(): Promise<void> {
     })
     void store.refreshExperimentRuns()
     message.success(
-      `IR/IC 博弈激励审计完成：共对比 ${auditResult.value.mechanisms.length} 种机制 (${auditResult.value.bidderCount} 名投标者)`
+      t(
+        `IR/IC 博弈激励审计完成：共对比 ${auditResult.value.mechanisms.length} 种机制 (${auditResult.value.bidderCount} 名投标者)`,
+        `IR/IC audit done: ${auditResult.value.mechanisms.length} mechanisms (${auditResult.value.bidderCount} bidders)`
+      )
     )
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '运行博弈激励审计失败')
+    message.error(err instanceof Error ? err.message : t('运行博弈激励审计失败', 'Incentive audit failed'))
   } finally {
     runningAudit.value = false
   }
@@ -277,7 +287,7 @@ async function handleRunIncentiveAudit(): Promise<void> {
 function handleDownloadSvg(): void {
   const svg = auditResult.value?.svg ?? ''
   if (downloadTextFile(svg, `crowdos-incentive-audit-B${incentiveForm.budgetLimit}.svg`, 'image/svg+xml;charset=utf-8')) {
-    message.success('已导出博弈激励对比 SVG')
+    message.success(t('已导出博弈激励对比 SVG', 'Exported incentive audit SVG'))
   }
 }
 
@@ -307,10 +317,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              人-机-物异构协同节点剖析 (HUMAN · UAV · VEHICLE)
+              {{ t('人-机-物异构协同节点剖析 (HUMAN · UAV · VEHICLE)', 'Heterogeneous Fleet Telemetry (HUMAN · UAV · VEHICLE)') }}
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              实时监控三类异构节点的电量健康度、单位距离能耗、报价成本与任务覆盖率
+              {{
+                t(
+                  '实时监控三类异构节点的电量健康度、单位距离能耗、报价成本与任务覆盖率',
+                  'Monitor battery health, energy cost per distance, bid cost, and task coverage across heterogeneous nodes'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -319,13 +334,13 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <span
             class="px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
           >
-            任务覆盖 <strong class="text-[var(--crowdos-text)]">{{ fleetSummary.assignedTasks }}/{{ fleetSummary.totalTasks }}</strong>
+            {{ t('任务覆盖', 'Coverage') }} <strong class="text-[var(--crowdos-text)]">{{ fleetSummary.assignedTasks }}/{{ fleetSummary.totalTasks }}</strong>
             ({{ fleetSummary.coveragePct.toFixed(0) }}%)
           </span>
           <span
             class="px-2.5 py-1 rounded-lg text-xs crowdos-mono bg-[var(--crowdos-surface-muted)] border border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]"
           >
-            总报价 <strong class="text-[var(--crowdos-text)]">¥{{ fleetSummary.totalBid.toFixed(1) }}</strong>
+            {{ t('总报价', 'Total Bids') }} <strong class="text-[var(--crowdos-text)]">¥{{ fleetSummary.totalBid.toFixed(1) }}</strong>
           </span>
           <NButton
             size="tiny"
@@ -343,7 +358,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             @click="handleQuickSpawn('VEHICLE')"
           >
             <template #icon><Plus class="w-3 h-3" :stroke-width="1.85" /></template>
-            3 车载
+            {{ t('3 车载', '3 Vehicles') }}
           </NButton>
         </div>
       </div>
@@ -371,10 +386,10 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             <div class="text-right">
               <div class="text-lg font-bold crowdos-mono leading-none" :style="{ color: stat.color }">
                 {{ stat.count }}
-                <span class="text-[11px] font-normal text-[var(--crowdos-text-muted)]">节点</span>
+                <span class="text-[11px] font-normal text-[var(--crowdos-text-muted)]">{{ t('节点', 'nodes') }}</span>
               </div>
               <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono mt-1">
-                占比 {{ stat.sharePct.toFixed(0) }}%
+                {{ t('占比', 'Share') }} {{ stat.sharePct.toFixed(0) }}%
               </div>
             </div>
           </div>
@@ -382,11 +397,11 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <!-- Battery Progress Bar -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-[11px]">
-              <span class="text-[var(--crowdos-text-muted)]">平均电量</span>
+              <span class="text-[var(--crowdos-text-muted)]">{{ t('平均电量', 'Avg Battery') }}</span>
               <span class="crowdos-mono font-semibold text-[var(--crowdos-text)]">
                 {{ stat.avgBattery.toFixed(0) }}%
                 <span v-if="stat.lowBatteryCount > 0" class="text-rose-600 dark:text-rose-400 ml-1">
-                  ({{ stat.lowBatteryCount }} 低电)
+                  ({{ stat.lowBatteryCount }} {{ t('低电', 'low') }})
                 </span>
               </span>
             </div>
@@ -405,19 +420,19 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <!-- Mobility / Energy / Cost / Coverage Telemetry -->
           <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] crowdos-mono text-[var(--crowdos-text-muted)]">
             <div class="flex justify-between">
-              <span>航速/感知</span>
+              <span>{{ t('航速/感知', 'Spd/Rad') }}</span>
               <strong class="text-[var(--crowdos-text)]">{{ stat.avgSpeed.toFixed(0) }}/{{ stat.avgSensingRadius.toFixed(0) }}</strong>
             </div>
             <div class="flex justify-between">
-              <span>能耗/距</span>
+              <span>{{ t('能耗/距', 'Eng/Dist') }}</span>
               <strong class="text-[var(--crowdos-text)]">{{ stat.avgEnergyPerDist.toFixed(2) }}</strong>
             </div>
             <div class="flex justify-between">
-              <span>均报价</span>
+              <span>{{ t('均报价', 'Avg Bid') }}</span>
               <strong class="text-[var(--crowdos-text)]">¥{{ stat.avgBidCost.toFixed(1) }}</strong>
             </div>
             <div class="flex justify-between">
-              <span>覆盖任务</span>
+              <span>{{ t('覆盖任务', 'Covered') }}</span>
               <strong class="text-[var(--crowdos-text)]">{{ stat.coveredTaskCount }}/{{ stat.allowedTaskCount }}</strong>
             </div>
           </div>
@@ -428,13 +443,13 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div v-if="store.participants.length > 0" class="space-y-3 pt-1">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-medium text-[var(--crowdos-text)]">
-            异构节点明细（支持单节点一键充满电量）
+            {{ t('异构节点明细（支持单节点一键充满电量）', 'Heterogeneous Node Roster (1-click recharge)') }}
           </span>
           <GlidingSegmented
             :model-value="nodeTypeFilter"
             :options="nodeFilterOptions"
             size="sm"
-            aria-label="异构节点类型筛选"
+            :aria-label="t('异构节点类型筛选', 'Node type filter')"
             @update:model-value="(val) => (nodeTypeFilter = val as 'ALL' | NodeType)"
           />
         </div>
@@ -443,13 +458,13 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <table class="w-full text-xs border-collapse">
             <thead class="sticky top-0 bg-[var(--crowdos-surface-muted)] z-10">
               <tr class="border-b border-[var(--crowdos-border)] text-[var(--crowdos-text-muted)]">
-                <th class="py-2 px-3 text-left font-medium">节点</th>
-                <th class="py-2 px-3 text-left font-medium">类型</th>
-                <th class="py-2 px-3 text-right font-medium">电量</th>
-                <th class="py-2 px-3 text-right font-medium">能耗/距</th>
-                <th class="py-2 px-3 text-right font-medium">报价</th>
-                <th class="py-2 px-3 text-right font-medium">已派任务</th>
-                <th class="py-2 px-3 text-right font-medium">操作</th>
+                <th class="py-2 px-3 text-left font-medium">{{ t('节点', 'Node') }}</th>
+                <th class="py-2 px-3 text-left font-medium">{{ t('类型', 'Type') }}</th>
+                <th class="py-2 px-3 text-right font-medium">{{ t('电量', 'Battery') }}</th>
+                <th class="py-2 px-3 text-right font-medium">{{ t('能耗/距', 'Eng/Dist') }}</th>
+                <th class="py-2 px-3 text-right font-medium">{{ t('报价', 'Bid') }}</th>
+                <th class="py-2 px-3 text-right font-medium">{{ t('已派任务', 'Tasks') }}</th>
+                <th class="py-2 px-3 text-right font-medium">{{ t('操作', 'Action') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -461,7 +476,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 <td class="py-2 px-3 font-medium text-[var(--crowdos-text)]">
                   <span>{{ p.name }}</span>
                   <NTag v-if="p.malicious" size="tiny" type="error" :bordered="false" class="ml-1.5">
-                    恶意
+                    {{ t('恶意', 'Malicious') }}
                   </NTag>
                 </td>
                 <td class="py-2 px-3">
@@ -505,7 +520,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                     @click="handleRecharge(p.id, p.name)"
                   >
                     <template #icon><BatteryCharging class="w-3 h-3" :stroke-width="1.8" /></template>
-                    充电
+                    {{ t('充电', 'Charge') }}
                   </NButton>
                 </td>
               </tr>
@@ -524,10 +539,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           </div>
           <div>
             <h3 class="text-[15px] font-semibold tracking-tight text-[var(--crowdos-text)] m-0">
-              Stackelberg / Myerson 博弈激励与 IR-IC 真实性审计
+              {{ t('Stackelberg / Myerson 博弈激励与 IR-IC 真实性审计', 'Stackelberg / Myerson Game-Theoretic IR-IC Audit') }}
             </h3>
             <p class="text-xs text-[var(--crowdos-text-muted)] m-0 mt-0.5">
-              同台对比 Stackelberg 标价、PrivacyTruthfulAuction 临界支付与 FirstPriceBaseline 对照组的个体理性 (IR) 及防抬价激励相容性 (DSIC/IC)
+              {{
+                t(
+                  '同台对比 Stackelberg 标价、PrivacyTruthfulAuction 临界支付与 FirstPriceBaseline 对照组的个体理性 (IR) 及防抬价激励相容性 (DSIC/IC)',
+                  'Compare Stackelberg posted-price, Myerson critical payment, and FirstPriceBaseline on Individual Rationality (IR) & DSIC truthfulness'
+                )
+              }}
             </p>
           </div>
         </div>
@@ -538,7 +558,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           @click="handleRunIncentiveAudit"
         >
           <template #icon><Scale class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
-          运行 IR/IC 博弈审计
+          {{ t('运行 IR/IC 博弈审计', 'Run IR/IC Audit') }}
         </NButton>
       </div>
 
@@ -546,31 +566,31 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5">
         <div class="lg:col-span-3">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            平台激励预算上限 (¥)
+            {{ t('平台激励预算上限 (¥)', 'Budget Limit (¥)') }}
           </label>
           <NInputNumber v-model:value="incentiveForm.budgetLimit" size="small" class="crowdos-mono" :min="5" :max="10000" :step="10" />
         </div>
         <div class="lg:col-span-3">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            投标参与者来源
+            {{ t('投标参与者来源', 'Bidder Source') }}
           </label>
           <NSelect v-model:value="incentiveForm.source" :options="sourceOptions" size="small" />
         </div>
         <div class="lg:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            合成/回退人数
+            {{ t('合成/回退人数', 'Fallback Bidders') }}
           </label>
           <NInputNumber v-model:value="incentiveForm.participantCount" size="small" class="crowdos-mono" :min="3" :max="100" />
         </div>
         <div class="lg:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            随机种子
+            {{ t('随机种子', 'Seed') }}
           </label>
           <NInputNumber v-model:value="incentiveForm.seed" size="small" class="crowdos-mono" :min="1" />
         </div>
         <div class="lg:col-span-2">
           <label class="block text-[11px] font-medium text-[var(--crowdos-text-muted)] mb-1.5">
-            目标任务估值
+            {{ t('目标任务估值', 'Target Task') }}
           </label>
           <NSelect
             :value="incentiveForm.taskId ?? '__ALL__'"
@@ -583,7 +603,12 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
 
       <div v-if="!auditResult" class="py-8">
         <NEmpty
-          description="配置预算上限与投标池后点击「运行 IR/IC 博弈审计」，生成个体理性与防抬价真实性审计报告"
+          :description="
+            t(
+              '配置预算上限与投标池后点击「运行 IR/IC 博弈审计」，生成个体理性与防抬价真实性审计报告',
+              'Configure budget limit & bidder pool, then click Run IR/IC Audit to generate truthfulness verification results'
+            )
+          "
         />
       </div>
 
@@ -591,24 +616,24 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         <!-- Audit Summary Bar -->
         <div class="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[var(--crowdos-border)]">
           <div class="text-xs text-[var(--crowdos-text-muted)] crowdos-mono">
-            预算 B = ¥{{ auditResult.budgetLimit.toFixed(1) }} · 投标人数 = {{ auditResult.bidderCount }} ·
-            来源 = {{ auditResult.source }}
+            {{ t('预算', 'Budget') }} B = ¥{{ auditResult.budgetLimit.toFixed(1) }} · {{ t('投标人数', 'Bidders') }} = {{ auditResult.bidderCount }} ·
+            {{ t('来源', 'Source') }} = {{ auditResult.source }}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <GlidingSegmented
               :model-value="chartView"
               :options="chartViewOptions"
               size="sm"
-              aria-label="激励审计视图切换"
+              :aria-label="t('激励审计视图切换', 'Incentive audit chart view')"
               @update:model-value="(val) => (chartView = val as 'interactive' | 'pubsvg')"
             />
             <NButton size="tiny" secondary @click="handleDownloadSvg">
               <template #icon><Download class="w-3 h-3" :stroke-width="1.8" /></template>
-              下载 SVG
+              {{ t('下载 SVG', 'Download SVG') }}
             </NButton>
             <NButton size="tiny" type="primary" secondary @click="triggerPaperAnalysis('zh')">
               <template #icon><Sparkles class="w-3 h-3" :stroke-width="1.8" /></template>
-              AI 解读实验结论
+              {{ t('AI 解读实验结论', 'AI Paper Insights') }}
             </NButton>
             <NButton size="tiny" secondary @click="triggerPaperAnalysis('en')">
               EN
@@ -631,7 +656,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             <div class="flex items-start justify-between gap-2">
               <div>
                 <div class="text-sm font-semibold text-[var(--crowdos-text)]">
-                  {{ mechanismZh(m.mechanismName) }}
+                  {{ mechanismNameDisplay(m.mechanismName) }}
                 </div>
                 <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono mt-0.5">
                   {{ m.mechanismName }}
@@ -647,7 +672,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
               >
                 <CheckCircle2 v-if="m.incentiveCompatible" class="w-3 h-3" :stroke-width="2" />
                 <XCircle v-else class="w-3 h-3" :stroke-width="2" />
-                <span>{{ m.incentiveCompatible ? 'DSIC 通过' : '非真实对照' }}</span>
+                <span>{{ m.incentiveCompatible ? t('DSIC 通过', 'DSIC PASS') : t('非真实对照', 'Non-Truthful') }}</span>
               </span>
             </div>
 
@@ -656,22 +681,22 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 IR {{ (m.irSatisfactionRate * 100).toFixed(0) }}% ({{ m.irSatisfactionRate >= 0.999 ? 'PASS' : 'FAIL' }})
               </NTag>
               <NTag size="tiny" :bordered="false" :type="m.budgetFeasible ? 'success' : 'error'">
-                预算可行 {{ m.budgetFeasible ? 'PASS' : 'FAIL' }}
+                {{ t('预算可行', 'Budget') }} {{ m.budgetFeasible ? 'PASS' : 'FAIL' }}
               </NTag>
               <NTag size="tiny" :bordered="false" type="info" class="crowdos-mono">
-                最大遗憾 {{ m.maxTruthfulnessRegret.toFixed(4) }}
+                {{ t('最大遗憾', 'Max Regret') }} {{ m.maxTruthfulnessRegret.toFixed(4) }}
               </NTag>
             </div>
 
             <div class="grid grid-cols-2 gap-2 text-xs crowdos-mono">
               <div class="text-[var(--crowdos-text-muted)]">
-                胜出人数: <strong class="text-[var(--crowdos-text)]">{{ m.winnerCount }}</strong>
+                {{ t('胜出人数', 'Winners') }}: <strong class="text-[var(--crowdos-text)]">{{ m.winnerCount }}</strong>
               </div>
               <div class="text-[var(--crowdos-text-muted)]">
-                总支付: <strong class="text-[var(--crowdos-text)]">¥{{ m.totalPayment.toFixed(2) }}</strong>
+                {{ t('总支付', 'Total Pay') }}: <strong class="text-[var(--crowdos-text)]">¥{{ m.totalPayment.toFixed(2) }}</strong>
               </div>
-              <div class="text-blue-600 dark:text-blue-400">平台效用 U₀: {{ m.platformUtility.toFixed(2) }}</div>
-              <div class="text-emerald-600 dark:text-emerald-400">工人效用 Uw: {{ m.totalWorkerUtility.toFixed(2) }}</div>
+              <div class="text-blue-600 dark:text-blue-400">{{ t('平台效用', 'Platform') }} U₀: {{ m.platformUtility.toFixed(2) }}</div>
+              <div class="text-emerald-600 dark:text-emerald-400">{{ t('工人效用', 'Worker') }} Uw: {{ m.totalWorkerUtility.toFixed(2) }}</div>
             </div>
 
             <p class="text-[11px] text-[var(--crowdos-text-muted)] m-0 leading-relaxed">
@@ -689,15 +714,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
             :viewBox="`0 0 ${INC_W} ${incentiveChart.svgH}`"
             class="w-full min-w-[520px] h-auto block"
             role="img"
-            aria-label="博弈激励机制效用与支付对比图"
+            :aria-label="t('博弈激励机制效用与支付对比图', 'Game-Theoretic Incentive Mechanism Comparison Chart')"
           >
             <g font-size="10.5">
               <rect :x="INC_PAD_L" y="8" width="10" height="10" rx="2.5" fill="#0072B2" />
-              <text :x="INC_PAD_L + 14" y="17" fill="#0072B2">平台效用 (U₀)</text>
-              <rect :x="INC_PAD_L + 110" y="8" width="10" height="10" rx="2.5" fill="#009E73" />
-              <text :x="INC_PAD_L + 124" y="17" fill="#009E73">工人总效用 (Uw)</text>
-              <rect :x="INC_PAD_L + 235" y="8" width="10" height="10" rx="2.5" fill="#E69F00" />
-              <text :x="INC_PAD_L + 249" y="17" fill="#E69F00">总支付 (Pay)</text>
+              <text :x="INC_PAD_L + 14" y="17" fill="#0072B2">{{ t('平台效用 (U₀)', 'Platform Utility (U₀)') }}</text>
+              <rect :x="INC_PAD_L + 128" y="8" width="10" height="10" rx="2.5" fill="#009E73" />
+              <text :x="INC_PAD_L + 142" y="17" fill="#009E73">{{ t('工人总效用 (Uw)', 'Worker Utility (Uw)') }}</text>
+              <rect :x="INC_PAD_L + 266" y="8" width="10" height="10" rx="2.5" fill="#E69F00" />
+              <text :x="INC_PAD_L + 280" y="17" fill="#E69F00">{{ t('总支付 (Pay)', 'Total Pay') }}</text>
             </g>
 
             <g v-for="item in incentiveChart.items" :key="item.m.mechanismName">
@@ -756,15 +781,15 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
           <table class="w-full text-xs border-collapse">
             <thead>
               <tr class="border-b border-[var(--crowdos-border)] bg-[var(--crowdos-surface-muted)]/60 text-[var(--crowdos-text-muted)]">
-                <th class="py-2.5 px-3 text-left font-medium">机制名称</th>
-                <th class="py-2.5 px-3 text-right font-medium">中标数</th>
-                <th class="py-2.5 px-3 text-right font-medium">总支付 (预算利用率)</th>
-                <th class="py-2.5 px-3 text-right font-medium">总感知价值</th>
-                <th class="py-2.5 px-3 text-right font-medium">平台效用 U₀</th>
-                <th class="py-2.5 px-3 text-right font-medium">工人总/均效用</th>
-                <th class="py-2.5 px-3 text-right font-medium">IR 满足率</th>
-                <th class="py-2.5 px-3 text-right font-medium">最大 IC 遗憾</th>
-                <th class="py-2.5 px-3 text-left font-medium">审计结论</th>
+                <th class="py-2.5 px-3 text-left font-medium">{{ t('机制名称', 'Mechanism') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('中标数', 'Winners') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('总支付 (预算利用率)', 'Payment (Util)') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('总感知价值', 'Total Value') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('平台效用 U₀', 'Platform U₀') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('工人总/均效用', 'Worker Sum/Avg') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('IR 满足率', 'IR Rate') }}</th>
+                <th class="py-2.5 px-3 text-right font-medium">{{ t('最大 IC 遗憾', 'Max IC Regret') }}</th>
+                <th class="py-2.5 px-3 text-left font-medium">{{ t('审计结论', 'Verdict') }}</th>
               </tr>
             </thead>
             <tbody class="crowdos-mono">
@@ -774,7 +799,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 class="border-b border-[var(--crowdos-border)] last:border-b-0 hover:bg-[var(--crowdos-surface-muted)]/40"
               >
                 <td class="py-2.5 px-3 text-left font-sans font-semibold text-[var(--crowdos-text)]">
-                  {{ mechanismZh(m.mechanismName) }}
+                  {{ mechanismNameDisplay(m.mechanismName) }}
                 </td>
                 <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">{{ m.winnerCount }}</td>
                 <td class="py-2.5 px-3 text-right text-[var(--crowdos-text)]">
@@ -799,7 +824,7 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
                 </td>
                 <td class="py-2.5 px-3 text-left font-sans">
                   <NTag size="tiny" :bordered="false" :type="m.incentiveCompatible ? 'success' : 'error'">
-                    {{ m.incentiveCompatible ? 'IR + DSIC 通过' : '存在虚报套利' }}
+                    {{ m.incentiveCompatible ? t('IR + DSIC 通过', 'IR + DSIC PASS') : t('存在虚报套利', 'Overbid Gain Found') }}
                   </NTag>
                 </td>
               </tr>
@@ -808,8 +833,18 @@ function triggerPaperAnalysis(lang: 'zh' | 'en'): void {
         </div>
 
         <NAlert type="info" :bordered="false" class="text-xs">
-          <strong>IR（个体理性）</strong>：每位中标工人获得报酬 ≥ 真实感知成本（净效用非负）。
-          <strong>IC / DSIC（激励相容真实性）</strong>：固定他人报价后枚举单边虚报乘子，最大偏离遗憾 ≤ 10⁻⁶ 说明工人无法通过虚报抬价获得额外收益。
+          <strong>{{ t('IR（个体理性）', 'IR (Individual Rationality)') }}</strong>{{
+            t(
+              '：每位中标工人获得报酬 ≥ 真实感知成本（净效用非负）。',
+              ': every winning worker receives payment >= true cost (non-negative utility). '
+            )
+          }}
+          <strong>{{ t('IC / DSIC（激励相容真实性）', 'IC / DSIC (Truthfulness)') }}</strong>{{
+            t(
+              '：固定他人报价后枚举单边虚报乘子，最大偏离遗憾 ≤ 10⁻⁶ 说明工人无法通过虚报抬价获得额外收益。',
+              ': unilaterally deviating bids yield max regret <= 1e-6, proving workers cannot profit by misreporting.'
+            )
+          }}
         </NAlert>
       </template>
     </section>

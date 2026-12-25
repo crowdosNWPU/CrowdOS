@@ -47,6 +47,10 @@ export function isClosedOrCompletedStatus(status?: string | null): boolean {
   return status === 'COMPLETED' || status === 'CLOSED'
 }
 
+export function isEditableTask(task: Pick<LiveTaskView, 'status' | 'settled'>): boolean {
+  return !task.settled && !isClosedOrCompletedStatus(task.status)
+}
+
 export function getTaskStatusMeta(
   status?: string | null
 ): { type: 'success' | 'warning' | 'info' | 'default'; label: string } {

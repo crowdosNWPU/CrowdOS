@@ -266,4 +266,34 @@ public final class AuthModels {
             this.newPassword = newPassword;
         }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class AuthSettingsRequest {
+        private Boolean enabled;
+        private String workerInviteCode;
+
+        public AuthSettingsRequest() {
+        }
+
+        public AuthSettingsRequest(Boolean enabled, String workerInviteCode) {
+            this.enabled = enabled;
+            this.workerInviteCode = workerInviteCode;
+        }
+
+        public Boolean getEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(Boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getWorkerInviteCode() {
+            return workerInviteCode;
+        }
+
+        public void setWorkerInviteCode(String workerInviteCode) {
+            this.workerInviteCode = workerInviteCode;
+        }
+    }
 }

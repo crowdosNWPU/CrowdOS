@@ -87,9 +87,13 @@ public final class GeoUtils {
      * @return 2-element array {@code [x, y]}
      */
     public static double[] projectToLogicalGrid(double lat, double lng, double anchorLat, double anchorLng) {
-        double cosLat = Math.max(0.15, Math.cos(Math.toRadians(anchorLat)));
-        double dxMeters = (lng - anchorLng) * METERS_PER_LAT_DEGREE * cosLat;
-        double dyMeters = (lat - anchorLat) * METERS_PER_LAT_DEGREE;
+        double safeLat = (Double.isFinite(lat) && lat >= -90.0 && lat <= 90.0) ? lat : 0.0;
+        double safeLng = (Double.isFinite(lng) && lng >= -180.0 && lng <= 180.0) ? lng : 0.0;
+        double safeAnchorLat = (Double.isFinite(anchorLat) && anchorLat >= -90.0 && anchorLat <= 90.0) ? anchorLat : 0.0;
+        double safeAnchorLng = (Double.isFinite(anchorLng) && anchorLng >= -180.0 && anchorLng <= 180.0) ? anchorLng : 0.0;
+        double cosLat = Math.max(0.15, Math.cos(Math.toRadians(safeAnchorLat)));
+        double dxMeters = (safeLng - safeAnchorLng) * METERS_PER_LAT_DEGREE * cosLat;
+        double dyMeters = (safeLat - safeAnchorLat) * METERS_PER_LAT_DEGREE;
         double x = clamp(50.0 + dxMeters / DEFAULT_GRID_METERS_PER_UNIT, 2.0, 98.0);
         double y = clamp(50.0 + dyMeters / DEFAULT_GRID_METERS_PER_UNIT, 2.0, 98.0);
         return new double[]{round2(x), round2(y)};
@@ -131,6 +135,9 @@ public final class GeoUtils {
      * @return rounded value
      */
     public static double round2(double value) {
+        if (!Double.isFinite(value) || value < -1_000_000_000.0 || value > 1_000_000_000.0) {
+            return 0.0;
+        }
         return Math.round(value * 100.0) / 100.0;
     }
 
@@ -141,6 +148,9 @@ public final class GeoUtils {
      * @return rounded degree value
      */
     public static double round6(double value) {
+        if (!Double.isFinite(value) || value < -360.0 || value > 360.0) {
+            return 0.0;
+        }
         return Math.round(value * 1_000_000.0) / 1_000_000.0;
     }
 

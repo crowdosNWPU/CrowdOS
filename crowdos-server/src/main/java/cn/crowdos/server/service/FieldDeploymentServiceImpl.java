@@ -675,6 +675,18 @@ public class FieldDeploymentServiceImpl implements FieldDeploymentService {
     }
 
     @Override
+    public void clearParticipantTrajectory(String participantId) {
+        String normalizedPid = trimToNull(participantId);
+        if (normalizedPid == null) {
+            return;
+        }
+        synchronized (fieldLock) {
+            trajectoriesByParticipant.remove(normalizedPid);
+        }
+        stateStore.deleteParticipantTrajectoryFromDb(normalizedPid);
+    }
+
+    @Override
     public void restoreFieldData(
             List<MediaItemView> mediaItems,
             Map<String, List<TrajectoryPoint>> trajectories) {

@@ -28,6 +28,8 @@ import cn.crowdos.server.model.AgentToolStep;
 import cn.crowdos.server.model.ArchiveCampaignRequest;
 import cn.crowdos.server.model.ArchiveCampaignResponse;
 import cn.crowdos.server.model.AssignmentEdge;
+import cn.crowdos.server.model.BatchTaskActionRequest;
+import cn.crowdos.server.model.BatchTaskActionResponse;
 import cn.crowdos.server.model.BenchmarkRunRequest;
 import cn.crowdos.server.model.BenchmarkRunResponse;
 import cn.crowdos.server.model.CampaignDetail;
@@ -37,6 +39,7 @@ import cn.crowdos.server.model.CloseTaskRequest;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DatasetImportRequest;
 import cn.crowdos.server.model.DatasetImportResponse;
+import cn.crowdos.server.model.DeleteParticipantResponse;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.EvaluateTaskRequest;
@@ -75,6 +78,7 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UpdateParticipantRequest;
+import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -177,7 +181,7 @@ final class StubServerServices {
     static SystemHealthResponse sampleHealth() {
         SystemHealthResponse health = new SystemHealthResponse();
         health.setStatus("UP");
-        health.setVersion("1.8.1");
+        health.setVersion("1.8.2");
         health.setActiveAlgorithm("STCorrelatedMTA");
         health.setRegisteredAlgorithmCount(11);
         health.setTotalTasks(4);
@@ -225,6 +229,9 @@ final class StubServerServices {
         String activeAlgorithm = "DefaultAlgo";
 
         CreateTaskRequest lastCreateTaskRequest;
+        String lastUpdatedTaskId;
+        UpdateTaskRequest lastUpdateTaskRequest;
+        BatchTaskActionRequest lastBatchTaskActionRequest;
         DispatchRequest lastDispatchRequest;
         String lastEvaluatedTaskId;
         EvaluateTaskRequest lastEvaluateTaskRequest;
@@ -233,6 +240,8 @@ final class StubServerServices {
         RegisterParticipantRequest lastRegisterParticipantRequest;
         String lastUpdatedParticipantId;
         UpdateParticipantRequest lastUpdateParticipantRequest;
+        String lastDeletedParticipantId;
+        boolean lastDeletePurgeProfile;
         SensorIngestRequest lastSensorIngestRequest;
         String lastSensorDeviceId;
         String lastSensorType;
@@ -255,6 +264,9 @@ final class StubServerServices {
             deleteResult = true;
             activeAlgorithm = "DefaultAlgo";
             lastCreateTaskRequest = null;
+            lastUpdatedTaskId = null;
+            lastUpdateTaskRequest = null;
+            lastBatchTaskActionRequest = null;
             lastDispatchRequest = null;
             lastEvaluatedTaskId = null;
             lastEvaluateTaskRequest = null;
@@ -263,6 +275,8 @@ final class StubServerServices {
             lastRegisterParticipantRequest = null;
             lastUpdatedParticipantId = null;
             lastUpdateParticipantRequest = null;
+            lastDeletedParticipantId = null;
+            lastDeletePurgeProfile = false;
             lastSensorIngestRequest = null;
             lastSensorDeviceId = null;
             lastSensorType = null;
@@ -363,6 +377,96 @@ final class StubServerServices {
         public boolean deleteTask(String taskId) {
             maybeThrow();
             return deleteResult && !"missing".equals(taskId);
+        }
+
+        @Override
+        public LiveTaskView updateTask(String taskId, UpdateTaskRequest request) {
+            maybeThrow();
+            if ("missing".equals(taskId)) {
+                throw new NoSuchElementException("Task not found: " + taskId);
+            }
+            if ("settled".equals(taskId)) {
+                throw new IllegalStateException("Cannot edit already settled or completed task: " + taskId);
+            }
+            this.lastUpdatedTaskId = taskId;
+            this.lastUpdateTaskRequest = request;
+            LiveTaskView updated = sampleTask(taskId);
+            if (request.getTitle() != null) {
+                updated.setTitle(request.getTitle());
+            }
+            if (request.getDescription() != null) {
+                updated.setDescription(request.getDescription());
+            }
+            if (request.getRewardPool() != null) {
+                updated.setRewardPool(request.getRewardPool().doubleValue());
+            }
+            if (request.getMinSubmissions() != null) {
+                updated.setMinSubmissions(request.getMinSubmissions().intValue());
+            }
+            if (request.getOpenForClaim() != null) {
+                updated.setOpenForClaim(request.getOpenForClaim().booleanValue());
+            }
+            if (request.getRequireWatermark() != null) {
+                updated.setRequireWatermark(request.getRequireWatermark().booleanValue());
+            }
+            if (request.getRequireSecondReview() != null) {
+                updated.setRequireSecondReview(request.getRequireSecondReview().booleanValue());
+            }
+            if (request.getVerificationMode() != null) {
+                updated.setVerificationMode(request.getVerificationMode());
+            }
+            if (request.getMinWorkerTier() != null) {
+                updated.setMinWorkerTier(request.getMinWorkerTier());
+            }
+            if (request.getRequiredSkills() != null) {
+                updated.setRequiredSkills(request.getRequiredSkills());
+            }
+            if (request.getAnnotationLabels() != null) {
+                updated.setAnnotationLabels(request.getAnnotationLabels());
+            }
+            if (request.getGeofenceMeters() != null) {
+                updated.setGeofenceMeters(request.getGeofenceMeters());
+            }
+            if (request.getLatitude() != null && request.getLongitude() != null) {
+                updated.setLatitude(request.getLatitude());
+                updated.setLongitude(request.getLongitude());
+                updated.setCoordinateMode("GEO");
+            }
+            if (request.getSlaMinutes() != null) {
+                updated.setSlaMinutes(request.getSlaMinutes());
+                updated.setExpiresAt(Long.valueOf(System.currentTimeMillis() + request.getSlaMinutes().longValue() * 60_000L));
+            }
+            return updated;
+        }
+
+        @Override
+        public BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request) {
+            maybeThrow();
+            this.lastBatchTaskActionRequest = request;
+            String action = request.getAction() == null ? "" : request.getAction().trim().toUpperCase();
+            if (!"DELETE".equals(action) && !"CLOSE".equals(action) && !"DISPATCH".equals(action)) {
+                throw new IllegalArgumentException("Unsupported batch task action: " + request.getAction());
+            }
+            List<String> ids = request.getTaskIds() == null ? Collections.<String>emptyList() : request.getTaskIds();
+            if (ids.isEmpty()) {
+                throw new IllegalArgumentException("taskIds must not be empty");
+            }
+            List<String> failed = new ArrayList<>();
+            int ok = 0;
+            for (String tid : ids) {
+                if ("missing".equals(tid)) {
+                    failed.add(tid);
+                } else {
+                    ok++;
+                }
+            }
+            return new BatchTaskActionResponse(
+                    action,
+                    ids.size(),
+                    ok,
+                    failed,
+                    "Batch " + action + ": " + ok + "/" + ids.size() + " succeeded"
+            );
         }
 
         @Override
@@ -520,6 +624,23 @@ final class StubServerServices {
                 view.setBidCost(request.getBidCost().doubleValue());
             }
             return view;
+        }
+
+        @Override
+        public DeleteParticipantResponse deleteParticipant(String id, boolean purgeProfile) {
+            maybeThrow();
+            if ("missing".equals(id)) {
+                throw new NoSuchElementException("Participant not found: " + id);
+            }
+            this.lastDeletedParticipantId = id;
+            this.lastDeletePurgeProfile = purgeProfile;
+            return new DeleteParticipantResponse(
+                    true,
+                    id,
+                    purgeProfile,
+                    Collections.singletonList("task-1"),
+                    1
+            );
         }
 
         @Override
