@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crowdos-sdk"
-version = "1.8.2"
-description = "Official zero-dependency Python SDK for CrowdOS v1.8.2 REST APIs"
+version = "1.8.3"
+description = "Official zero-dependency Python SDK for CrowdOS v1.8.3 REST APIs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.9"

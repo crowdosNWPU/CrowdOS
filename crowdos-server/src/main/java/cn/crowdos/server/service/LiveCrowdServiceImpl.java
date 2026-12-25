@@ -69,9 +69,11 @@ import cn.crowdos.server.model.SystemSnapshotResponse;
 import cn.crowdos.server.model.UnassignedDiagnostic;
 import cn.crowdos.server.model.UpdateParticipantRequest;
 import cn.crowdos.server.model.UpdateTaskRequest;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WorkerAssignmentsResponse;
 import cn.crowdos.server.model.WorkerClaimRequest;
@@ -86,6 +88,7 @@ import cn.crowdos.server.service.domain.ResearchSimulationDelegate;
 import cn.crowdos.server.service.domain.ScenarioPresetSupport;
 import cn.crowdos.server.service.domain.SubmissionVerificationSupport;
 import cn.crowdos.server.service.domain.TaskAndParticipantDelegate;
+import cn.crowdos.server.service.domain.TaskOwnershipGuard;
 import cn.crowdos.simsys.benchmark.BenchmarkRunner;
 import cn.crowdos.simsys.dataset.DatasetRegistry;
 import cn.crowdos.simsys.dataset.DatasetSummary;
@@ -321,8 +324,39 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public LiveTaskView createTask(CreateTaskRequest request, UserAccountView actor) {
+        return taskAndParticipantDelegate.createTask(request, actor);
+    }
+
+    @Override
     public boolean deleteTask(String taskId) {
         return taskAndParticipantDelegate.deleteTask(taskId);
+    }
+
+    @Override
+    public V183GovernanceModels.DeleteTaskResponse softDeleteTask(
+            String taskId, boolean force, String reason, UserAccountView actor) {
+        return taskAndParticipantDelegate.softDeleteTask(taskId, force, reason, actor);
+    }
+
+    @Override
+    public List<LiveTaskView> listTrashTasks(String workspaceId, UserAccountView actor) {
+        return taskAndParticipantDelegate.listTrashTasks(workspaceId, actor);
+    }
+
+    @Override
+    public LiveTaskView restoreTask(String taskId, UserAccountView actor) {
+        return taskAndParticipantDelegate.restoreTask(taskId, actor);
+    }
+
+    @Override
+    public V183GovernanceModels.PurgeTaskResponse purgeTask(String taskId, UserAccountView actor) {
+        return taskAndParticipantDelegate.purgeTask(taskId, actor);
+    }
+
+    @Override
+    public int purgeWorkspaceTasks(String workspaceId) {
+        return taskAndParticipantDelegate.purgeWorkspaceTasks(workspaceId);
     }
 
     @Override
@@ -331,7 +365,17 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public LiveTaskView updateTask(String taskId, UpdateTaskRequest request, UserAccountView actor) {
+        return taskAndParticipantDelegate.updateTask(taskId, request, actor);
+    }
+
+    @Override
     public BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request) {
+        return batchTaskAction(request, null);
+    }
+
+    @Override
+    public BatchTaskActionResponse batchTaskAction(BatchTaskActionRequest request, UserAccountView actor) {
         if (request == null) {
             throw new IllegalArgumentException("BatchTaskActionRequest must not be null");
         }
@@ -350,15 +394,39 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             throw new IllegalArgumentException("taskIds must contain at least one non-blank task identifier");
         }
 
+        // Enforce ownership upfront for any non-ADMIN actor across existing targeted tasks
+        if (!TaskOwnershipGuard.isAdminOrLocalDemo(actor)) {
+            context.getLock().readLock().lock();
+            try {
+                for (String tid : cleanIds) {
+                    LiveTask t = context.getTasksById().get(tid);
+                    if (t != null && !t.isDeleted()) {
+                        TaskOwnershipGuard.assertCanManageTask(t, actor);
+                    }
+                }
+            } finally {
+                context.getLock().readLock().unlock();
+            }
+        }
+
         int requestedCount = cleanIds.size();
         int succeededCount = 0;
         List<String> failedTaskIds = new ArrayList<>();
 
         if ("DELETE".equals(action)) {
             for (String tid : cleanIds) {
-                if (deleteTask(tid)) {
-                    succeededCount++;
-                } else {
+                try {
+                    V183GovernanceModels.DeleteTaskResponse resp = softDeleteTask(tid, false, null, actor);
+                    if (resp != null && resp.isDeleted()) {
+                        succeededCount++;
+                    } else {
+                        failedTaskIds.add(tid);
+                    }
+                } catch (NoSuchElementException | V183GovernanceModels.ApiStatusException ex) {
+                    if (ex instanceof V183GovernanceModels.ApiStatusException
+                            && ((V183GovernanceModels.ApiStatusException) ex).getStatus() == 403) {
+                        throw ex;
+                    }
                     failedTaskIds.add(tid);
                 }
             }
@@ -366,7 +434,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
             CloseTaskRequest closeReq = new CloseTaskRequest(request.getCloseReason());
             for (String tid : cleanIds) {
                 try {
-                    closeTask(tid, closeReq);
+                    closeTask(tid, closeReq, actor);
                     succeededCount++;
                 } catch (NoSuchElementException | IllegalStateException | IllegalArgumentException ex) {
                     failedTaskIds.add(tid);
@@ -380,6 +448,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 for (String tid : cleanIds) {
                     LiveTask t = context.getTasksById().get(tid);
                     if (t == null
+                            || t.isDeleted()
                             || "COMPLETED".equalsIgnoreCase(t.getLiveStatus())
                             || "CLOSED".equalsIgnoreCase(t.getLiveStatus())) {
                         failedTaskIds.add(tid);
@@ -395,7 +464,7 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
                 DispatchRequest dispatchReq = new DispatchRequest();
                 dispatchReq.setTaskIds(dispatchableIds);
                 dispatchReq.setAlgorithm(request.getAlgorithm());
-                DispatchResponse dispatchResp = dispatch(dispatchReq);
+                DispatchResponse dispatchResp = dispatch(dispatchReq, actor);
                 Set<String> assignedIds = new LinkedHashSet<>();
                 if (dispatchResp != null && dispatchResp.getEdges() != null) {
                     for (AssignmentEdge edge : dispatchResp.getEdges()) {
@@ -491,8 +560,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public DispatchResponse dispatch(DispatchRequest request, UserAccountView actor) {
+        return dispatchDelegate.dispatch(request, actor);
+    }
+
+    @Override
     public LiveTaskView manualAssign(String taskId, ManualAssignRequest request) {
         return dispatchDelegate.assignTaskManually(taskId, request);
+    }
+
+    @Override
+    public LiveTaskView manualAssign(String taskId, ManualAssignRequest request, UserAccountView actor) {
+        return dispatchDelegate.assignTaskManually(taskId, request, actor);
     }
 
     @Override
@@ -508,6 +587,11 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     @Override
     public LiveTaskView claimTask(String taskId, WorkerClaimRequest request) {
         return dispatchDelegate.claimTask(taskId, request);
+    }
+
+    @Override
+    public LiveTaskView claimTask(String taskId, WorkerClaimRequest request, String actorUserId) {
+        return dispatchDelegate.claimTask(taskId, request, actorUserId);
     }
 
     @Override
@@ -552,9 +636,21 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public EvaluateTaskResponse evaluateTask(
+            String taskId, EvaluateTaskRequest request, UserAccountView actor) {
+        return qualityDelegate.evaluateTask(taskId, request, actor);
+    }
+
+    @Override
     public SubmissionReviewRecord reviewSubmission(
             String taskId, String submissionId, SubmissionReviewRequest request) {
         return qualityDelegate.reviewSubmission(taskId, submissionId, request);
+    }
+
+    @Override
+    public SubmissionReviewRecord reviewSubmission(
+            String taskId, String submissionId, SubmissionReviewRequest request, UserAccountView actor) {
+        return qualityDelegate.reviewSubmission(taskId, submissionId, request, actor);
     }
 
     @Override
@@ -575,6 +671,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public TaskSubmission saveSubmissionAnnotations(
+            String taskId, String submissionId, V18Models.SaveAnnotationsRequest request, UserAccountView actor) {
+        return qualityDelegate.saveSubmissionAnnotations(taskId, submissionId, request, actor);
+    }
+
+    @Override
     public TaskSubmission submitAppeal(
             String taskId, String submissionId, V18Models.SubmitAppealRequest request) {
         return qualityDelegate.submitAppeal(taskId, submissionId, request);
@@ -584,6 +686,12 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     public TaskSubmission resolveAppeal(
             String taskId, String submissionId, V18Models.ResolveAppealRequest request) {
         return qualityDelegate.resolveAppeal(taskId, submissionId, request);
+    }
+
+    @Override
+    public TaskSubmission resolveAppeal(
+            String taskId, String submissionId, V18Models.ResolveAppealRequest request, UserAccountView actor) {
+        return qualityDelegate.resolveAppeal(taskId, submissionId, request, actor);
     }
 
     @Override
@@ -597,8 +705,18 @@ public class LiveCrowdServiceImpl implements LiveCrowdService {
     }
 
     @Override
+    public LiveTaskView settleTask(String taskId, SettleTaskRequest request, UserAccountView actor) {
+        return qualityDelegate.settleTask(taskId, request, actor);
+    }
+
+    @Override
     public LiveTaskView closeTask(String taskId, CloseTaskRequest request) {
         return qualityDelegate.closeTask(taskId, request);
+    }
+
+    @Override
+    public LiveTaskView closeTask(String taskId, CloseTaskRequest request, UserAccountView actor) {
+        return qualityDelegate.closeTask(taskId, request, actor);
     }
 
     public SubmissionAckResponse applyReusedSubmission(

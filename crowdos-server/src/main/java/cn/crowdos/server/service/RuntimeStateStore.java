@@ -32,6 +32,7 @@ import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
@@ -99,6 +100,7 @@ public class RuntimeStateStore implements AutoCloseable {
     private final Map<String, V16Models.WorkspaceRecord> memoryWorkspaces = new LinkedHashMap<>();
     private final Map<String, V16Models.AppApiKeyRecord> memoryApiKeys = new LinkedHashMap<>();
     private final Map<String, V18Models.PayoutBatchRecord> memoryPayoutBatches = new LinkedHashMap<>();
+    private final List<V183GovernanceModels.AuditLogRecord> memoryAuditLogs = new ArrayList<>();
     private final Map<String, String> mediaStorageRefs = new LinkedHashMap<>();
     private MediaStorageProvider mediaStorageProvider;
 
@@ -1590,6 +1592,90 @@ public class RuntimeStateStore implements AutoCloseable {
         return memoryPayoutBatches.remove(batchId.trim()) != null;
     }
 
+    // -------------------------------------------------------------------------
+    // v1.8.3 Global Audit Logs (Schema v9, with MEMORY/JSON fallback)
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveAuditLog(V183GovernanceModels.AuditLogRecord record) {
+        if (record == null || record.getAuditId() == null || record.getAuditId().trim().isEmpty()) {
+            return;
+        }
+        if (isDatabaseMode()) {
+            h2Database.saveAuditLog(record);
+            return;
+        }
+        V183GovernanceModels.AuditLogRecord copy = new V183GovernanceModels.AuditLogRecord(record);
+        if (copy.getCreatedAt() <= 0L) {
+            copy.setCreatedAt(System.currentTimeMillis());
+        }
+        memoryAuditLogs.add(copy);
+        if (memoryAuditLogs.size() > 2000) {
+            memoryAuditLogs.subList(0, memoryAuditLogs.size() - 2000).clear();
+        }
+    }
+
+    public synchronized List<V183GovernanceModels.AuditLogRecord> listAuditLogs(
+            String workspaceId,
+            String action,
+            String actor,
+            int limit) {
+        int safeLimit = cn.crowdos.server.persistence.AuditLogRepository.clampLimit(limit);
+        if (isDatabaseMode()) {
+            return h2Database.listAuditLogs(workspaceId, action, actor, safeLimit);
+        }
+        String cleanWs = (workspaceId == null || workspaceId.trim().isEmpty()) ? null : workspaceId.trim();
+        boolean filterWs = cleanWs != null && !"all".equalsIgnoreCase(cleanWs) && !"*".equals(cleanWs);
+        String cleanAction = (action == null || action.trim().isEmpty()) ? null : action.trim().toUpperCase(Locale.ROOT);
+        String cleanActor = (actor == null || actor.trim().isEmpty()) ? null : actor.trim().toLowerCase(Locale.ROOT);
+
+        List<V183GovernanceModels.AuditLogRecord> filtered = new ArrayList<>();
+        for (V183GovernanceModels.AuditLogRecord r : memoryAuditLogs) {
+            if (r == null) {
+                continue;
+            }
+            if (filterWs && !cleanWs.equals(r.getWorkspaceId())) {
+                continue;
+            }
+            if (cleanAction != null && !cleanAction.equalsIgnoreCase(r.getAction())) {
+                continue;
+            }
+            if (cleanActor != null) {
+                String u = r.getActorUsername() == null ? "" : r.getActorUsername().toLowerCase(Locale.ROOT);
+                String uid = r.getActorUserId() == null ? "" : r.getActorUserId().toLowerCase(Locale.ROOT);
+                if (!u.contains(cleanActor) && !uid.contains(cleanActor)) {
+                    continue;
+                }
+            }
+            filtered.add(new V183GovernanceModels.AuditLogRecord(r));
+        }
+        filtered.sort((a, b) -> {
+            int cmp = Long.compare(b.getCreatedAt(), a.getCreatedAt());
+            if (cmp != 0) {
+                return cmp;
+            }
+            String idA = a.getAuditId() == null ? "" : a.getAuditId();
+            String idB = b.getAuditId() == null ? "" : b.getAuditId();
+            return idB.compareTo(idA);
+        });
+        if (filtered.size() > safeLimit) {
+            return new ArrayList<>(filtered.subList(0, safeLimit));
+        }
+        return filtered;
+    }
+
+    public synchronized int deleteAuditLogsByWorkspace(String workspaceId) {
+        if (workspaceId == null || workspaceId.trim().isEmpty()) {
+            return 0;
+        }
+        String trimmed = workspaceId.trim();
+        if (isDatabaseMode()) {
+            return h2Database.deleteAuditLogsByWorkspace(trimmed);
+        }
+        int before = memoryAuditLogs.size();
+        memoryAuditLogs.removeIf(r -> r != null && trimmed.equals(r.getWorkspaceId()));
+        return before - memoryAuditLogs.size();
+    }
+
     private Optional<PersistedRuntimeState> loadFromH2() {
         Optional<String> jsonOpt = h2Database.loadSnapshotJson();
         List<MediaItemView> h2Media = h2Database.listActiveMediaMetadata();
@@ -1687,7 +1773,7 @@ public class RuntimeStateStore implements AutoCloseable {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PersistedRuntimeState {
 
-        private int schemaVersion = 8;
+        private int schemaVersion = 9;
         private String activeCampaignId;
         private String activeAlgorithm = "DefaultAlgo";
         private int stepNumber;

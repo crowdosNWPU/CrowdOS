@@ -15,6 +15,7 @@
 package cn.crowdos.server.service;
 
 import cn.crowdos.server.config.CrowdOSAuthProperties;
+import cn.crowdos.server.config.CrowdOSDemoProperties;
 import cn.crowdos.server.model.AuthModels;
 import cn.crowdos.server.model.AuthStatusResponse;
 import cn.crowdos.server.model.LiveParticipantView;
@@ -23,6 +24,8 @@ import cn.crowdos.server.model.ServerEventPayload;
 import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.UserRole;
+import cn.crowdos.server.model.V16Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -50,9 +53,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Pure-JDK 3-role RBAC authentication service ({@code ADMIN}, {@code REVIEWER}, {@code WORKER})
- * using salted PBKDF2WithHmacSHA256 password hashing and stateless HMAC-SHA256 JWT tokens,
- * with full backwards compatibility for legacy {@code X-CrowdOS-Passcode} authentication.
+ * Pure-JDK 4-role RBAC authentication service ({@code ADMIN}, {@code REVIEWER}, {@code MEMBER},
+ * {@code WORKER}) using salted PBKDF2WithHmacSHA256 password hashing and stateless HMAC-SHA256 JWT
+ * tokens, with full backwards compatibility for legacy {@code X-CrowdOS-Passcode} authentication.
  */
 @Service
 public class AuthService {
@@ -69,8 +72,10 @@ public class AuthService {
 
     private final RuntimeStateStore stateStore;
     private final CrowdOSAuthProperties authProperties;
+    private final CrowdOSDemoProperties demoProperties;
     private final ObjectProvider<LiveCrowdService> liveCrowdServiceProvider;
     private final ObjectProvider<SseEventHub> sseEventHubProvider;
+    private final ObjectProvider<AuditLogService> auditLogServiceProvider;
     private final Object lock = new Object();
 
     @Autowired
@@ -78,27 +83,48 @@ public class AuthService {
             RuntimeStateStore stateStore,
             ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
             ObjectProvider<LiveCrowdService> liveCrowdServiceProvider,
-            ObjectProvider<SseEventHub> sseEventHubProvider) {
+            ObjectProvider<SseEventHub> sseEventHubProvider,
+            ObjectProvider<CrowdOSDemoProperties> demoPropertiesProvider,
+            ObjectProvider<AuditLogService> auditLogServiceProvider) {
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         CrowdOSAuthProperties resolved = authPropertiesProvider == null
                 ? null
                 : authPropertiesProvider.getIfAvailable();
         this.authProperties = resolved != null ? resolved : new CrowdOSAuthProperties();
+        CrowdOSDemoProperties resolvedDemo = demoPropertiesProvider == null
+                ? null
+                : demoPropertiesProvider.getIfAvailable();
+        this.demoProperties = resolvedDemo != null ? resolvedDemo : new CrowdOSDemoProperties();
         this.liveCrowdServiceProvider = liveCrowdServiceProvider;
         this.sseEventHubProvider = sseEventHubProvider;
+        this.auditLogServiceProvider = auditLogServiceProvider;
         bootstrapConfiguredAdminIfRequested();
+    }
+
+    public AuthService(
+            RuntimeStateStore stateStore,
+            ObjectProvider<CrowdOSAuthProperties> authPropertiesProvider,
+            ObjectProvider<LiveCrowdService> liveCrowdServiceProvider,
+            ObjectProvider<SseEventHub> sseEventHubProvider) {
+        this(stateStore, authPropertiesProvider, liveCrowdServiceProvider, sseEventHubProvider, null, null);
     }
 
     public AuthService(RuntimeStateStore stateStore, CrowdOSAuthProperties authProperties) {
         this.stateStore = stateStore != null ? stateStore : new RuntimeStateStore((java.nio.file.Path) null);
         this.authProperties = authProperties != null ? authProperties : new CrowdOSAuthProperties();
+        this.demoProperties = new CrowdOSDemoProperties();
         this.liveCrowdServiceProvider = null;
         this.sseEventHubProvider = null;
+        this.auditLogServiceProvider = null;
         bootstrapConfiguredAdminIfRequested();
     }
 
     public CrowdOSAuthProperties getAuthProperties() {
         return authProperties;
+    }
+
+    public CrowdOSDemoProperties getDemoProperties() {
+        return demoProperties;
     }
 
     public boolean isAuthEnabled() {
@@ -109,14 +135,46 @@ public class AuthService {
             AuthModels.AuthSettingsRequest request,
             String bearerToken,
             String passcodeCandidate) {
-        if (request == null || request.getEnabled() == null) {
-            throw new IllegalArgumentException("AuthSettingsRequest with non-null 'enabled' flag is required");
+        return updateSettings(request, bearerToken, passcodeCandidate, null, null);
+    }
+
+    public AuthStatusResponse updateSettings(
+            AuthModels.AuthSettingsRequest request,
+            String bearerToken,
+            String passcodeCandidate,
+            UserAccountView actor,
+            String clientIp) {
+        if (demoProperties != null && demoProperties.isLockAuthSettings()) {
+            throw new V183GovernanceModels.ApiStatusException(
+                    403,
+                    V183GovernanceModels.CODE_AUTH_SETTINGS_LOCKED,
+                    "演示站已锁定全局权限设置，禁止修改 RBAC 配置 / Auth settings are locked by crowdos.demo.lock-auth-settings"
+            );
         }
-        boolean targetEnabled = request.getEnabled().booleanValue();
+        if (request == null
+                || (request.getEnabled() == null
+                && request.getAllowMemberSelfPublish() == null
+                && request.getWorkerInviteCode() == null)) {
+            throw new IllegalArgumentException(
+                    "AuthSettingsRequest must provide at least one setting (enabled, allowMemberSelfPublish, or workerInviteCode)"
+            );
+        }
+        boolean targetEnabled;
         boolean previousEnabled;
+        boolean targetAllowMemberSelfPublish;
+        boolean previousAllowMemberSelfPublish;
         boolean hasInviteCode;
 
         synchronized (lock) {
+            previousEnabled = authProperties.isEnabled();
+            previousAllowMemberSelfPublish = authProperties.isAllowMemberSelfPublish();
+            targetEnabled = request.getEnabled() != null
+                    ? request.getEnabled().booleanValue()
+                    : previousEnabled;
+            targetAllowMemberSelfPublish = request.getAllowMemberSelfPublish() != null
+                    ? request.getAllowMemberSelfPublish().booleanValue()
+                    : previousAllowMemberSelfPublish;
+
             if (targetEnabled) {
                 boolean hasActiveAdmin = false;
                 for (UserAccountRecord acc : stateStore.listUserAccounts()) {
@@ -129,8 +187,8 @@ public class AuthService {
                     throw new IllegalArgumentException("请先创建至少 1 个管理员账号后再开启权限认证");
                 }
             }
-            previousEnabled = authProperties.isEnabled();
             authProperties.setEnabled(targetEnabled);
+            authProperties.setAllowMemberSelfPublish(targetAllowMemberSelfPublish);
             if (request.getWorkerInviteCode() != null) {
                 authProperties.setWorkerInviteCode(request.getWorkerInviteCode());
             }
@@ -141,8 +199,11 @@ public class AuthService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("enabled", Boolean.valueOf(targetEnabled));
         data.put("previousEnabled", Boolean.valueOf(previousEnabled));
+        data.put("allowMemberSelfPublish", Boolean.valueOf(targetAllowMemberSelfPublish));
+        data.put("previousAllowMemberSelfPublish", Boolean.valueOf(previousAllowMemberSelfPublish));
         data.put("hasWorkerInviteCode", Boolean.valueOf(hasInviteCode));
-        String summary = "Runtime RBAC authentication " + (targetEnabled ? "enabled" : "disabled");
+        String summary = "Runtime RBAC updated: enabled=" + targetEnabled
+                + ", allowMemberSelfPublish=" + targetAllowMemberSelfPublish;
 
         LiveCrowdService liveService = liveCrowdServiceProvider == null
                 ? null
@@ -155,6 +216,17 @@ public class AuthService {
                 hub.publish(new ServerEventPayload(null, "AUTH_SETTINGS_UPDATED", System.currentTimeMillis(), summary, data));
             }
         }
+
+        UserAccountView effectiveActor = actor != null ? actor : verifyToken(bearerToken).orElse(null);
+        recordAudit(
+                V16Models.DEFAULT_WORKSPACE_ID,
+                effectiveActor,
+                "AUTH_SETTINGS_UPDATE",
+                "AUTH_SETTINGS",
+                "global",
+                summary,
+                clientIp
+        );
 
         return buildStatus(bearerToken, passcodeCandidate);
     }
@@ -203,6 +275,9 @@ public class AuthService {
         resp.setNeedsBootstrap(needsBoot);
         resp.setAuthMode(mode);
         resp.setRegistrationOpen(true);
+        resp.setAllowMemberSelfPublish(authProperties.isAllowMemberSelfPublish());
+        resp.setLockAuthSettings(demoProperties != null && demoProperties.isLockAuthSettings());
+        resp.setAutoSandbox(demoProperties != null && demoProperties.isAutoSandbox());
         resp.setUser(activeUser);
         return resp;
     }
@@ -250,8 +325,9 @@ public class AuthService {
             record.setLastLoginAt(Long.valueOf(System.currentTimeMillis()));
             stateStore.saveUserAccount(record);
 
-            // If a WORKER logs in and their bound participant is not yet in the active session, auto-restore it
-            if (UserRole.WORKER.name().equals(record.getRole())) {
+            // If a WORKER or MEMBER logs in and their bound participant is not yet in the active session, auto-restore it
+            if (UserRole.WORKER.name().equals(record.getRole())
+                    || UserRole.MEMBER.name().equals(record.getRole())) {
                 ensureWorkerParticipantRestored(record, null, null, null);
             }
             return issueLoginResponse(record);
@@ -275,12 +351,29 @@ public class AuthService {
                 ? username
                 : request.getDisplayName().trim();
 
+        UserRole targetRole;
+        if (request.getRole() != null && !request.getRole().trim().isEmpty()) {
+            UserRole requestedRole = UserRole.fromString(request.getRole(), null);
+            if (requestedRole == null) {
+                throw new IllegalArgumentException("Unsupported registration role: " + request.getRole());
+            }
+            if (requestedRole == UserRole.ADMIN || requestedRole == UserRole.REVIEWER) {
+                throw new SecurityException("Self-registration is restricted to WORKER or MEMBER accounts");
+            }
+            if (requestedRole == UserRole.MEMBER && !authProperties.isAllowMemberSelfPublish()) {
+                throw new SecurityException("Bilateral MEMBER self-registration is currently disabled");
+            }
+            targetRole = requestedRole;
+        } else {
+            targetRole = authProperties.isAllowMemberSelfPublish() ? UserRole.MEMBER : UserRole.WORKER;
+        }
+
         synchronized (lock) {
             if (stateStore.findUserByUsername(username).isPresent()) {
                 throw new IllegalArgumentException("Username '" + username + "' is already registered");
             }
             String boundPid = "W-U-" + sanitizeIdFragment(username);
-            UserAccountRecord record = createRecord(username, password, displayName, UserRole.WORKER, boundPid);
+            UserAccountRecord record = createRecord(username, password, displayName, targetRole, boundPid);
             record.setLastLoginAt(Long.valueOf(System.currentTimeMillis()));
             stateStore.saveUserAccount(record);
             ensureWorkerParticipantRestored(
@@ -305,6 +398,13 @@ public class AuthService {
     }
 
     public UserAccountView createUser(AuthModels.CreateUserRequest request) {
+        return createUser(request, null, null);
+    }
+
+    public UserAccountView createUser(
+            AuthModels.CreateUserRequest request,
+            UserAccountView actor,
+            String clientIp) {
         if (request == null) {
             throw new IllegalArgumentException("CreateUserRequest body must not be null");
         }
@@ -315,38 +415,69 @@ public class AuthService {
                 ? username
                 : request.getDisplayName().trim();
 
+        UserAccountView createdView;
         synchronized (lock) {
             if (stateStore.findUserByUsername(username).isPresent()) {
                 throw new IllegalArgumentException("Username '" + username + "' already exists");
             }
             String boundPid = request.getBoundParticipantId();
-            if ((boundPid == null || boundPid.trim().isEmpty()) && role == UserRole.WORKER) {
+            if ((boundPid == null || boundPid.trim().isEmpty())
+                    && (role == UserRole.WORKER || role == UserRole.MEMBER)) {
                 boundPid = "W-U-" + sanitizeIdFragment(username);
             }
             UserAccountRecord record = createRecord(username, password, displayName, role, boundPid);
             stateStore.saveUserAccount(record);
-            if (role == UserRole.WORKER) {
+            if (role == UserRole.WORKER || role == UserRole.MEMBER) {
                 ensureWorkerParticipantRestored(record, null, null, null);
             }
-            return record.toView();
+            createdView = record.toView();
         }
+        recordAudit(
+                V16Models.DEFAULT_WORKSPACE_ID,
+                actor,
+                "USER_CREATE",
+                "USER",
+                createdView.getUserId(),
+                "Created user " + createdView.getUsername() + " with role " + createdView.getRole(),
+                clientIp
+        );
+        return createdView;
     }
 
     public UserAccountView updateUser(String userId, AuthModels.UpdateUserRequest request) {
+        return updateUser(userId, request, null, null);
+    }
+
+    public UserAccountView updateUser(
+            String userId,
+            AuthModels.UpdateUserRequest request,
+            UserAccountView actor,
+            String clientIp) {
         if (userId == null || userId.trim().isEmpty()) {
             throw new IllegalArgumentException("userId must not be blank");
         }
         if (request == null) {
             throw new IllegalArgumentException("UpdateUserRequest body must not be null");
         }
+        String previousRole;
+        String nextRole;
+        boolean roleChanged = false;
+        UserAccountView updatedView;
         synchronized (lock) {
             UserAccountRecord record = stateStore.findUserById(userId.trim())
                     .orElseThrow(() -> new NoSuchElementException("User not found: " + userId));
+            previousRole = record.getRole();
             if (request.getDisplayName() != null && !request.getDisplayName().trim().isEmpty()) {
                 record.setDisplayName(request.getDisplayName().trim());
             }
             if (request.getRole() != null && !request.getRole().trim().isEmpty()) {
-                record.setRole(UserRole.fromString(request.getRole(), UserRole.REVIEWER).name());
+                UserRole parsed = UserRole.fromString(request.getRole(), UserRole.REVIEWER);
+                record.setRole(parsed.name());
+                roleChanged = !parsed.name().equalsIgnoreCase(previousRole);
+                if ((parsed == UserRole.MEMBER || parsed == UserRole.WORKER)
+                        && (record.getBoundParticipantId() == null || record.getBoundParticipantId().trim().isEmpty())) {
+                    record.setBoundParticipantId("W-U-" + sanitizeIdFragment(record.getUsername()));
+                }
             }
             if (request.getEnabled() != null) {
                 record.setEnabled(request.getEnabled().booleanValue());
@@ -359,8 +490,48 @@ public class AuthService {
                 record.setPasswordSalt(saltB64);
                 record.setPasswordHash(hashPassword(cleanPwd, saltB64));
             }
+            nextRole = record.getRole();
             stateStore.saveUserAccount(record);
-            return record.toView();
+            if (UserRole.MEMBER.name().equals(nextRole) || UserRole.WORKER.name().equals(nextRole)) {
+                ensureWorkerParticipantRestored(record, null, null, null);
+            }
+            updatedView = record.toView();
+        }
+        if (roleChanged) {
+            recordAudit(
+                    V16Models.DEFAULT_WORKSPACE_ID,
+                    actor,
+                    "ROLE_CHANGE",
+                    "USER",
+                    updatedView.getUserId(),
+                    "Changed role for user " + updatedView.getUsername() + ": " + previousRole + " -> " + nextRole,
+                    clientIp
+            );
+        } else {
+            recordAudit(
+                    V16Models.DEFAULT_WORKSPACE_ID,
+                    actor,
+                    "USER_UPDATE",
+                    "USER",
+                    updatedView.getUserId(),
+                    "Updated user " + updatedView.getUsername() + " (enabled=" + updatedView.isEnabled() + ")",
+                    clientIp
+            );
+        }
+        return updatedView;
+    }
+
+    private void recordAudit(
+            String workspaceId,
+            UserAccountView actor,
+            String action,
+            String targetType,
+            String targetId,
+            String summary,
+            String clientIp) {
+        AuditLogService audit = auditLogServiceProvider == null ? null : auditLogServiceProvider.getIfAvailable();
+        if (audit != null) {
+            audit.record(workspaceId, actor, action, targetType, targetId, summary, clientIp);
         }
     }
 

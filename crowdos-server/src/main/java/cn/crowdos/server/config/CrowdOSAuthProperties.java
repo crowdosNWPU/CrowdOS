@@ -46,6 +46,7 @@ public class CrowdOSAuthProperties {
     private String adminUsername = "";
     private String adminPassword = "";
     private String workerInviteCode = "";
+    private boolean allowMemberSelfPublish = false;
 
     private volatile String generatedPasscode;
     private volatile String generatedJwtSecret;
@@ -128,6 +129,14 @@ public class CrowdOSAuthProperties {
 
     public void setWorkerInviteCode(String workerInviteCode) {
         this.workerInviteCode = workerInviteCode == null ? "" : workerInviteCode.trim();
+    }
+
+    public boolean isAllowMemberSelfPublish() {
+        return allowMemberSelfPublish;
+    }
+
+    public void setAllowMemberSelfPublish(boolean allowMemberSelfPublish) {
+        this.allowMemberSelfPublish = allowMemberSelfPublish;
     }
 
     /**

@@ -35,8 +35,10 @@ import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.UpdateTaskRequest;
 import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.WorkerClaimRequest;
 import cn.crowdos.server.model.WorkerRespondRequest;
+import cn.crowdos.server.service.AuditLogService;
 import cn.crowdos.server.service.BulkTaskImportService;
 import cn.crowdos.server.service.LiveCrowdService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -72,26 +74,37 @@ public class TaskController {
 
     private final LiveCrowdService liveCrowdService;
     private final BulkTaskImportService bulkTaskImportService;
+    private final AuditLogService auditLogService;
 
     @Autowired
     public TaskController(
             LiveCrowdService liveCrowdService,
-            ObjectProvider<BulkTaskImportService> bulkTaskImportServiceProvider) {
+            ObjectProvider<BulkTaskImportService> bulkTaskImportServiceProvider,
+            ObjectProvider<AuditLogService> auditLogServiceProvider) {
         this(
                 liveCrowdService,
-                bulkTaskImportServiceProvider == null ? null : bulkTaskImportServiceProvider.getIfAvailable()
+                bulkTaskImportServiceProvider == null ? null : bulkTaskImportServiceProvider.getIfAvailable(),
+                auditLogServiceProvider == null ? null : auditLogServiceProvider.getIfAvailable()
         );
     }
 
     public TaskController(LiveCrowdService liveCrowdService) {
-        this(liveCrowdService, (BulkTaskImportService) null);
+        this(liveCrowdService, (BulkTaskImportService) null, (AuditLogService) null);
     }
 
     public TaskController(LiveCrowdService liveCrowdService, BulkTaskImportService bulkTaskImportService) {
+        this(liveCrowdService, bulkTaskImportService, (AuditLogService) null);
+    }
+
+    public TaskController(
+            LiveCrowdService liveCrowdService,
+            BulkTaskImportService bulkTaskImportService,
+            AuditLogService auditLogService) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
         this.bulkTaskImportService = bulkTaskImportService != null
                 ? bulkTaskImportService
                 : new BulkTaskImportService(this.liveCrowdService);
+        this.auditLogService = auditLogService;
     }
 
     /**
@@ -128,6 +141,19 @@ public class TaskController {
     }
 
     /**
+     * Lists soft-deleted tasks in the Recycle Bin (strictly read-only).
+     * {@code ADMIN} sees all trashed tasks in the workspace; {@code MEMBER} sees only their own.
+     */
+    @GetMapping("/trash")
+    public List<LiveTaskView> listTaskTrash(
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.listTrashTasks(resolvedWorkspace, actor);
+    }
+
+    /**
      * Retrieves a single live task by identifier.
      *
      * @param taskId task identifier
@@ -161,26 +187,88 @@ public class TaskController {
         if (request.getWorkspaceId() == null || request.getWorkspaceId().trim().isEmpty()) {
             request.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
         }
-        LiveTaskView created = liveCrowdService.createTask(request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        LiveTaskView created = liveCrowdService.createTask(request, actor);
+        recordAudit(
+                httpRequest,
+                created.getWorkspaceId(),
+                "TASK_CREATE",
+                "TASK",
+                created.getId(),
+                "Created task " + created.getId() + " (" + created.getTitle() + ")"
+        );
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     /**
-     * Deletes a task by identifier or throws {@link NoSuchElementException} (HTTP 404) if absent.
-     *
-     * @param taskId task identifier
-     * @return deletion confirmation {@code {taskId, deleted}}
+     * Soft-deletes a task into the Recycle Bin (protected by ownership guard and submission guard).
      */
+    public V183GovernanceModels.DeleteTaskResponse deleteTask(String taskId) {
+        return deleteTask(taskId, false, null, null);
+    }
+
     @DeleteMapping("/{taskId}")
-    public Map<String, Object> deleteTask(@PathVariable("taskId") String taskId) {
-        boolean deleted = liveCrowdService.deleteTask(taskId);
-        if (!deleted) {
+    public V183GovernanceModels.DeleteTaskResponse deleteTask(
+            @PathVariable("taskId") String taskId,
+            @RequestParam(value = "force", required = false, defaultValue = "false") boolean force,
+            @RequestParam(value = "reason", required = false) String reason,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        V183GovernanceModels.DeleteTaskResponse resp = liveCrowdService.softDeleteTask(taskId, force, reason, actor);
+        if (resp == null || !resp.isDeleted()) {
             throw new NoSuchElementException("Task not found: " + taskId);
         }
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("taskId", taskId);
-        response.put("deleted", Boolean.TRUE);
-        return response;
+        String ws = WorkspaceRequestResolver.resolveWorkspaceId(null, httpRequest);
+        recordAudit(
+                httpRequest,
+                ws,
+                "TASK_DELETE",
+                "TASK",
+                taskId,
+                "Soft-deleted task " + taskId + (force ? " (force=true)" : "")
+        );
+        return resp;
+    }
+
+    /**
+     * Restores a soft-deleted task from the Recycle Bin back to active state and emits {@code TASK_RESTORED}.
+     */
+    @PostMapping("/{taskId}/restore")
+    public LiveTaskView restoreTask(
+            @PathVariable("taskId") String taskId,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        LiveTaskView restored = liveCrowdService.restoreTask(taskId, actor);
+        recordAudit(
+                httpRequest,
+                restored.getWorkspaceId(),
+                "TASK_RESTORE",
+                "TASK",
+                restored.getId(),
+                "Restored task " + restored.getId() + " from recycle bin"
+        );
+        return restored;
+    }
+
+    /**
+     * Permanently purges a task from the Recycle Bin (ADMIN only).
+     */
+    @DeleteMapping("/{taskId}/purge")
+    public V183GovernanceModels.PurgeTaskResponse purgeTask(
+            @PathVariable("taskId") String taskId,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        V183GovernanceModels.PurgeTaskResponse resp = liveCrowdService.purgeTask(taskId, actor);
+        String ws = WorkspaceRequestResolver.resolveWorkspaceId(null, httpRequest);
+        recordAudit(
+                httpRequest,
+                ws,
+                "TASK_PURGE",
+                "TASK",
+                taskId,
+                "Permanently purged task " + taskId
+        );
+        return resp;
     }
 
     /**
@@ -193,11 +281,22 @@ public class TaskController {
     @PutMapping("/{taskId}")
     public LiveTaskView updateTask(
             @PathVariable("taskId") String taskId,
-            @RequestBody UpdateTaskRequest request) {
+            @RequestBody UpdateTaskRequest request,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Task update request body must not be null");
         }
-        return liveCrowdService.updateTask(taskId, request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        LiveTaskView updated = liveCrowdService.updateTask(taskId, request, actor);
+        recordAudit(
+                httpRequest,
+                updated.getWorkspaceId(),
+                "TASK_EDIT",
+                "TASK",
+                updated.getId(),
+                "Updated task " + updated.getId() + " (" + updated.getTitle() + ")"
+        );
+        return updated;
     }
 
     /**
@@ -207,11 +306,24 @@ public class TaskController {
      * @return batch execution summary with succeeded count and failed task IDs
      */
     @PostMapping("/batch")
-    public BatchTaskActionResponse batchTaskAction(@RequestBody BatchTaskActionRequest request) {
+    public BatchTaskActionResponse batchTaskAction(
+            @RequestBody BatchTaskActionRequest request,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Batch task action request body must not be null");
         }
-        return liveCrowdService.batchTaskAction(request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        BatchTaskActionResponse resp = liveCrowdService.batchTaskAction(request, actor);
+        String ws = WorkspaceRequestResolver.resolveWorkspaceId(null, httpRequest);
+        recordAudit(
+                httpRequest,
+                ws,
+                "TASK_BATCH_" + resp.getAction(),
+                "TASK",
+                String.join(",", request.getTaskIds() == null ? java.util.Collections.emptyList() : request.getTaskIds()),
+                resp.getMessage()
+        );
+        return resp;
     }
 
     /**
@@ -231,7 +343,8 @@ public class TaskController {
         if (effective.getWorkspaceId() == null || effective.getWorkspaceId().trim().isEmpty()) {
             effective.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
         }
-        return liveCrowdService.dispatch(effective);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.dispatch(effective, actor);
     }
 
     /**
@@ -244,9 +357,11 @@ public class TaskController {
     @PostMapping("/{taskId}/evaluate")
     public EvaluateTaskResponse evaluateTask(
             @PathVariable("taskId") String taskId,
-            @RequestBody(required = false) EvaluateTaskRequest request) {
+            @RequestBody(required = false) EvaluateTaskRequest request,
+            HttpServletRequest httpRequest) {
         EvaluateTaskRequest effective = (request != null) ? request : new EvaluateTaskRequest();
-        return liveCrowdService.evaluateTask(taskId, effective);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.evaluateTask(taskId, effective, actor);
     }
 
     /**
@@ -277,15 +392,17 @@ public class TaskController {
     @PostMapping("/{taskId}/assign-manual")
     public LiveTaskView manualAssign(
             @PathVariable("taskId") String taskId,
-            @RequestBody ManualAssignRequest request) {
+            @RequestBody ManualAssignRequest request,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Manual assignment request body must not be null");
         }
-        return liveCrowdService.manualAssign(taskId, request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.manualAssign(taskId, request, actor);
     }
 
     /**
-     * Allows a worker to self-claim an open task from the public task hall.
+     * Allows a worker to self-claim an open task from the public task hall (rejects self-claim on own task with 400).
      *
      * @param taskId  task identifier
      * @param request claim payload identifying the participant
@@ -294,11 +411,13 @@ public class TaskController {
     @PostMapping("/{taskId}/claim")
     public LiveTaskView claimTask(
             @PathVariable("taskId") String taskId,
-            @RequestBody WorkerClaimRequest request) {
+            @RequestBody WorkerClaimRequest request,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Claim request body must not be null");
         }
-        return liveCrowdService.claimTask(taskId, request);
+        String actorUserId = FieldPasscodeFilter.getAuthenticatedUserId(httpRequest);
+        return liveCrowdService.claimTask(taskId, request, actorUserId);
     }
 
     /**
@@ -331,11 +450,13 @@ public class TaskController {
     public SubmissionReviewRecord reviewSubmission(
             @PathVariable("taskId") String taskId,
             @PathVariable("submissionId") String submissionId,
-            @RequestBody SubmissionReviewRequest request) {
+            @RequestBody SubmissionReviewRequest request,
+            HttpServletRequest httpRequest) {
         if (request == null) {
             throw new IllegalArgumentException("Submission review request body must not be null");
         }
-        return liveCrowdService.reviewSubmission(taskId, submissionId, request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.reviewSubmission(taskId, submissionId, request, actor);
     }
 
     /**
@@ -357,12 +478,13 @@ public class TaskController {
             throw new IllegalArgumentException("Annotations request body must not be null");
         }
         if (request.getReviewer() == null || request.getReviewer().trim().isEmpty()) {
-            String actor = resolveAuthenticatedActor(httpRequest);
-            if (actor != null) {
-                request.setReviewer(actor);
+            String actorName = resolveAuthenticatedActor(httpRequest);
+            if (actorName != null) {
+                request.setReviewer(actorName);
             }
         }
-        return liveCrowdService.saveSubmissionAnnotations(taskId, submissionId, request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.saveSubmissionAnnotations(taskId, submissionId, request, actor);
     }
 
     /**
@@ -387,7 +509,7 @@ public class TaskController {
             Object attr = httpRequest.getAttribute(FieldPasscodeFilter.ATTR_AUTH_USER);
             if (attr instanceof UserAccountView) {
                 UserAccountView user = (UserAccountView) attr;
-                if ("WORKER".equalsIgnoreCase(user.getRole())
+                if (("WORKER".equalsIgnoreCase(user.getRole()) || "MEMBER".equalsIgnoreCase(user.getRole()))
                         && user.getBoundParticipantId() != null
                         && !user.getBoundParticipantId().trim().isEmpty()
                         && (request.getParticipantId() == null || request.getParticipantId().trim().isEmpty())) {
@@ -417,12 +539,25 @@ public class TaskController {
             throw new IllegalArgumentException("Appeal resolution request body must not be null");
         }
         if (request.getReviewer() == null || request.getReviewer().trim().isEmpty()) {
-            String actor = resolveAuthenticatedActor(httpRequest);
-            if (actor != null) {
-                request.setReviewer(actor);
+            String actorName = resolveAuthenticatedActor(httpRequest);
+            if (actorName != null) {
+                request.setReviewer(actorName);
             }
         }
-        return liveCrowdService.resolveAppeal(taskId, submissionId, request);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.resolveAppeal(taskId, submissionId, request, actor);
+    }
+
+    private void recordAudit(
+            HttpServletRequest httpRequest,
+            String workspaceId,
+            String action,
+            String targetType,
+            String targetId,
+            String summary) {
+        if (auditLogService != null) {
+            auditLogService.recordFromRequest(httpRequest, workspaceId, action, targetType, targetId, summary);
+        }
     }
 
     private static String resolveAuthenticatedActor(HttpServletRequest httpRequest) {
@@ -452,9 +587,11 @@ public class TaskController {
     @PostMapping("/{taskId}/settle")
     public LiveTaskView settleTask(
             @PathVariable("taskId") String taskId,
-            @RequestBody(required = false) SettleTaskRequest request) {
+            @RequestBody(required = false) SettleTaskRequest request,
+            HttpServletRequest httpRequest) {
         SettleTaskRequest effective = request != null ? request : new SettleTaskRequest();
-        return liveCrowdService.settleTask(taskId, effective);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.settleTask(taskId, effective, actor);
     }
 
     /**
@@ -467,9 +604,20 @@ public class TaskController {
     @PostMapping("/{taskId}/close")
     public LiveTaskView closeTask(
             @PathVariable("taskId") String taskId,
-            @RequestBody(required = false) CloseTaskRequest request) {
+            @RequestBody(required = false) CloseTaskRequest request,
+            HttpServletRequest httpRequest) {
         CloseTaskRequest effective = request != null ? request : new CloseTaskRequest();
-        return liveCrowdService.closeTask(taskId, effective);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        LiveTaskView closed = liveCrowdService.closeTask(taskId, effective, actor);
+        recordAudit(
+                httpRequest,
+                closed.getWorkspaceId(),
+                "TASK_CLOSE",
+                "TASK",
+                closed.getId(),
+                "Closed task " + closed.getId()
+        );
+        return closed;
     }
 
     @PostMapping("/import-csv")

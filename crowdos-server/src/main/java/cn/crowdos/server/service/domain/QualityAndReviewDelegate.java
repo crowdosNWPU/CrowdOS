@@ -35,6 +35,7 @@ import cn.crowdos.server.model.SubmissionReviewRecord;
 import cn.crowdos.server.model.SubmissionReviewRequest;
 import cn.crowdos.server.model.SubmissionReviewStatus;
 import cn.crowdos.server.model.SubmitDataRequest;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V18Models;
 import cn.crowdos.server.model.VerificationMode;
 import cn.crowdos.server.model.VlmReviewModels;
@@ -500,6 +501,13 @@ public class QualityAndReviewDelegate {
     }
 
     public EvaluateTaskResponse evaluateTask(String taskId, EvaluateTaskRequest request) {
+        return evaluateTask(taskId, request, null);
+    }
+
+    public EvaluateTaskResponse evaluateTask(
+            String taskId,
+            EvaluateTaskRequest request,
+            UserAccountView actor) {
         String method = (request == null || request.getMethod() == null || request.getMethod().trim().isEmpty())
                 ? "truth-discovery"
                 : request.getMethod().trim();
@@ -509,6 +517,8 @@ public class QualityAndReviewDelegate {
 
         ctx.getLock().writeLock().lock();
         try {
+            LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
             response = evaluateTaskLocked(taskId, method, previewOnly, events);
         } finally {
             ctx.getLock().writeLock().unlock();
@@ -691,6 +701,14 @@ public class QualityAndReviewDelegate {
 
     public SubmissionReviewRecord reviewSubmission(
             String taskId, String submissionId, SubmissionReviewRequest request) {
+        return reviewSubmission(taskId, submissionId, request, null);
+    }
+
+    public SubmissionReviewRecord reviewSubmission(
+            String taskId,
+            String submissionId,
+            SubmissionReviewRequest request,
+            UserAccountView actor) {
         if (request == null || request.getDecision() == null || request.getDecision().trim().isEmpty()) {
             throw new IllegalArgumentException("Review decision (APPROVE or REJECT) must not be blank");
         }
@@ -716,6 +734,7 @@ public class QualityAndReviewDelegate {
         ctx.getLock().writeLock().lock();
         try {
             LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanReviewTask(task, actor);
             List<TaskSubmission> subs = ctx.getSubmissionsByTask().get(task.getId());
             TaskSubmission target = null;
             if (subs != null) {
@@ -865,6 +884,22 @@ public class QualityAndReviewDelegate {
             String taskId,
             String submissionId,
             V18Models.SaveAnnotationsRequest request) {
+        return saveSubmissionAnnotations(taskId, submissionId, request, null);
+    }
+
+    public TaskSubmission saveSubmissionAnnotations(
+            String taskId,
+            String submissionId,
+            V18Models.SaveAnnotationsRequest request,
+            UserAccountView actor) {
+        if (actor != null) {
+            ctx.getLock().readLock().lock();
+            try {
+                TaskOwnershipGuard.assertCanReviewTask(ctx.requireTaskLocked(taskId), actor);
+            } finally {
+                ctx.getLock().readLock().unlock();
+            }
+        }
         return annotationAndAppealSupport.saveSubmissionAnnotations(taskId, submissionId, request);
     }
 
@@ -879,6 +914,22 @@ public class QualityAndReviewDelegate {
             String taskId,
             String submissionId,
             V18Models.ResolveAppealRequest request) {
+        return resolveAppeal(taskId, submissionId, request, null);
+    }
+
+    public TaskSubmission resolveAppeal(
+            String taskId,
+            String submissionId,
+            V18Models.ResolveAppealRequest request,
+            UserAccountView actor) {
+        if (actor != null) {
+            ctx.getLock().readLock().lock();
+            try {
+                TaskOwnershipGuard.assertCanReviewTask(ctx.requireTaskLocked(taskId), actor);
+            } finally {
+                ctx.getLock().readLock().unlock();
+            }
+        }
         return annotationAndAppealSupport.resolveAppeal(taskId, submissionId, request);
     }
 
@@ -983,12 +1034,21 @@ public class QualityAndReviewDelegate {
     }
 
     public LiveTaskView settleTask(String taskId, SettleTaskRequest request) {
+        return settleTask(taskId, request, null);
+    }
+
+    public LiveTaskView settleTask(
+            String taskId,
+            SettleTaskRequest request,
+            UserAccountView actor) {
         SettleTaskRequest effective = request != null ? request : new SettleTaskRequest();
         LiveTaskView view;
         List<ServerEventPayload> events = new ArrayList<>();
 
         ctx.getLock().writeLock().lock();
         try {
+            LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
             view = settleTaskLocked(taskId, effective, events);
         } finally {
             ctx.getLock().writeLock().unlock();
@@ -1100,12 +1160,20 @@ public class QualityAndReviewDelegate {
     }
 
     public LiveTaskView closeTask(String taskId, CloseTaskRequest request) {
+        return closeTask(taskId, request, null);
+    }
+
+    public LiveTaskView closeTask(
+            String taskId,
+            CloseTaskRequest request,
+            UserAccountView actor) {
         LiveTaskView view;
         List<ServerEventPayload> events = new ArrayList<>();
 
         ctx.getLock().writeLock().lock();
         try {
             LiveTask task = ctx.requireTaskLocked(taskId);
+            TaskOwnershipGuard.assertCanManageTask(task, actor);
             task.setLiveStatus("CLOSED");
             ctx.persistLocked();
             view = ctx.toTaskViewLocked(task);

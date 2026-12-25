@@ -14,10 +14,12 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.DispatchRequest;
 import cn.crowdos.server.model.DispatchResponse;
 import cn.crowdos.server.model.SystemHealthResponse;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.service.LiveCrowdService;
 import cn.crowdos.server.service.MediaStorageProvider;
@@ -130,7 +132,8 @@ public class SystemController {
         if (effective.getWorkspaceId() == null || effective.getWorkspaceId().trim().isEmpty()) {
             effective.setWorkspaceId(WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest));
         }
-        return liveCrowdService.dispatch(effective);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        return liveCrowdService.dispatch(effective, actor);
     }
 
     /**

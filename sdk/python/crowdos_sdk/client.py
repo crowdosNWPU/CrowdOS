@@ -11,7 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Zero-dependency HTTP client for CrowdOS v1.8.2 REST APIs.
+"""Zero-dependency HTTP client for CrowdOS v1.8.3 REST APIs.
 
 Uses only the Python 3.9+ standard library (`urllib.request`, `urllib.parse`,
 `json`, `dataclasses`, `typing`, `pathlib`).
@@ -59,6 +59,19 @@ DATASET_EXPORT_FORMATS: Tuple[str, ...] = (
     "COCO",
     "HUGGINGFACE",
     "GEOPACKAGE",
+)
+
+PAYOUT_CSV_TEMPLATES: Tuple[str, ...] = (
+    "STANDARD",
+    "CAMPUS_HR",
+    "ALIPAY_BATCH",
+)
+
+PAYOUT_METHODS: Tuple[str, ...] = (
+    "ALIPAY",
+    "WECHAT_QR",
+    "BANK_CAMPUS",
+    "CUSTOM",
 )
 
 _PARTICIPANT_FIELD_ALIASES: Dict[str, str] = {
@@ -229,7 +242,7 @@ class CrowdOSError(Exception):
 
 
 class CrowdOSClient:
-    """Official zero-dependency Python client for CrowdOS v1.8.2.
+    """Official zero-dependency Python client for CrowdOS v1.8.3.
 
     Automatically attaches ``X-CrowdOS-Api-Key`` (when configured) and
     ``X-CrowdOS-Workspace`` headers to every request.
@@ -274,7 +287,7 @@ class CrowdOSClient:
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Accept": accept,
-            "User-Agent": "crowdos-python-sdk/1.8.2",
+            "User-Agent": "crowdos-python-sdk/1.8.3",
         }
         if has_json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -687,8 +700,10 @@ class CrowdOSClient:
         notes: str = "",
         workspace_id: Optional[str] = None,
         created_by: Optional[str] = None,
+        gateway_id: Optional[str] = None,
+        withdrawal_request_ids: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
-        """Freeze unpaid approved submissions into a locked payout batch
+        """Freeze unpaid approved submissions (or selected withdrawal requests) into a locked payout batch
         (``POST /api/v1/payout-batches``).
         """
         cleaned_ws = (
@@ -705,6 +720,10 @@ class CrowdOSClient:
             payload["workspaceId"] = effective_ws
         if created_by is not None:
             payload["createdBy"] = created_by
+        if gateway_id is not None and str(gateway_id).strip():
+            payload["gatewayId"] = str(gateway_id).strip().upper()
+        if withdrawal_request_ids is not None:
+            payload["withdrawalRequestIds"] = list(withdrawal_request_ids)
         return self._request_json(
             "POST",
             "/api/v1/payout-batches",
@@ -735,18 +754,40 @@ class CrowdOSClient:
         self,
         batch_id: str,
         output_path: Optional[Union[str, os.PathLike[str]]] = None,
+        template: Optional[str] = None,
     ) -> str:
         """Download the UTF-8 reconciliation CSV for a payout batch and optionally save it to disk
         (``GET /api/v1/payout-batches/{batchId}/export.csv``).
         """
         encoded = urllib.parse.quote(str(batch_id), safe="")
+        query: Optional[Dict[str, Any]] = None
+        if template is not None and str(template).strip():
+            query = {"template": str(template).strip().upper()}
         raw = self._request_raw(
             "GET",
             f"/api/v1/payout-batches/{encoded}/export.csv",
+            query=query,
             accept="text/csv, text/plain, */*",
         )
         _write_bytes_if_requested(raw, output_path)
         return raw.decode("utf-8-sig", errors="replace")
+
+    def export_payout_batch_csv(
+        self,
+        batch_id: str,
+        template: str = "STANDARD",
+        output_path: Optional[Union[str, os.PathLike[str]]] = None,
+    ) -> str:
+        """Export a payout batch CSV using a financial template
+        (``STANDARD``, ``CAMPUS_HR``, or ``ALIPAY_BATCH``)
+        (``GET /api/v1/payout-batches/{batchId}/export.csv?template=...``).
+        """
+        normalized_template = (template or "STANDARD").strip().upper()
+        return self.download_payout_batch_csv(
+            batch_id=batch_id,
+            output_path=output_path,
+            template=normalized_template,
+        )
 
     # ------------------------------------------------------------------
     # Deliverable Export Endpoints
@@ -857,13 +898,16 @@ class CrowdOSClient:
         self,
         enabled: bool,
         worker_invite_code: Optional[str] = None,
+        allow_member_self_publish: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """Toggle runtime RBAC enforcement and optional worker invite code
-        (``PUT /api/v1/auth/settings``).
+        """Toggle runtime RBAC enforcement, optional worker invite code, and bilateral
+        MEMBER self-publishing mode (``PUT /api/v1/auth/settings``).
         """
         payload: Dict[str, Any] = {"enabled": bool(enabled)}
         if worker_invite_code is not None:
             payload["workerInviteCode"] = worker_invite_code
+        if allow_member_self_publish is not None:
+            payload["allowMemberSelfPublish"] = bool(allow_member_self_publish)
         return self._request_json("PUT", "/api/v1/auth/settings", payload=payload)
 
     def seed_demo_scene(self) -> Dict[str, Any]:
@@ -885,3 +929,428 @@ class CrowdOSClient:
             "clearAll": False if clear_virtual_only else bool(clear_all),
         }
         return self._request_json("POST", "/api/v1/demo/clear", payload=payload)
+
+    # ------------------------------------------------------------------
+    # v1.8.3 Milestone 15: Task Recycle Bin, Global Audit Logs & Auto-Sandbox
+    # ------------------------------------------------------------------
+
+    def delete_task(
+        self,
+        task_id: str,
+        force: bool = False,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Soft-delete a task into the Recycle Bin
+        (``DELETE /api/v1/tasks/{taskId}?force=false&reason=...``).
+        """
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        query: Dict[str, Any] = {"force": bool(force)}
+        if reason is not None and str(reason).strip():
+            query["reason"] = str(reason).strip()
+        return self._request_json("DELETE", f"/api/v1/tasks/{encoded}", query=query)
+
+    def list_task_trash(
+        self,
+        workspace_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List soft-deleted tasks in the Recycle Bin
+        (``GET /api/v1/tasks/trash``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/tasks/trash",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def restore_task(self, task_id: str) -> Dict[str, Any]:
+        """Restore a soft-deleted task from the Recycle Bin
+        (``POST /api/v1/tasks/{taskId}/restore``).
+        """
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        return self._request_json("POST", f"/api/v1/tasks/{encoded}/restore", payload={})
+
+    def purge_task(self, task_id: str) -> Dict[str, Any]:
+        """Permanently purge a soft-deleted task from the Recycle Bin (ADMIN only)
+        (``DELETE /api/v1/tasks/{taskId}/purge``).
+        """
+        encoded = urllib.parse.quote(str(task_id), safe="")
+        return self._request_json("DELETE", f"/api/v1/tasks/{encoded}/purge")
+
+    def list_audit_logs(
+        self,
+        action: Optional[str] = None,
+        actor: Optional[str] = None,
+        limit: Optional[int] = None,
+        workspace_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Query global governance audit logs (ADMIN only, strictly read-only)
+        (``GET /api/v1/audit-logs``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query: Dict[str, Any] = {}
+        if action is not None and str(action).strip():
+            query["action"] = str(action).strip()
+        if actor is not None and str(actor).strip():
+            query["actor"] = str(actor).strip()
+        if limit is not None:
+            query["limit"] = int(limit)
+        if cleaned_ws is not None:
+            query["workspaceId"] = cleaned_ws
+        return self._request_json(
+            "GET",
+            "/api/v1/audit-logs",
+            query=query or None,
+            workspace_id=cleaned_ws,
+        )
+
+    def export_audit_logs_csv(
+        self,
+        action: Optional[str] = None,
+        actor: Optional[str] = None,
+        limit: Optional[int] = None,
+        workspace_id: Optional[str] = None,
+        output_path: Optional[Union[str, os.PathLike[str]]] = None,
+    ) -> str:
+        """Download UTF-8 BOM audit logs CSV and optionally save raw bytes to disk
+        (``GET /api/v1/audit-logs/export.csv``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query: Dict[str, Any] = {}
+        if action is not None and str(action).strip():
+            query["action"] = str(action).strip()
+        if actor is not None and str(actor).strip():
+            query["actor"] = str(actor).strip()
+        if limit is not None:
+            query["limit"] = int(limit)
+        if cleaned_ws is not None:
+            query["workspaceId"] = cleaned_ws
+        raw = self._request_raw(
+            "GET",
+            "/api/v1/audit-logs/export.csv",
+            query=query or None,
+            accept="text/csv, text/plain, */*",
+            workspace_id=cleaned_ws,
+        )
+        _write_bytes_if_requested(raw, output_path)
+        return raw.decode("utf-8-sig", errors="replace")
+
+    def get_sandbox_status(
+        self,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Inspect public Auto-Sandbox configuration and active guest workspace status
+        (``GET /api/v1/demo/sandbox-status``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/demo/sandbox-status",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def create_sandbox_session(
+        self,
+        seed_demo: Optional[bool] = None,
+        reset_existing: Optional[bool] = None,
+        existing_workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Create or reset an isolated guest sandbox workspace
+        (``POST /api/v1/demo/sandbox-session``).
+        """
+        payload: Dict[str, Any] = {}
+        if seed_demo is not None:
+            payload["seedDemo"] = bool(seed_demo)
+        if reset_existing is not None:
+            payload["resetExisting"] = bool(reset_existing)
+        if existing_workspace_id is not None and str(existing_workspace_id).strip():
+            payload["existingWorkspaceId"] = str(existing_workspace_id).strip()
+        return self._request_json("POST", "/api/v1/demo/sandbox-session", payload=payload)
+
+    # ------------------------------------------------------------------
+    # v1.8.3 Milestone 16: Payout Profiles, Worker Wallet, Withdrawals & SPI Gateways
+    # ------------------------------------------------------------------
+
+    def get_payout_profile(
+        self,
+        participant_id: str,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Fetch a participant's masked payout profile & QR attachment metadata
+        (``GET /api/v1/participants/{id}/payout-profile``).
+        """
+        encoded = urllib.parse.quote(str(participant_id), safe="")
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            f"/api/v1/participants/{encoded}/payout-profile",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def update_payout_profile(
+        self,
+        participant_id: str,
+        payout_method: str = "ALIPAY",
+        account_name: Optional[str] = None,
+        account_number: Optional[str] = None,
+        bank_or_school_unit: Optional[str] = None,
+        qr_media_id: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Update a participant's AES-256-GCM encrypted payout profile
+        (``PUT /api/v1/participants/{id}/payout-profile``).
+        """
+        encoded = urllib.parse.quote(str(participant_id), safe="")
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        payload: Dict[str, Any] = {
+            "payoutMethod": str(payout_method or "ALIPAY").strip().upper(),
+        }
+        if account_name is not None:
+            payload["accountName"] = account_name
+        if account_number is not None:
+            payload["accountNumber"] = account_number
+        if bank_or_school_unit is not None:
+            payload["bankOrSchoolUnit"] = bank_or_school_unit
+        if qr_media_id is not None:
+            payload["qrMediaId"] = qr_media_id
+        if cleaned_ws is not None:
+            payload["workspaceId"] = cleaned_ws
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "PUT",
+            f"/api/v1/participants/{encoded}/payout-profile",
+            payload=payload,
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def get_worker_wallet(
+        self,
+        participant_id: str,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Fetch a worker's personal electronic wallet (balances, ledger & withdrawals)
+        (``GET /api/v1/participants/{id}/wallet``).
+        """
+        encoded = urllib.parse.quote(str(participant_id), safe="")
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            f"/api/v1/participants/{encoded}/wallet",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def create_withdrawal(
+        self,
+        participant_id: str,
+        amount_cny: Optional[float] = None,
+        note: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Submit a worker withdrawal/settlement request against available wallet balance
+        (``POST /api/v1/withdrawals``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        payload: Dict[str, Any] = {"participantId": participant_id}
+        if amount_cny is not None:
+            payload["amountCny"] = float(amount_cny)
+        if note is not None:
+            payload["note"] = note
+        if cleaned_ws is not None:
+            payload["workspaceId"] = cleaned_ws
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "POST",
+            "/api/v1/withdrawals",
+            payload=payload,
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def list_withdrawals(
+        self,
+        status: Optional[str] = None,
+        participant_id: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List worker withdrawal requests scoped to workspace/participant/status
+        (``GET /api/v1/withdrawals``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query: Dict[str, Any] = {}
+        if status is not None and str(status).strip():
+            query["status"] = str(status).strip().upper()
+        if participant_id is not None and str(participant_id).strip():
+            query["participantId"] = str(participant_id).strip()
+        if cleaned_ws is not None:
+            query["workspaceId"] = cleaned_ws
+        return self._request_json(
+            "GET",
+            "/api/v1/withdrawals",
+            query=query or None,
+            workspace_id=cleaned_ws,
+        )
+
+    def reject_withdrawal(
+        self,
+        request_id: str,
+        reason: Optional[str] = None,
+        note: Optional[str] = None,
+        processed_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Reject a PENDING withdrawal request and return balance to the worker's wallet
+        (``POST /api/v1/withdrawals/{id}/reject``).
+        """
+        encoded = urllib.parse.quote(str(request_id), safe="")
+        payload: Dict[str, Any] = {}
+        if reason is not None:
+            payload["reason"] = reason
+        if note is not None:
+            payload["note"] = note
+        if processed_by is not None:
+            payload["processedBy"] = processed_by
+        return self._request_json(
+            "POST",
+            f"/api/v1/withdrawals/{encoded}/reject",
+            payload=payload,
+        )
+
+    def list_payout_gateways(
+        self,
+        workspace_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List discovered SPI ``PayoutGatewayProvider`` implementations & risk guard policy
+        (``GET /api/v1/payout-gateways``).
+        """
+        cleaned_ws = (
+            workspace_id.strip()
+            if isinstance(workspace_id, str) and workspace_id.strip()
+            else None
+        )
+        query = {"workspaceId": cleaned_ws} if cleaned_ws is not None else None
+        return self._request_json(
+            "GET",
+            "/api/v1/payout-gateways",
+            query=query,
+            workspace_id=cleaned_ws,
+        )
+
+    def approve_payout_batch(
+        self,
+        batch_id: str,
+        approved_by: Optional[str] = None,
+        single_admin_confirm_token: Optional[str] = None,
+        note: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Approve a LOCKED payout batch after dual-approval validation
+        (``POST /api/v1/payout-batches/{batchId}/approve``).
+        """
+        encoded = urllib.parse.quote(str(batch_id), safe="")
+        payload: Dict[str, Any] = {}
+        if approved_by is not None:
+            payload["approvedBy"] = approved_by
+        if single_admin_confirm_token is not None:
+            payload["singleAdminConfirmToken"] = single_admin_confirm_token
+        if note is not None:
+            payload["note"] = note
+        return self._request_json(
+            "POST",
+            f"/api/v1/payout-batches/{encoded}/approve",
+            payload=payload,
+        )
+
+    def execute_payout_batch(
+        self,
+        batch_id: str,
+        gateway_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        executed_by: Optional[str] = None,
+        single_admin_confirm_token: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Execute disbursement via an SPI payout gateway with 4-guard risk protection and idempotency
+        (``POST /api/v1/payout-batches/{batchId}/execute``).
+        """
+        encoded = urllib.parse.quote(str(batch_id), safe="")
+        payload: Dict[str, Any] = {}
+        if gateway_id is not None and str(gateway_id).strip():
+            payload["gatewayId"] = str(gateway_id).strip().upper()
+        if idempotency_key is not None and str(idempotency_key).strip():
+            payload["idempotencyKey"] = str(idempotency_key).strip()
+        if executed_by is not None:
+            payload["executedBy"] = executed_by
+        if single_admin_confirm_token is not None:
+            payload["singleAdminConfirmToken"] = single_admin_confirm_token
+        if notes is not None:
+            payload["notes"] = notes
+        return self._request_json(
+            "POST",
+            f"/api/v1/payout-batches/{encoded}/execute",
+            payload=payload,
+        )
+
+    def attach_payout_receipt(
+        self,
+        batch_id: str,
+        receipt_media_id: str,
+        notes: Optional[str] = None,
+        uploaded_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Bind an uploaded payment receipt media attachment to a payout batch
+        (``POST /api/v1/payout-batches/{batchId}/receipt``).
+        """
+        encoded = urllib.parse.quote(str(batch_id), safe="")
+        payload: Dict[str, Any] = {"receiptMediaId": receipt_media_id}
+        if notes is not None:
+            payload["notes"] = notes
+        if uploaded_by is not None:
+            payload["uploadedBy"] = uploaded_by
+        return self._request_json(
+            "POST",
+            f"/api/v1/payout-batches/{encoded}/receipt",
+            payload=payload,
+        )

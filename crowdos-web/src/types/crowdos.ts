@@ -7,7 +7,7 @@ export type ParticipantKind = 'HUMAN' | 'VIRTUAL'
 export type ParticipantStatus = 'AVAILABLE' | 'BUSY' | 'OFFLINE'
 export type TaskType = 'NUMERIC' | 'CATEGORICAL' | 'PHOTO'
 export type CoordinateMode = 'GEO' | 'SIM_GRID'
-export type UserRole = 'ADMIN' | 'REVIEWER' | 'WORKER'
+export type UserRole = 'ADMIN' | 'REVIEWER' | 'MEMBER' | 'WORKER'
 export type FormFieldType =
   | 'PHOTO'
   | 'SINGLE_SELECT'
@@ -36,7 +36,15 @@ export type SubmissionReviewStatus =
   | 'AUTO_ACCEPTED'
 export type AppealStatus = 'NONE' | 'PENDING' | 'UPHELD' | 'DENIED'
 export type DatasetExportFormat = 'STANDARD' | 'YOLO' | 'COCO' | 'HUGGINGFACE' | 'GEOPACKAGE'
-export type PayoutBatchStatus = 'LOCKED' | 'PAID'
+export type PayoutBatchStatus =
+  | 'LOCKED'
+  | 'APPROVED_FOR_PAYOUT'
+  | 'PROCESSING'
+  | 'PAID'
+  | 'FAILED'
+export type PayoutMethod = 'ALIPAY' | 'WECHAT_QR' | 'BANK_CAMPUS' | 'CUSTOM'
+export type PayoutCsvTemplate = 'STANDARD' | 'CAMPUS_HR' | 'ALIPAY_BATCH'
+export type WithdrawalStatus = 'PENDING' | 'BATCHED' | 'PAID' | 'REJECTED'
 export type AssignmentResponseStatus = 'ASSIGNED' | 'ACCEPTED' | 'DECLINED'
 export type CampaignStatus = 'ACTIVE' | 'ARCHIVED'
 export type ReviewDecision = 'APPROVE' | 'REJECT'
@@ -334,6 +342,11 @@ export interface LiveTaskView {
   minWorkerTier?: WorkerTier | string | null
   requireSecondReview?: boolean
   annotationLabels?: string[]
+  creatorUserId?: string | null
+  creatorDisplayName?: string | null
+  deletedAt?: number | null
+  deletedBy?: string | null
+  deleteReason?: string | null
 }
 
 export interface CreateTaskRequest {
@@ -1187,6 +1200,9 @@ export interface AuthStatusResponse {
   needsBootstrap?: boolean
   authMode?: string
   registrationOpen?: boolean
+  allowMemberSelfPublish?: boolean
+  lockAuthSettings?: boolean
+  autoSandbox?: boolean
   user?: UserAccountView | null
 }
 
@@ -1586,6 +1602,12 @@ export interface PayoutBatchItem {
   taskIds: string[]
   submissionIds: string[]
   totalReward: number
+  payoutMethod?: PayoutMethod | string | null
+  accountName?: string | null
+  accountMasked?: string | null
+  bankOrSchoolUnit?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
 }
 
 export interface PayoutBatchRecord {
@@ -1603,6 +1625,15 @@ export interface PayoutBatchRecord {
   submissionCount: number
   totalAmount: number
   items: PayoutBatchItem[]
+  gatewayId?: string | null
+  idempotencyKey?: string | null
+  approvedBy?: string | null
+  approvedAt?: number | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+  gatewayTxId?: string | null
+  failureReason?: string | null
+  withdrawalRequestIds?: string[]
 }
 
 export interface CreatePayoutBatchRequest {
@@ -1610,6 +1641,8 @@ export interface CreatePayoutBatchRequest {
   title?: string
   notes?: string
   createdBy?: string
+  withdrawalRequestIds?: string[]
+  gatewayId?: string | null
 }
 
 export interface MarkPayoutBatchPaidRequest {
@@ -1666,8 +1699,9 @@ export interface BatchTaskActionResponse {
 }
 
 export interface AuthSettingsRequest {
-  enabled: boolean
+  enabled?: boolean
   workerInviteCode?: string | null
+  allowMemberSelfPublish?: boolean
 }
 
 export interface DemoSeedResponse {
@@ -1688,4 +1722,209 @@ export interface DemoClearResponse {
   removedTasks: number
   message: string
   snapshot: SystemSnapshotResponse
+}
+
+// =============================================================================
+// v1.8.3 Milestone 15 Contracts: Bilateral MEMBER RBAC, Recycle Bin,
+// Global Audit Logs & Guest Auto-Sandbox
+// =============================================================================
+
+export interface DeleteTaskResponse {
+  taskId: string
+  deleted: boolean
+  softDeleted?: boolean
+  deletedAt?: number | null
+  deletedBy?: string | null
+  deleteReason?: string | null
+}
+
+export interface PurgeTaskResponse {
+  taskId: string
+  purged: boolean
+}
+
+export interface AuditLogRecord {
+  auditId: string
+  workspaceId: string
+  actorUserId?: string | null
+  actorUsername?: string | null
+  actorRole?: string | null
+  action: string
+  targetType?: string | null
+  targetId?: string | null
+  summary: string
+  clientIp?: string | null
+  createdAt: number
+}
+
+export interface AuditLogQueryParams {
+  action?: string
+  actor?: string
+  limit?: number
+  workspaceId?: string
+}
+
+export interface SandboxStatusResponse {
+  autoSandbox: boolean
+  lockAuthSettings: boolean
+  sandboxTtlHours: number
+  activeSandboxCount?: number
+  currentWorkspaceId?: string | null
+  isGuestWorkspace?: boolean
+  expiresAt?: number | null
+}
+
+export interface SandboxSessionRequest {
+  seedDemo?: boolean
+  resetExisting?: boolean
+  existingWorkspaceId?: string | null
+}
+
+export interface SandboxSessionResponse {
+  workspaceId: string
+  name?: string | null
+  createdAt: number
+  expiresAt: number
+  ttlHours: number
+  seeded?: boolean
+  autoSandbox?: boolean
+  lockAuthSettings?: boolean
+  invitePath?: string | null
+  message?: string | null
+}
+
+// =============================================================================
+// v1.8.3 Milestone 16 Contracts: Worker Payout Profiles & QR Codes,
+// Electronic Wallet & Withdrawals, Pluggable Payout Gateway SPI & Receipts
+// =============================================================================
+
+export interface WorkerPayoutProfileView {
+  participantId: string
+  workspaceId?: string | null
+  payoutMethod: PayoutMethod | string
+  accountName?: string | null
+  accountMasked?: string | null
+  hasAccountNumber?: boolean
+  bankOrSchoolUnit?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
+  configured?: boolean
+  updatedAt?: number | null
+}
+
+export interface UpdatePayoutProfileRequest {
+  payoutMethod: PayoutMethod | string
+  accountName?: string | null
+  accountNumber?: string | null
+  bankOrSchoolUnit?: string | null
+  qrMediaId?: string | null
+}
+
+export interface WalletLedgerItem {
+  entryId?: string | null
+  type?: string | null
+  submissionId?: string | null
+  taskId?: string | null
+  taskTitle?: string | null
+  amountCny: number
+  status: string
+  payoutBatchId?: string | null
+  gatewayId?: string | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+  gatewayTxId?: string | null
+  timestamp: number
+  note?: string | null
+}
+
+export interface WithdrawalRequestView {
+  requestId: string
+  workspaceId?: string | null
+  participantId: string
+  participantName?: string | null
+  amountCny: number
+  status: WithdrawalStatus | string
+  payoutBatchId?: string | null
+  note?: string | null
+  createdAt: number
+  processedAt?: number | null
+  processedBy?: string | null
+  payoutMethod?: PayoutMethod | string | null
+  accountMasked?: string | null
+  qrMediaId?: string | null
+  qrMediaUrl?: string | null
+  receiptMediaId?: string | null
+  receiptMediaUrl?: string | null
+}
+
+export interface WorkerWalletView {
+  participantId: string
+  displayName?: string | null
+  workspaceId?: string | null
+  frozenPendingReviewCny: number
+  availableBalanceCny: number
+  batchedPendingPayoutCny?: number
+  pendingWithdrawalCny?: number
+  paidTotalCny: number
+  totalEarnedCny?: number
+  payoutProfile?: WorkerPayoutProfileView | null
+  ledger: WalletLedgerItem[]
+  withdrawals: WithdrawalRequestView[]
+}
+
+export interface CreateWithdrawalRequest {
+  participantId: string
+  amountCny?: number | null
+  note?: string | null
+}
+
+export interface RejectWithdrawalRequest {
+  reason?: string | null
+  note?: string | null
+  processedBy?: string | null
+}
+
+export interface PayoutGatewayCapabilities {
+  singleLimitCny: number
+  dailyLimitCny: number
+  requiresRbac: boolean
+  requiresDualApproval: boolean
+  supportsAsyncQuery?: boolean
+  supportedMethods?: string[]
+}
+
+export interface PayoutGatewayView {
+  gatewayId: string
+  displayName: string
+  liveMoney: boolean
+  configured: boolean
+  description?: string | null
+  capabilities: PayoutGatewayCapabilities
+}
+
+export interface ApprovePayoutBatchRequest {
+  approvedBy?: string | null
+  confirmationCode?: string | null
+  note?: string | null
+}
+
+export interface ExecutePayoutBatchRequest {
+  gatewayId?: string | null
+  idempotencyKey?: string | null
+  confirmationCode?: string | null
+  executedBy?: string | null
+  note?: string | null
+}
+
+export interface ExecutePayoutBatchResponse extends PayoutBatchRecord {
+  idempotentReplay?: boolean
+  dispatchMessage?: string | null
+  batch?: PayoutBatchRecord | null
+  statusTransitions?: string[]
+}
+
+export interface AttachPayoutReceiptRequest {
+  receiptMediaId: string
+  note?: string | null
+  uploadedBy?: string | null
 }

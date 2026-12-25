@@ -80,13 +80,26 @@ const SAMPLE_PAYOUT_BATCH_CSV = Buffer.from(
   '\uFEFFbatch_id,status,participant_id,display_name,worker_tier,approved_submissions,task_ids,total_reward_cny,created_at,paid_at\npb-1,LOCKED,p-1,Alice,VERIFIED,2,t-200;t-201,35.00,1735000000000,\n',
   'utf8'
 )
+const SAMPLE_CAMPUS_HR_CSV = Buffer.from(
+  '\uFEFFseq,recipient_name,school_or_unit,payout_method,account_number,amount_cny,task_summary,batch_id\n1,Alice,NWPU CS,BANK_CAMPUS,6222****8899,35.00,t-200;t-201,pb-1\n',
+  'utf8'
+)
+const SAMPLE_ALIPAY_BATCH_CSV = Buffer.from(
+  '\uFEFFout_biz_no,payee_account,payee_real_name,amount_cny,remark\nIDEM-pb-1-1,138****5678,Alice,35.00,CrowdOS Batch pb-1\n',
+  'utf8'
+)
+const SAMPLE_AUDIT_LOGS_CSV = Buffer.from(
+  '\uFEFFaudit_id,workspace_id,actor_user_id,actor_username,actor_role,action,target_type,target_id,summary,client_ip,created_at\naud-1,ws-field,u-admin,admin,ADMIN,TASK_RESTORE,TASK,t-200,Restored task t-200,127.0.0.1,1735000010000\n',
+  'utf8'
+)
 
 async function run() {
   const tmpDir = compileToTempDir()
   let server
   try {
     const mod = await import(pathToFileURL(path.join(tmpDir, 'index.js')).href)
-    const { CrowdOSClient, CrowdOSApiError } = mod
+    const { CrowdOSClient, CrowdOSApiError, SDK_VERSION } = mod
+    assert.equal(SDK_VERSION, '1.8.3')
 
     const recorded = []
     server = http.createServer(async (req, res) => {
@@ -116,9 +129,9 @@ async function run() {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/system/health') {
-        sendJson(200, { status: 'UP', version: '1.8.2', totalTasks: 1 })
+        sendJson(200, { status: 'UP', version: '1.8.3', totalTasks: 1 })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/snapshot') {
-        sendJson(200, { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] })
+        sendJson(200, { health: { status: 'UP', version: '1.8.3' }, tasks: [], participants: [] })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/system/media-storage') {
         sendJson(200, { storageType: 'S3', endpoint: 'http://minio:9000', bucket: 'crowdos-media', healthy: true })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/workspaces') {
@@ -229,11 +242,18 @@ async function run() {
           items: []
         })
       } else if (req.method === 'GET' && url.pathname === '/api/v1/payout-batches/pb-1/export.csv') {
+        const tpl = (url.searchParams.get('template') ?? 'STANDARD').toUpperCase()
+        const buf =
+          tpl === 'CAMPUS_HR'
+            ? SAMPLE_CAMPUS_HR_CSV
+            : tpl === 'ALIPAY_BATCH'
+              ? SAMPLE_ALIPAY_BATCH_CSV
+              : SAMPLE_PAYOUT_BATCH_CSV
         res.writeHead(200, {
           'Content-Type': 'text/csv;charset=UTF-8',
-          'Content-Length': SAMPLE_PAYOUT_BATCH_CSV.length
+          'Content-Length': buf.length
         })
-        res.end(SAMPLE_PAYOUT_BATCH_CSV)
+        res.end(buf)
       } else if (req.method === 'DELETE' && url.pathname === '/api/v1/participants/p-1') {
         sendJson(200, {
           deleted: true,
@@ -244,6 +264,42 @@ async function run() {
         })
       } else if (req.method === 'PUT' && url.pathname === '/api/v1/tasks/t-200') {
         sendJson(200, { id: 't-200', status: 'READY', x: 10, y: 20, taskType: 'PHOTO', ...body })
+      } else if (req.method === 'DELETE' && url.pathname === '/api/v1/tasks/t-200') {
+        sendJson(200, {
+          taskId: 't-200',
+          deleted: true,
+          softDeleted: true,
+          deletedAt: 1735000003000,
+          deletedBy: 'admin',
+          deleteReason: url.searchParams.get('reason') ?? ''
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/tasks/trash') {
+        sendJson(200, [
+          {
+            id: 't-200',
+            title: 'Soft Deleted Task',
+            x: 10,
+            y: 20,
+            taskType: 'PHOTO',
+            status: 'READY',
+            workspaceId: req.headers['x-crowdos-workspace'] ?? 'ws-default',
+            deletedAt: 1735000003000,
+            deletedBy: 'admin',
+            deleteReason: 'accidental'
+          }
+        ])
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/tasks/t-200/restore') {
+        sendJson(200, {
+          id: 't-200',
+          title: 'Soft Deleted Task',
+          x: 10,
+          y: 20,
+          taskType: 'PHOTO',
+          status: 'READY',
+          deletedAt: null
+        })
+      } else if (req.method === 'DELETE' && url.pathname === '/api/v1/tasks/t-200/purge') {
+        sendJson(200, { taskId: 't-200', purged: true })
       } else if (req.method === 'POST' && url.pathname === '/api/v1/tasks/batch') {
         sendJson(200, {
           action: body?.action ?? 'CLOSE',
@@ -258,7 +314,54 @@ async function run() {
           authenticated: true,
           headerName: 'X-CrowdOS-Passcode',
           queryParamName: 'passcode',
-          authMode: body?.enabled ? 'RBAC_JWT' : 'DISABLED'
+          authMode: body?.enabled ? 'RBAC_JWT' : 'DISABLED',
+          allowMemberSelfPublish: body?.allowMemberSelfPublish ?? true
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/audit-logs') {
+        sendJson(200, [
+          {
+            auditId: 'aud-1',
+            workspaceId: url.searchParams.get('workspaceId') ?? req.headers['x-crowdos-workspace'] ?? 'ws-default',
+            actorUserId: 'u-admin',
+            actorUsername: url.searchParams.get('actor') ?? 'admin',
+            actorRole: 'ADMIN',
+            action: url.searchParams.get('action') ?? 'TASK_RESTORE',
+            targetType: 'TASK',
+            targetId: 't-200',
+            summary: 'Restored task t-200',
+            clientIp: '127.0.0.1',
+            createdAt: 1735000010000
+          }
+        ])
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/audit-logs/export.csv') {
+        res.writeHead(200, {
+          'Content-Type': 'text/csv;charset=UTF-8',
+          'Content-Length': SAMPLE_AUDIT_LOGS_CSV.length
+        })
+        res.end(SAMPLE_AUDIT_LOGS_CSV)
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/demo/sandbox-status') {
+        const ws = req.headers['x-crowdos-workspace'] ?? 'ws-default'
+        sendJson(200, {
+          autoSandbox: true,
+          lockAuthSettings: true,
+          sandboxTtlHours: 24,
+          activeSandboxCount: 2,
+          currentWorkspaceId: ws,
+          isGuestWorkspace: ws.startsWith('ws-guest-'),
+          expiresAt: 1735086400000
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/demo/sandbox-session') {
+        sendJson(200, {
+          workspaceId: body?.existingWorkspaceId ?? 'ws-guest-9f8e7d6c',
+          name: 'Guest Sandbox',
+          createdAt: 1735000000000,
+          expiresAt: 1735086400000,
+          ttlHours: 24,
+          seeded: Boolean(body?.seedDemo ?? true),
+          autoSandbox: true,
+          lockAuthSettings: true,
+          invitePath: '/?workspace=ws-guest-9f8e7d6c',
+          message: 'Sandbox created'
         })
       } else if (req.method === 'POST' && url.pathname === '/api/v1/demo/seed') {
         sendJson(200, {
@@ -266,14 +369,152 @@ async function run() {
           taskCount: 2,
           submissionCount: 1,
           message: 'Seeded demo scene',
-          snapshot: { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] }
+          snapshot: { health: { status: 'UP', version: '1.8.3' }, tasks: [], participants: [] }
         })
       } else if (req.method === 'POST' && url.pathname === '/api/v1/demo/clear') {
         sendJson(200, {
           removedParticipants: body?.clearVirtualOnly ? 2 : 4,
           removedTasks: body?.clearVirtualOnly ? 0 : 2,
           message: 'Cleared demo data',
-          snapshot: { health: { status: 'UP', version: '1.8.2' }, tasks: [], participants: [] }
+          snapshot: { health: { status: 'UP', version: '1.8.3' }, tasks: [], participants: [] }
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/participants/p-1/payout-profile') {
+        sendJson(200, {
+          participantId: 'p-1',
+          workspaceId: req.headers['x-crowdos-workspace'] ?? 'ws-default',
+          payoutMethod: 'ALIPAY',
+          accountName: 'Alice',
+          accountMasked: '138****5678',
+          hasAccountNumber: true,
+          bankOrSchoolUnit: 'NWPU CS',
+          qrMediaId: 'm-qr-1',
+          qrMediaUrl: '/api/v1/media/m-qr-1',
+          configured: true,
+          updatedAt: 1735000004000
+        })
+      } else if (req.method === 'PUT' && url.pathname === '/api/v1/participants/p-1/payout-profile') {
+        sendJson(200, {
+          participantId: 'p-1',
+          workspaceId: body?.workspaceId ?? req.headers['x-crowdos-workspace'] ?? 'ws-default',
+          payoutMethod: body?.payoutMethod ?? 'ALIPAY',
+          accountName: body?.accountName ?? null,
+          accountMasked: '138****5678',
+          hasAccountNumber: Boolean(body?.accountNumber),
+          bankOrSchoolUnit: body?.bankOrSchoolUnit ?? null,
+          qrMediaId: body?.qrMediaId ?? null,
+          qrMediaUrl: body?.qrMediaId ? `/api/v1/media/${body.qrMediaId}` : null,
+          configured: true,
+          updatedAt: 1735000004500
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/participants/p-1/wallet') {
+        sendJson(200, {
+          participantId: 'p-1',
+          workspaceId: req.headers['x-crowdos-workspace'] ?? 'ws-default',
+          displayName: 'Alice',
+          frozenPendingReviewCny: 10,
+          availableBalanceCny: 35,
+          batchedPendingPayoutCny: 0,
+          pendingWithdrawalCny: 0,
+          paidTotalCny: 50,
+          totalEarnedCny: 95,
+          ledger: [{ entryId: 'led-1', status: 'PAID', amountCny: 50, timestamp: 1735000005000 }],
+          withdrawals: [],
+          generatedAt: 1735000005000
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/withdrawals') {
+        sendJson(201, {
+          requestId: 'wd-1',
+          workspaceId: body?.workspaceId ?? req.headers['x-crowdos-workspace'] ?? 'ws-default',
+          participantId: body?.participantId ?? 'p-1',
+          amountCny: body?.amountCny ?? 35,
+          status: 'PENDING',
+          note: body?.note ?? '',
+          createdAt: 1735000006000
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/withdrawals') {
+        sendJson(200, [
+          {
+            requestId: 'wd-1',
+            workspaceId: url.searchParams.get('workspaceId') ?? req.headers['x-crowdos-workspace'] ?? 'ws-default',
+            participantId: url.searchParams.get('participantId') ?? 'p-1',
+            amountCny: 35,
+            status: url.searchParams.get('status') ?? 'PENDING',
+            createdAt: 1735000006000
+          }
+        ])
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/withdrawals/wd-1/reject') {
+        sendJson(200, {
+          requestId: 'wd-1',
+          workspaceId: 'ws-field',
+          participantId: 'p-1',
+          amountCny: 35,
+          status: 'REJECTED',
+          note: body?.reason ?? body?.note ?? '',
+          processedBy: body?.processedBy ?? null,
+          createdAt: 1735000006000,
+          processedAt: 1735000007000
+        })
+      } else if (req.method === 'GET' && url.pathname === '/api/v1/payout-gateways') {
+        sendJson(200, [
+          {
+            gatewayId: 'MANUAL_OFFLINE',
+            displayName: 'Manual Offline / QR',
+            liveMoney: false,
+            configured: true,
+            capabilities: { singleLimitCny: 200, dailyLimitCny: 2000, requiresRbac: false, requiresDualApproval: false, supportsAsyncQuery: false }
+          },
+          {
+            gatewayId: 'MOCK_SANDBOX',
+            displayName: 'CrowdOS Mock Sandbox Gateway',
+            liveMoney: false,
+            configured: true,
+            capabilities: { singleLimitCny: 200, dailyLimitCny: 2000, requiresRbac: false, requiresDualApproval: true, supportsAsyncQuery: true }
+          }
+        ])
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/payout-batches/pb-1/approve') {
+        sendJson(200, {
+          batchId: 'pb-1',
+          workspaceId: 'ws-field',
+          title: 'December Batch',
+          status: 'APPROVED_FOR_PAYOUT',
+          approvedBy: body?.approvedBy ?? null,
+          approvedAt: 1735000008000,
+          createdAt: 1735000000000,
+          workerCount: 1,
+          submissionCount: 2,
+          totalAmount: 35,
+          items: []
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/payout-batches/pb-1/execute') {
+        sendJson(200, {
+          batchId: 'pb-1',
+          workspaceId: 'ws-field',
+          title: 'December Batch',
+          status: 'PAID',
+          gatewayId: body?.gatewayId ?? 'MOCK_SANDBOX',
+          idempotencyKey: body?.idempotencyKey ?? 'IDEM-pb-1',
+          gatewayTxId: 'SBX-TX-ABCDEF12345678',
+          idempotentReplay: false,
+          statusTransitions: ['APPROVED_FOR_PAYOUT', 'PROCESSING', 'PAID'],
+          createdAt: 1735000000000,
+          workerCount: 1,
+          submissionCount: 2,
+          totalAmount: 35,
+          items: []
+        })
+      } else if (req.method === 'POST' && url.pathname === '/api/v1/payout-batches/pb-1/receipt') {
+        sendJson(200, {
+          batchId: 'pb-1',
+          workspaceId: 'ws-field',
+          title: 'December Batch',
+          status: 'PAID',
+          receiptMediaId: body?.receiptMediaId ?? null,
+          receiptMediaUrl: body?.receiptMediaId ? `/api/v1/media/${body.receiptMediaId}` : null,
+          createdAt: 1735000000000,
+          workerCount: 1,
+          submissionCount: 2,
+          totalAmount: 35,
+          items: []
         })
       } else {
         sendJson(404, { status: 404, error: 'Not Found', message: `Not found: ${url.pathname}` })
@@ -292,7 +533,7 @@ async function run() {
 
     // 1. Health, snapshot & storage status + auth/workspace headers
     const health = await client.health()
-    assert.equal(health.version, '1.8.2')
+    assert.equal(health.version, '1.8.3')
     assert.equal(recorded.at(-1).apiKey, 'crdos_live_ts_key')
     assert.equal(recorded.at(-1).workspace, 'ws-field')
 
@@ -505,12 +746,18 @@ async function run() {
 
     const authSettings = await client.updateAuthSettings({
       enabled: true,
-      workerInviteCode: 'NWPU2026'
+      workerInviteCode: 'NWPU2026',
+      allowMemberSelfPublish: true
     })
     assert.equal(authSettings.enabled, true)
+    assert.equal(authSettings.allowMemberSelfPublish, true)
     assert.equal(recorded.at(-1).method, 'PUT')
     assert.equal(recorded.at(-1).pathname, '/api/v1/auth/settings')
-    assert.deepEqual(recorded.at(-1).body, { enabled: true, workerInviteCode: 'NWPU2026' })
+    assert.deepEqual(recorded.at(-1).body, {
+      enabled: true,
+      workerInviteCode: 'NWPU2026',
+      allowMemberSelfPublish: true
+    })
 
     const seeded = await client.seedDemoScene()
     assert.equal(seeded.workerCount, 2)
@@ -528,7 +775,183 @@ async function run() {
     assert.equal(clearedAll.removedParticipants, 4)
     assert.equal(clearedAll.removedTasks, 2)
 
-    // 8. CrowdOSApiError on 404 & 401
+    // 8. v1.8.3 Milestone 15: Soft-Delete Recycle Bin, Audit Logs & Auto-Sandbox
+    const softDel = await client.deleteTask('t-200', { force: true, reason: 'cleanup' })
+    assert.equal(softDel.deleted, true)
+    assert.equal(softDel.softDeleted, true)
+    assert.equal(recorded.at(-1).method, 'DELETE')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200')
+    assert.equal(recorded.at(-1).searchParams.force, 'true')
+    assert.equal(recorded.at(-1).searchParams.reason, 'cleanup')
+
+    const trash = await client.listTaskTrash('ws-gov')
+    assert.equal(trash.length, 1)
+    assert.equal(trash[0].id, 't-200')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/trash')
+    assert.equal(recorded.at(-1).searchParams.workspaceId, 'ws-gov')
+    assert.equal(recorded.at(-1).workspace, 'ws-gov')
+
+    const restored = await client.restoreTask('t-200')
+    assert.equal(restored.id, 't-200')
+    assert.equal(restored.deletedAt, null)
+    assert.equal(recorded.at(-1).method, 'POST')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200/restore')
+
+    const purged = await client.purgeTask('t-200')
+    assert.equal(purged.purged, true)
+    assert.equal(recorded.at(-1).method, 'DELETE')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/tasks/t-200/purge')
+
+    const auditLogs = await client.listAuditLogs({
+      action: 'TASK_RESTORE',
+      actor: 'admin',
+      limit: 50,
+      workspaceId: 'ws-gov'
+    })
+    assert.equal(auditLogs.length, 1)
+    assert.equal(auditLogs[0].auditId, 'aud-1')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/audit-logs')
+    assert.equal(recorded.at(-1).searchParams.action, 'TASK_RESTORE')
+    assert.equal(recorded.at(-1).searchParams.actor, 'admin')
+    assert.equal(recorded.at(-1).searchParams.limit, '50')
+
+    const auditCsv = await client.exportAuditLogsCsv({ action: 'TASK_RESTORE', limit: 200 })
+    assert.ok(auditCsv.startsWith('audit_id,workspace_id,actor_user_id'))
+    assert.ok(auditCsv.includes('TASK_RESTORE'))
+    assert.equal(recorded.at(-1).pathname, '/api/v1/audit-logs/export.csv')
+
+    const sbxStatus = await client.getSandboxStatus('ws-guest-9f8e7d6c')
+    assert.equal(sbxStatus.autoSandbox, true)
+    assert.equal(sbxStatus.isGuestWorkspace, true)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/demo/sandbox-status')
+    assert.equal(recorded.at(-1).searchParams.workspaceId, 'ws-guest-9f8e7d6c')
+
+    const sbxSession = await client.createSandboxSession({
+      seedDemo: true,
+      resetExisting: false,
+      existingWorkspaceId: 'ws-guest-9f8e7d6c'
+    })
+    assert.equal(sbxSession.workspaceId, 'ws-guest-9f8e7d6c')
+    assert.equal(sbxSession.seeded, true)
+    assert.equal(recorded.at(-1).method, 'POST')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/demo/sandbox-session')
+    assert.deepEqual(recorded.at(-1).body, {
+      seedDemo: true,
+      resetExisting: false,
+      existingWorkspaceId: 'ws-guest-9f8e7d6c'
+    })
+
+    // 9. v1.8.3 Milestone 16: Payout Profile, Worker Wallet, Withdrawals, SPI Gateways & Templates
+    const updatedProfile = await client.updatePayoutProfile('p-1', {
+      payoutMethod: 'ALIPAY',
+      accountName: 'Alice',
+      accountNumber: '13800135678',
+      bankOrSchoolUnit: 'NWPU CS',
+      qrMediaId: 'm-qr-1'
+    })
+    assert.equal(updatedProfile.accountMasked, '138****5678')
+    assert.equal(updatedProfile.configured, true)
+    assert.equal(recorded.at(-1).method, 'PUT')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/participants/p-1/payout-profile')
+    assert.deepEqual(recorded.at(-1).body, {
+      payoutMethod: 'ALIPAY',
+      accountName: 'Alice',
+      accountNumber: '13800135678',
+      bankOrSchoolUnit: 'NWPU CS',
+      qrMediaId: 'm-qr-1'
+    })
+
+    const fetchedProfile = await client.getPayoutProfile('p-1')
+    assert.equal(fetchedProfile.qrMediaUrl, '/api/v1/media/m-qr-1')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/participants/p-1/payout-profile')
+
+    const wallet = await client.getWorkerWallet('p-1')
+    assert.equal(wallet.availableBalanceCny, 35)
+    assert.equal(wallet.paidTotalCny, 50)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/participants/p-1/wallet')
+
+    const createdWd = await client.createWithdrawal({
+      participantId: 'p-1',
+      amountCny: 35,
+      note: 'Weekly payout'
+    })
+    assert.equal(createdWd.requestId, 'wd-1')
+    assert.equal(createdWd.status, 'PENDING')
+    assert.equal(recorded.at(-1).method, 'POST')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/withdrawals')
+    assert.deepEqual(recorded.at(-1).body, {
+      participantId: 'p-1',
+      amountCny: 35,
+      note: 'Weekly payout'
+    })
+
+    const wds = await client.listWithdrawals({
+      status: 'PENDING',
+      participantId: 'p-1',
+      workspaceId: 'ws-fin'
+    })
+    assert.equal(wds.length, 1)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/withdrawals')
+    assert.equal(recorded.at(-1).searchParams.status, 'PENDING')
+    assert.equal(recorded.at(-1).searchParams.participantId, 'p-1')
+    assert.equal(recorded.at(-1).searchParams.workspaceId, 'ws-fin')
+
+    const rejectedWd = await client.rejectWithdrawal('wd-1', {
+      reason: 'Blurry QR',
+      note: 'Please re-upload',
+      processedBy: 'admin-bob'
+    })
+    assert.equal(rejectedWd.status, 'REJECTED')
+    assert.equal(rejectedWd.processedBy, 'admin-bob')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/withdrawals/wd-1/reject')
+
+    const gateways = await client.listPayoutGateways()
+    assert.equal(gateways.length, 2)
+    assert.equal(gateways[1].gatewayId, 'MOCK_SANDBOX')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-gateways')
+
+    const approvedBatch = await client.approvePayoutBatch('pb-1', {
+      approvedBy: 'admin-second',
+      singleAdminConfirmToken: 'CONFIRM_SINGLE_ADMIN:pb-1',
+      note: 'Verified disbursement'
+    })
+    assert.equal(approvedBatch.status, 'APPROVED_FOR_PAYOUT')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches/pb-1/approve')
+    assert.deepEqual(recorded.at(-1).body, {
+      approvedBy: 'admin-second',
+      singleAdminConfirmToken: 'CONFIRM_SINGLE_ADMIN:pb-1',
+      note: 'Verified disbursement'
+    })
+
+    const execBatch = await client.executePayoutBatch('pb-1', {
+      gatewayId: 'MOCK_SANDBOX',
+      idempotencyKey: 'IDEM-pb-1',
+      executedBy: 'admin-second',
+      notes: 'Sandbox execution'
+    })
+    assert.equal(execBatch.status, 'PAID')
+    assert.equal(execBatch.gatewayTxId, 'SBX-TX-ABCDEF12345678')
+    assert.equal(execBatch.idempotentReplay, false)
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches/pb-1/execute')
+
+    const receiptBatch = await client.attachPayoutReceipt('pb-1', {
+      receiptMediaId: 'm-receipt-99',
+      notes: 'Bank slip',
+      uploadedBy: 'admin-bob'
+    })
+    assert.equal(receiptBatch.receiptMediaId, 'm-receipt-99')
+    assert.equal(receiptBatch.receiptMediaUrl, '/api/v1/media/m-receipt-99')
+    assert.equal(recorded.at(-1).pathname, '/api/v1/payout-batches/pb-1/receipt')
+
+    const hrCsv = await client.exportPayoutBatchCsv('pb-1', 'CAMPUS_HR')
+    assert.ok(hrCsv.includes('school_or_unit'))
+    assert.equal(recorded.at(-1).searchParams.template, 'CAMPUS_HR')
+
+    const alipayCsv = await client.exportPayoutBatchCsv('pb-1', 'ALIPAY_BATCH')
+    assert.ok(alipayCsv.includes('out_biz_no,payee_account'))
+    assert.equal(recorded.at(-1).searchParams.template, 'ALIPAY_BATCH')
+
+    // 10. CrowdOSApiError on 404 & 401
     await assert.rejects(
       () => client.getTask('does-not-exist'),
       (err) => {
@@ -550,7 +973,7 @@ async function run() {
       }
     )
 
-    console.log('PASS: @crowdos/sdk TypeScript smoke tests (all 27 endpoints including v1.8.2 eviction/edit/batch/rbac/demo, headers, binary ZIP, CSV & error handling verified)')
+    console.log('PASS: @crowdos/sdk v1.8.3 TypeScript smoke tests (all 46 endpoints including M15 governance/trash/audit/sandbox & M16 wallet/withdrawals/SPI/templates verified)')
   } finally {
     if (server) {
       await new Promise((resolve) => server.close(resolve))

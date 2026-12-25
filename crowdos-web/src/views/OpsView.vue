@@ -37,6 +37,7 @@ import {
   RefreshCw,
   Route,
   Scissors,
+  ScrollText,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -47,6 +48,7 @@ import {
 } from 'lucide-vue-next'
 import { crowdosApi } from '@/api/client'
 import RealWorldMap, { type MapDrawMode } from '@/components/RealWorldMap.vue'
+import AuditLogModal from '@/components/ops/AuditLogModal.vue'
 import BulkImportModal from '@/components/ops/BulkImportModal.vue'
 import BundlesAndReuseModal, { type BundlesReuseTabKey } from '@/components/ops/BundlesAndReuseModal.vue'
 import CampaignArchivePanel from '@/components/ops/CampaignArchivePanel.vue'
@@ -55,10 +57,12 @@ import ExportDeliverablesModal from '@/components/ops/ExportDeliverablesModal.vu
 import FormTemplateDrawer from '@/components/ops/FormTemplateDrawer.vue'
 import InviteWorkerModal from '@/components/ops/InviteWorkerModal.vue'
 import ManualAssignModal from '@/components/ops/ManualAssignModal.vue'
+import PayoutCenterModal, { type PayoutCenterTabKey } from '@/components/ops/PayoutCenterModal.vue'
 import PhotoLightboxModal from '@/components/ops/PhotoLightboxModal.vue'
 import SubmissionReviewPanel from '@/components/ops/SubmissionReviewPanel.vue'
 import TaskCreateAndDispatchPanel from '@/components/ops/TaskCreateAndDispatchPanel.vue'
 import TaskEditModal from '@/components/ops/TaskEditModal.vue'
+import TaskTrashModal from '@/components/ops/TaskTrashModal.vue'
 import VlmConfigModal from '@/components/ops/VlmConfigModal.vue'
 import WebhookManagerModal from '@/components/ops/WebhookManagerModal.vue'
 import WorkerProfilesPanel from '@/components/ops/WorkerProfilesPanel.vue'
@@ -109,6 +113,10 @@ const exportInitialFormat = ref<DatasetExportFormat>('YOLO')
 const formDrawerOpen = ref(false)
 const vlmConfigOpen = ref(false)
 const webhookModalOpen = ref(false)
+const trashModalOpen = ref(false)
+const auditLogModalOpen = ref(false)
+const payoutCenterModalOpen = ref(false)
+const payoutCenterInitialTab = ref<PayoutCenterTabKey>('batches')
 const pickedFormTemplateId = ref<string | null>(null)
 const archivePanelRef = ref<InstanceType<typeof CampaignArchivePanel> | null>(null)
 
@@ -193,6 +201,9 @@ const advancedToolOptions = computed<DropdownOption[]>(() => [
         icon: renderMenuIcon(ClipboardList)
       },
       { label: t('导出数据集/结算单', 'Export Datasets & Payouts'), key: 'export', icon: renderMenuIcon(Download) },
+      { label: t('结算与支付中心', 'Payout Center'), key: 'payout-center', icon: renderMenuIcon(Wallet) },
+      { label: t('全局操作审计日志', 'Global Audit Logs'), key: 'audit-logs', icon: renderMenuIcon(ScrollText) },
+      { label: t('任务回收站', 'Task Recycle Bin'), key: 'trash', icon: renderMenuIcon(Trash2) },
       { label: t('AI 视觉预审', 'AI Vision Pre-Review'), key: 'vlm', icon: renderMenuIcon(Eye) },
       { label: t('Webhook 推送', 'Webhooks'), key: 'webhooks', icon: renderMenuIcon(Bell) }
     ]
@@ -351,6 +362,11 @@ function openExportWithFormat(fmt: DatasetExportFormat = 'YOLO'): void {
   exportModalOpen.value = true
 }
 
+function openPayoutCenter(tab: PayoutCenterTabKey = 'batches'): void {
+  payoutCenterInitialTab.value = tab
+  payoutCenterModalOpen.value = true
+}
+
 async function handleSeedDemoScene(): Promise<void> {
   seedingDemo.value = true
   try {
@@ -423,6 +439,15 @@ function handleAdvancedToolSelect(key: string | number): void {
       break
     case 'export':
       openExportWithFormat('YOLO')
+      break
+    case 'payout-center':
+      openPayoutCenter(store.pendingWithdrawalCount > 0 ? 'withdrawals' : 'batches')
+      break
+    case 'audit-logs':
+      auditLogModalOpen.value = true
+      break
+    case 'trash':
+      trashModalOpen.value = true
       break
     case 'vlm':
       vlmConfigOpen.value = true
@@ -806,7 +831,7 @@ watch(
           <!-- KPI 4: Paid Rewards & Deliverables -->
           <div
             class="crowdos-surface-card crowdos-surface-card-interactive p-4 cursor-pointer flex flex-col justify-between gap-2.5"
-            @click="openExportWithFormat('YOLO')"
+            @click="openPayoutCenter(store.pendingWithdrawalCount > 0 ? 'withdrawals' : 'batches')"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
@@ -814,13 +839,27 @@ watch(
                   <Wallet class="w-4 h-4" :stroke-width="1.85" />
                 </div>
                 <span class="text-xs font-medium text-[var(--crowdos-text-muted)] truncate">
-                  {{ t('已发奖励 / 交付物', 'Rewards / Deliverables') }}
+                  {{ t('结算支付 / 交付物', 'Payouts / Deliverables') }}
                 </span>
               </div>
-              <NButton size="tiny" secondary class="shrink-0" @click.stop="openExportWithFormat('YOLO')">
-                <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
-                {{ t('导出', 'Export') }}
-              </NButton>
+              <NSpace :size="4" class="shrink-0">
+                <NButton
+                  size="tiny"
+                  secondary
+                  type="success"
+                  @click.stop="openPayoutCenter(store.pendingWithdrawalCount > 0 ? 'withdrawals' : 'batches')"
+                >
+                  {{
+                    store.pendingWithdrawalCount > 0
+                      ? t(`结算(${store.pendingWithdrawalCount})`, `Pay(${store.pendingWithdrawalCount})`)
+                      : t('结算', 'Payouts')
+                  }}
+                </NButton>
+                <NButton size="tiny" secondary @click.stop="openExportWithFormat('YOLO')">
+                  <template #icon><Download class="w-3.5 h-3.5" :stroke-width="1.8" /></template>
+                  {{ t('导出', 'Export') }}
+                </NButton>
+              </NSpace>
             </div>
             <div class="flex items-baseline justify-between gap-2 pl-1">
               <span class="text-2xl font-bold crowdos-mono text-[var(--crowdos-text)] leading-none">
@@ -960,10 +999,33 @@ watch(
                   {{ store.tasks.length }} {{ t('项', 'items') }}
                 </NTag>
               </div>
-              <NButton size="tiny" type="primary" class="shrink-0" @click="openCreateTask">
-                <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
-                {{ t('发布任务', 'New Task') }}
-              </NButton>
+              <NSpace :size="6" align="center" class="shrink-0">
+                <NButton
+                  size="tiny"
+                  secondary
+                  :type="store.trashedTaskCount > 0 ? 'warning' : 'default'"
+                  :aria-label="t('打开任务回收站', 'Open Task Recycle Bin')"
+                  @click="trashModalOpen = true"
+                >
+                  <template #icon><Trash2 class="w-3.5 h-3.5" :stroke-width="1.85" /></template>
+                  <span>{{ t('回收站', 'Trash') }}</span>
+                  <span
+                    v-if="store.trashedTaskCount > 0"
+                    class="ml-1 px-1.5 py-0 rounded-full text-[10px] font-semibold crowdos-mono bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                  >
+                    {{ store.trashedTaskCount }}
+                  </span>
+                </NButton>
+                <NButton
+                  v-if="store.canPublishTask"
+                  size="tiny"
+                  type="primary"
+                  @click="openCreateTask"
+                >
+                  <template #icon><Plus class="w-3.5 h-3.5" :stroke-width="2" /></template>
+                  {{ t('发布任务', 'New Task') }}
+                </NButton>
+              </NSpace>
             </div>
 
             <TaskCreateAndDispatchPanel
@@ -1020,6 +1082,15 @@ watch(
             </p>
           </div>
           <NSpace :size="10">
+            <NButton
+              size="small"
+              secondary
+              type="success"
+              @click="openPayoutCenter(store.pendingWithdrawalCount > 0 ? 'withdrawals' : 'batches')"
+            >
+              <template #icon><Wallet class="w-4 h-4" :stroke-width="1.8" /></template>
+              {{ t('结算与支付中心', 'Payout Center') }}
+            </NButton>
             <NButton size="small" secondary type="primary" @click="openExportWithFormat('YOLO')">
               <template #icon><Download class="w-4 h-4" :stroke-width="1.8" /></template>
               {{ t('导出数据集 / 结算批次', 'Export / Payouts') }}
@@ -1088,7 +1159,14 @@ watch(
     <ExportDeliverablesModal
       v-model:show="exportModalOpen"
       :initial-format="exportInitialFormat"
+      @open-payout-center="() => openPayoutCenter('batches')"
     />
+    <PayoutCenterModal
+      v-model:show="payoutCenterModalOpen"
+      :initial-tab="payoutCenterInitialTab"
+    />
+    <TaskTrashModal v-model:show="trashModalOpen" />
+    <AuditLogModal v-model:show="auditLogModalOpen" />
     <FormTemplateDrawer
       v-model:show="formDrawerOpen"
       @select-template="handleTemplateSelectedFromDrawer"

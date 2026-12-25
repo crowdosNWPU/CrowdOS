@@ -16,6 +16,7 @@ import {
   Trash2,
   Unlock,
   User,
+  Wallet,
   WifiOff
 } from 'lucide-vue-next'
 import {
@@ -37,7 +38,9 @@ import {
   type TaskBundleRecord,
   type TaskSubmission,
   type TrajectoryPoint,
-  type WorkerProfileResponse
+  type WorkerPayoutProfileView,
+  type WorkerProfileResponse,
+  type WorkerWalletView
 } from '@/types/crowdos'
 import {
   listOfflineSubmissions,
@@ -49,6 +52,7 @@ import WorkerOnboarding from '@/components/worker/WorkerOnboarding.vue'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import MyTasksTab from '@/components/worker/MyTasksTab.vue'
 import OpenHallTab from '@/components/worker/OpenHallTab.vue'
+import WorkerWalletPanel from '@/components/worker/WorkerWalletPanel.vue'
 import WorkerInboxTab from '@/components/worker/WorkerInboxTab.vue'
 import TaskSubmitSheet from '@/components/worker/TaskSubmitSheet.vue'
 import {
@@ -74,7 +78,7 @@ import {
   type WorkerOfflineSubmissionDraft
 } from '@/components/worker/workerUtils'
 
-type WorkerTabKey = 'my-tasks' | 'open-hall' | 'inbox'
+type WorkerTabKey = 'my-tasks' | 'open-hall' | 'wallet' | 'inbox'
 
 const store = useAppStore()
 const router = useRouter()
@@ -97,6 +101,9 @@ const openTasks = ref<LiveTaskView[]>([])
 const bundles = ref<TaskBundleRecord[]>([])
 const recentSubmissions = ref<TaskSubmission[]>([])
 const workerMedia = ref<MediaItemView[]>([])
+const workerWallet = ref<WorkerWalletView | null>(null)
+const workerPayoutProfile = ref<WorkerPayoutProfileView | null>(null)
+const loadingWallet = ref(false)
 
 // Trajectory & GPS State
 const trajectoryPoints = ref<TrajectoryPoint[]>([])
@@ -407,6 +414,8 @@ function handleAdminEviction(): void {
   assignedTasks.value = []
   recentSubmissions.value = []
   workerMedia.value = []
+  workerWallet.value = null
+  workerPayoutProfile.value = null
   trajectoryPoints.value = []
   trajectoryTotalPoints.value = 0
   currentLatLng.value = null
@@ -522,6 +531,36 @@ async function refreshTrajectory(): Promise<void> {
   }
 }
 
+async function refreshWallet(silent = true): Promise<void> {
+  if (!workerId.value || !profile.value) {
+    workerWallet.value = null
+    workerPayoutProfile.value = null
+    return
+  }
+  loadingWallet.value = true
+  try {
+    const walletRes = await crowdosApi.getWorkerWallet(workerId.value)
+    workerWallet.value = walletRes
+    if (walletRes.payoutProfile) {
+      workerPayoutProfile.value = walletRes.payoutProfile
+    } else {
+      try {
+        workerPayoutProfile.value = await crowdosApi.getPayoutProfile(workerId.value)
+      } catch {
+        workerPayoutProfile.value = null
+      }
+    }
+  } catch (err) {
+    if (!silent) {
+      message.error(
+        err instanceof Error ? err.message : t('拉取钱包余额失败', 'Failed to refresh wallet')
+      )
+    }
+  } finally {
+    loadingWallet.value = false
+  }
+}
+
 async function refreshAllWorkerData(silent = true): Promise<void> {
   if (needsPasscodeScreen.value) return
   await Promise.all([
@@ -532,6 +571,12 @@ async function refreshAllWorkerData(silent = true): Promise<void> {
     refreshTrajectory(),
     store.refreshWorkerProfiles()
   ])
+  if (workerId.value && profile.value) {
+    await refreshWallet(silent)
+  } else {
+    workerWallet.value = null
+    workerPayoutProfile.value = null
+  }
 }
 
 async function initializeWorkerSession(): Promise<void> {
@@ -673,6 +718,8 @@ function handleSwitchAccount(): void {
   assignedTasks.value = []
   recentSubmissions.value = []
   workerMedia.value = []
+  workerWallet.value = null
+  workerPayoutProfile.value = null
   trajectoryPoints.value = []
   trajectoryTotalPoints.value = 0
   currentLatLng.value = null
@@ -1008,6 +1055,8 @@ function switchTab(next: WorkerTabKey): void {
     unreadInboxCount.value = 0
   } else if (next === 'open-hall') {
     void Promise.all([refreshOpenHall(true), refreshBundles(true)])
+  } else if (next === 'wallet' && workerId.value && profile.value) {
+    void refreshWallet(true)
   } else if (next === 'my-tasks' && workerId.value) {
     void Promise.all([refreshMyTasks(true), refreshBundles(true)])
   }
@@ -1044,11 +1093,94 @@ watch(
       if (
         ev.type === 'TASK_CREATED' ||
         ev.type === 'TASK_DELETED' ||
+        ev.type === 'TASK_RESTORED' ||
+        ev.type === 'TASK_PURGED' ||
         ev.type === 'TASK_CLOSED' ||
         ev.type === 'TASK_GROUP_CREATED' ||
         ev.type === 'SCHEDULE_TRIGGERED'
       ) {
         void refreshOpenHall(true)
+      }
+      if (
+        ev.type === 'PAYOUT_BATCH_PAID' ||
+        ev.type === 'PAYOUT_BATCH_RECEIPT_ATTACHED' ||
+        ev.type === 'PAYOUT_BATCH_CREATED' ||
+        ev.type === 'PAYOUT_BATCH_APPROVED' ||
+        ev.type === 'PAYOUT_PROFILE_UPDATED' ||
+        ev.type === 'WITHDRAWAL_CREATED' ||
+        ev.type === 'WITHDRAWAL_REJECTED'
+      ) {
+        if (workerId.value && profile.value) {
+          const data = ev.data || {}
+          const singlePid = extractEventField(data, 'participantId')
+          const pids = extractEventField(data, 'participantIds')
+          const itemsRaw = extractEventField(data, 'items')
+          let targetsThisWorker = false
+          let hasExplicitTargets = false
+          let workerPaidAmount: number | null = null
+
+          if (typeof singlePid === 'string' && singlePid.trim()) {
+            hasExplicitTargets = true
+            if (singlePid.trim() === workerId.value) targetsThisWorker = true
+          }
+          if (Array.isArray(pids) && pids.length > 0) {
+            hasExplicitTargets = true
+            if (pids.includes(workerId.value)) targetsThisWorker = true
+          }
+          if (Array.isArray(itemsRaw) && itemsRaw.length > 0) {
+            hasExplicitTargets = true
+            for (const item of itemsRaw) {
+              if (
+                item &&
+                typeof item === 'object' &&
+                (item as Record<string, unknown>).participantId === workerId.value
+              ) {
+                targetsThisWorker = true
+                const rawReward = (item as Record<string, unknown>).totalReward
+                if (typeof rawReward === 'number' && Number.isFinite(rawReward)) {
+                  workerPaidAmount = rawReward
+                }
+              }
+            }
+          }
+
+          if (targetsThisWorker || !hasExplicitTargets) {
+            void refreshWallet(true)
+            if (ev.type === 'PAYOUT_BATCH_PAID') {
+              const paidText =
+                workerPaidAmount !== null
+                  ? t(
+                      `结算批次已打款到账 ¥${workerPaidAmount.toFixed(2)}，可在「我的钱包」查看回执`,
+                      `Payout received (¥${workerPaidAmount.toFixed(2)}). Check My Wallet for receipt.`
+                    )
+                  : t(
+                      '结算批次已完成打款，钱包余额与到账回执已实时更新',
+                      'Payout batch paid! Your wallet balance and receipt have been updated.'
+                    )
+              inlineNotice.value = { type: 'success', text: paidText }
+              message.success(paidText, { duration: 6000 })
+            } else if (ev.type === 'PAYOUT_BATCH_RECEIPT_ATTACHED') {
+              message.info(
+                t(
+                  '管理员已上传打款回执凭证，可在「我的钱包」中查看',
+                  'Payment receipt uploaded — view it in My Wallet'
+                ),
+                { duration: 5000 }
+              )
+            } else if (ev.type === 'WITHDRAWAL_REJECTED' && targetsThisWorker) {
+              const reasonRaw = extractEventField(data, 'reason') ?? extractEventField(data, 'note')
+              const reasonStr = typeof reasonRaw === 'string' && reasonRaw ? `：${reasonRaw}` : ''
+              message.warning(
+                t(
+                  `提现申请已退回${reasonStr}，余额已释放`,
+                  `Withdrawal request rejected${reasonStr ? `: ${reasonStr}` : ''}`
+                ),
+                { duration: 5500 }
+              )
+            }
+          }
+        }
+        continue
       }
       if (
         ev.type === 'BUNDLE_CREATED' ||
@@ -1488,7 +1620,7 @@ onBeforeUnmount(() => {
 
         <!-- Onboarding / Compact Wallet Hero Card (shown before registration OR on My Tasks) -->
         <WorkerOnboarding
-          v-if="!profile || activeTab === 'my-tasks'"
+          v-if="(!profile && activeTab !== 'wallet') || activeTab === 'my-tasks'"
           ref="onboardingRef"
           :campus="store.campus"
           :profile="profile"
@@ -1553,6 +1685,19 @@ onBeforeUnmount(() => {
             @need-login="scrollToOnboarding"
           />
 
+          <WorkerWalletPanel
+            v-else-if="activeTab === 'wallet'"
+            key="wallet"
+            :worker="profile"
+            :wallet="workerWallet"
+            :payout-profile="workerPayoutProfile"
+            :loading="loadingWallet"
+            @refresh="refreshWallet(false)"
+            @updated="refreshAllWorkerData(true)"
+            @need-login="scrollToOnboarding"
+            @preview-media="(m) => (lightboxMedia = m)"
+          />
+
           <WorkerInboxTab
             v-else
             key="inbox"
@@ -1578,7 +1723,7 @@ onBeforeUnmount(() => {
       role="tablist"
       :aria-label="t('采集端底部导航', 'Worker Navigation')"
     >
-      <div class="max-w-lg mx-auto h-16 grid grid-cols-3 px-2">
+      <div class="max-w-lg mx-auto h-16 grid grid-cols-4 px-2">
         <button
           type="button"
           role="tab"
@@ -1631,6 +1776,31 @@ onBeforeUnmount(() => {
             </span>
           </span>
           <span class="text-[11px] leading-none">{{ t('公开大厅', 'Open Hall') }}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'wallet'"
+          class="relative flex flex-col items-center justify-center gap-1 bg-transparent border-0 cursor-pointer transition-colors"
+          :class="
+            activeTab === 'wallet'
+              ? 'text-[var(--crowdos-accent)] font-semibold'
+              : 'text-[var(--crowdos-text-muted)] font-medium hover:text-[var(--crowdos-text)]'
+          "
+          @click="switchTab('wallet')"
+        >
+          <span
+            class="relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors"
+            :class="activeTab === 'wallet' ? 'bg-[var(--crowdos-accent-soft)]' : ''"
+          >
+            <Wallet class="w-[19px] h-[19px]" :stroke-width="1.85" />
+            <span
+              v-if="(workerWallet?.availableBalanceCny ?? 0) > 0"
+              class="absolute top-0.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[var(--crowdos-surface)]"
+            />
+          </span>
+          <span class="text-[11px] leading-none">{{ t('我的钱包', 'Wallet') }}</span>
         </button>
 
         <button

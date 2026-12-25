@@ -26,9 +26,11 @@ import cn.crowdos.server.model.UserAccountRecord;
 import cn.crowdos.server.model.V15Models;
 import cn.crowdos.server.model.V16Models;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
 import cn.crowdos.server.model.VlmReviewModels;
 import cn.crowdos.server.model.WebhookModels;
 import cn.crowdos.server.model.WorkerProfileResponse;
+import cn.crowdos.server.persistence.AuditLogRepository;
 import cn.crowdos.server.persistence.AuthFormWebhookRepository;
 import cn.crowdos.server.persistence.CampaignReviewRepository;
 import cn.crowdos.server.persistence.CoreStateMediaRepository;
@@ -43,7 +45,7 @@ import java.util.Optional;
 
 /**
  * Facade over CrowdOS JDBC persistence repositories ({@code cn.crowdos.server.persistence.*})
- * supporting both embedded H2 2.x (Schema v8) and pooled PostgreSQL deployments.
+ * supporting both embedded H2 2.x (Schema v9) and pooled PostgreSQL deployments.
  *
  * <p>Preserves full backwards compatibility with all historical constructors, constants, and
  * data-access methods while delegating connection lifecycle, schema migration, and domain CRUD
@@ -61,6 +63,7 @@ public class H2RuntimeDatabase implements AutoCloseable {
     private final CampaignReviewRepository campaignReviewRepository;
     private final AuthFormWebhookRepository authFormWebhookRepository;
     private final PaperOsTenantRepository paperOsTenantRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public H2RuntimeDatabase(Path storageDir) {
         this(new JdbcConnectionManager(storageDir));
@@ -99,6 +102,7 @@ public class H2RuntimeDatabase implements AutoCloseable {
         this.campaignReviewRepository = new CampaignReviewRepository(connectionManager);
         this.authFormWebhookRepository = new AuthFormWebhookRepository(connectionManager);
         this.paperOsTenantRepository = new PaperOsTenantRepository(connectionManager);
+        this.auditLogRepository = new AuditLogRepository(connectionManager);
         try {
             JdbcSchemaMigrator.initializeSchema(this.connectionManager);
         } catch (RuntimeException ex) {
@@ -124,6 +128,10 @@ public class H2RuntimeDatabase implements AutoCloseable {
     // -------------------------------------------------------------------------
     // Dialect, Connection & Lifecycle Accessors
     // -------------------------------------------------------------------------
+
+    public JdbcConnectionManager getConnectionManager() {
+        return connectionManager;
+    }
 
     public boolean isPostgresDialect() {
         return connectionManager.isPostgresDialect();
@@ -555,5 +563,25 @@ public class H2RuntimeDatabase implements AutoCloseable {
 
     public synchronized boolean deletePayoutBatch(String batchId) {
         return paperOsTenantRepository.deletePayoutBatch(batchId);
+    }
+
+    // -------------------------------------------------------------------------
+    // v1.8.3 Global Audit Logs (Schema v9)
+    // -------------------------------------------------------------------------
+
+    public synchronized void saveAuditLog(V183GovernanceModels.AuditLogRecord record) {
+        auditLogRepository.saveAuditLog(record);
+    }
+
+    public synchronized List<V183GovernanceModels.AuditLogRecord> listAuditLogs(
+            String workspaceId,
+            String action,
+            String actor,
+            int limit) {
+        return auditLogRepository.listAuditLogs(workspaceId, action, actor, limit);
+    }
+
+    public synchronized int deleteAuditLogsByWorkspace(String workspaceId) {
+        return auditLogRepository.deleteAuditLogsByWorkspace(workspaceId);
     }
 }

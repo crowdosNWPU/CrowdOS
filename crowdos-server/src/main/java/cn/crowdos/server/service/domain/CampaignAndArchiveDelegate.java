@@ -744,10 +744,15 @@ public class CampaignAndArchiveDelegate {
                     lt.setMinWorkerTier(tView.getMinWorkerTier());
                     lt.setRequireSecondReview(tView.isRequireSecondReview());
                     lt.setAnnotationLabels(tView.getAnnotationLabels());
+                    lt.setCreatorUserId(tView.getCreatorUserId());
+                    lt.setCreatorDisplayName(tView.getCreatorDisplayName());
+                    lt.setDeletedAt(tView.getDeletedAt());
+                    lt.setDeletedBy(tView.getDeletedBy());
+                    lt.setDeleteReason(tView.getDeleteReason());
 
                     ctx.getTasksById().put(lt.getId(), lt);
                     ctx.getSubmissionsByTask().put(lt.getId(), new ArrayList<TaskSubmission>());
-                    if (taskPool != null) {
+                    if (taskPool != null && !lt.isDeleted()) {
                         taskPool.add(lt);
                     }
                 } catch (RuntimeException ex) {

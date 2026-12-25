@@ -41,7 +41,10 @@ public final class V18Models {
     public static final String APPEAL_DENIED = "DENIED";
 
     public static final String PAYOUT_STATUS_LOCKED = "LOCKED";
+    public static final String PAYOUT_STATUS_APPROVED_FOR_PAYOUT = "APPROVED_FOR_PAYOUT";
+    public static final String PAYOUT_STATUS_PROCESSING = "PROCESSING";
     public static final String PAYOUT_STATUS_PAID = "PAID";
+    public static final String PAYOUT_STATUS_FAILED = "FAILED";
 
     private V18Models() {
     }
@@ -355,6 +358,12 @@ public final class V18Models {
         private List<String> taskIds = new ArrayList<>();
         private List<String> submissionIds = new ArrayList<>();
         private double totalReward;
+        private String payoutMethod;
+        private String accountName;
+        private String accountMasked;
+        private String bankOrSchoolUnit;
+        private String qrMediaId;
+        private String qrMediaUrl;
 
         public PayoutBatchItem() {
         }
@@ -370,6 +379,12 @@ public final class V18Models {
                         ? new ArrayList<>()
                         : new ArrayList<>(other.submissionIds);
                 this.totalReward = other.totalReward;
+                this.payoutMethod = other.payoutMethod;
+                this.accountName = other.accountName;
+                this.accountMasked = other.accountMasked;
+                this.bankOrSchoolUnit = other.bankOrSchoolUnit;
+                this.qrMediaId = other.qrMediaId;
+                this.qrMediaUrl = other.qrMediaUrl;
             }
         }
 
@@ -430,6 +445,57 @@ public final class V18Models {
         public void setTotalReward(double totalReward) {
             this.totalReward = Double.isFinite(totalReward) ? totalReward : 0.0;
         }
+
+        public String getPayoutMethod() {
+            return payoutMethod;
+        }
+
+        public void setPayoutMethod(String payoutMethod) {
+            this.payoutMethod = payoutMethod;
+        }
+
+        public String getAccountName() {
+            return accountName;
+        }
+
+        public void setAccountName(String accountName) {
+            this.accountName = accountName;
+        }
+
+        public String getAccountMasked() {
+            return accountMasked;
+        }
+
+        public void setAccountMasked(String accountMasked) {
+            this.accountMasked = accountMasked;
+        }
+
+        public String getBankOrSchoolUnit() {
+            return bankOrSchoolUnit;
+        }
+
+        public void setBankOrSchoolUnit(String bankOrSchoolUnit) {
+            this.bankOrSchoolUnit = bankOrSchoolUnit;
+        }
+
+        public String getQrMediaId() {
+            return qrMediaId;
+        }
+
+        public void setQrMediaId(String qrMediaId) {
+            this.qrMediaId = qrMediaId;
+            this.qrMediaUrl = (qrMediaId == null || qrMediaId.trim().isEmpty())
+                    ? null
+                    : ("/api/v1/media/" + qrMediaId.trim());
+        }
+
+        public String getQrMediaUrl() {
+            return qrMediaUrl;
+        }
+
+        public void setQrMediaUrl(String qrMediaUrl) {
+            this.qrMediaUrl = qrMediaUrl;
+        }
     }
 
     /**
@@ -452,6 +518,15 @@ public final class V18Models {
         private int submissionCount;
         private double totalAmount;
         private List<PayoutBatchItem> items = new ArrayList<>();
+        private String gatewayId;
+        private String idempotencyKey;
+        private String approvedBy;
+        private Long approvedAt;
+        private String receiptMediaId;
+        private String receiptMediaUrl;
+        private String gatewayTxId;
+        private String failureReason;
+        private List<String> withdrawalRequestIds = new ArrayList<>();
 
         public PayoutBatchRecord() {
         }
@@ -472,6 +547,15 @@ public final class V18Models {
                 this.submissionCount = other.submissionCount;
                 this.totalAmount = other.totalAmount;
                 setItems(other.items);
+                this.gatewayId = other.gatewayId;
+                this.idempotencyKey = other.idempotencyKey;
+                this.approvedBy = other.approvedBy;
+                this.approvedAt = other.approvedAt;
+                this.receiptMediaId = other.receiptMediaId;
+                this.receiptMediaUrl = other.receiptMediaUrl;
+                this.gatewayTxId = other.gatewayTxId;
+                this.failureReason = other.failureReason;
+                setWithdrawalRequestIds(other.withdrawalRequestIds);
             }
         }
 
@@ -598,6 +682,83 @@ public final class V18Models {
             }
             this.items = copied;
         }
+
+        public String getGatewayId() {
+            return gatewayId;
+        }
+
+        public void setGatewayId(String gatewayId) {
+            this.gatewayId = gatewayId;
+        }
+
+        public String getIdempotencyKey() {
+            return idempotencyKey;
+        }
+
+        public void setIdempotencyKey(String idempotencyKey) {
+            this.idempotencyKey = idempotencyKey;
+        }
+
+        public String getApprovedBy() {
+            return approvedBy;
+        }
+
+        public void setApprovedBy(String approvedBy) {
+            this.approvedBy = approvedBy;
+        }
+
+        public Long getApprovedAt() {
+            return approvedAt;
+        }
+
+        public void setApprovedAt(Long approvedAt) {
+            this.approvedAt = approvedAt;
+        }
+
+        public String getReceiptMediaId() {
+            return receiptMediaId;
+        }
+
+        public void setReceiptMediaId(String receiptMediaId) {
+            this.receiptMediaId = receiptMediaId;
+            this.receiptMediaUrl = (receiptMediaId == null || receiptMediaId.trim().isEmpty())
+                    ? null
+                    : ("/api/v1/media/" + receiptMediaId.trim());
+        }
+
+        public String getReceiptMediaUrl() {
+            return receiptMediaUrl;
+        }
+
+        public void setReceiptMediaUrl(String receiptMediaUrl) {
+            this.receiptMediaUrl = receiptMediaUrl;
+        }
+
+        public String getGatewayTxId() {
+            return gatewayTxId;
+        }
+
+        public void setGatewayTxId(String gatewayTxId) {
+            this.gatewayTxId = gatewayTxId;
+        }
+
+        public String getFailureReason() {
+            return failureReason;
+        }
+
+        public void setFailureReason(String failureReason) {
+            this.failureReason = failureReason;
+        }
+
+        public List<String> getWithdrawalRequestIds() {
+            return withdrawalRequestIds;
+        }
+
+        public void setWithdrawalRequestIds(List<String> withdrawalRequestIds) {
+            this.withdrawalRequestIds = withdrawalRequestIds == null
+                    ? new ArrayList<>()
+                    : new ArrayList<>(withdrawalRequestIds);
+        }
     }
 
     /**
@@ -610,6 +771,8 @@ public final class V18Models {
         private String title;
         private String notes;
         private String createdBy;
+        private List<String> withdrawalRequestIds = new ArrayList<>();
+        private String gatewayId;
 
         public CreatePayoutBatchRequest() {
         }
@@ -620,6 +783,10 @@ public final class V18Models {
                 this.title = other.title;
                 this.notes = other.notes;
                 this.createdBy = other.createdBy;
+                this.withdrawalRequestIds = other.withdrawalRequestIds == null
+                        ? new ArrayList<>()
+                        : new ArrayList<>(other.withdrawalRequestIds);
+                this.gatewayId = other.gatewayId;
             }
         }
 
@@ -653,6 +820,24 @@ public final class V18Models {
 
         public void setCreatedBy(String createdBy) {
             this.createdBy = createdBy;
+        }
+
+        public List<String> getWithdrawalRequestIds() {
+            return withdrawalRequestIds;
+        }
+
+        public void setWithdrawalRequestIds(List<String> withdrawalRequestIds) {
+            this.withdrawalRequestIds = withdrawalRequestIds == null
+                    ? new ArrayList<>()
+                    : new ArrayList<>(withdrawalRequestIds);
+        }
+
+        public String getGatewayId() {
+            return gatewayId;
+        }
+
+        public void setGatewayId(String gatewayId) {
+            this.gatewayId = gatewayId;
         }
     }
 

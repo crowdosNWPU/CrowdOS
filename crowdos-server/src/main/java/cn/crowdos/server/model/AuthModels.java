@@ -117,6 +117,7 @@ public final class AuthModels {
         private String password;
         private String displayName;
         private String inviteCode;
+        private String role;
         private List<String> skills = new ArrayList<>();
         private Double latitude;
         private Double longitude;
@@ -151,6 +152,14 @@ public final class AuthModels {
 
         public void setInviteCode(String inviteCode) {
             this.inviteCode = inviteCode;
+        }
+
+        public String getRole() {
+            return role;
+        }
+
+        public void setRole(String role) {
+            this.role = role;
         }
 
         public List<String> getSkills() {
@@ -271,6 +280,7 @@ public final class AuthModels {
     public static class AuthSettingsRequest {
         private Boolean enabled;
         private String workerInviteCode;
+        private Boolean allowMemberSelfPublish;
 
         public AuthSettingsRequest() {
         }
@@ -278,6 +288,12 @@ public final class AuthModels {
         public AuthSettingsRequest(Boolean enabled, String workerInviteCode) {
             this.enabled = enabled;
             this.workerInviteCode = workerInviteCode;
+        }
+
+        public AuthSettingsRequest(Boolean enabled, String workerInviteCode, Boolean allowMemberSelfPublish) {
+            this.enabled = enabled;
+            this.workerInviteCode = workerInviteCode;
+            this.allowMemberSelfPublish = allowMemberSelfPublish;
         }
 
         public Boolean getEnabled() {
@@ -294,6 +310,14 @@ public final class AuthModels {
 
         public void setWorkerInviteCode(String workerInviteCode) {
             this.workerInviteCode = workerInviteCode;
+        }
+
+        public Boolean getAllowMemberSelfPublish() {
+            return allowMemberSelfPublish;
+        }
+
+        public void setAllowMemberSelfPublish(Boolean allowMemberSelfPublish) {
+            this.allowMemberSelfPublish = allowMemberSelfPublish;
         }
     }
 }

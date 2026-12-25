@@ -96,6 +96,11 @@ public class LiveTaskView {
     private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
     private boolean requireSecondReview;
     private List<String> annotationLabels = new ArrayList<>();
+    private String creatorUserId;
+    private String creatorDisplayName;
+    private Long deletedAt;
+    private String deletedBy;
+    private String deleteReason;
 
     public LiveTaskView() {
     }
@@ -662,5 +667,45 @@ public class LiveTaskView {
         this.annotationLabels = annotationLabels == null
                 ? new ArrayList<String>()
                 : new ArrayList<>(annotationLabels);
+    }
+
+    public String getCreatorUserId() {
+        return creatorUserId;
+    }
+
+    public void setCreatorUserId(String creatorUserId) {
+        this.creatorUserId = creatorUserId;
+    }
+
+    public String getCreatorDisplayName() {
+        return creatorDisplayName;
+    }
+
+    public void setCreatorDisplayName(String creatorDisplayName) {
+        this.creatorDisplayName = creatorDisplayName;
+    }
+
+    public Long getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Long deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public String getDeletedBy() {
+        return deletedBy;
+    }
+
+    public void setDeletedBy(String deletedBy) {
+        this.deletedBy = deletedBy;
+    }
+
+    public String getDeleteReason() {
+        return deleteReason;
+    }
+
+    public void setDeleteReason(String deleteReason) {
+        this.deleteReason = deleteReason;
     }
 }

@@ -34,13 +34,16 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Optional HTTP servlet filter enforcing both 3-role RBAC JWT authentication
- * ({@code ADMIN} / {@code REVIEWER} / {@code WORKER}) and backwards-compatible field passcode
- * authentication across {@code /api/v1/**} routes when {@code crowdos.auth.enabled=true}.
+ * Optional HTTP servlet filter enforcing 4-role RBAC JWT authentication
+ * ({@code ADMIN} / {@code REVIEWER} / {@code MEMBER} / {@code WORKER}) and backwards-compatible
+ * field passcode authentication across {@code /api/v1/**} routes when
+ * {@code crowdos.auth.enabled=true}.
  */
 public class FieldPasscodeFilter extends OncePerRequestFilter {
 
     public static final String ATTR_AUTH_USER = "crowdos.auth.user";
+    public static final String ATTR_AUTH_USER_ID = "crowdos.auth.userId";
+    public static final String ATTR_AUTH_ROLE = "crowdos.auth.role";
     public static final String ATTR_API_KEY_WORKSPACE_ID = "crowdos.apiKeyWorkspaceId";
     public static final String ATTR_API_KEY_ROLE = "crowdos.apiKeyRole";
     public static final String ATTR_API_KEY_ID = "crowdos.apiKeyId";
@@ -55,6 +58,9 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
     private static final String AUTH_BOOTSTRAP_PATH = "/api/v1/auth/bootstrap";
     private static final String AUTH_LOGIN_PATH = "/api/v1/auth/login";
     private static final String AUTH_REGISTER_WORKER_PATH = "/api/v1/auth/register-worker";
+    private static final String AUTH_REGISTER_PATH = "/api/v1/auth/register";
+    private static final String DEMO_SANDBOX_SESSION_PATH = "/api/v1/demo/sandbox-session";
+    private static final String DEMO_SANDBOX_STATUS_PATH = "/api/v1/demo/sandbox-status";
 
     private final CrowdOSAuthProperties authProperties;
     private final ObjectMapper objectMapper;
@@ -111,7 +117,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             request.setAttribute(ATTR_API_KEY_WORKSPACE_ID, keyRecord.getWorkspaceId());
             request.setAttribute(ATTR_API_KEY_ROLE, apiKeyRole);
             request.setAttribute(ATTR_API_KEY_ID, keyRecord.getKeyId());
-            request.setAttribute(ATTR_AUTH_USER, syntheticApiKeyUser(keyRecord, apiKeyRole));
+            attachAuthenticatedUser(request, syntheticApiKeyUser(keyRecord, apiKeyRole));
 
             if (!isPublicApiRoute(method, path) && !isApiKeyRoleAuthorized(apiKeyRole, method, path)) {
                 writeErrorResponse(
@@ -133,7 +139,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             Optional<UserAccountView> userOpt = authService.verifyToken(bearer);
             if (userOpt.isPresent()) {
                 verifiedUser = userOpt.get();
-                request.setAttribute(ATTR_AUTH_USER, verifiedUser);
+                attachAuthenticatedUser(request, verifiedUser);
             }
         }
 
@@ -176,7 +182,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
         // 2. Fallback to legacy field passcode (grants ADMIN access when configured & matching)
         String candidate = extractCandidatePasscode(request, authProperties);
         if (candidate != null && !candidate.isEmpty() && authProperties.matches(candidate)) {
-            request.setAttribute(ATTR_AUTH_USER, AuthService.syntheticPasscodeAdmin());
+            attachAuthenticatedUser(request, AuthService.syntheticPasscodeAdmin());
             filterChain.doFilter(request, response);
             return;
         }
@@ -194,14 +200,17 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             if (HEALTH_PATH.equals(path)
                     || AUTH_STATUS_PATH.equals(path)
                     || QR_PATH.equals(path)
-                    || NETWORK_INFO_PATH.equals(path)) {
+                    || NETWORK_INFO_PATH.equals(path)
+                    || DEMO_SANDBOX_STATUS_PATH.equals(path)) {
                 return true;
             }
         }
         if ("POST".equals(method)) {
             return AUTH_BOOTSTRAP_PATH.equals(path)
                     || AUTH_LOGIN_PATH.equals(path)
-                    || AUTH_REGISTER_WORKER_PATH.equals(path);
+                    || AUTH_REGISTER_WORKER_PATH.equals(path)
+                    || AUTH_REGISTER_PATH.equals(path)
+                    || DEMO_SANDBOX_SESSION_PATH.equals(path);
         }
         return false;
     }
@@ -213,15 +222,27 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
         if ("GET".equals(method) && "/api/v1/auth/me".equals(path)) {
             return true;
         }
-        if (path.startsWith("/api/v1/auth/users") || path.startsWith("/api/v1/auth/settings")) {
-            return false; // Admin-only user management and runtime RBAC settings
+        // Admin-only routes blocked upfront for all non-ADMIN roles
+        if (path.startsWith("/api/v1/auth/users")
+                || path.startsWith("/api/v1/auth/settings")
+                || path.startsWith("/api/v1/audit-logs")
+                || path.startsWith("/api/v1/payout-batches")
+                || path.endsWith("/export/payout.csv")) {
+            return false;
+        }
+        if ("DELETE".equals(method) && path.startsWith("/api/v1/participants/")) {
+            return false;
+        }
+        if ("DELETE".equals(method) && path.startsWith("/api/v1/tasks/") && path.endsWith("/purge")) {
+            return false;
+        }
+        if ("POST".equals(method) && path.startsWith("/api/v1/withdrawals/") && path.endsWith("/reject")) {
+            return false;
         }
 
         if (role == UserRole.REVIEWER) {
             if ("GET".equals(method)) {
-                // Reviewers can view all tasks/media/campaigns/snapshots/profiles/datasets, except payout sheets & payout batches
-                return !path.endsWith("/export/payout.csv")
-                        && !path.startsWith("/api/v1/payout-batches");
+                return true;
             }
             if ("POST".equals(method)) {
                 return (path.startsWith("/api/v1/tasks/")
@@ -240,11 +261,70 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return false;
         }
 
-        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media; claim/respond/submit/appeal/upload/trajectory
+        if (role == UserRole.MEMBER) {
+            if ("GET".equals(method)) {
+                return path.equals("/api/v1/tasks")
+                        || path.equals("/api/v1/tasks/open")
+                        || path.equals("/api/v1/tasks/trash")
+                        || (path.startsWith("/api/v1/tasks/") && !path.contains("/export"))
+                        || path.startsWith("/api/v1/bundles")
+                        || path.startsWith("/api/v1/task-groups")
+                        || path.startsWith("/api/v1/form-templates")
+                        || path.startsWith("/api/v1/participants")
+                        || path.startsWith("/api/v1/media")
+                        || path.equals("/api/v1/workspaces")
+                        || path.equals("/api/v1/events/stream")
+                        || path.equals("/api/v1/system/snapshot")
+                        || path.equals("/api/v1/agent/status")
+                        || path.startsWith("/api/v1/algorithms")
+                        || path.equals("/api/v1/withdrawals")
+                        || path.equals("/api/v1/payout-gateways");
+            }
+            if ("POST".equals(method)) {
+                return path.equals("/api/v1/tasks")
+                        || path.equals("/api/v1/tasks/dispatch")
+                        || path.equals("/api/v1/tasks/batch")
+                        || path.equals("/api/v1/dispatch")
+                        || (path.startsWith("/api/v1/tasks/")
+                        && (path.endsWith("/claim")
+                        || path.endsWith("/respond")
+                        || path.endsWith("/submissions")
+                        || path.endsWith("/review")
+                        || path.endsWith("/ai-review")
+                        || path.endsWith("/assign-manual")
+                        || path.endsWith("/evaluate")
+                        || path.endsWith("/settle")
+                        || path.endsWith("/close")
+                        || path.endsWith("/restore")
+                        || (path.contains("/submissions/") && path.endsWith("/appeal"))
+                        || (path.contains("/submissions/") && path.endsWith("/appeal/resolve"))))
+                        || (path.startsWith("/api/v1/bundles/") && path.endsWith("/claim"))
+                        || path.equals("/api/v1/participants")
+                        || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
+                        || path.equals("/api/v1/media/upload")
+                        || path.equals("/api/v1/withdrawals")
+                        || path.equals("/api/v1/agent/chat")
+                        || path.equals("/api/v1/agent/reset");
+            }
+            if ("PUT".equals(method)) {
+                return path.startsWith("/api/v1/tasks/")
+                        || path.startsWith("/api/v1/participants/");
+            }
+            if ("DELETE".equals(method)) {
+                // Soft-delete own task allowed (ownership checked in service guard); /purge blocked above
+                return path.startsWith("/api/v1/tasks/") && !path.endsWith("/purge");
+            }
+            return false;
+        }
+
+        // WORKER role: read open/assigned tasks, bundles, task groups, templates, own media/wallet/withdrawals;
+        // claim/respond/submit/appeal/upload/trajectory/withdraw
         if ("GET".equals(method)) {
             return path.equals("/api/v1/tasks")
                     || path.equals("/api/v1/tasks/open")
-                    || (path.startsWith("/api/v1/tasks/") && !path.contains("/export"))
+                    || (path.startsWith("/api/v1/tasks/")
+                    && !path.equals("/api/v1/tasks/trash")
+                    && !path.contains("/export"))
                     || path.startsWith("/api/v1/bundles")
                     || path.startsWith("/api/v1/task-groups")
                     || path.startsWith("/api/v1/form-templates")
@@ -253,7 +333,9 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
                     || path.equals("/api/v1/workspaces")
                     || path.equals("/api/v1/events/stream")
                     || path.equals("/api/v1/system/snapshot")
-                    || path.equals("/api/v1/agent/status");
+                    || path.equals("/api/v1/agent/status")
+                    || path.equals("/api/v1/withdrawals")
+                    || path.equals("/api/v1/payout-gateways");
         }
         if ("POST".equals(method)) {
             return (path.startsWith("/api/v1/tasks/")
@@ -265,6 +347,7 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
                     || path.equals("/api/v1/participants")
                     || (path.startsWith("/api/v1/participants/") && path.endsWith("/trajectory"))
                     || path.equals("/api/v1/media/upload")
+                    || path.equals("/api/v1/withdrawals")
                     || path.equals("/api/v1/agent/chat")
                     || path.equals("/api/v1/agent/reset");
         }
@@ -279,17 +362,101 @@ public class FieldPasscodeFilter extends OncePerRequestFilter {
             return true;
         }
         if ("OPERATOR".equals(role)) {
-            return !path.startsWith("/api/v1/auth/users") && !path.startsWith("/api/v1/auth/settings");
+            return !path.startsWith("/api/v1/auth/users")
+                    && !path.startsWith("/api/v1/auth/settings")
+                    && !path.startsWith("/api/v1/audit-logs");
         }
         if ("READONLY".equals(role)) {
             return "GET".equals(method)
                     && !path.startsWith("/api/v1/auth/users")
-                    && !path.startsWith("/api/v1/auth/settings");
+                    && !path.startsWith("/api/v1/auth/settings")
+                    && !path.startsWith("/api/v1/audit-logs");
         }
         if ("REVIEWER".equals(role)) {
             return isRoleAuthorized(UserRole.REVIEWER, method, path);
         }
+        if ("MEMBER".equals(role)) {
+            return isRoleAuthorized(UserRole.MEMBER, method, path);
+        }
         return isRoleAuthorized(UserRole.WORKER, method, path);
+    }
+
+    private static void attachAuthenticatedUser(HttpServletRequest request, UserAccountView user) {
+        if (request == null || user == null) {
+            return;
+        }
+        request.setAttribute(ATTR_AUTH_USER, user);
+        if (user.getUserId() != null) {
+            request.setAttribute(ATTR_AUTH_USER_ID, user.getUserId());
+        }
+        if (user.getRole() != null) {
+            request.setAttribute(ATTR_AUTH_ROLE, user.getRole());
+        }
+    }
+
+    /**
+     * Returns the authenticated {@link UserAccountView} attached to the request by this filter,
+     * or {@code null} when unauthenticated.
+     */
+    public static UserAccountView getAuthenticatedUser(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        Object attr = request.getAttribute(ATTR_AUTH_USER);
+        return (attr instanceof UserAccountView) ? (UserAccountView) attr : null;
+    }
+
+    /**
+     * Returns the authenticated user's {@code userId}, or {@code null} when unauthenticated.
+     */
+    public static String getAuthenticatedUserId(HttpServletRequest request) {
+        UserAccountView user = getAuthenticatedUser(request);
+        if (user != null && user.getUserId() != null && !user.getUserId().trim().isEmpty()) {
+            return user.getUserId().trim();
+        }
+        if (request != null) {
+            Object attr = request.getAttribute(ATTR_AUTH_USER_ID);
+            if (attr instanceof String && !((String) attr).trim().isEmpty()) {
+                return ((String) attr).trim();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the authenticated user's {@link UserRole}, or {@code null} when unauthenticated.
+     */
+    public static UserRole getAuthenticatedRole(HttpServletRequest request) {
+        UserAccountView user = getAuthenticatedUser(request);
+        if (user != null && user.getRole() != null && !user.getRole().trim().isEmpty()) {
+            return UserRole.fromString(user.getRole(), null);
+        }
+        if (request != null) {
+            Object attr = request.getAttribute(ATTR_AUTH_ROLE);
+            if (attr instanceof String && !((String) attr).trim().isEmpty()) {
+                return UserRole.fromString((String) attr, null);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves a sanitized best-effort client IP address from {@code X-Forwarded-For} or
+     * {@link HttpServletRequest#getRemoteAddr()}.
+     */
+    public static String resolveClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String raw = (forwarded != null && !forwarded.trim().isEmpty())
+                ? forwarded.split(",")[0].trim()
+                : request.getRemoteAddr();
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        String clean = raw.replace('\r', ' ').replace('\n', ' ').trim();
+        return clean.length() <= 64 ? clean : clean.substring(0, 64);
     }
 
     private static UserAccountView syntheticApiKeyUser(V16Models.AppApiKeyRecord keyRecord, String apiKeyRole) {

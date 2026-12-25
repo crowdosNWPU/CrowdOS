@@ -32,11 +32,16 @@ final class OpenApiComponentsSupport {
                 prop("timestamp", "integer"),
                 prop("status", "integer"),
                 prop("error", "string"),
+                prop("code", "string"),
                 prop("message", "string")
         ));
         schemas.put("DeleteTaskResponse", objectWithProps(
                 prop("taskId", "string"),
-                prop("deleted", "boolean")
+                prop("deleted", "boolean"),
+                prop("softDeleted", "boolean"),
+                prop("deletedAt", "integer"),
+                prop("deletedBy", "string"),
+                prop("deleteReason", "string")
         ));
         schemas.put("SystemHealthResponse", objectWithProps(
                 prop("status", "string"),
@@ -93,6 +98,11 @@ final class OpenApiComponentsSupport {
                 prop("requiredRange", "number"),
                 prop("requireSecondReview", "boolean"),
                 propArray("annotationLabels", "string"),
+                prop("creatorUserId", "string"),
+                prop("creatorDisplayName", "string"),
+                prop("deletedAt", "integer"),
+                prop("deletedBy", "string"),
+                prop("deleteReason", "string"),
                 propArrayRef("mediaAttachments", "MediaItemView")
         ));
         schemas.put("CreateTaskRequest", objectWithProps(
@@ -536,7 +546,14 @@ final class OpenApiComponentsSupport {
                 prop("enabled", "boolean"),
                 prop("authenticated", "boolean"),
                 prop("headerName", "string"),
-                prop("queryParamName", "string")
+                prop("queryParamName", "string"),
+                prop("needsBootstrap", "boolean"),
+                prop("authMode", "string"),
+                prop("registrationOpen", "boolean"),
+                prop("allowMemberSelfPublish", "boolean"),
+                prop("lockAuthSettings", "boolean"),
+                prop("autoSandbox", "boolean"),
+                prop("user", "object")
         ));
         schemas.put("MediaUploadRequest", objectWithProps(
                 prop("participantId", "string"),
@@ -815,7 +832,13 @@ final class OpenApiComponentsSupport {
                 prop("approvedCount", "integer"),
                 propArray("taskIds", "string"),
                 propArray("submissionIds", "string"),
-                prop("totalReward", "number")
+                prop("totalReward", "number"),
+                prop("payoutMethod", "string"),
+                prop("accountName", "string"),
+                prop("accountMasked", "string"),
+                prop("bankOrSchoolUnit", "string"),
+                prop("qrMediaId", "string"),
+                prop("qrMediaUrl", "string")
         ));
         schemas.put("PayoutBatchRecord", objectWithProps(
                 prop("batchId", "string"),
@@ -831,13 +854,24 @@ final class OpenApiComponentsSupport {
                 prop("workerCount", "integer"),
                 prop("submissionCount", "integer"),
                 prop("totalAmount", "number"),
-                propArrayRef("items", "PayoutBatchItem")
+                propArrayRef("items", "PayoutBatchItem"),
+                prop("gatewayId", "string"),
+                prop("idempotencyKey", "string"),
+                prop("approvedBy", "string"),
+                prop("approvedAt", "integer"),
+                prop("receiptMediaId", "string"),
+                prop("receiptMediaUrl", "string"),
+                prop("gatewayTxId", "string"),
+                prop("failureReason", "string"),
+                propArray("withdrawalRequestIds", "string")
         ));
         schemas.put("CreatePayoutBatchRequest", objectWithProps(
                 prop("workspaceId", "string"),
                 prop("title", "string"),
                 prop("notes", "string"),
-                prop("createdBy", "string")
+                prop("createdBy", "string"),
+                propArray("withdrawalRequestIds", "string"),
+                prop("gatewayId", "string")
         ));
         schemas.put("MarkPayoutBatchPaidRequest", objectWithProps(
                 prop("paidBy", "string"),
@@ -884,7 +918,8 @@ final class OpenApiComponentsSupport {
         ));
         schemas.put("AuthSettingsRequest", objectWithProps(
                 prop("enabled", "boolean"),
-                prop("workerInviteCode", "string")
+                prop("workerInviteCode", "string"),
+                prop("allowMemberSelfPublish", "boolean")
         ));
         schemas.put("DemoSeedResponse", objectWithProps(
                 prop("workerCount", "integer"),
@@ -902,6 +937,206 @@ final class OpenApiComponentsSupport {
                 prop("removedTasks", "integer"),
                 prop("message", "string"),
                 propRef("snapshot", "SystemSnapshotResponse")
+        ));
+
+        // v1.8.3 Milestone 15 Governance, Recycle Bin, Audit Logs & Auto-Sandbox Schemas
+        schemas.put("PurgeTaskResponse", objectWithProps(
+                prop("taskId", "string"),
+                prop("purged", "boolean")
+        ));
+        schemas.put("AuditLogRecord", objectWithProps(
+                prop("auditId", "string"),
+                prop("workspaceId", "string"),
+                prop("actorUserId", "string"),
+                prop("actorUsername", "string"),
+                prop("actorRole", "string"),
+                prop("action", "string"),
+                prop("targetType", "string"),
+                prop("targetId", "string"),
+                prop("summary", "string"),
+                prop("clientIp", "string"),
+                prop("createdAt", "integer")
+        ));
+        schemas.put("SandboxStatusResponse", objectWithProps(
+                prop("autoSandbox", "boolean"),
+                prop("lockAuthSettings", "boolean"),
+                prop("sandboxTtlHours", "integer"),
+                prop("activeSandboxCount", "integer"),
+                prop("currentWorkspaceId", "string"),
+                prop("isGuestWorkspace", "boolean"),
+                prop("expiresAt", "integer")
+        ));
+        schemas.put("SandboxSessionRequest", objectWithProps(
+                prop("seedDemo", "boolean"),
+                prop("resetExisting", "boolean"),
+                prop("existingWorkspaceId", "string")
+        ));
+        schemas.put("SandboxSessionResponse", objectWithProps(
+                prop("workspaceId", "string"),
+                prop("name", "string"),
+                prop("createdAt", "integer"),
+                prop("expiresAt", "integer"),
+                prop("ttlHours", "integer"),
+                prop("seeded", "boolean"),
+                prop("autoSandbox", "boolean"),
+                prop("lockAuthSettings", "boolean"),
+                prop("invitePath", "string"),
+                prop("message", "string")
+        ));
+
+        // v1.8.3 Milestone 16 Payout Profiles, Electronic Wallet, Withdrawals & Pluggable Gateway SPI Schemas
+        schemas.put("WorkerPayoutProfileView", objectWithProps(
+                prop("participantId", "string"),
+                prop("workspaceId", "string"),
+                prop("payoutMethod", "string"),
+                prop("accountName", "string"),
+                prop("accountMasked", "string"),
+                prop("hasAccountNumber", "boolean"),
+                prop("bankOrSchoolUnit", "string"),
+                prop("qrMediaId", "string"),
+                prop("qrMediaUrl", "string"),
+                prop("updatedAt", "integer"),
+                prop("configured", "boolean")
+        ));
+        schemas.put("UpdatePayoutProfileRequest", objectWithProps(
+                prop("workspaceId", "string"),
+                prop("payoutMethod", "string"),
+                prop("accountName", "string"),
+                prop("accountNumber", "string"),
+                prop("bankOrSchoolUnit", "string"),
+                prop("qrMediaId", "string")
+        ));
+        schemas.put("WalletLedgerItem", objectWithProps(
+                prop("entryId", "string"),
+                prop("type", "string"),
+                prop("status", "string"),
+                prop("amountCny", "number"),
+                prop("taskId", "string"),
+                prop("taskTitle", "string"),
+                prop("submissionId", "string"),
+                prop("payoutBatchId", "string"),
+                prop("gatewayId", "string"),
+                prop("gatewayTxId", "string"),
+                prop("receiptMediaId", "string"),
+                prop("receiptMediaUrl", "string"),
+                prop("note", "string"),
+                prop("timestamp", "integer")
+        ));
+        schemas.put("WithdrawalRequestView", objectWithProps(
+                prop("requestId", "string"),
+                prop("workspaceId", "string"),
+                prop("participantId", "string"),
+                prop("participantName", "string"),
+                prop("displayName", "string"),
+                prop("amountCny", "number"),
+                prop("status", "string"),
+                prop("payoutBatchId", "string"),
+                prop("note", "string"),
+                prop("createdAt", "integer"),
+                prop("processedAt", "integer"),
+                prop("processedBy", "string"),
+                prop("receiptMediaId", "string"),
+                prop("receiptMediaUrl", "string"),
+                prop("payoutMethod", "string"),
+                prop("accountName", "string"),
+                prop("accountMasked", "string"),
+                prop("qrMediaId", "string"),
+                prop("qrMediaUrl", "string")
+        ));
+        schemas.put("WorkerWalletView", objectWithProps(
+                prop("participantId", "string"),
+                prop("workspaceId", "string"),
+                prop("displayName", "string"),
+                prop("frozenPendingReviewCny", "number"),
+                prop("availableBalanceCny", "number"),
+                prop("batchedPendingPayoutCny", "number"),
+                prop("pendingWithdrawalCny", "number"),
+                prop("paidTotalCny", "number"),
+                prop("totalEarnedCny", "number"),
+                propRef("payoutProfile", "WorkerPayoutProfileView"),
+                propArrayRef("ledger", "WalletLedgerItem"),
+                propArrayRef("withdrawals", "WithdrawalRequestView"),
+                prop("generatedAt", "integer")
+        ));
+        schemas.put("CreateWithdrawalRequest", objectWithProps(
+                prop("workspaceId", "string"),
+                prop("participantId", "string"),
+                prop("amountCny", "number"),
+                prop("note", "string")
+        ));
+        schemas.put("RejectWithdrawalRequest", objectWithProps(
+                prop("reason", "string"),
+                prop("note", "string"),
+                prop("processedBy", "string")
+        ));
+        schemas.put("PayoutGatewayCapabilitiesView", objectWithProps(
+                prop("singleLimitCny", "number"),
+                prop("dailyLimitCny", "number"),
+                prop("requiresRbac", "boolean"),
+                prop("requiresDualApproval", "boolean"),
+                prop("supportsAsyncQuery", "boolean"),
+                propArray("supportedMethods", "string")
+        ));
+        schemas.put("PayoutRiskConfigView", objectWithProps(
+                prop("authEnabled", "boolean"),
+                prop("singleLimitCny", "number"),
+                prop("dailyLimitCny", "number"),
+                prop("requireDualApproval", "boolean"),
+                prop("todayDisbursedCny", "number"),
+                prop("remainingDailyLimitCny", "number")
+        ));
+        schemas.put("PayoutGatewayView", objectWithProps(
+                prop("gatewayId", "string"),
+                prop("displayName", "string"),
+                prop("liveMoney", "boolean"),
+                prop("configured", "boolean"),
+                prop("description", "string"),
+                propRef("capabilities", "PayoutGatewayCapabilitiesView"),
+                propRef("riskConfig", "PayoutRiskConfigView"),
+                prop("singleLimitCny", "number"),
+                prop("dailyLimitCny", "number"),
+                prop("requiresRbac", "boolean"),
+                prop("requiresDualApproval", "boolean"),
+                prop("supportsAsyncCallback", "boolean")
+        ));
+        schemas.put("ApprovePayoutBatchRequest", objectWithProps(
+                prop("approvedBy", "string"),
+                prop("note", "string"),
+                prop("singleAdminConfirmToken", "string")
+        ));
+        schemas.put("ExecutePayoutBatchRequest", objectWithProps(
+                prop("gatewayId", "string"),
+                prop("idempotencyKey", "string"),
+                prop("executedBy", "string"),
+                prop("singleAdminConfirmToken", "string"),
+                prop("notes", "string")
+        ));
+        schemas.put("PayoutDispatchResult", objectWithProps(
+                prop("success", "boolean"),
+                prop("status", "string"),
+                prop("gatewayId", "string"),
+                prop("idempotencyKey", "string"),
+                prop("gatewayTxId", "string"),
+                prop("message", "string"),
+                prop("failureReason", "string"),
+                prop("dispatchedAt", "integer")
+        ));
+        schemas.put("ExecutePayoutBatchResponse", objectWithProps(
+                prop("batchId", "string"),
+                prop("status", "string"),
+                prop("gatewayId", "string"),
+                prop("idempotencyKey", "string"),
+                prop("gatewayTxId", "string"),
+                prop("idempotentReplay", "boolean"),
+                prop("dispatchMessage", "string"),
+                propRef("batch", "PayoutBatchRecord"),
+                propRef("dispatchResult", "PayoutDispatchResult"),
+                propArray("statusTransitions", "string")
+        ));
+        schemas.put("AttachReceiptRequest", objectWithProps(
+                prop("receiptMediaId", "string"),
+                prop("notes", "string"),
+                prop("uploadedBy", "string")
         ));
 
         Map<String, Object> securitySchemes = new LinkedHashMap<>();

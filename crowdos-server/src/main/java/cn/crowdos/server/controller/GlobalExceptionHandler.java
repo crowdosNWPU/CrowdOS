@@ -14,6 +14,7 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.model.V183GovernanceModels;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -59,6 +60,25 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.NOT_FOUND, message);
     }
 
+    @ExceptionHandler(V183GovernanceModels.ApiStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleApiStatusException(
+            V183GovernanceModels.ApiStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatus());
+        if (status == null) {
+            status = HttpStatus.BAD_REQUEST;
+        }
+        String message = resolveMessage(ex, status.getReasonPhrase());
+        LOGGER.debug("API domain error ({} {}): {}", status.value(), ex.getCode(), message);
+        return buildErrorResponse(status, ex.getCode(), message);
+    }
+
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<Map<String, Object>> handleForbidden(SecurityException ex) {
+        String message = resolveMessage(ex, "Access forbidden");
+        LOGGER.debug("Forbidden: {}", message);
+        return buildErrorResponse(HttpStatus.FORBIDDEN, null, message);
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> handleConflict(IllegalStateException ex) {
         String message = resolveMessage(ex, "Request conflicts with current resource state");
@@ -94,10 +114,18 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {
+        return buildErrorResponse(status, null, message);
+    }
+
+    private ResponseEntity<Map<String, Object>> buildErrorResponse(
+            HttpStatus status, String code, String message) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", Long.valueOf(System.currentTimeMillis()));
         body.put("status", Integer.valueOf(status.value()));
         body.put("error", status.getReasonPhrase());
+        if (code != null && !code.trim().isEmpty()) {
+            body.put("code", code.trim());
+        }
         body.put("message", message);
         return ResponseEntity.status(status).body(body);
     }

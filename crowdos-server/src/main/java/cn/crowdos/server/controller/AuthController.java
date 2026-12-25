@@ -37,8 +37,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * REST controller for 3-role RBAC authentication (first-boot admin setup, login,
- * worker account self-registration, and admin user management).
+ * REST controller for 4-role RBAC authentication (first-boot admin setup, login,
+ * worker/member account self-registration, runtime RBAC settings, and admin user management).
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -69,7 +69,7 @@ public class AuthController {
         }
     }
 
-    @PostMapping("/register-worker")
+    @PostMapping({"/register-worker", "/register"})
     public ResponseEntity<?> registerWorker(@RequestBody AuthModels.WorkerRegisterRequest request) {
         try {
             AuthModels.LoginResponse resp = authService.registerWorker(request);
@@ -108,16 +108,23 @@ public class AuthController {
     }
 
     @PostMapping("/users")
-    public ResponseEntity<UserAccountView> createUser(@RequestBody AuthModels.CreateUserRequest request) {
-        UserAccountView created = authService.createUser(request);
+    public ResponseEntity<UserAccountView> createUser(
+            @RequestBody AuthModels.CreateUserRequest request,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        String clientIp = FieldPasscodeFilter.resolveClientIp(httpRequest);
+        UserAccountView created = authService.createUser(request, actor, clientIp);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PatchMapping("/users/{userId}")
     public UserAccountView updateUser(
             @PathVariable("userId") String userId,
-            @RequestBody AuthModels.UpdateUserRequest request) {
-        return authService.updateUser(userId, request);
+            @RequestBody AuthModels.UpdateUserRequest request,
+            HttpServletRequest httpRequest) {
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        String clientIp = FieldPasscodeFilter.resolveClientIp(httpRequest);
+        return authService.updateUser(userId, request, actor, clientIp);
     }
 
     @PutMapping("/settings")
@@ -129,7 +136,9 @@ public class AuthController {
         }
         String bearer = FieldPasscodeFilter.extractBearerToken(httpRequest);
         String passcode = FieldPasscodeFilter.extractCandidatePasscode(httpRequest, authService.getAuthProperties());
-        return authService.updateSettings(request, bearer, passcode);
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        String clientIp = FieldPasscodeFilter.resolveClientIp(httpRequest);
+        return authService.updateSettings(request, bearer, passcode, actor, clientIp);
     }
 
     private static ResponseEntity<Map<String, Object>> errorBody(HttpStatus status, String message) {

@@ -85,7 +85,7 @@ import java.util.function.BooleanSupplier;
  */
 public class LiveRuntimeContext {
 
-    public static final String SERVER_VERSION = "1.8.2";
+    public static final String SERVER_VERSION = "1.8.3";
     public static final double DEFAULT_TASK_RADIUS = 60.0;
     public static final double DEFAULT_REWARD_POOL = 100.0;
     public static final int DEFAULT_MIN_SUBMISSIONS = 3;
@@ -423,10 +423,14 @@ public class LiveRuntimeContext {
         health.setActiveAlgorithm(kernel.getActiveAlgorithm());
         health.setRegisteredAlgorithmCount(kernel.getRegisteredAlgorithms().size());
 
-        int totalTasks = tasksById.size();
+        int totalTasks = 0;
         int completedTasks = 0;
         int closedTasks = 0;
         for (LiveTask task : tasksById.values()) {
+            if (task.isDeleted()) {
+                continue;
+            }
+            totalTasks++;
             if ("COMPLETED".equals(task.getLiveStatus())) {
                 completedTasks++;
             } else if ("CLOSED".equals(task.getLiveStatus())) {
@@ -484,6 +488,9 @@ public class LiveRuntimeContext {
 
     public double[] resolveGeoAnchorLocked(double fallbackLat, double fallbackLng) {
         for (LiveTask t : tasksById.values()) {
+            if (t.isDeleted()) {
+                continue;
+            }
             if (GeoUtils.isValidLatLng(t.getLatitude(), t.getLongitude())) {
                 return new double[]{t.getLatitude().doubleValue(), t.getLongitude().doubleValue()};
             }
@@ -505,6 +512,9 @@ public class LiveRuntimeContext {
         int wsCompletedTasks = 0;
         int wsClosedTasks = 0;
         for (LiveTask task : tasksById.values()) {
+            if (task.isDeleted()) {
+                continue;
+            }
             if (!matchesWorkspace(task.getWorkspaceId(), workspaceId)) {
                 continue;
             }
@@ -587,11 +597,15 @@ public class LiveRuntimeContext {
 
     public CampaignSummary buildActiveCampaignSummaryCopyLocked() {
         CampaignSummary copy = new CampaignSummary(activeCampaign);
-        int totalTasks = tasksById.size();
+        int totalTasks = 0;
         int completed = 0;
         int totalSubs = 0;
         double totalPaid = 0.0;
         for (LiveTask task : tasksById.values()) {
+            if (task.isDeleted()) {
+                continue;
+            }
+            totalTasks++;
             if ("COMPLETED".equals(task.getLiveStatus())) {
                 completed++;
             }
@@ -613,6 +627,14 @@ public class LiveRuntimeContext {
     }
 
     public LiveTask requireTaskLocked(String taskId) {
+        LiveTask task = requireTaskIncludingDeletedLocked(taskId);
+        if (task.isDeleted()) {
+            throw new NoSuchElementException("Task not found: " + taskId);
+        }
+        return task;
+    }
+
+    public LiveTask requireTaskIncludingDeletedLocked(String taskId) {
         if (taskId == null || taskId.trim().isEmpty()) {
             throw new NoSuchElementException("Task not found: " + taskId);
         }
@@ -669,7 +691,7 @@ public class LiveRuntimeContext {
                 throw new IllegalArgumentException("Task cannot depend on itself: " + selfTaskId);
             }
             LiveTask depTask = tasksById.get(depId);
-            if (depTask == null) {
+            if (depTask == null || depTask.isDeleted()) {
                 throw new IllegalArgumentException("Unknown dependency task: " + depId);
             }
             predecessors.add(depTask);

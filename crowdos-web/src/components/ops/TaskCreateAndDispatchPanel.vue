@@ -14,6 +14,7 @@ import {
   NSpace,
   NSwitch,
   NTag,
+  NTooltip,
   useMessage,
   type InputInst,
   type SelectOption
@@ -41,10 +42,11 @@ import {
   Tag as TagIcon,
   Trash2,
   Upload,
+  User,
   UserPlus,
   Zap
 } from 'lucide-vue-next'
-import { crowdosApi } from '@/api/client'
+import { ApiError, crowdosApi } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { compressImageFile } from '@/components/worker/workerUtils'
 import type {
@@ -843,12 +845,26 @@ async function handleCloseTask(task: LiveTaskView): Promise<void> {
   }
 }
 
-async function handleDeleteTask(task: LiveTaskView): Promise<void> {
+async function handleDeleteTask(task: LiveTaskView, force = false): Promise<void> {
   try {
-    await crowdosApi.deleteTask(task.id)
-    await store.refreshSnapshot()
-    message.info(t(`已删除任务「${task.title}」`, `Deleted task "${task.title}"`))
+    await crowdosApi.deleteTask(task.id, { force })
+    await Promise.all([store.refreshSnapshot(), store.refreshTrashedTasks()])
+    message.info(
+      t(
+        `任务「${task.title}」已移入回收站，可随时恢复`,
+        `Task "${task.title}" moved to Recycle Bin`
+      )
+    )
   } catch (err) {
+    if (err instanceof ApiError && err.status === 409 && store.isAdmin && !force) {
+      message.warning(
+        t(
+          '该任务已有提交记录（防销毁保护 409）。请先关闭归档，或使用管理员强制软删进回收站。',
+          'Task has submissions (409 guard). Close it or use ADMIN force soft-delete.'
+        )
+      )
+      return
+    }
     message.error(err instanceof Error ? err.message : t('删除任务失败', 'Failed to delete task'))
   }
 }
@@ -993,7 +1009,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
       </div>
 
       <NPopconfirm
-        v-if="!batchMode && store.tasks.length > 0"
+        v-if="!batchMode && store.tasks.length > 0 && store.isAdmin"
         @positive-click="handleClearDemoData"
       >
         <template #trigger>
@@ -1184,7 +1200,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 </NTag>
               </div>
 
-              <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap gap-x-2.5 gap-y-0.5">
+              <div class="text-[11px] text-[var(--crowdos-text-muted)] crowdos-mono flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                 <span>{{ task.id }}</span>
                 <span class="text-amber-600 dark:text-amber-400 font-semibold">¥{{ task.rewardPool }}</span>
                 <span>{{ t('提交', 'Sub') }} {{ task.submissionCount }}/{{ task.minSubmissions }}</span>
@@ -1193,6 +1209,13 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 </span>
                 <span v-if="(task.rejectedSubmissionCount ?? 0) > 0" class="text-rose-500">
                   {{ t('驳回', 'Rej') }} {{ task.rejectedSubmissionCount }}
+                </span>
+                <span
+                  v-if="task.creatorDisplayName"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--crowdos-surface-muted)] text-[10.5px] font-sans text-[var(--crowdos-text-muted)]"
+                >
+                  <User class="w-3 h-3 shrink-0" :stroke-width="1.8" />
+                  {{ t(`由 ${task.creatorDisplayName} 发布`, `By ${task.creatorDisplayName}`) }}
                 </span>
               </div>
 
@@ -1224,20 +1247,31 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                 </NTag>
               </div>
 
-              <!-- Calm Action Bar -->
+              <!-- Calm Action Bar (Gated by Ownership: ADMIN or Creator) -->
               <div class="pt-2.5 mt-1.5 border-t border-[var(--crowdos-border)] flex flex-wrap items-center justify-between gap-1.5">
                 <NSpace :size="6">
+                  <template v-if="isEditableTask(task)">
+                    <NButton
+                      v-if="store.canManageTask(task)"
+                      size="tiny"
+                      secondary
+                      @click.stop="emit('open-edit-task', task)"
+                    >
+                      <template #icon><Pencil class="w-3 h-3" :stroke-width="1.8" /></template>
+                      {{ t('编辑', 'Edit') }}
+                    </NButton>
+                    <NTooltip v-else trigger="hover">
+                      <template #trigger>
+                        <NButton size="tiny" secondary disabled @click.stop>
+                          <template #icon><Pencil class="w-3 h-3" :stroke-width="1.8" /></template>
+                          {{ t('编辑', 'Edit') }}
+                        </NButton>
+                      </template>
+                      {{ t('仅管理员或该任务发布者本人可编辑', 'Only ADMIN or task creator can edit') }}
+                    </NTooltip>
+                  </template>
                   <NButton
-                    v-if="isEditableTask(task)"
-                    size="tiny"
-                    secondary
-                    @click.stop="emit('open-edit-task', task)"
-                  >
-                    <template #icon><Pencil class="w-3 h-3" :stroke-width="1.8" /></template>
-                    {{ t('编辑', 'Edit') }}
-                  </NButton>
-                  <NButton
-                    v-if="!isClosedOrCompletedStatus(task.status)"
+                    v-if="!isClosedOrCompletedStatus(task.status) && store.canManageTask(task)"
                     size="tiny"
                     type="primary"
                     secondary
@@ -1247,7 +1281,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                     {{ t('手动指派', 'Assign') }}
                   </NButton>
                   <NButton
-                    v-if="!isClosedOrCompletedStatus(task.status)"
+                    v-if="!isClosedOrCompletedStatus(task.status) && store.canManageTask(task)"
                     size="tiny"
                     secondary
                     :loading="interruptingTaskId === task.id"
@@ -1257,7 +1291,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                     {{ t('中断重派', 'Reassign') }}
                   </NButton>
                   <NButton
-                    v-if="!isClosedOrCompletedStatus(task.status)"
+                    v-if="!isClosedOrCompletedStatus(task.status) && store.canManageTask(task)"
                     size="tiny"
                     secondary
                     @click.stop="emit('open-data-reuse', task.id)"
@@ -1279,7 +1313,7 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
 
                 <NSpace :size="4">
                   <NPopconfirm
-                    v-if="!isClosedOrCompletedStatus(task.status)"
+                    v-if="!isClosedOrCompletedStatus(task.status) && store.canManageTask(task)"
                     @positive-click="handleCloseTask(task)"
                   >
                     <template #trigger>
@@ -1290,14 +1324,42 @@ async function handleDeleteTask(task: LiveTaskView): Promise<void> {
                     </template>
                     {{ t(`确定手动关闭任务「${task.title}」吗？（不发放奖励）`, `Close task "${task.title}" without rewards?`) }}
                   </NPopconfirm>
-                  <NPopconfirm @positive-click="handleDeleteTask(task)">
+
+                  <NPopconfirm
+                    v-if="store.canManageTask(task)"
+                    @positive-click="
+                      handleDeleteTask(
+                        task,
+                        store.isAdmin && (task.submissionCount > 0 || isClosedOrCompletedStatus(task.status))
+                      )
+                    "
+                  >
                     <template #trigger>
                       <NButton size="tiny" type="error" quaternary @click.stop>
                         {{ t('删除', 'Delete') }}
                       </NButton>
                     </template>
-                    {{ t(`确定永久删除任务「${task.title}」吗？`, `Permanently delete task "${task.title}"?`) }}
+                    {{
+                      task.submissionCount > 0 && store.isAdmin
+                        ? t(
+                            `该任务已有 ${task.submissionCount} 份提交，确认管理员强制软删除并移入回收站吗？（可随时恢复）`,
+                            `Task has ${task.submissionCount} submission(s). Force soft-delete to Recycle Bin? (Restorable)`
+                          )
+                        : t(
+                            `确定将任务「${task.title}」移入回收站吗？（可在回收站一键恢复）`,
+                            `Move task "${task.title}" to Recycle Bin? (Restorable)`
+                          )
+                    }}
                   </NPopconfirm>
+
+                  <NTooltip v-else trigger="hover">
+                    <template #trigger>
+                      <NButton size="tiny" type="error" quaternary disabled @click.stop>
+                        {{ t('删除', 'Delete') }}
+                      </NButton>
+                    </template>
+                    {{ t('仅管理员或该任务发布者本人可删除', 'Only ADMIN or task creator can delete') }}
+                  </NTooltip>
                 </NSpace>
               </div>
             </div>

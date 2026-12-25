@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import {
   CrowdOSSseClient,
   capturePasscodeFromUrl,
+  captureWorkspaceFromUrl,
   configurePasscodeTransport,
   crowdosApi,
   getActiveWorkspaceId,
@@ -45,7 +46,10 @@ import {
   type NetworkInfoResponse,
   type ParticipantTrajectoryResponse,
   type PayoutBatchRecord,
+  type PayoutGatewayView,
   type PrivacyConfigResponse,
+  type SandboxSessionResponse,
+  type SandboxStatusResponse,
   type ServerEventPayload,
   type SseConnectionState,
   type SystemHealthResponse,
@@ -53,6 +57,7 @@ import {
   type UnassignedDiagnostic,
   type UpdateTaskRequest,
   type UserAccountView,
+  type WithdrawalRequestView,
   type WorkerProfileResponse,
   type WorkspaceRecord
 } from '@/types/crowdos'
@@ -112,17 +117,24 @@ export const useAppStore = defineStore('crowdos-app', () => {
   const mediaStorageStatus = ref<MediaStorageStatusView | null>(null)
   const payoutBatches = ref<PayoutBatchRecord[]>([])
 
+  // v1.8.3 Governance (M15) & Payout Center (M16) state
+  const sandboxStatus = ref<SandboxStatusResponse | null>(null)
+  const trashedTasks = ref<LiveTaskView[]>([])
+  const withdrawals = ref<WithdrawalRequestView[]>([])
+  const payoutGateways = ref<PayoutGatewayView[]>([])
+
   let sseClient: CrowdOSSseClient | null = null
   let refreshTimer: number | null = null
   let pendingWorkspaceRefresh = false
   let pendingProfileRefresh = false
   let pendingPayoutBatchRefresh = false
+  let pendingTrashRefresh = false
 
   const campusConfig = computed<CampusConfig>(() => NWPU_CAMPUSES[campus.value])
 
   const versionTag = computed<string>(() => {
     const raw = health.value?.version?.trim()
-    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.2'
+    return raw ? `v${raw.replace(/^v/i, '')}` : 'v1.8.3'
   })
 
   const activeTaskCount = computed<number>(
@@ -145,6 +157,48 @@ export const useAppStore = defineStore('crowdos-app', () => {
     if (!authStatus.value.enabled) return 'ADMIN'
     return authStatus.value.user?.role ?? ''
   })
+
+  const isAdmin = computed<boolean>(() => {
+    if (!authStatus.value.enabled) return true
+    return currentUserRole.value === 'ADMIN'
+  })
+
+  const canPublishTask = computed<boolean>(() => {
+    if (!authStatus.value.enabled) return true
+    if (currentUserRole.value === 'ADMIN') return true
+    if (currentUserRole.value === 'MEMBER') {
+      return authStatus.value.allowMemberSelfPublish !== false
+    }
+    return false
+  })
+
+  function canManageTask(task: Pick<LiveTaskView, 'creatorUserId'> | null | undefined): boolean {
+    if (!authStatus.value.enabled) return true
+    if (currentUserRole.value === 'ADMIN') return true
+    if (currentUserRole.value === 'MEMBER') {
+      const uid = currentUser.value?.userId
+      return Boolean(uid && task?.creatorUserId && uid === task.creatorUserId)
+    }
+    return false
+  }
+
+  const isAutoSandbox = computed<boolean>(() =>
+    Boolean(sandboxStatus.value?.autoSandbox || authStatus.value.autoSandbox)
+  )
+
+  const isAuthSettingsLocked = computed<boolean>(() =>
+    Boolean(sandboxStatus.value?.lockAuthSettings || authStatus.value.lockAuthSettings)
+  )
+
+  const isGuestSandboxWorkspace = computed<boolean>(() =>
+    activeWorkspaceId.value.startsWith('ws-guest-')
+  )
+
+  const trashedTaskCount = computed<number>(() => trashedTasks.value.length)
+
+  const pendingWithdrawalCount = computed<number>(
+    () => withdrawals.value.filter((w) => String(w.status || '').toUpperCase() === 'PENDING').length
+  )
 
   function loadInitialBaseMap(): BaseMapId {
     if (typeof window === 'undefined') return 'osm'
@@ -444,8 +498,116 @@ export const useAppStore = defineStore('crowdos-app', () => {
       refreshTrajectories(),
       refreshWorkerProfiles(),
       refreshFormTemplates(),
-      refreshPayoutBatches(target)
+      refreshPayoutBatches(target),
+      refreshTrashedTasks(),
+      refreshWithdrawals(target)
     ])
+  }
+
+  async function refreshSandboxStatus(): Promise<SandboxStatusResponse | null> {
+    try {
+      const status = await crowdosApi.getSandboxStatus()
+      sandboxStatus.value = status
+      return status
+    } catch {
+      return null
+    }
+  }
+
+  async function ensureAutoSandboxSession(hadUrlWorkspace: boolean): Promise<void> {
+    const status = await refreshSandboxStatus()
+    if (!status?.autoSandbox) {
+      return
+    }
+    const existing = getActiveWorkspaceId()
+    const hasGuestOrExplicitWs =
+      hadUrlWorkspace || (Boolean(existing) && existing !== 'ws-default')
+    if (hasGuestOrExplicitWs && existing) {
+      activeWorkspaceId.value = existing
+      return
+    }
+    try {
+      const created = await crowdosApi.createSandboxSession({ seedDemo: true })
+      if (created.workspaceId) {
+        setActiveWorkspaceId(created.workspaceId)
+        activeWorkspaceId.value = created.workspaceId
+        sandboxStatus.value = {
+          ...status,
+          currentWorkspaceId: created.workspaceId,
+          isGuestWorkspace: true,
+          expiresAt: created.expiresAt
+        }
+      }
+    } catch {
+      // Non-fatal fallback to default workspace
+    }
+  }
+
+  async function resetGuestSandbox(seedDemo = true): Promise<SandboxSessionResponse> {
+    const created = await crowdosApi.createSandboxSession({
+      seedDemo,
+      resetExisting: true,
+      existingWorkspaceId: activeWorkspaceId.value || undefined
+    })
+    if (created.workspaceId) {
+      setActiveWorkspaceId(created.workspaceId)
+      activeWorkspaceId.value = created.workspaceId
+      if (sandboxStatus.value) {
+        sandboxStatus.value = {
+          ...sandboxStatus.value,
+          currentWorkspaceId: created.workspaceId,
+          isGuestWorkspace: true,
+          expiresAt: created.expiresAt
+        }
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          const url = new URL(window.location.href)
+          if (url.searchParams.has('workspace')) {
+            url.searchParams.set('workspace', created.workspaceId)
+            window.history.replaceState(null, '', url.toString())
+          }
+        } catch {
+          // Ignore history errors
+        }
+      }
+    }
+    await Promise.all([
+      refreshSnapshot(),
+      refreshWorkspaces(),
+      refreshCampaigns(),
+      refreshTrajectories(),
+      refreshWorkerProfiles(),
+      refreshTrashedTasks(),
+      refreshPayoutBatches(created.workspaceId),
+      refreshWithdrawals(created.workspaceId)
+    ])
+    return created
+  }
+
+  async function refreshTrashedTasks(): Promise<void> {
+    try {
+      trashedTasks.value = (await crowdosApi.listTaskTrash()) ?? []
+    } catch {
+      // Non-fatal (e.g., restricted role or startup)
+    }
+  }
+
+  async function refreshWithdrawals(workspaceId?: string): Promise<void> {
+    try {
+      const ws = workspaceId ?? (activeWorkspaceId.value || undefined)
+      withdrawals.value = (await crowdosApi.listWithdrawals({ workspaceId: ws })) ?? []
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshPayoutGateways(): Promise<void> {
+    try {
+      payoutGateways.value = (await crowdosApi.listPayoutGateways()) ?? []
+    } catch {
+      // Non-fatal
+    }
   }
 
   async function refreshMediaStorageStatus(): Promise<void> {
@@ -484,10 +646,12 @@ export const useAppStore = defineStore('crowdos-app', () => {
     workspaces?: boolean
     profiles?: boolean
     payoutBatches?: boolean
+    trash?: boolean
   }): void {
     if (options?.workspaces) pendingWorkspaceRefresh = true
     if (options?.profiles) pendingProfileRefresh = true
     if (options?.payoutBatches) pendingPayoutBatchRefresh = true
+    if (options?.trash) pendingTrashRefresh = true
     if (typeof window === 'undefined') return
     if (refreshTimer !== null) {
       window.clearTimeout(refreshTimer)
@@ -497,9 +661,11 @@ export const useAppStore = defineStore('crowdos-app', () => {
       const shouldRefreshWorkspaces = pendingWorkspaceRefresh
       const shouldRefreshProfiles = pendingProfileRefresh
       const shouldRefreshPayoutBatches = pendingPayoutBatchRefresh
+      const shouldRefreshTrash = pendingTrashRefresh
       pendingWorkspaceRefresh = false
       pendingProfileRefresh = false
       pendingPayoutBatchRefresh = false
+      pendingTrashRefresh = false
       void refreshSnapshot()
       void refreshTrajectories()
       if (shouldRefreshWorkspaces) {
@@ -510,6 +676,10 @@ export const useAppStore = defineStore('crowdos-app', () => {
       }
       if (shouldRefreshPayoutBatches) {
         void refreshPayoutBatches()
+        void refreshWithdrawals()
+      }
+      if (shouldRefreshTrash) {
+        void refreshTrashedTasks()
       }
     }, 280)
   }
@@ -555,8 +725,23 @@ export const useAppStore = defineStore('crowdos-app', () => {
             const isPayoutBatchEvt =
               eventName === 'PAYOUT_BATCH_CREATED' ||
               resolvedType === 'PAYOUT_BATCH_CREATED' ||
+              eventName === 'PAYOUT_BATCH_APPROVED' ||
+              resolvedType === 'PAYOUT_BATCH_APPROVED' ||
               eventName === 'PAYOUT_BATCH_PAID' ||
-              resolvedType === 'PAYOUT_BATCH_PAID'
+              resolvedType === 'PAYOUT_BATCH_PAID' ||
+              eventName === 'PAYOUT_BATCH_RECEIPT_ATTACHED' ||
+              resolvedType === 'PAYOUT_BATCH_RECEIPT_ATTACHED' ||
+              eventName === 'WITHDRAWAL_CREATED' ||
+              resolvedType === 'WITHDRAWAL_CREATED' ||
+              eventName === 'WITHDRAWAL_REJECTED' ||
+              resolvedType === 'WITHDRAWAL_REJECTED'
+            const isTrashEvt =
+              eventName === 'TASK_DELETED' ||
+              resolvedType === 'TASK_DELETED' ||
+              eventName === 'TASK_RESTORED' ||
+              resolvedType === 'TASK_RESTORED' ||
+              eventName === 'TASK_PURGED' ||
+              resolvedType === 'TASK_PURGED'
             const isFieldAnnotationOrAppealEvt =
               eventName === 'SUBMISSION_ANNOTATED' ||
               resolvedType === 'SUBMISSION_ANNOTATED' ||
@@ -565,7 +750,8 @@ export const useAppStore = defineStore('crowdos-app', () => {
             scheduleDebouncedRefresh({
               workspaces: isWorkspaceEvt,
               profiles: isTierOrGoldEvt,
-              payoutBatches: isPayoutBatchEvt
+              payoutBatches: isPayoutBatchEvt,
+              trash: isTrashEvt
             })
             if (isFieldAnnotationOrAppealEvt) {
               // Snapshot refresh already scheduled above; keeps annotations & appeals live
@@ -590,6 +776,22 @@ export const useAppStore = defineStore('crowdos-app', () => {
     applyThemeDom(theme.value)
     capturePasscodeFromUrl()
 
+    let hadUrlWorkspace = false
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search)
+        hadUrlWorkspace = Boolean(
+          (params.get('workspace') ?? params.get('workspaceId') ?? '').trim()
+        )
+      } catch {
+        hadUrlWorkspace = false
+      }
+    }
+    const resolvedWs = captureWorkspaceFromUrl()
+    if (resolvedWs) {
+      activeWorkspaceId.value = resolvedWs
+    }
+
     setUnauthorizedListener(() => {
       authStatus.value = { ...authStatus.value, enabled: true, authenticated: false }
       authModalVisible.value = true
@@ -597,6 +799,7 @@ export const useAppStore = defineStore('crowdos-app', () => {
 
     loading.value = true
     try {
+      await ensureAutoSandboxSession(hadUrlWorkspace)
       const authed = await checkAuth()
       if (!authed) {
         return
@@ -613,7 +816,10 @@ export const useAppStore = defineStore('crowdos-app', () => {
         refreshFormTemplates(),
         refreshWorkspaces(),
         refreshMediaStorageStatus(),
-        refreshPayoutBatches()
+        refreshPayoutBatches(),
+        refreshTrashedTasks(),
+        refreshWithdrawals(),
+        refreshPayoutGateways()
       ])
       initialized.value = true
       connectSse()
@@ -743,6 +949,18 @@ export const useAppStore = defineStore('crowdos-app', () => {
     authModalVisible,
     currentUser,
     currentUserRole,
+    isAdmin,
+    canPublishTask,
+    canManageTask,
+    isAutoSandbox,
+    isAuthSettingsLocked,
+    isGuestSandboxWorkspace,
+    sandboxStatus,
+    trashedTasks,
+    trashedTaskCount,
+    withdrawals,
+    pendingWithdrawalCount,
+    payoutGateways,
     researchEnabled,
     hasStoredPasscode: computed(() => Boolean(getStoredPasscode())),
     hasStoredJwt: computed(() => Boolean(getStoredJwtToken())),
@@ -802,6 +1020,11 @@ export const useAppStore = defineStore('crowdos-app', () => {
     switchWorkspace,
     refreshMediaStorageStatus,
     refreshPayoutBatches,
+    refreshSandboxStatus,
+    resetGuestSandbox,
+    refreshTrashedTasks,
+    refreshWithdrawals,
+    refreshPayoutGateways,
     openCrowdBotWithPrompt,
     closeCrowdBot,
     consumeCrowdBotDraftPrompt,

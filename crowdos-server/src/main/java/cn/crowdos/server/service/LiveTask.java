@@ -121,6 +121,11 @@ public class LiveTask extends SimpleTask {
     private String minWorkerTier = V16Models.WorkerTier.TRAINEE.name();
     private boolean requireSecondReview;
     private final List<String> annotationLabels = new ArrayList<>();
+    private String creatorUserId;
+    private String creatorDisplayName;
+    private Long deletedAt;
+    private String deletedBy;
+    private String deleteReason;
 
     public LiveTask(
             String id,
@@ -418,6 +423,11 @@ public class LiveTask extends SimpleTask {
         view.setMinWorkerTier(minWorkerTier);
         view.setRequireSecondReview(requireSecondReview);
         view.setAnnotationLabels(new ArrayList<>(annotationLabels));
+        view.setCreatorUserId(creatorUserId);
+        view.setCreatorDisplayName(creatorDisplayName);
+        view.setDeletedAt(deletedAt);
+        view.setDeletedBy(deletedBy);
+        view.setDeleteReason(deleteReason);
         return view;
     }
 
@@ -976,6 +986,58 @@ public class LiveTask extends SimpleTask {
     public void setAnnotationLabels(List<String> labels) {
         annotationLabels.clear();
         annotationLabels.addAll(sanitizeStrings(labels));
+    }
+
+    public String getCreatorUserId() {
+        return creatorUserId;
+    }
+
+    public void setCreatorUserId(String creatorUserId) {
+        this.creatorUserId = (creatorUserId == null || creatorUserId.trim().isEmpty())
+                ? null
+                : creatorUserId.trim();
+    }
+
+    public String getCreatorDisplayName() {
+        return creatorDisplayName;
+    }
+
+    public void setCreatorDisplayName(String creatorDisplayName) {
+        this.creatorDisplayName = (creatorDisplayName == null || creatorDisplayName.trim().isEmpty())
+                ? null
+                : creatorDisplayName.trim();
+    }
+
+    public Long getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Long deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null && deletedAt.longValue() > 0L;
+    }
+
+    public String getDeletedBy() {
+        return deletedBy;
+    }
+
+    public void setDeletedBy(String deletedBy) {
+        this.deletedBy = (deletedBy == null || deletedBy.trim().isEmpty())
+                ? null
+                : deletedBy.trim();
+    }
+
+    public String getDeleteReason() {
+        return deleteReason;
+    }
+
+    public void setDeleteReason(String deleteReason) {
+        this.deleteReason = (deleteReason == null || deleteReason.trim().isEmpty())
+                ? null
+                : deleteReason.trim();
     }
 
     private static String normalizeTaskType(String raw) {

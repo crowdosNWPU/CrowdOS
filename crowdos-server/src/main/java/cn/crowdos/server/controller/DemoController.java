@@ -14,6 +14,7 @@
  */
 package cn.crowdos.server.controller;
 
+import cn.crowdos.server.config.FieldPasscodeFilter;
 import cn.crowdos.server.model.CreateTaskRequest;
 import cn.crowdos.server.model.DemoClearRequest;
 import cn.crowdos.server.model.DemoClearResponse;
@@ -27,12 +28,16 @@ import cn.crowdos.server.model.RegisterParticipantRequest;
 import cn.crowdos.server.model.SubmissionAckResponse;
 import cn.crowdos.server.model.SubmitDataRequest;
 import cn.crowdos.server.model.SystemSnapshotResponse;
+import cn.crowdos.server.model.UserAccountView;
 import cn.crowdos.server.model.V18Models;
+import cn.crowdos.server.model.V183GovernanceModels;
+import cn.crowdos.server.service.AutoSandboxService;
 import cn.crowdos.server.service.FieldDeploymentService;
 import cn.crowdos.server.service.LiveCrowdService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -66,22 +71,115 @@ public class DemoController {
 
     private final LiveCrowdService liveCrowdService;
     private final FieldDeploymentService fieldDeploymentService;
+    private final AutoSandboxService autoSandboxService;
 
     @Autowired
     public DemoController(
             LiveCrowdService liveCrowdService,
-            ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider) {
+            ObjectProvider<FieldDeploymentService> fieldDeploymentServiceProvider,
+            ObjectProvider<AutoSandboxService> autoSandboxServiceProvider) {
         this(
                 liveCrowdService,
-                fieldDeploymentServiceProvider == null ? null : fieldDeploymentServiceProvider.getIfAvailable()
+                fieldDeploymentServiceProvider == null ? null : fieldDeploymentServiceProvider.getIfAvailable(),
+                autoSandboxServiceProvider == null ? null : autoSandboxServiceProvider.getIfAvailable()
         );
     }
 
     public DemoController(
             LiveCrowdService liveCrowdService,
             FieldDeploymentService fieldDeploymentService) {
+        this(liveCrowdService, fieldDeploymentService, (AutoSandboxService) null);
+    }
+
+    public DemoController(
+            LiveCrowdService liveCrowdService,
+            FieldDeploymentService fieldDeploymentService,
+            AutoSandboxService autoSandboxService) {
         this.liveCrowdService = Objects.requireNonNull(liveCrowdService, "liveCrowdService must not be null");
         this.fieldDeploymentService = fieldDeploymentService;
+        this.autoSandboxService = autoSandboxService;
+    }
+
+    /**
+     * Strictly read-only public endpoint reporting whether Auto-Sandbox mode and auth-settings lock
+     * are enabled along with the active visitor workspace status.
+     */
+    @GetMapping("/sandbox-status")
+    public V183GovernanceModels.SandboxStatusResponse getSandboxStatus(
+            @RequestParam(value = "workspaceId", required = false) String workspaceId,
+            HttpServletRequest httpRequest) {
+        String resolvedWorkspace = WorkspaceRequestResolver.resolveWorkspaceId(workspaceId, httpRequest);
+        if (autoSandboxService == null) {
+            V183GovernanceModels.SandboxStatusResponse fallback = new V183GovernanceModels.SandboxStatusResponse();
+            fallback.setAutoSandbox(false);
+            fallback.setLockAuthSettings(false);
+            fallback.setSandboxTtlHours(24);
+            fallback.setCurrentWorkspaceId(resolvedWorkspace);
+            fallback.setIsGuestWorkspace(AutoSandboxService.isGuestWorkspaceId(resolvedWorkspace));
+            return fallback;
+        }
+        return autoSandboxService.getSandboxStatus(resolvedWorkspace);
+    }
+
+    /**
+     * Publicly creates (or resets) an isolated guest sandbox workspace ({@code ws-guest-<8hex>})
+     * and optionally seeds isolated NWPU campus demo tasks inside it.
+     */
+    @PostMapping("/sandbox-session")
+    public V183GovernanceModels.SandboxSessionResponse createSandboxSession(
+            @RequestBody(required = false) V183GovernanceModels.SandboxSessionRequest request,
+            HttpServletRequest httpRequest) {
+        if (autoSandboxService == null) {
+            throw new IllegalStateException("AutoSandboxService is not configured");
+        }
+        UserAccountView actor = FieldPasscodeFilter.getAuthenticatedUser(httpRequest);
+        String clientIp = FieldPasscodeFilter.resolveClientIp(httpRequest);
+        return autoSandboxService.createSandboxSession(
+                request,
+                this::seedIsolatedSandboxTasks,
+                actor,
+                clientIp
+        );
+    }
+
+    private void seedIsolatedSandboxTasks(String guestWorkspaceId) {
+        CreateTaskRequest task1Req = new CreateTaskRequest();
+        task1Req.setTitle("长安校区图书馆南门积水与指示牌核查（体验沙盒）");
+        task1Req.setDescription("访客独立体验沙盒示例任务：核查长安校区图书馆南门雨后积水与引导指示牌。");
+        task1Req.setLatitude(Double.valueOf(34.0320));
+        task1Req.setLongitude(Double.valueOf(108.7650));
+        task1Req.setGeofenceMeters(Double.valueOf(120.0));
+        task1Req.setCoordinateMode("GEO");
+        task1Req.setTaskType("PHOTO");
+        task1Req.setRewardPool(Double.valueOf(45.0));
+        task1Req.setMinSubmissions(Integer.valueOf(2));
+        task1Req.setVerificationMode("MANUAL_REVIEW");
+        task1Req.setOpenForClaim(Boolean.TRUE);
+        task1Req.setRequireWatermark(Boolean.TRUE);
+        task1Req.setRequireSecondReview(Boolean.TRUE);
+        task1Req.setRequiredSkills(Arrays.asList("photo", "gps"));
+        task1Req.setAnnotationLabels(Arrays.asList("积水区域", "校园路牌", "障碍物"));
+        task1Req.setSlaMinutes(Integer.valueOf(90));
+        task1Req.setWorkspaceId(guestWorkspaceId);
+        liveCrowdService.createTask(task1Req);
+
+        CreateTaskRequest task2Req = new CreateTaskRequest();
+        task2Req.setTitle("启真湖畔共享单车规范停放巡查（体验沙盒）");
+        task2Req.setDescription("访客独立体验沙盒示例任务：巡查启真湖东侧步道共享单车停放秩序。");
+        task2Req.setLatitude(Double.valueOf(34.0335));
+        task2Req.setLongitude(Double.valueOf(108.7636));
+        task2Req.setGeofenceMeters(Double.valueOf(150.0));
+        task2Req.setCoordinateMode("GEO");
+        task2Req.setTaskType("PHOTO");
+        task2Req.setRewardPool(Double.valueOf(30.0));
+        task2Req.setMinSubmissions(Integer.valueOf(2));
+        task2Req.setVerificationMode("MANUAL_REVIEW");
+        task2Req.setOpenForClaim(Boolean.TRUE);
+        task2Req.setRequiredSkills(Arrays.asList("photo", "gps"));
+        task2Req.setAnnotationLabels(Arrays.asList("违规停放单车", "规范停车区"));
+        task2Req.setSlaMinutes(Integer.valueOf(120));
+        task2Req.setWorkspaceId(guestWorkspaceId);
+        liveCrowdService.createTask(task2Req);
     }
 
     /**
